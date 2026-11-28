@@ -10,6 +10,7 @@
  *   DISP_LCD_SPI   esp_lcd SPI panel IO, 8 bit commands (ILI9341, ST7796, GC9A01)
  *   DISP_LCD_RGB   a frame in the PSRAM on the S3's 16-bit RGB bus (the 5" boards, lcd_rgb.c)
  *   DISP_ILI9486   raw SPI, every byte padded to 16 bits (RPi LCD with shift registers)
+ *   DISP_ST77922   QSPI, the glass standing and the picture turned in software (Freenove FNK0104N, lcd_st77922.c)
  *   DISP_EPD       SSD1683 e-paper, bit-banged, 1 bit a pixel (core/paper.c)
  *   DISP_LCD_DSI   a frame in the PSRAM on the P4's MIPI-DSI, the panel standing (the Tab5, lcd_dsi.c)
  *   DISP_WAVE7     the Waveshare 7/7B through chipguyhere's library, the moving layer over it (lcd_wave7.c)
@@ -465,6 +466,35 @@
 #define TOUCH_JC8012   1
 #define PIN_BUTTON    35        // BOOT, pulled up on the board
 
+#elif RADAR_DISPLAY == DISPLAY_FNK0104N_480x320
+/* Freenove FNK0104N, 3.5": an ESP32-S3R8 (8 MB octal PSRAM), ST77922 320x480 IPS on QSPI with its
+ * own touch, an ES8311 codec, a WS2812, an SD slot. pins from Freenove's library for it
+ * (github.com/Freenove/Freenove_ESP32_S3_Display, Libraries/FNK0104N/TFT_eSPI_v2.5.43.zip:
+ * ST77922.h, ST77922_Touch.h) and its schematic, the LED's and BOOT's from their sketches. its
+ * USB-C is the S3's own USB. run on one 2026-11-28: picture, colours and touch right. the touch
+ * reports again only once its whole table is read (touch.c) */
+#define DISP_ST77922   1
+#define PIN_LCD_SCLK  12        // all on SPI2's own pins
+#define PIN_LCD_D0    11
+#define PIN_LCD_D1    13
+#define PIN_LCD_D2    14
+#define PIN_LCD_D3     9
+#define PIN_LCD_CS    10
+#define PIN_LCD_BL    41        // through a BSS138, high = lit. no reset pin
+/* Freenove run it at 80 MHz. 40 is plenty for a 480x320 frame on four lines (about 15 ms) and
+ * leaves room: try 80 here if it stays clean */
+#define LCD_SPI_HZ    (40 * 1000 * 1000)
+#define DISP_STRIP    16        // 320 / 16 = 20 strips, every one the same width on the glass
+#define TOUCH_ST77922  1
+#define ST77922_TP_ADDR 0x55
+#define PIN_I2C_SDA   38
+#define PIN_I2C_SCL   39
+#define I2C_BUS_HZ    100000    // Freenove's speed for it
+#define PIN_T_RST     48
+#define PIN_T_IRQ     47        // not used: the chip is asked
+#define PIN_BUTTON     0        // BOOT
+#define PIN_LED_WS2812 40       // one WS2812B, green red blue (Freenove's TYPE_GRB)
+
 #elif RADAR_DISPLAY == DISPLAY_EPD_400x300 || RADAR_DISPLAY == DISPLAY_EPD_792x272
 /* Elecrow CrowPanel e-paper 4.2" (400x300) and 5.79" (792x272), ESP32-S3. NOT run on
  * hardware yet: panel pins and command sequences are ViewOwl's (ViewOwl.ESP32_EPD.Client),
@@ -513,6 +543,8 @@
 #define TOUCH_RAW_SPAN 240
 #elif TOUCH_FT6336
 #define TOUCH_RAW_SPAN 320      // it counts screen pixels, 240x320 standing
+#elif TOUCH_ST77922
+#define TOUCH_RAW_SPAN 480      // the glass's pixels, 320x480 standing: the long way is the picture's width
 #elif TOUCH_GT911
 #define TOUCH_RAW_SPAN GFX_PW   // so does this one, lying down
 #elif TOUCH_BSP || TOUCH_JC8012

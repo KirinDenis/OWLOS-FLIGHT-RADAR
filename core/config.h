@@ -22,6 +22,7 @@
 #define DISPLAY_JC8012_1280x800 17   // Guition JC8012P4A1C 10.1": ESP32-P4, 800x1280 standing on MIPI-DSI, GSL3680, chipguy's driver (chipguyhere)
 #define DISPLAY_CROW50_800x480  18   // Elecrow CrowPanel 5.0" plain (DIS07050H), not the Advance: ESP32-S3, RGB bus, GT911, backlight on GPIO 2
 #define DISPLAY_ZLX2_320x240    19   // ZLX-ESP32-2 2.8": ESP32-C5, ST7789, XPT2046 touch on its own pins
+#define DISPLAY_FNK0104N_480x320 20  // Freenove FNK0104N 3.5": ESP32-S3, ST77922 on QSPI, its own touch
 
 #ifndef RADAR_DISPLAY
 #define RADAR_DISPLAY DISPLAY_ILI9341_320x240
@@ -32,7 +33,8 @@
     RADAR_DISPLAY == DISPLAY_ZLX2_320x240
 #define GFX_W 320
 #define GFX_H 240
-#elif RADAR_DISPLAY == DISPLAY_ST7796_480x320 || RADAR_DISPLAY == DISPLAY_ILI9486_480x320
+#elif RADAR_DISPLAY == DISPLAY_ST7796_480x320 || RADAR_DISPLAY == DISPLAY_ILI9486_480x320 || \
+      RADAR_DISPLAY == DISPLAY_FNK0104N_480x320
 #define GFX_W 480
 #define GFX_H 320
 #elif RADAR_DISPLAY == DISPLAY_GC9A01_240x240
@@ -148,7 +150,7 @@
 #define RADAR_TOUCH_CAL (RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ST7796_480x320 || \
                          RADAR_DISPLAY == DISPLAY_GC9A01_240x240 || RADAR_DISPLAY == DISPLAY_ES3C28P_320x240 || \
                          RADAR_DISPLAY == DISPLAY_NMCYDC5_320x240 || RADAR_DISPLAY == DISPLAY_CROWADV28_320x240 || \
-                         RADAR_DISPLAY == DISPLAY_ZLX2_320x240 || \
+                         RADAR_DISPLAY == DISPLAY_ZLX2_320x240 || RADAR_DISPLAY == DISPLAY_FNK0104N_480x320 || \
                          RADAR_DISPLAY == DISPLAY_4827S043_480x272 || GFX_SCALED)
 
 /* the RPi LCD has no touch: BOOT does what it can there, the site sends the rest */
@@ -157,7 +159,8 @@
 /* the RGB LED: on three pins on the back of the 2.8" and the 3.5" CYD, a WS2812 on one pin on the
  * ES3C28P and the NM-CYD-C5 (firmware/main/board.h has the pins) */
 #define RADAR_HAS_LED (RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ST7796_480x320 || \
-                       RADAR_DISPLAY == DISPLAY_ES3C28P_320x240 || RADAR_DISPLAY == DISPLAY_NMCYDC5_320x240)
+                       RADAR_DISPLAY == DISPLAY_ES3C28P_320x240 || RADAR_DISPLAY == DISPLAY_NMCYDC5_320x240 || \
+                       RADAR_DISPLAY == DISPLAY_FNK0104N_480x320)
 /* the CYDs' red is on one of two pins and nothing tells which: the user picks (core/light.h) */
 #define RADAR_LED_RED_PIN (RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ST7796_480x320)
 
@@ -191,6 +194,8 @@
 #define RADAR_BOARD "2.8\" NM-CYD-C5, ESP32-C5"
 #elif RADAR_DISPLAY == DISPLAY_ZLX2_320x240
 #define RADAR_BOARD "2.8\" ZLX-ESP32-2, ESP32-C5"
+#elif RADAR_DISPLAY == DISPLAY_FNK0104N_480x320
+#define RADAR_BOARD "3.5\" Freenove FNK0104N, S3"
 #elif RADAR_DISPLAY == DISPLAY_CROWADV28_320x240
 #define RADAR_BOARD "2.8\" CrowPanel Advance, S3"
 #elif RADAR_DISPLAY == DISPLAY_CROWADV50_800x480

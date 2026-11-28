@@ -13,7 +13,7 @@ endif()
 # a board whose settings differ from the rest on its chip: its own file goes after
 # sdkconfig.defaults and sdkconfig.defaults.<chip> and wins over them. read only when a build
 # folder's sdkconfig is made
-if(RADAR_DISPLAY EQUAL 7 OR RADAR_DISPLAY EQUAL 9)   # the S3 boards with an LCD
+if(RADAR_DISPLAY EQUAL 7 OR RADAR_DISPLAY EQUAL 9 OR RADAR_DISPLAY EQUAL 20)   # the S3 boards with an LCD (20: the Freenove FNK0104N)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3lcd")
 elseif(RADAR_DISPLAY EQUAL 10 OR RADAR_DISPLAY EQUAL 11 OR RADAR_DISPLAY EQUAL 13 OR RADAR_DISPLAY EQUAL 14 OR
        RADAR_DISPLAY EQUAL 15 OR RADAR_DISPLAY EQUAL 16 OR RADAR_DISPLAY EQUAL 18)   # and those with an RGB panel (15, 16: the Waveshare 7/7B, 18: the plain CrowPanel 5.0)

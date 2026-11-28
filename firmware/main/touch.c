@@ -8,6 +8,7 @@
  *    for every kind
  *  GT911 capacitive on I2C: the 3.5" CYD's C version, asked for before the XPT2046 of the R
  *    version, and the 5" boards, where it is the only one
+ *  the ST77922's own touch on I2C (Freenove FNK0104N)
  * boards without touch get tp_read() that never presses
  */
 #include "touch.h"
@@ -355,6 +356,96 @@ int tp_read(int *rx, int *ry)
 #endif
     *rx = ((b[1] & 0x0F) << 8) | b[2];
     *ry = ((b[3] & 0x0F) << 8) | b[4];
+    return 1;
+}
+
+#elif TOUCH_ST77922
+/* the ST77922's own touch (the Freenove FNK0104N): the screen chip does it, on I2C at 0x55 and 100 kHz,
+ * 16-bit register addresses, MSB first. as Freenove's ST77922_Touch.cpp: 0x0001 the status, its low
+ * bits 0 once it is up; 0x0010 bit 3 = a new report; the first finger from 0x0014, 7 bytes, bit 7 of
+ * the first = down, X and Y 14 bits each. it counts the standing glass's pixels, 320 x 480; the
+ * 5 cross alignment turns them */
+#include "i2c_bus.h"
+#include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "esp_timer.h"
+
+#define ST_MAX_POINTS 10
+#define ST_LIFT_US    80000                 // up this long before the finger counts as lifted
+static i2c_master_dev_handle_t s_dev;
+static int s_st_down, s_st_x, s_st_y;
+static int64_t s_st_seen;                   // when it last said down
+static int s_st_max = 5;                    // fingers the chip reports, 0x0009
+
+static int st_reg(uint16_t reg, uint8_t *buf, int n)
+{
+    uint8_t r[2] = { (uint8_t)(reg >> 8), (uint8_t)reg };
+    return i2c_master_transmit_receive(s_dev, r, 2, buf, (size_t)n, 20) == ESP_OK;
+}
+
+void tp_init(void)
+{
+    gpio_config_t rst = { .pin_bit_mask = 1ULL << PIN_T_RST, .mode = GPIO_MODE_OUTPUT };
+    gpio_config(&rst);
+    gpio_set_level(PIN_T_RST, 0);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    gpio_set_level(PIN_T_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    /* asked by a register read, not by an empty probe: the address alone may go unanswered while
+     * the touch firmware starts. 2 s at most for it to answer and leave Init (status low bits 0) */
+    s_dev = i2c_dev(ST77922_TP_ADDR);
+    uint8_t st = 0xFF;
+    int answered = 0, i;
+    for (i = 0; i < 100; i++) {
+        if (st_reg(0x0001, &st, 1)) {
+            answered = 1;
+            if (!(st & 0x0F)) break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    if (!answered) {
+        ESP_LOGW(TAG, "nothing answers at 0x%02x (SDA %d SCL %d), going on without touch (BOOT button still works)",
+                 ST77922_TP_ADDR, PIN_I2C_SDA, PIN_I2C_SCL);
+        i2c_master_bus_rm_device(s_dev);
+        s_dev = NULL;
+        return;
+    }
+    uint8_t fw = 0, max = 0, res[4] = { 0 };
+    st_reg(0x0000, &fw, 1);
+    st_reg(0x0005, res, 4);                            // max X high/low, max Y high/low
+    st_reg(0x0009, &max, 1);
+    s_st_max = max >= 1 && max <= ST_MAX_POINTS ? max : 5;
+    ESP_LOGI(TAG, "ST77922 touch at 0x%02x: firmware %02x, status %02x after %d ms, %dx%d, %d fingers",
+             ST77922_TP_ADDR, fw, st, i * 20, (res[0] << 8) | res[1], (res[2] << 8) | res[3], max);
+}
+
+int tp_read(int *rx, int *ry)
+{
+    if (!s_dev) return 0;
+    /* the whole report from 0x0010 on in one read: the info, the gestures and keys, then every
+     * finger's 7 bytes from 0x0014, as many as the chip knows. Freenove read all the fingers too;
+     * with only the first one read, the report stayed as it was after the first touch */
+    uint8_t b[4 + 7 * ST_MAX_POINTS];
+    const size_t n = 4 + 7 * (size_t)s_st_max;
+    /* a finger on it may read as up for a scan or two now and then: one tap gave two letters. up
+     * counts only after ST_LIFT_US of nothing but up; a lost read changes nothing */
+    const int64_t now = esp_timer_get_time();
+    if (st_reg(0x0010, b, (int)n)) {
+        const uint8_t *p = b + 4;
+        if ((b[0] & 0x08) && (p[0] & 0x80)) {
+            s_st_x = ((p[0] & 0x3F) << 8) | p[1];
+            s_st_y = ((p[2] & 0x3F) << 8) | p[3];
+            s_st_down = 1;
+            s_st_seen = now;
+        } else if (s_st_down && now - s_st_seen >= ST_LIFT_US) {
+            s_st_down = 0;
+        }
+    }
+    if (!s_st_down) return 0;
+    *rx = s_st_x;
+    *ry = s_st_y;
     return 1;
 }
 

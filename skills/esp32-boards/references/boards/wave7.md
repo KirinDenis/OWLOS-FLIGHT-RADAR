@@ -70,7 +70,13 @@ In the firmware (`RADAR_BL_GPIO6`, the `wave7` build only): SET, VIEW, DIMMING (
 set), lcd_wave7.c `disp_bl_pwm`: LEDC timer 0 channel 0, 10 bits, 25 kHz on GPIO 6, the duty 1024 p / 100 (1024 holds
 it high, IDF 5.5 takes 2^bits as full); the channel starts at that duty, not 0, so turning it on does not flash dark.
 Turned off, `ledc_stop` and `gpio_reset_pin`. Off by default because without the mod GPIO 6 is a sensor's input on
-J8, and driving it would fight a sensor there. 25 kHz not yet run on the board (2026-11-30).
+J8, and driving it would fight a sensor there.
+
+Build 67 on the board [measured by the owner, 2026-12-01]: the right way round, the coil quiet at 25 kHz. 100% and 50%
+look nearly the same, 25% is the first step seen as darker, 10% clearly so but still too bright for a dark room at
+night, so 0.17 added 5% and 1% to every board's BACKLIGHT and NIGHT (core/ui.h `UI_BACKLIGHTS`, new steps only at
+the end so a kept step stays the same light). The whole board draws about 2.7 W at 100% and 1.9 W at 10%. The owner
+also asked for a free setting from 0 to 100%, a slider; left for later.
 
 ## board.h
 

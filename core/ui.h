@@ -257,11 +257,13 @@ typedef struct {
 static inline int ui_until(uint32_t until, uint32_t now) { return until && (int32_t)(until - now) > 0; }
 
 /* the screen's light in SET's BACKLIGHT steps, as a percent: the firmware turns the glass to it where
- * it can (config.h RADAR_HAS_DIM). each step about half the one before, which the eye sees as even */
-#define UI_BACKLIGHTS 4
+ * it can (config.h RADAR_HAS_DIM). each step about half the one before, which the eye sees as even.
+ * 5 and 1 at the end for a dark room (issue #15: 10% at night still too bright): new steps go at the
+ * end, a step kept in flash stays the same light */
+#define UI_BACKLIGHTS 6
 static inline int ui_backlight_pct(int step)
 {
-    static const uint8_t PCT[UI_BACKLIGHTS] = { 100, 50, 25, 10 };
+    static const uint8_t PCT[UI_BACKLIGHTS] = { 100, 50, 25, 10, 5, 1 };
     return PCT[step >= 0 && step < UI_BACKLIGHTS ? step : 0];
 }
 

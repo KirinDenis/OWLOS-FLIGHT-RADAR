@@ -57,7 +57,7 @@ The list of settings is in the README, so scripts can use them. The Flight Radar
   (0 till touched, 1 10 s, 2 while it lasts), `led_red` (4 or 22), `led_test` (1: run it once), `help`,
   `bare`, `alerts` (bits: 1 storm, 2 pressure, 4 air, 8 radiation), `names` (0 to 2), `wx_for` (0 off, 1, 2, 3, 5, 10) and `look_for` (1, 2, 3, 5, 10, 15, 30, 60), minutes,
   each only one of its steps, `led_screen` (1 on, 0 off), the four units (each 0:
-  home's country's own), `backlight` (0 100%, 1 50%, 2 25%, 3 10%), `night` (0 off, else a step), `screen` (0 v1,
+  home's country's own), `backlight` (0 100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 1%), `night` (0 off, else a step), `screen` (0 v1,
   1 v2, 2 v3 on the 2.8" CYD; 0 RGB, 1 BGR on the boards sold with two screens).
 - A new home without `place` and `country`: the board asks OpenStreetMap what it is called.
 - A network sent goes first in the five it remembers.

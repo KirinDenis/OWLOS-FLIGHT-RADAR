@@ -53,7 +53,8 @@ const WX_PAGES = ['dial', 'pressure', 'temperature'];  // the WEATHER look's pag
 const WX_EVERY_MS = 30 * 60 * 1000;                    // a screen's forecast asked again, as often as the board asks
 const WX_RETRY_MS = 60 * 1000;                         // and after an answer that did not come
 const RANGES = [2, 5, 10, 25, 50, 100, 250];
-const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', conflict: 'Conflict', type: 'Type, not height' };   // type: 0.17 on, issue #12
+// type and cards: 0.17 on (issues #12 and #20). cards on: the map seen through the cards under the writing
+const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', conflict: 'Conflict', type: 'Type, not height', cards: 'Clear cards' };
 const BACKLIGHTS = [100, 50, 25, 10];                  // the board's BACKLIGHT steps, % as core/ui.h has them
 const ALERTS = ['storm', 'pressure', 'air', 'radiation'];   // the board's weather warnings: bit k is WXA_* k (core/weather.h)
 const NAMES = ['soft', 'thin', 'bold'];                // the map's names on the dark looks, core/ui.h NAMES_*, in its order
@@ -126,7 +127,7 @@ class Screen {
     this.canvas.className = 'screen';
     this.canvas.setAttribute('aria-label', "the radar's screen");
     this.finger = { down: 0, pressed: 0, x: 0, y: 0 };
-    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0 };
+    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0 };
     this.m = null;
     this.drawn = false;
     this.last = 0;
@@ -199,7 +200,7 @@ class Screen {
 
   setOpts() {
     const o = this.opts;
-    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type);
+    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards);
   }
 
   /* one setting by its console word. false: no such thing */
@@ -236,7 +237,7 @@ class Screen {
     // a board before 0.16 (no alerts) has three looks. one flashed back from a beta can keep WEATHER's 3, which it draws as MAP
     const look = c.alerts === undefined && c.look >= LOOKS.indexOf('weather') ? LOOKS.indexOf('map') : c.look;
     this.apply({ range: c.range, up: c.up, theme: c.theme, look, map: c.map, ground: c.ground, dist_unit: c.dist_unit, alt_unit: c.alt_unit, labels: c.labels });
-    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type });   // type: undefined on a board before 0.17, which has none
+    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards });   // type, cards: undefined on a board before 0.17, which has none
     this.setOpts();
     if (c.bare !== undefined) {                        // the radar without its panel: a board before 0.13 does not say
       this.m._twin_bare(c.bare);

@@ -80,8 +80,10 @@ typedef struct {
     uint8_t  lost;         /* a plane with no fresh position is marked */
     uint8_t  conflict;     /* two planes closing on each other go red */
     int16_t  fl_lo, fl_hi; /* only planes between these, hundreds of feet. 0: no limit */
-    /* kept under a key of its own (store.c), the blob above as an older firmware reads it: */
+    /* kept under keys of their own (store.c), the blob above as an older firmware reads it: */
     uint8_t  type;         /* the label's second line is the plane's type, B738, not its height (issue #12) */
+    uint8_t  cards;        /* SET's CARDS: 0 SOLID, the writing on the map on solid cards; 1 CLEAR, the map seen
+                            * through them as up to 0.16.1 (issue #20) */
 } scope_opt_t;
 #define SCOPE_OPT_KEPT offsetof(scope_opt_t, type)   /* the "scope" blob: up to here */
 void scope_opt_defaults(scope_opt_t *o);

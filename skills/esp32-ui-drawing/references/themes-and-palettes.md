@@ -164,6 +164,27 @@ busy):
 - the warning's amber (`C_LOW`) or red (`C_ALARM`) and nothing else in that colour;
 - pictures of the weather keep their own colours (sun yellow, rain blue): they are pictures, not marks.
 
+## A second palette fitted to the themes: the site's colours on the glass (Flight Radar 0.17)
+
+The site's boards table colours chips in five hues (stats.js CHIP_COLOUR: blue 4fc8ff, amber ffb848, green 7dffa8,
+violet b48cff, pink ff5fa8). Taken as they are onto the glass they stand at five lightnesses (OKLCH L 0.71 to 0.90)
+and some outshine the theme's writing. Fitted (ui_int.h `P_*`, P):
+
+- each keeps the site's hue; all take one lightness, OKLCH L 0.75, a little under the themes' own colours (ARCTIC's
+  is 0.85), so no accent outshines the words; chroma the site's, cut to what sRGB holds at that lightness;
+- tried first: the theme's own lightness (0.85 to 0.89 on ARCTIC and PHOSPHOR) gave pastels, violet and pink 6 to 9
+  apart (OKLab x 100), not two colours. A band of 0.72 to 0.76 kept every hue a colour;
+- at one lightness pink and red are one colour (8 apart), and amber and red were 13: the board's set has a red (the
+  owner wanted plus red) in place of the pink, and the amber a shade nearer gold. Every pair 16 or more apart, each
+  8.4:1 or more on the five themes' grounds;
+- one set for all five themes, not one each: their lightnesses differ little, and five constants beat 25. On CRIMSON
+  the red is the theme's own and on PHOSPHOR the green; the meaning stays by place (plus right, ON over OFF);
+- the red is softer than the scope's alarm red (9 to 10 apart): the same family, so it stays off alarms' jobs.
+
+The values: blue 64, 188, 242; amber (gold) 221, 163, 3; green 68, 203, 120; violet 186, 151, 255; red 255, 130, 136.
+Worked out with a C# console in the session's scratch (sRGB to OKLab and back, gamut cut by stepping chroma down,
+WCAG contrast, pairwise OKLab distance): a ten-line job, run it again for another set.
+
 ## The weather's colours, one job each
 
 Flight Radar's WEATHER look (radial-dials.md, data-screens.md) adds colours outside the themes, each with one job,

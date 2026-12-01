@@ -130,6 +130,17 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
 - A button that cannot work says why: `NO FR24 KEY: SEND IT FROM THE SITE`. Never a dead button.
 - A gear under the radar's scope (bottom right, RADAR look only, square touch boards) opens SET at its RADAR tab:
   options that change the look of the instrument, all off by default (P, M on the bench boards).
+- An icon beside each row's name (Flight Radar 0.17, `ui_pages.c` `row_icon`, P): 18 px drawn in lines like the
+  scope, the theme's colour plus one accent of the fitted palette (themes-and-palettes.md) where it says something:
+  the sun amber, the moon violet, north red; the planes are the scope's own `silhouette()`. The name moves 24 px
+  right; on the 2.8" the longest descriptions still fit. People find a row by its picture before they read (the
+  owner's ask, 2026-12-01). Not on the round glass, which reads well without, nor on paper.
+- A switch says its state in its word, not a fill: the buttons have cut corners and a fill does not sit in them (the
+  owner's call over a filled sketch). ON in the palette's green, OFF in the theme's dim, a size up; an LED event's
+  ON in the event's own colour, mixed a fifth towards white so the blue reads on the dark. A light's percent gets a
+  2 px bar along the button's foot, as full as the share. Plus red, minus blue (the owner's call).
+- Sketch it in the preview on a copy first (scratch copy of core and tools/preview, its own preview.c that sets the
+  states worth seeing and shoots every tab, scrolled): the owner chose between filled and word-only from pictures.
 
 ## Toasts
 

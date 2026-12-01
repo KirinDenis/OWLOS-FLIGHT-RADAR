@@ -321,7 +321,8 @@ smaller letters and its list of the nearest planes without their heights.
 
 - Tabs on the bar: **VIEW** the range, map up, the screen upside down, its BACKLIGHT (100%, 50%,
   25% or 10%) and NIGHT, a dimmer light from dusk till dawn at home (both on the boards whose light
-  turns down), labels, colours, the look, the weather and the look taking turns, the map, the map's names and the touch alignment; **DATA** planes on the ground shown or hidden, the watch list, where the
+  turns down), labels, colours, the look, the weather and the look taking turns, the map, the map's names,
+  CARDS and the touch alignment; **DATA** planes on the ground shown or hidden, the watch list, where the
   planes come from, home, the WiFi, the weather's warnings and ABOUT; **UNITS** the distance, the height and the
   weather's; **RADAR** the radar look's options; **LED** what lights the LED and the look's button (on the
   boards with no LED the tab is **ALARM**, on the round glass these rows are under DATA).
@@ -339,6 +340,9 @@ smaller letters and its list of the nearest planes without their heights.
   - **LOST PLANES**: a plane with no position for 12 seconds goes dim and says CST, for coasting.
   - **CONFLICT**: two planes over 5000 ft that will come closer than 3 NM and 1000 ft within two minutes
     blink red with a line between them. This is a toy: it is public data, and nothing to act on.
+- **CARDS** (VIEW, issue #20): SOLID, the labels, the ring's numbers, the degrees and OpenStreetMap's name on
+  dark cards that hide the map under them; CLEAR, the map seen through them, as up to 0.16.1. SOLID at first.
+- Each row has a small picture beside its name. A switch's word says its state: ON in green, OFF dim.
 - A picked plane's panel shows all that is known of it: the height, climb, what is set on the autopilot,
   ground speed, track, airspeed and Mach, the wind where it is, distance, squawk. Not every plane sends all
   of it, and Flightradar24's data has none of what the plane says of itself.
@@ -614,7 +618,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
 - `OWLOS GET` is answered with `OWLOS CFG {...}`: the network's name, `nets` (all it remembers, names
   only; `OWLOS SET {"forget":"name"}` takes one out), home (`lat`, `lon`, `place`,
   `country`), `src`, whether a `key` is stored, `up`, `flip`, `theme`, `look`, `map`, `ground`, `watch`,
-  `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`, `type`, `fl_lo`, `fl_hi`, `utc` (seconds
+  `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `fl_lo`, `fl_hi`, `utc` (seconds
   since 1970, 0 not known), `led`, `led_level`, `led_hold`, `led_near`, `led_red`, `version`, `newest` (the site's, `""` not heard
   yet), `uptime` and `ran` in seconds, `reset`, `help` (counted on the map of boards: 0 never asked, 1 yes,
   2 no), `bare` (1 the radar and the weather without their panel), `alerts` (the weather's warnings shown), `names`
@@ -627,7 +631,8 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   `fr24`), `up` (degrees), `flip`, `theme` (0 to 4), `look` (0 radar, 1 map, 2 classic, 3 weather), `wxpage`
   (the weather's page: 0 the dial, 1 the pressure, 2 the temperature; not kept), `map`, `ground`
   (1 planes on the ground shown, 0 hidden), `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`,
-  `conflict`, `type` (each 1 on, 0 off), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
+  `conflict`, `type` (each 1 on, 0 off), `cards` (1 CLEAR, the map seen through the cards under the writing,
+  0 SOLID), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
   (`"EZY12AB, G-EUPT"`, `""` empties it), `led` (what
   lights it, added up: 1 SOS, 2 in range, 4 take-off, 8 landing, 16 any near, 32 no data, 64 weather), `led_near`
   (1, 2, 5 or 10 of the distance unit), `led_level` (0 low, 1 mid,

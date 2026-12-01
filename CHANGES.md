@@ -69,6 +69,16 @@ A page beside the weather's dial, the plane's type in its label, a smooth sweep 
   on the site's VIEW tab and its console's `set`. The boards with no LED get the same rows on an ALARM
   tab (the round glass under DATA), so their screens say an emergency, a watched plane or a weather
   warning now too. A blink shorter than 0.4 s is 0.4 s on a screen. Not on e-paper.
+- SET has a small picture beside each setting, drawn in lines as the radar is, so a row is found before it is
+  read: rings for RANGE, a sun for BACKLIGHT, a moon for NIGHT, a plane on the ground for ON GROUND. Each is in the
+  theme's colour with one accent from the site's palette, fitted to the board: the site's five colours brought to
+  one lightness, a little under the theme's own, a red in place of the pink. A switch says its state in its word:
+  ON in green, OFF dim, an LED event's ON in the event's own colour. A light's percent has a bar under it, plus is
+  red and minus blue. The round glass keeps its rows as they were, it reads well as it is; e-paper keeps its greys.
+- SET, VIEW, CARDS (issue #20): SOLID keeps the cards under the writing on the map dark and whole, as since 0.16.2;
+  CLEAR shows the map through them as up to 0.16.1: the planes' labels, the degrees, OpenStreetMap's name, and the
+  ring's numbers on no card at all. SOLID at first. GET and SET `cards`, a chip on the site's VIEW tab and its
+  console's `set cards=on`. Kept on the board by itself, as TYPE is.
 - The site's history at the bottom of the page: TOWER is now OWLOS Git Tower, our own project, in a frame,
   reading the site's own history; FORKS takes the place of CODE, the repository's forks on a scope of their
   own, how far each is behind, its own commits and its pull requests. The map of boards opens in a window of

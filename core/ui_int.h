@@ -36,6 +36,17 @@ extern const theme_t *TH;
 #define C_ALARM  (TH->alarm)
 #define C_HOME   (TH->home)
 
+/* the site's palette (site/stats.js CHIP_COLOUR) fitted to the board, the same on every theme: each hue the site's,
+ * all of one lightness (OKLCH L 0.75, a little under the themes' own colours, so no accent outshines the writing),
+ * the site's chroma as far as sRGB holds it. the site's pink is a red here and its amber nearer gold: at one
+ * lightness pink and red were one colour, and amber and red near it. every pair 16 or more apart (OKLab x 100),
+ * each 8.4:1 or more on the themes' grounds. the accents of SET's icons, its + and -, a switch that is on */
+#define P_BLUE   RGB(64, 188, 242)
+#define P_AMBER  RGB(221, 163, 3)
+#define P_GREEN  RGB(68, 203, 120)
+#define P_VIOLET RGB(186, 151, 255)
+#define P_RED    RGB(255, 130, 136)
+
 /* --- layout: the scope on the left, the panel on the right, like the WiFi radar, sized from the
  * screen. 320x240: scope at 114,120 r 108, panel at 228, 91 wide. 480x320: 154,160 r 148, panel
  * at 308, 171 wide. the round glass has no room for a panel: the scope is all of it --- */

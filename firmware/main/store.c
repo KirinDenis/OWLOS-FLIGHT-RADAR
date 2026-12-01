@@ -194,21 +194,23 @@ void store_load_light(light_cfg_t *c)
 
 void store_save_light(const light_cfg_t *c) { save_blob("light", c, sizeof *c); }
 
-/* the radar's options: the "scope" blob as 0.16 wrote it, and TYPE as a byte of its own after it. a blob that
- * grew would read as the defaults on a board flashed back to an older version, and lose them all */
+/* the radar's options: the "scope" blob as 0.16 wrote it, and TYPE and CARDS as a byte each of their own after it.
+ * a blob that grew would read as the defaults on a board flashed back to an older version, and lose them all */
 _Static_assert(SCOPE_OPT_KEPT == 12, "the \"scope\" blob is 12 bytes in every version before: new options go after it");
 
 void store_load_opt(scope_opt_t *o)
 {
     if (!load_blob(NS, "scope", o, SCOPE_OPT_KEPT) || o->version != SCOPE_OPT_VERSION) scope_opt_defaults(o);
-    uint8_t type = 0;
+    uint8_t type = 0, cards = 0;
     o->type = load_blob(NS, "labeltype", &type, sizeof type) && type <= 1 ? type : 0;
+    o->cards = load_blob(NS, "cards", &cards, sizeof cards) && cards <= 1 ? cards : 0;   // never set: SOLID
 }
 
 void store_save_opt(const scope_opt_t *o)
 {
     save_blob("scope", o, SCOPE_OPT_KEPT);
     save_blob("labeltype", &o->type, sizeof o->type);
+    save_blob("cards", &o->cards, sizeof o->cards);
 }
 
 int store_load_help(void)

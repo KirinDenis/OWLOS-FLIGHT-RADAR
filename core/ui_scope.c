@@ -857,6 +857,10 @@ static void compass(ui_t *u, canvas_t *cv)
     if (ty >= 0) gfx_tri(cv, cx - 4.0f, ty, cx + 4.0f, ty, (float)cx, ty + 5.0f, C_FOCUS, 220);   // the top of the screen
 }
 
+/* SET's CARDS (issue #20): a card under writing over the map solid, as since 0.16.2, or the map seen through it
+ * as up to 0.16.1, at the alpha that card had then (clear) */
+static int card_a(const ui_t *u, int clear) { return u->opt.cards ? clear : 255; }
+
 static void ring_numbers(ui_t *u, canvas_t *cv)
 {
     char buf[12];
@@ -867,7 +871,7 @@ static void ring_numbers(ui_t *u, canvas_t *cv)
         ring_label_at(u, k, &x, &y);
         if (!gfx_touches(cv, y - 2, y + 7)) continue;
         ring_value(range * (float)k / 4.0f, buf, sizeof buf);
-        if (on_map) {                                  // a solid card, as every name on the map has: no map through the digits
+        if (on_map && !u->opt.cards) {                 // a solid card, as every name on the map has: no map through the digits. CLEAR: none, as up to 0.16.1
             gfx_fill(cv, x - 2, y - 2, micro_width(buf, 1) + 4, 9, classic ? RGB(242, 239, 233) : C_BG0, 255);
         }
         micro_text(cv, x, y, buf, k == 4 ? C_PRIM : C_DIM, 220, 1);
@@ -1056,7 +1060,9 @@ static void attribution(ui_t *u, canvas_t *cv)
     if (!gfx_touches(cv, y, y + 10)) return;
     const int w = font_width(&FONT_SMALL, s), cx = view_cx(u);
     int classic = u->cfg.look == LOOK_CLASSIC;
-    gfx_fill(cv, cx - w / 2 - 2, y, w + 4, 10, classic ? RGB(242, 239, 233) : C_BG0, 255);   // nothing of the map through the letters
+    /* nothing of the map through the letters; CLEAR, as up to 0.16.1. never fainter than that: the licence asks for
+     * the name to be read */
+    gfx_fill(cv, cx - w / 2 - 2, y, w + 4, 10, classic ? RGB(242, 239, 233) : C_BG0, card_a(u, classic ? 170 : 110));
     font_text(cv, &FONT_SMALL, cx - w / 2, y, s, classic ? RGB(60, 60, 60) : C_DIM, 220);
 }
 
@@ -1116,7 +1122,7 @@ static void sq_card(const ui_t *u, canvas_t *cv, int x, int y, int w, int h)
 {
     if (!gfx_touches(cv, y, y + h)) return;
     if (u->cfg.look == LOOK_CLASSIC) paper_card(cv, x, y, w, h);
-    else gfx_fill(cv, x, y, w, h, C_BG0, 255);   // solid: the map showed through the letters
+    else gfx_fill(cv, x, y, w, h, C_BG0, card_a(u, 200));   // solid: the map showed through the letters
 }
 
 static uint32_t sq_ink(const ui_t *u) { return u->cfg.look == LOOK_CLASSIC ? CL_INK : C_FOCUS; }   // what you read first
@@ -1278,7 +1284,7 @@ static void grid_draw(ui_t *u, canvas_t *cv)
         }
         if (!g->lw || !gfx_touches(cv, g->ly, g->ly + 11 + FONT_LINE_H(&FONT_SMALL))) continue;
 #if RADAR_ROUND
-        gfx_fill(cv, g->lx, g->ly, g->lw, 11, classic ? RGB(242, 239, 233) : C_BG0, 255);
+        gfx_fill(cv, g->lx, g->ly, g->lw, 11, classic ? RGB(242, 239, 233) : C_BG0, card_a(u, classic ? 190 : 150));
         font_text(cv, &FONT_SMALL, g->lx + 2, g->ly, g->t, classic ? RGB(50, 55, 70) : C_DIM, 240);
 #else
         sq_card(u, cv, g->lx, g->ly, g->lw, 11);
@@ -1394,7 +1400,7 @@ static void planes(ui_t *u, canvas_t *cv)
         if (!gfx_touches(cv, ta - 2, tb + 2)) continue;  // the card and its line to the plane
         uint32_t col = spot_colour(u, p, sp);
         int picked = p->icao == u->sel;
-        gfx_fill(cv, sp->lx, sp->ly, sp->lw, LABEL_H, C_BG0, 255);   // solid: the map showed through the letters
+        gfx_fill(cv, sp->lx, sp->ly, sp->lw, LABEL_H, C_BG0, card_a(u, 150));   // solid: the map showed through the letters
         gfx_vline(cv, sp->lx, sp->ly, sp->ly + LABEL_H - 1, col, 230);
         font_text_clip(cv, &FONT_SMALL, sp->lx + 3, sp->ly, plane_name(p), picked ? C_FOCUS : gfx_mix(col, C_FOCUS, 90), 255, LABEL_W);
         data_line(u, cv, sp->lx + 3, sp->ly + 11, p, col);
@@ -1423,7 +1429,7 @@ static void gesture(ui_t *u, canvas_t *cv)
         fmt_dist(u, range_km(&u->cfg) * r / PR, d, sizeof d);
         int w = micro_width(d, 1);
         int x = u->t_x - w / 2, y = u->t_y - 26;
-        gfx_fill(cv, x - 3, y - 2, w + 6, 9, C_BG0, 255);
+        gfx_fill(cv, x - 3, y - 2, w + 6, 9, C_BG0, card_a(u, 190));
         micro_text(cv, x, y, d, C_FOCUS, 255, 1);
     }
 }
@@ -1931,7 +1937,7 @@ static void round_note(ui_t *u, canvas_t *cv)
         micro_text(cv, SCX - wl / 2, y + 23, low, bad ? CL_ALARM : CL_DIM, 235, 1);
         return;
     }
-    gfx_fill(cv, SCX - w / 2, y, w, h, C_BG0, 255);
+    gfx_fill(cv, SCX - w / 2, y, w, h, C_BG0, card_a(u, 170));
     gfx_hline(cv, SCX - w / 2, SCX + w / 2 - 1, y, bad ? C_ALARM : C_QUIET, 160);
     font_text(cv, &FONT_SMALL, SCX - wt / 2, y + 2, top, C_FOCUS, 255);
     micro_text(cv, SCX - wm / 2, y + 15, mid, C_PRIM, 235, 1);

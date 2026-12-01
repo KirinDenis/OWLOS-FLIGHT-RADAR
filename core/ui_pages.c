@@ -83,7 +83,7 @@ enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN
 #if RADAR_BL_GPIO6
        S_DIMMING,                                     /* the Waveshare 7's backlight mod (config.h) */
 #endif
-       S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES,
+       S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_CARDS,
        S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
        S_SOURCE, S_SERVER, S_HOME, S_WIFI, S_HELP,
        S_WX_STORM, S_WX_PRESSURE, S_WX_AIR, S_WX_RADIATION,   /* in the order of WXA_* (weather.h) */
@@ -137,6 +137,7 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "LOOK FOR",    "then the weather again",       K_NUM, RADAR_WEB ? -1 : T_VIEW },
     { "MAP",         "OpenStreetMap under the scope", K_BTN, T_VIEW },
     { "MAP NAMES",   "town names on the dark maps",  K_BTN, T_VIEW },   /* ui.h NAMES_* */
+    { "CARDS",       "under labels: solid or clear", K_BTN, T_VIEW },   /* issue #20: ui.h scope_opt_t cards */
     { "LOWEST",      "planes under this are hidden", K_NUM, T_RADAR },
     { "HIGHEST",     "planes over this are hidden",  K_NUM, T_RADAR },
     { "TYPE",        "labels: the type, not the height", K_BTN, T_RADAR },   /* issue #12 */
@@ -278,6 +279,7 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
         break;
     }
     case S_TYPE:      snprintf(b, (size_t)sz, u->opt.type ? "ON" : "OFF"); break;
+    case S_CARDS:     snprintf(b, (size_t)sz, u->opt.cards ? "CLEAR" : "SOLID"); break;
     case S_BLOCK:     snprintf(b, (size_t)sz, u->opt.block ? "ON" : "OFF"); break;
     case S_AUTOPILOT: snprintf(b, (size_t)sz, u->opt.autopilot ? "ON" : "OFF"); break;
     case S_VECTORS:   snprintf(b, (size_t)sz, u->opt.vectors ? "ON" : "OFF"); break;
@@ -321,12 +323,450 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     }
 }
 
+/* SET's icons, its coloured + and -, and switches whose word says their state: the colour glass. the round glass
+ * reads well as it is and keeps its rows as they were; paper prints its own grey */
+#define SET_ICONS (!RADAR_ROUND && !RADAR_EPAPER)
+
+#if SET_ICONS
+/* --- an icon beside each row's name, drawn in lines as the scope is: the theme's colour, and an accent of the
+ * palette (ui_int.h P_*) where it says something: the sun amber, the moon violet, north red. a colour of a row's
+ * own only where the setting is a colour: COLOURS, the LED's events. 18 x 18 layout pixels round (cx, cy) --- */
+#define IC_W 1.6f                                      /* an icon's lines */
+#define IC_X 24                                        /* how far the name moves right for it */
+
+static void ic(canvas_t *cv, float x0, float y0, float x1, float y1, uint32_t c) { gfx_line(cv, x0, y0, x1, y1, IC_W, c, 235); }
+
+static void ic_box(canvas_t *cv, float x0, float y0, float x1, float y1, uint32_t c)
+{
+    ic(cv, x0, y0, x1, y0, c);
+    ic(cv, x1, y0, x1, y1, c);
+    ic(cv, x1, y1, x0, y1, c);
+    ic(cv, x0, y1, x0, y0, c);
+}
+
+static void ic_plane(canvas_t *cv, float x, float y, float heading, float size, uint32_t c)
+{
+    silhouette(cv, KIND_JET, x, y, heading, size, c, 255);   // the scope's own plane
+}
+
+static void ic_cloud(canvas_t *cv, float cx, float cy, uint32_t c)
+{
+    gfx_arc(cv, cx - 3.0f, cy + 1.0f, 3.8f, 200.0f, 360.0f, IC_W, c, 255);
+    gfx_arc(cv, cx + 2.0f, cy - 0.5f, 4.8f, 300.0f, 450.0f, IC_W, c, 255);
+    ic(cv, cx - 6.8f, cy + 4.8f, cx + 6.8f, cy + 4.8f, c);
+    ic(cv, cx - 6.8f, cy + 4.8f, cx - 6.8f, cy + 2.2f, c);
+    ic(cv, cx + 6.8f, cy + 4.8f, cx + 6.8f, cy + 1.5f, c);
+}
+
+static void ic_sun(canvas_t *cv, float cx, float cy, uint32_t c, int rays)
+{
+    gfx_disc(cv, cx, cy, 3.2f, c, 255);
+    for (int k = 0; k < rays; k++) {
+        const float a = (float)k * 6.2831853f / (float)rays, s = sinf(a), co = cosf(a);
+        ic(cv, cx + 5.4f * s, cy - 5.4f * co, cx + 8.4f * s, cy - 8.4f * co, c);
+    }
+}
+
+static void ic_clock(canvas_t *cv, float cx, float cy)
+{
+    gfx_ring(cv, cx, cy, 7.5f, IC_W, C_PRIM, 235);
+    ic(cv, cx, cy, cx, cy - 5.0f, P_AMBER);
+    ic(cv, cx, cy, cx + 3.8f, cy + 1.5f, P_AMBER);
+}
+
+static void ic_gauge(canvas_t *cv, float cx, float cy, uint32_t needle)   // a barometer's face
+{
+    gfx_arc(cv, cx, cy + 3.0f, 7.5f, 270.0f, 450.0f, IC_W, C_PRIM, 235);
+    ic(cv, cx - 7.5f, cy + 3.0f, cx - 5.5f, cy + 3.0f, C_PRIM);
+    ic(cv, cx + 5.5f, cy + 3.0f, cx + 7.5f, cy + 3.0f, C_PRIM);
+    ic(cv, cx, cy - 4.5f, cx, cy - 2.5f, C_PRIM);
+    ic(cv, cx, cy + 3.0f, cx + 4.2f, cy - 2.2f, needle);
+    gfx_disc(cv, cx, cy + 3.0f, 1.6f, needle, 255);
+}
+
+static void ic_ruler(canvas_t *cv, float cx, float cy, uint32_t ticks)
+{
+    ic_box(cv, cx - 8.5f, cy - 3.5f, cx + 8.5f, cy + 3.5f, C_PRIM);
+    for (int k = 0; k < 4; k++) {
+        const float x = cx - 5.0f + 3.5f * (float)k;
+        ic(cv, x, cy - 3.5f, x, cy - (k & 1 ? 0.5f : 1.5f), ticks);
+    }
+}
+
+static void ic_bolt(canvas_t *cv, float cx, float cy, uint32_t c)
+{
+    gfx_tri(cv, cx + 2.5f, cy - 8.0f, cx - 4.0f, cy + 1.0f, cx + 1.0f, cy + 1.0f, c, 255);
+    gfx_tri(cv, cx - 1.0f, cy - 1.0f, cx + 4.0f, cy - 1.0f, cx - 2.5f, cy + 8.0f, c, 255);
+}
+
+static void ic_wifi(canvas_t *cv, float cx, float cy, uint32_t c)
+{
+    for (int k = 1; k <= 3; k++) gfx_arc(cv, cx, cy + 5.0f, 3.2f * (float)k, 315.0f, 405.0f, IC_W, c, 235);
+    gfx_disc(cv, cx, cy + 5.0f, 1.5f, c, 255);
+}
+
+static void ic_card(canvas_t *cv, float cx, float cy)   // a plane's label
+{
+    ic_box(cv, cx - 8.0f, cy - 6.0f, cx + 8.0f, cy + 6.0f, C_PRIM);
+}
+
+#if UI_EVENTS
+// an LED event's own colour, as the look's button lights in it
+static uint32_t event_colour(int ev)
+{
+    uint8_t rgb[3];
+    light_screen_rgb(ev, rgb);
+    return RGB(rgb[0], rgb[1], rgb[2]);
+}
+#endif
+
+// the icon of row i round (cx, cy); 0: none, the name stays where it was
+static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
+{
+    const uint32_t c = C_PRIM, hi = C_FOCUS;
+    switch (i) {
+    /* VIEW */
+    case S_RANGE:                                      // the scope's rings, home in the middle
+        gfx_ring(cv, cx, cy, 8.0f, IC_W, c, 235);
+        gfx_ring(cv, cx, cy, 4.5f, IC_W, c, 170);
+        gfx_disc(cv, cx, cy, 2.0f, P_GREEN, 255);
+        return 1;
+    case S_UP:                                         // a compass needle, north red
+        gfx_ring(cv, cx, cy, 8.0f, IC_W, c, 120);
+        gfx_tri(cv, cx, cy - 7.5f, cx - 3.2f, cy, cx + 3.2f, cy, P_RED, 255);
+        gfx_tri(cv, cx, cy + 7.5f, cx - 3.2f, cy, cx + 3.2f, cy, c, 170);
+        return 1;
+    case S_FLIP:                                       // the glass, an arrow each way through it
+        ic_box(cv, cx - 7.0f, cy - 6.0f, cx + 7.0f, cy + 6.0f, c);
+        ic(cv, cx, cy - 3.5f, cx, cy + 3.5f, P_BLUE);
+        gfx_tri(cv, cx, cy - 4.5f, cx - 2.5f, cy - 1.5f, cx + 2.5f, cy - 1.5f, P_BLUE, 255);
+        gfx_tri(cv, cx, cy + 4.5f, cx - 2.5f, cy + 1.5f, cx + 2.5f, cy + 1.5f, P_BLUE, 255);
+        return 1;
+    case S_BACKLIGHT:                                  // a sun
+        ic_sun(cv, cx, cy, P_AMBER, 8);
+        return 1;
+    case S_NIGHT:                                      // a moon lit on the left, a star
+        gfx_arc(cv, cx, cy, 7.5f, 150.0f, 390.0f, IC_W, P_VIOLET, 255);
+        gfx_arc(cv, cx + 3.4f, cy, 6.0f, 158.0f, 382.0f, IC_W, P_VIOLET, 210);
+        gfx_disc(cv, cx + 6.5f, cy - 5.5f, 1.1f, P_AMBER, 255);
+        return 1;
+#if RADAR_BL_GPIO6
+    case S_DIMMING:                                    // a sun half out
+        ic_sun(cv, cx, cy, P_AMBER, 4);
+        ic(cv, cx - 8.0f, cy + 8.0f, cx + 8.0f, cy - 8.0f, c);
+        return 1;
+#endif
+    case S_LABELS:                                     // a plane, its line, its card
+        gfx_disc(cv, cx - 6.0f, cy + 5.5f, 2.0f, P_GREEN, 255);
+        ic(cv, cx - 4.5f, cy + 4.0f, cx - 1.5f, cy + 1.0f, c);
+        ic_box(cv, cx - 1.5f, cy - 7.0f, cx + 8.0f, cy + 1.0f, c);
+        ic(cv, cx + 1.0f, cy - 3.0f, cx + 5.5f, cy - 3.0f, hi);
+        return 1;
+    case S_THEME:                                      // a wheel of the five themes' own colours
+        for (int k = 0; k < UI_THEMES; k++) {
+            const float a0 = (float)k * 72.0f + 4.0f;
+            gfx_arc(cv, cx, cy, 6.0f, a0, a0 + 64.0f, 3.2f, UI_THEME[k].prim, 255);
+        }
+        gfx_disc(cv, cx, cy, 1.6f, hi, 255);
+        return 1;
+    case S_LOOK:                                       // an eye
+        gfx_arc(cv, cx, cy + 6.5f, 10.0f, 310.0f, 410.0f, IC_W, c, 235);
+        gfx_arc(cv, cx, cy - 6.5f, 10.0f, 130.0f, 230.0f, IC_W, c, 235);
+        gfx_disc(cv, cx, cy, 2.6f, P_BLUE, 255);
+        return 1;
+    case S_TURN_WX:                                    // a cloud, the sun behind it
+        gfx_arc(cv, cx + 4.0f, cy - 4.0f, 3.2f, 270.0f, 450.0f, IC_W, P_AMBER, 255);
+        ic_cloud(cv, cx, cy, P_BLUE);
+        return 1;
+    case S_TURN_LOOK:                                  // a clock
+    case S_CLOCK:
+        ic_clock(cv, cx, cy);
+        return 1;
+    case S_MAP: {                                      // a folded map, a pin on it
+        static const int8_t P[8][2] = { { -8, -6 }, { -3, -8 }, { 3, -6 }, { 8, -8 }, { 8, 6 }, { 3, 8 }, { -3, 6 }, { -8, 8 } };
+        for (int k = 0; k < 8; k++) {
+            const int n = (k + 1) % 8;
+            ic(cv, cx + P[k][0], cy + P[k][1], cx + P[n][0], cy + P[n][1], c);
+        }
+        ic(cv, cx - 3.0f, cy - 8.0f, cx - 3.0f, cy + 6.0f, c);
+        ic(cv, cx + 3.0f, cy - 6.0f, cx + 3.0f, cy + 8.0f, c);
+        gfx_disc(cv, cx, cy - 1.0f, 2.2f, P_RED, 255);
+        return 1;
+    }
+    case S_NAMES:                                      // a place's pin and its name
+        gfx_ring(cv, cx - 4.5f, cy - 3.0f, 3.0f, IC_W, P_RED, 255);
+        gfx_tri(cv, cx - 7.3f, cy - 1.6f, cx - 1.7f, cy - 1.6f, cx - 4.5f, cy + 6.0f, P_RED, 255);
+        ic(cv, cx + 1.5f, cy - 3.0f, cx + 8.5f, cy - 3.0f, c);
+        ic(cv, cx + 1.5f, cy + 1.5f, cx + 6.5f, cy + 1.5f, c);
+        return 1;
+    case S_CARDS:                                      // the map's lines, a label's card over them, seen through
+        ic(cv, cx - 9.0f, cy + 6.0f, cx + 3.0f, cy - 9.0f, P_BLUE);
+        ic(cv, cx - 3.0f, cy + 9.0f, cx + 9.0f, cy - 6.0f, P_BLUE);
+        gfx_fill(cv, (int)cx - 7, (int)cy - 4, 15, 9, C_BG0, u->opt.cards ? 110 : 255);
+        ic_box(cv, cx - 7.5f, cy - 4.5f, cx + 7.5f, cy + 4.5f, c);
+        ic(cv, cx - 4.0f, cy, cx + 3.5f, cy, hi);
+        return 1;
+    case S_TOUCH:                                      // the alignment's cross
+        gfx_ring(cv, cx, cy, 5.5f, IC_W, c, 235);
+        ic(cv, cx - 9.0f, cy, cx + 9.0f, cy, P_VIOLET);
+        ic(cv, cx, cy - 9.0f, cx, cy + 9.0f, P_VIOLET);
+        return 1;
+    /* UNITS */
+    case S_DIST:                                       // a ruler
+        ic_ruler(cv, cx, cy, P_BLUE);
+        return 1;
+    case S_ALT:                                        // up from the ground
+        ic(cv, cx - 8.0f, cy + 7.5f, cx + 8.0f, cy + 7.5f, c);
+        ic(cv, cx, cy + 6.0f, cx, cy - 5.0f, P_VIOLET);
+        gfx_tri(cv, cx, cy - 8.5f, cx - 3.5f, cy - 3.5f, cx + 3.5f, cy - 3.5f, P_VIOLET, 255);
+        return 1;
+    case S_TEMP:                                       // a thermometer
+        ic(cv, cx - 2.2f, cy - 6.0f, cx - 2.2f, cy + 3.0f, c);
+        ic(cv, cx + 2.2f, cy - 6.0f, cx + 2.2f, cy + 3.0f, c);
+        gfx_arc(cv, cx, cy - 6.0f, 2.2f, 270.0f, 450.0f, IC_W, c, 235);
+        ic(cv, cx, cy + 3.0f, cx, cy - 2.5f, P_RED);
+        gfx_disc(cv, cx, cy + 5.2f, 3.2f, P_RED, 255);
+        return 1;
+    case S_PRES:                                       // a barometer
+        ic_gauge(cv, cx, cy, P_BLUE);
+        return 1;
+    case S_WIND:                                       // the wind's lines, curled
+        ic(cv, cx - 8.0f, cy - 4.0f, cx + 3.0f, cy - 4.0f, P_BLUE);
+        gfx_arc(cv, cx + 3.0f, cy - 6.5f, 2.5f, 180.0f, 450.0f, IC_W, P_BLUE, 235);
+        ic(cv, cx - 8.0f, cy + 0.5f, cx + 6.0f, cy + 0.5f, c);
+        ic(cv, cx - 8.0f, cy + 5.0f, cx + 1.0f, cy + 5.0f, P_BLUE);
+        gfx_arc(cv, cx + 1.0f, cy + 7.5f, 2.5f, 0.0f, 90.0f, IC_W, P_BLUE, 235);
+        return 1;
+    case S_RAIN:                                       // three drops
+        for (int k = 0; k < 3; k++) {
+            const float x = cx - 5.5f + 5.5f * (float)k, y = cy + (k == 1 ? 2.5f : -1.5f);
+            gfx_tri(cv, x, y - 5.5f, x - 2.2f, y + 0.5f, x + 2.2f, y + 0.5f, P_BLUE, 255);
+            gfx_disc(cv, x, y + 1.0f, 2.2f, P_BLUE, 255);
+        }
+        return 1;
+    /* RADAR */
+    case S_FL_LO:                                      // a line, the planes under it gone
+        ic(cv, cx - 8.5f, cy - 0.5f, cx + 8.5f, cy - 0.5f, P_AMBER);
+        ic_plane(cv, cx, cy - 6.0f, 90.0f, 0.5f, c);
+        ic(cv, cx - 3.5f, cy + 3.5f, cx, cy + 7.0f, C_DIM);
+        ic(cv, cx, cy + 7.0f, cx + 3.5f, cy + 3.5f, C_DIM);
+        return 1;
+    case S_FL_HI:                                      // a line, the planes over it gone
+        ic(cv, cx - 8.5f, cy + 0.5f, cx + 8.5f, cy + 0.5f, P_AMBER);
+        ic_plane(cv, cx, cy + 6.0f, 90.0f, 0.5f, c);
+        ic(cv, cx - 3.5f, cy - 3.5f, cx, cy - 7.0f, C_DIM);
+        ic(cv, cx, cy - 7.0f, cx + 3.5f, cy - 3.5f, C_DIM);
+        return 1;
+    case S_TYPE:                                       // a label with the type in it
+        ic_card(cv, cx, cy);
+        micro_text(cv, (int)cx - micro_width("737", 1) / 2, (int)cy - 2, "737", P_VIOLET, 255, 1);
+        return 1;
+    case S_BLOCK:                                      // a label, climbing
+        ic_card(cv, cx, cy);
+        gfx_tri(cv, cx - 3.5f, cy - 3.5f, cx - 6.0f, cy + 2.5f, cx - 1.0f, cy + 2.5f, P_GREEN, 255);
+        ic(cv, cx + 1.0f, cy - 1.0f, cx + 5.5f, cy - 1.0f, c);
+        ic(cv, cx + 1.0f, cy + 2.5f, cx + 4.0f, cy + 2.5f, c);
+        return 1;
+    case S_AUTOPILOT:                                  // a label, the height it is set to
+        ic_card(cv, cx, cy);
+        ic(cv, cx - 5.0f, cy - 3.0f, cx - 2.0f, cy, P_AMBER);
+        ic(cv, cx - 2.0f, cy, cx - 5.0f, cy + 3.0f, P_AMBER);
+        ic(cv, cx + 0.5f, cy, cx + 5.5f, cy, c);
+        return 1;
+    case S_VECTORS:                                    // a plane and the line ahead of it
+        ic_plane(cv, cx - 3.5f, cy + 3.5f, 45.0f, 0.55f, c);
+        ic(cv, cx - 0.5f, cy + 0.5f, cx + 8.0f, cy - 8.0f, P_GREEN);
+        return 1;
+    case S_BEAM:                                       // the scope and its beam
+        gfx_ring(cv, cx, cy, 7.5f, IC_W, c, 235);
+        gfx_arc(cv, cx, cy, 4.5f, 0.0f, 45.0f, 3.0f, P_BLUE, 110);
+        ic(cv, cx, cy, cx + 5.3f, cy - 5.3f, P_BLUE);
+        gfx_disc(cv, cx, cy, 1.4f, hi, 255);
+        return 1;
+    case S_LOST:                                       // a plane gone dim, where it was
+        ic_plane(cv, cx + 2.5f, cy - 2.5f, 45.0f, 0.55f, C_DIM);
+        gfx_disc(cv, cx - 3.5f, cy + 3.5f, 1.1f, P_VIOLET, 255);
+        gfx_disc(cv, cx - 6.5f, cy + 6.5f, 1.1f, P_VIOLET, 180);
+        return 1;
+    case S_CONFLICT:                                   // two planes closing, the red line between
+        ic(cv, cx - 6.0f, cy + 5.0f, cx + 6.0f, cy - 5.0f, P_RED);
+        ic_plane(cv, cx - 6.0f, cy + 5.0f, 45.0f, 0.42f, c);
+        ic_plane(cv, cx + 6.0f, cy - 5.0f, 225.0f, 0.42f, c);
+        return 1;
+    /* DATA */
+    case S_GROUND:                                     // a plane on the ground
+        ic(cv, cx - 9.0f, cy + 6.5f, cx + 9.0f, cy + 6.5f, P_AMBER);
+        ic_plane(cv, cx, cy - 0.5f, 90.0f, 0.62f, c);
+        return 1;
+    case S_WATCH:                                      // a plane in the sights
+        gfx_ring(cv, cx, cy, 8.0f, IC_W, P_AMBER, 235);
+        ic_plane(cv, cx, cy, 45.0f, 0.5f, c);
+        return 1;
+    case S_SOURCE:                                     // a receiver's mast and what it hears
+        ic(cv, cx, cy + 8.0f, cx, cy - 1.0f, c);
+        gfx_disc(cv, cx, cy - 2.5f, 1.8f, hi, 255);
+        gfx_arc(cv, cx, cy - 2.5f, 4.5f, 50.0f, 130.0f, IC_W, P_BLUE, 235);
+        gfx_arc(cv, cx, cy - 2.5f, 4.5f, 230.0f, 310.0f, IC_W, P_BLUE, 235);
+        gfx_arc(cv, cx, cy - 2.5f, 7.8f, 55.0f, 125.0f, IC_W, P_BLUE, 180);
+        gfx_arc(cv, cx, cy - 2.5f, 7.8f, 235.0f, 305.0f, IC_W, P_BLUE, 180);
+        return 1;
+    case S_SERVER:                                     // two servers, each lit
+        ic_box(cv, cx - 7.5f, cy - 7.5f, cx + 7.5f, cy - 1.0f, c);
+        ic_box(cv, cx - 7.5f, cy + 1.0f, cx + 7.5f, cy + 7.5f, c);
+        gfx_disc(cv, cx + 4.0f, cy - 4.2f, 1.3f, P_GREEN, 255);
+        gfx_disc(cv, cx + 4.0f, cy + 4.2f, 1.3f, P_GREEN, 255);
+        return 1;
+    case S_HOME:                                       // a house
+        ic(cv, cx - 8.5f, cy - 0.5f, cx, cy - 8.0f, c);
+        ic(cv, cx, cy - 8.0f, cx + 8.5f, cy - 0.5f, c);
+        ic(cv, cx - 6.0f, cy - 2.0f, cx - 6.0f, cy + 7.5f, c);
+        ic(cv, cx + 6.0f, cy - 2.0f, cx + 6.0f, cy + 7.5f, c);
+        ic(cv, cx - 6.0f, cy + 7.5f, cx + 6.0f, cy + 7.5f, c);
+        gfx_fill(cv, (int)cx - 1, (int)cy + 2, 3, 5, P_GREEN, 255);
+        return 1;
+    case S_WIFI:
+        ic_wifi(cv, cx, cy, P_BLUE);
+        return 1;
+    case S_HELP:                                       // the Earth, a dot for this board
+        gfx_ring(cv, cx, cy, 7.5f, IC_W, c, 235);
+        ic(cv, cx - 7.5f, cy, cx + 7.5f, cy, c);
+        gfx_arc(cv, cx + 6.0f, cy, 9.6f, 218.0f, 322.0f, IC_W, c, 200);
+        gfx_arc(cv, cx - 6.0f, cy, 9.6f, 38.0f, 142.0f, IC_W, c, 200);
+        gfx_disc(cv, cx + 3.5f, cy - 3.5f, 2.0f, P_GREEN, 255);
+        return 1;
+    case S_WX_STORM:                                   // lightning
+        ic_bolt(cv, cx, cy, P_AMBER);
+        return 1;
+    case S_WX_PRESSURE:                                // the barometer, its needle red
+        ic_gauge(cv, cx, cy, P_RED);
+        return 1;
+    case S_WX_AIR:                                     // the air's lines
+        ic(cv, cx - 8.0f, cy - 4.0f, cx + 6.0f, cy - 4.0f, P_GREEN);
+        ic(cv, cx - 5.0f, cy + 0.5f, cx + 8.0f, cy + 0.5f, c);
+        ic(cv, cx - 8.0f, cy + 5.0f, cx + 4.0f, cy + 5.0f, P_GREEN);
+        return 1;
+    case S_WX_RADIATION:                               // the trefoil
+        for (int k = 0; k < 3; k++) {
+            const float a = (float)k * 120.0f;
+            gfx_arc(cv, cx, cy, 5.4f, a - 30.0f, a + 30.0f, 4.4f, P_AMBER, 255);
+        }
+        gfx_disc(cv, cx, cy, 1.6f, P_AMBER, 255);
+        return 1;
+    case S_ABOUT:                                      // i
+        gfx_ring(cv, cx, cy, 7.5f, IC_W, c, 235);
+        gfx_disc(cv, cx, cy - 3.6f, 1.3f, P_BLUE, 255);
+        ic(cv, cx, cy - 0.5f, cx, cy + 4.5f, P_BLUE);
+        return 1;
+#if UI_EVENTS
+    /* LED: the events in their own colours */
+    case S_LED_SOS: {                                  // a warning
+        const uint32_t e = event_colour(LIGHT_SOS);
+        ic(cv, cx, cy - 7.5f, cx - 8.0f, cy + 6.5f, e);
+        ic(cv, cx - 8.0f, cy + 6.5f, cx + 8.0f, cy + 6.5f, e);
+        ic(cv, cx + 8.0f, cy + 6.5f, cx, cy - 7.5f, e);
+        ic(cv, cx, cy - 2.5f, cx, cy + 1.5f, hi);
+        gfx_disc(cv, cx, cy + 4.0f, 1.0f, hi, 255);
+        return 1;
+    }
+    case S_LED_RANGE:                                  // a watched plane comes into the ring
+        gfx_ring(cv, cx, cy, 8.0f, IC_W, event_colour(LIGHT_RANGE), 255);
+        ic_plane(cv, cx, cy, 45.0f, 0.5f, c);
+        return 1;
+    case S_LED_UP:                                     // off the ground
+        ic(cv, cx - 9.0f, cy + 7.0f, cx + 1.0f, cy + 7.0f, c);
+        ic_plane(cv, cx + 1.5f, cy - 1.5f, 55.0f, 0.55f, event_colour(LIGHT_UP));
+        return 1;
+    case S_LED_DOWN:                                   // down onto it
+        ic(cv, cx - 1.0f, cy + 7.0f, cx + 9.0f, cy + 7.0f, c);
+        ic_plane(cv, cx - 1.5f, cy - 1.5f, 125.0f, 0.55f, event_colour(LIGHT_DOWN));
+        return 1;
+    case S_LED_NEAR:                                   // any plane near home
+        gfx_ring(cv, cx, cy, 8.0f, IC_W, c, 170);
+        gfx_ring(cv, cx, cy, 4.0f, IC_W, c, 235);
+        ic_plane(cv, cx + 3.0f, cy - 3.0f, 225.0f, 0.42f, event_colour(LIGHT_NEAR));
+        return 1;
+    case S_LED_NEAR_KM:                                // how near: a ruler
+        ic_ruler(cv, cx, cy, event_colour(LIGHT_NEAR));
+        return 1;
+    case S_LED_NODATA:                                 // the WiFi, crossed out
+        ic_wifi(cv, cx, cy, c);
+        ic(cv, cx - 7.5f, cy - 7.5f, cx + 7.5f, cy + 7.5f, event_colour(LIGHT_NODATA));
+        return 1;
+    case S_LED_WEATHER:                                // a cloud, its bolt
+        ic_cloud(cv, cx, cy - 2.5f, c);
+        gfx_tri(cv, cx + 1.0f, cy + 1.5f, cx - 2.5f, cy + 6.0f, cx + 0.5f, cy + 6.0f, event_colour(LIGHT_WEATHER), 255);
+        gfx_tri(cv, cx - 0.5f, cy + 5.0f, cx + 2.5f, cy + 5.0f, cx - 1.5f, cy + 9.0f, event_colour(LIGHT_WEATHER), 255);
+        return 1;
+    case S_LED_SCREEN:                                 // the glass, its look's button lit
+        ic_box(cv, cx - 8.0f, cy - 6.0f, cx + 8.0f, cy + 6.0f, c);
+        gfx_fill(cv, (int)cx + 1, (int)cy - 4, 6, 3, P_AMBER, 255);
+        return 1;
+    case S_LED_LEVEL:                                  // the LED, bright
+        gfx_ring(cv, cx, cy - 2.0f, 4.2f, IC_W, P_AMBER, 255);
+        gfx_disc(cv, cx, cy - 2.0f, 2.0f, P_AMBER, 255);
+        ic(cv, cx - 2.0f, cy + 2.5f, cx - 2.0f, cy + 8.0f, c);
+        ic(cv, cx + 2.0f, cy + 2.5f, cx + 2.0f, cy + 8.0f, c);
+        ic(cv, cx - 7.5f, cy - 2.0f, cx - 6.0f, cy - 2.0f, P_AMBER);
+        ic(cv, cx + 6.0f, cy - 2.0f, cx + 7.5f, cy - 2.0f, P_AMBER);
+        return 1;
+    case S_LED_HOLD:                                   // an hourglass
+        ic(cv, cx - 6.0f, cy - 7.5f, cx + 6.0f, cy - 7.5f, c);
+        ic(cv, cx - 6.0f, cy + 7.5f, cx + 6.0f, cy + 7.5f, c);
+        ic(cv, cx - 5.0f, cy - 7.5f, cx + 5.0f, cy + 7.5f, c);
+        ic(cv, cx + 5.0f, cy - 7.5f, cx - 5.0f, cy + 7.5f, c);
+        gfx_tri(cv, cx, cy + 1.5f, cx - 3.6f, cy + 6.5f, cx + 3.6f, cy + 6.5f, P_VIOLET, 255);
+        return 1;
+    case S_LED_TEST:                                   // red, green, blue
+        gfx_disc(cv, cx - 5.5f, cy + 2.5f, 2.8f, P_RED, 255);
+        gfx_disc(cv, cx, cy - 3.5f, 2.8f, P_GREEN, 255);
+        gfx_disc(cv, cx + 5.5f, cy + 2.5f, 2.8f, P_BLUE, 255);
+        return 1;
+#if RADAR_LED_RED_PIN
+    case S_LED_RED:                                    // a chip's pin, red
+        ic_box(cv, cx - 5.0f, cy - 6.5f, cx + 5.0f, cy + 6.5f, c);
+        for (int k = 0; k < 3; k++) {
+            const float y = cy - 4.0f + 4.0f * (float)k;
+            ic(cv, cx - 8.5f, y, cx - 5.0f, y, c);
+            ic(cv, cx + 5.0f, y, cx + 8.5f, y, c);
+        }
+        gfx_disc(cv, cx, cy, 2.0f, P_RED, 255);
+        return 1;
+#endif
+#endif
+    default:
+        return 0;
+    }
+}
+
+/* a switch's word says its state: ON in the palette's green, or in the colour the row is about (an LED event's,
+ * a little lighter so the blue reads on the dark), OFF dim, both a size up. the box as every button's: its
+ * corners are cut, a fill would not sit in them. a share (a light's %) gets a bar along its foot, as full */
+static void state_button(canvas_t *cv, int x, int y, int w, int h, const char *v, int pressed, uint32_t lit)
+{
+    const size_t n = strlen(v);
+    const int on = !strcmp(v, "ON"), off = !strcmp(v, "OFF"), pct = n > 1 && v[n - 1] == '%' ? atoi(v) : 0;
+    if (pressed || (!on && !off)) {
+        button_font(cv, x, y, w, h, v, pressed ? 2 : 0, &FONT_SMALL);
+    } else {
+        button_font(cv, x, y, w, h, "", 0, &FONT_SMALL);
+        const uint32_t col = on ? (lit ? gfx_mix(lit, RGB(255, 255, 255), 50) : P_GREEN) : C_DIM;
+        font_text(cv, &FONT_MEDIUM, x + (w - font_width(&FONT_MEDIUM, v)) / 2, y + (h - FONT_LINE_H(&FONT_MEDIUM)) / 2, v, col,
+                  on ? 255 : 190);
+    }
+    if (pct > 0 && !pressed) {
+        const int bw = w - 16, fill = bw * (pct > 100 ? 100 : pct) / 100;
+        gfx_fill(cv, x + 8, y + h - 6, bw, 2, C_QUIET, 220);
+        gfx_fill(cv, x + 8, y + h - 6, fill, 2, C_FOCUS, 255);
+    }
+}
+#endif
+
 static void small_key(ui_t *u, canvas_t *cv, int x, int y, int hit, int plus)
 {
     int pressed = u->t_down && !u->t_moved && u->t_hit == hit;
     chamfer_box(cv, x, y, SB_W, SK_H, pressed ? C_PRIM : C_PANEL, pressed ? 150 : 170, pressed ? C_FOCUS : C_PRIM, 210);
     float cx = x + SB_W / 2.0f, cy = y + SK_H / 2.0f;
-    uint32_t c = pressed ? C_FOCUS : C_PRIM;
+    uint32_t c = pressed ? C_FOCUS : SET_ICONS ? (plus ? P_RED : P_BLUE) : C_PRIM;   // more red, less blue
     gfx_line(cv, cx - 7, cy, cx + 7, cy, 2.4f, c, 255);
     if (plus) gfx_line(cv, cx, cy - 7, cx, cy + 7, 2.4f, c, 255);
 }
@@ -341,7 +781,12 @@ void setup_draw(ui_t *u, canvas_t *cv)
             int y = row_y(u, k);
             if (!gfx_touches(&lc, y, y + ROW_H)) continue;
             gfx_hline(&lc, PG_L + 6, PG_R - 7, y + ROW_H - 1, C_QUIET, 90);
-            font_text(&lc, RADAR_ROUND ? &FONT_SMALL : &FONT_MEDIUM, PG_L + 10, y + 4, ROWS[i].label,
+#if SET_ICONS
+            const int ix = row_icon(u, &lc, i, (float)(PG_L + 18), (float)y + ROW_H / 2.0f - 1.0f) ? IC_X : 0;
+#else
+            const int ix = 0;
+#endif
+            font_text(&lc, RADAR_ROUND ? &FONT_SMALL : &FONT_MEDIUM, PG_L + 10 + ix, y + 4, ROWS[i].label,
                       ROWS[i].kind == K_INFO ? C_DIM : C_PRIM, 255);
             const char *desc = ROWS[i].desc;
             if (i == S_HOME) {
@@ -377,7 +822,7 @@ void setup_draw(ui_t *u, canvas_t *cv)
             if (under) font_text_clip(&lc, &FONT_SMALL, PG_L + 10, y + 17, under, ROWS[i].kind == K_NUM ? C_FOCUS : C_DIM, 240,
                                       ROWS[i].kind == K_INFO ? PG_R - PG_L - 20 : SB_X - PG_L - 14);
 #else
-            font_text_clip(&lc, &FONT_SMALL, 10, y + 22, desc, C_DIM, 235, (ROWS[i].kind == K_INFO ? GFX_W - 20 : SB_X - 16));
+            font_text_clip(&lc, &FONT_SMALL, 10 + ix, y + 22, desc, C_DIM, 235, (ROWS[i].kind == K_INFO ? GFX_W - 20 : SB_X - 16) - ix);
             if (ROWS[i].kind == K_NUM) font_text(&lc, &FONT_MEDIUM, SB_X - 8 - font_width(&FONT_MEDIUM, v), y + 6, v, C_FOCUS, 250);
 #endif
             if (ROWS[i].kind == K_NUM) {
@@ -386,7 +831,16 @@ void setup_draw(ui_t *u, canvas_t *cv)
             } else if (ROWS[i].kind == K_BTN) {
                 /* a switch that is on is lit: ON and OFF in the same box read as nothing happened */
                 int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_SBTN + i, on = !strcmp(v, "ON");
+#if SET_ICONS
+                (void)on;
+                uint32_t lit = 0;                      // an LED event's row: ON in the event's own colour
+#if UI_EVENTS
+                if (led_event(i) >= 0) lit = event_colour(led_event(i));
+#endif
+                state_button(&lc, SB_X, y + SK_Y, 2 * SB_W + 4, SK_H, v, pressed, lit);
+#else
                 button_font(&lc, SB_X, y + SK_Y, 2 * SB_W + 4, SK_H, v, pressed ? 2 : on, &FONT_SMALL);
+#endif
             }
         }
         int total = setup_rows(u) * ROW_H, view = y1 - LIST_Y0;
@@ -508,6 +962,7 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
         cmd->opt = 1;
         return;
     case S_TYPE:      u->opt.type ^= 1; cmd->opt = 1; return;
+    case S_CARDS:     u->opt.cards ^= 1; cmd->opt = 1; return;
     case S_BLOCK:     u->opt.block ^= 1; cmd->opt = 1; return;
     case S_AUTOPILOT: u->opt.autopilot ^= 1; cmd->opt = 1; return;
     case S_VECTORS:   u->opt.vectors ^= 1; cmd->opt = 1; return;

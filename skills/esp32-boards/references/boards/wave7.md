@@ -60,6 +60,12 @@ Lessons: read the asker's last answer before building on what others did; a pola
 measured, so ask "did you see it on your board?" before building; the light in SET's steps is what the owner wants,
 not a floor of the firmware's own; keep a PWM near a coil above 20 kHz.
 
+The third build (25 kHz, not inverted) was announced in the issue before it was pushed: the owner pressed FLASH AGAIN
+the same day, got the second build again from the site, and reported "as before, still inverted" (2026-11-30). It
+went up as build 67 (4a45f49) on 2026-12-01. A reply that says a build is on the site is posted after the site shows
+it (fw/versions.json's beta text names the build and commit), and names the build, with a log line the owner can
+check it by: here "the light dims by PWM on GPIO 6 (the backlight mod), 25000 Hz", the second build's said 5000 Hz.
+
 In the firmware (`RADAR_BL_GPIO6`, the `wave7` build only): SET, VIEW, DIMMING (`bl_pwm`, NVS key `blpwm`, off until
 set), lcd_wave7.c `disp_bl_pwm`: LEDC timer 0 channel 0, 10 bits, 25 kHz on GPIO 6, the duty 1024 p / 100 (1024 holds
 it high, IDF 5.5 takes 2^bits as full); the channel starts at that duty, not 0, so turning it on does not flash dark.

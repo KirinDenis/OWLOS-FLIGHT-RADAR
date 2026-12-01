@@ -78,6 +78,11 @@ night, so 0.17 added 5% and 1% to every board's BACKLIGHT and NIGHT (core/ui.h `
 the end so a kept step stays the same light). The whole board draws about 2.7 W at 100% and 1.9 W at 10%. The owner
 also asked for a free setting from 0 to 100%, a slider; left for later.
 
+The next build on the board [measured by the owner, 2026-12-01]: 5% is good, at 1% the light goes out (the AP3032
+stops; the duty is 10 of 1024 there), so the lowest step became 2% at the owner's word. Lesson: the lowest step of a
+dimmer is measured on the board, not picked by the eye's halving; the steps are shared by every board, so the one
+whose driver gives out first sets the floor.
+
 ## board.h
 
 ```c

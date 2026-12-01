@@ -55,7 +55,7 @@ const WX_RETRY_MS = 60 * 1000;                         // and after an answer th
 const RANGES = [2, 5, 10, 25, 50, 100, 250];
 // type and cards: 0.17 on (issues #12 and #20). cards on: the map seen through the cards under the writing
 const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', conflict: 'Conflict', type: 'Type, not height', cards: 'Clear cards' };
-const BACKLIGHTS = [100, 50, 25, 10, 5, 1];           // the board's BACKLIGHT steps, % as core/ui.h has them (5 and 1: 0.17)
+const BACKLIGHTS = [100, 50, 25, 10, 5, 2];           // the board's BACKLIGHT steps, % as core/ui.h has them (5 and 2: 0.17)
 const ALERTS = ['storm', 'pressure', 'air', 'radiation'];   // the board's weather warnings: bit k is WXA_* k (core/weather.h)
 const NAMES = ['soft', 'thin', 'bold'];                // the map's names on the dark looks, core/ui.h NAMES_*, in its order
 /* the weather and the look taking turns, minutes: the steps of the board's WEATHER FOR (0 off) and LOOK FOR, core/ui.c

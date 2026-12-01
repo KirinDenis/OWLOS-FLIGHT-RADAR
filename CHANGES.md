@@ -37,8 +37,9 @@ A page beside the weather's dial, the plane's type in its label, a smooth sweep 
   dim the screen: the duty is the light, SET's 10% is 10%. The expander still turns it on and off. Off until
   set, and only on the Waveshare 7 build: without the mod GPIO 6 is a sensor's input. The first beta build
   had it inverted and at 5 kHz, where the coil sang; the mod's owner ran it and set it right.
-- BACKLIGHT and NIGHT go down to 5% and 1% as well, for a dark room (issue #15: 10% was still too
+- BACKLIGHT and NIGHT go down to 5% and 2% as well, for a dark room (issue #15: 10% was still too
   bright at night). On every board whose light turns down; the steps a board has kept stay as they were.
+  The first build had 1%, where the Waveshare 7's light went out; its owner asked for 2%.
 - A build for the 3.2" CYD, ESP32-2432S032 (`esp2432s032`): ESP32, ST7789 320x240 IPS, in its R, C and N
   versions. Experimental: the pins come from the maker's schematics and demos and from the board files in
   rzeldent/platformio-espressif32-sunton, and it has not run on one yet. They are the 3.5" CYD's pins

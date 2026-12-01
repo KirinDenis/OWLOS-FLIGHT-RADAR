@@ -7,7 +7,7 @@
 # Needs: Windows PowerShell 5.1, bench-serial.ps1 beside it, OWLOS Flight Radar on a board whose light
 #   turns down (its CFG has a backlight field: not the e-paper boards, the round board, the RPi LCD or the
 #   CrowPanel Advance 5"). A home and the time, for the night part.
-# Changes on the board: backlight (0 100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 1%) and night (0 off, else a step). Both are
+# Changes on the board: backlight (0 100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 2%) and night (0 off, else a step). Both are
 #   saved from GET first and put back at the end, also on Ctrl+C. The board is RESTARTED once in the
 #   middle (RTS pulse), to see the level kept in flash.
 # The steps: backlight -Step; backlight 7, which does not exist (skipped, still OK: the level must stay);

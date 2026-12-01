@@ -320,7 +320,7 @@ smaller letters and its list of the nearest planes without their heights.
 ![The settings page with arrows to its buttons](shots/guide/setup.png)
 
 - Tabs on the bar: **VIEW** the range, map up, the screen upside down, its BACKLIGHT (100%, 50%,
-  25%, 10%, 5% or 1%) and NIGHT, a dimmer light from dusk till dawn at home (both on the boards whose light
+  25%, 10%, 5% or 2%) and NIGHT, a dimmer light from dusk till dawn at home (both on the boards whose light
   turns down), labels, colours, the look, the weather and the look taking turns, the map, the map's names,
   CARDS and the touch alignment; **DATA** planes on the ground shown or hidden, the watch list, where the
   planes come from, home, the WiFi, the weather's warnings and ABOUT; **UNITS** the distance, the height and the
@@ -644,7 +644,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   or 60), `led_screen` (1 on, 0 off), the weather's units, each 0
   home's country's own: `temp_unit` (1 C, 2 F), `pressure_unit` (1 hPa,
   2 mmHg, 3 inHg), `wind_unit` (1 km/h, 2 m/s, 3 mph, 4 knots), `rain_unit` (1 mm, 2 inches),
-  `backlight` (0 100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 1%), `night` (0 off, else a step as `backlight`), `bl_pwm` (the
+  `backlight` (0 100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 2%), `night` (0 off, else a step as `backlight`), `bl_pwm` (the
   Waveshare 7 with the backlight mod only: 1 it dims by PWM on GPIO 6, 0 off),
   `screen` (0 v1, 1 v2, 2 v3; on the 3.2" CYD, the NM-CYD-C5, the ZLX-ESP32-2, the CrowPanel Advance and the 5" boards 0 RGB, 1 BGR).
   What is left out stays as it is. Answered with `OWLOS OK` or `OWLOS ERR <why>`.

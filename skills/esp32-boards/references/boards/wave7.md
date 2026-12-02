@@ -79,9 +79,13 @@ the end so a kept step stays the same light). The whole board draws about 2.7 W 
 also asked for a free setting from 0 to 100%, a slider; left for later.
 
 The next build on the board [measured by the owner, 2026-12-01]: 5% is good, at 1% the light goes out (the AP3032
-stops; the duty is 10 of 1024 there), so the lowest step became 2% at the owner's word. Lesson: the lowest step of a
-dimmer is measured on the board, not picked by the eye's halving; the steps are shared by every board, so the one
-whose driver gives out first sets the floor.
+stops; the duty is 10 of 1024 there), so the lowest step became 2% at the owner's word. Build 70 (83cc35d): 2% (20 of
+1024) dark as well. So the floor went into this board's driver, not the shared steps: lcd_wave7.c `BL_LOWEST` 5, a
+step under it lights as 5% (0 stays off, the expander's), and the other boards keep 2%; the PWM's log line ends
+"25000 Hz, not under 5%", the owner's way to tell the build. Lessons: the lowest step of a
+dimmer is measured on the board, not picked by the eye's halving, nor guessed again a step at a time (each guess is
+an owner's flash and a day); a floor that is one driver's goes in that board's driver, not in the steps every board
+shares.
 
 ## board.h
 

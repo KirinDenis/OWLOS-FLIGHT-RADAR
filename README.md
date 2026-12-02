@@ -122,8 +122,8 @@ to start, and it starts where we stopped.
   is a line of the panel, so the firmware does not read it. Its light only turns on and off, unless the
   board has the backlight mod an owner described in issue #15: a wire from GPIO 6 (the J8 connector's
   sensor pin) to the feedback test point of the backlight driver, nothing taken off. With the mod, SET,
-  VIEW, DIMMING, GPIO 6 makes BACKLIGHT and NIGHT dim it. Leave it off without the mod: a sensor on J8
-  would fight it.
+  VIEW, DIMMING, GPIO 6 makes BACKLIGHT and NIGHT dim it, down to 5%: under that its backlight driver
+  goes out, so its 2% is as light as 5%. Leave it off without the mod: a sensor on J8 would fight it.
 - **7" Waveshare ESP32-S3-Touch-LCD-7B**: the same board with a 1024x600 panel, the layout 15/8 as big,
   the moving layer too. Brought in by Michael Caldwell-Waller, who runs it on one. The writing is 4/5
   of its size for now.

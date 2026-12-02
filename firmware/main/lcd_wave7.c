@@ -110,11 +110,16 @@ void disp_backlight(int percent) { if (s_ok) rgb_board_light(percent); }
  * 5 kHz the coil sang while dimmed (issue #15, 2026-11-29) */
 #define BL_PIN 6
 #define BL_HZ  25000
+/* the least duty the AP3032 stays lit at, %: under it the driver stops and the glass goes dark. measured by the
+ * owner (issue #15, 2026-12-01): 1% and 2% (10 and 20 of 1024) dark, 5% lit. SET's steps are every board's
+ * (core/ui.h), so a step under this one lights as this one here: two steps alike on this board, none dark */
+#define BL_LOWEST 5
 static int s_bl_pwm, s_bl_pct;                         // 0 till the first disp_backlight: dark, then the ramp, no flash at the start
 
 static uint32_t bl_level(void)                         // the duty for s_bl_pct: the more light, the more duty
 {
-    return (uint32_t)(1024 * s_bl_pct / 100);          // 10 bits: 1024 held high, 0 held low
+    const int pct = s_bl_pct > 0 && s_bl_pct < BL_LOWEST ? BL_LOWEST : s_bl_pct;   // 0 stays 0: the expander turns it off
+    return (uint32_t)(1024 * pct / 100);               // 10 bits: 1024 held high, 0 held low
 }
 
 static void bl_duty(void)
@@ -138,7 +143,7 @@ void disp_bl_pwm(int on)
         }
         s_bl_pwm = 1;
         bl_duty();
-        ESP_LOGI(TAG, "the light dims by PWM on GPIO %d (the backlight mod), %d Hz", BL_PIN, BL_HZ);
+        ESP_LOGI(TAG, "the light dims by PWM on GPIO %d (the backlight mod), %d Hz, not under %d%%", BL_PIN, BL_HZ, BL_LOWEST);
     } else {
         ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0);
         gpio_reset_pin(BL_PIN);                        // not driven any more, as the J8 connector's sensor pin is

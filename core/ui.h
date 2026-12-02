@@ -259,7 +259,8 @@ static inline int ui_until(uint32_t until, uint32_t now) { return until && (int3
 /* the screen's light in SET's BACKLIGHT steps, as a percent: the firmware turns the glass to it where
  * it can (config.h RADAR_HAS_DIM). each step about half the one before, which the eye sees as even.
  * 5 and 2 at the end for a dark room (issue #15: 10% at night still too bright): new steps go at the
- * end, a step kept in flash stays the same light. not 1: the Waveshare 7's backlight driver goes out there */
+ * end, a step kept in flash stays the same light. a board whose light goes out under a step keeps its own floor in
+ * its driver: the Waveshare 7's goes out at 1% and 2%, lcd_wave7.c BL_LOWEST */
 #define UI_BACKLIGHTS 6
 static inline int ui_backlight_pct(int step)
 {

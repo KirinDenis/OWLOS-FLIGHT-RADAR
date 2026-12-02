@@ -61,6 +61,14 @@ descriptions, opens the `SKILL.md` that fits the job, and then only the referenc
   the firmware's own drawing code, filming a page frame by frame in a hidden browser, the release post and replies
   to questions. Not tied to ESP32.
 
+## Decomposition
+
+The big projects taken apart into small ones, one idea each, that the skills link to:
+[decomposition/](../decomposition/README.md). Each is a copy to take and change, not a library.
+
+- [gfx-three-targets](../decomposition/gfx-three-targets/README.md): one renderer in C for an ESP32 board's screen, a PC
+  and a web page, with two scenes, the basics and an aquarium. The 2.8" and 3.5" CYDs and the round 1.28" ESP32-C3.
+
 ## Ideas talked about, not built
 
 Kept so they are not lost. None of them is a decision.

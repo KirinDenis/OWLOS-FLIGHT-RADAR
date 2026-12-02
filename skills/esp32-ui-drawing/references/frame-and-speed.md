@@ -217,7 +217,8 @@ in the log before believing a speed (M: a board booted into another look than as
    Nobody found out why they differ (DIO against QIO, or another cause). Try QIO 80, run it for hours before
    shipping, keep 40 ready.
 6. Trig: a sine table and a polynomial atan for HUDs ("most of a frame" before, M). `sinf` once a frame or once an
-   element, never a pixel. The compass reuses the tick table's sine and cosine.
+   element, never a pixel. The compass reuses the tick table's sine and cosine. Keep its angle small: past about
+   201 rad newlib's `sinf` takes a far slower path (see the trap below).
 7. Tables are not always faster: `gfx_pack565` got slower with them (9.7 to 10.8 ms), Air Quality's angle table
    gained 2 ms (62 to 60 ms) for 29 KB of the 98 KB left, so it stayed off (`GFX_ANGLE_TABLE`, M). Tables mean
    memory reads through the cache.
@@ -235,6 +236,11 @@ in the log before believing a speed (M: a board booted into another look than as
 - **A PC profile that lies (M).** The preview said all is fine, the board was slow: the PC run had no full trails,
   the slow state only comes after 80 s of flying. Make the run reach the device's state first. Air Quality's
   `--prof` runs a whole simulated day first. Only proportions mean anything on a PC, never absolute numbers.
+- **A frame that slows with the uptime, not with what is on it (M).** The example aquarium's world went from 5 to
+  40 ms a frame on the 2.8" CYD in four and a half minutes, nobody touching it: waves as `sinf(t * 1.3f)` with t the
+  seconds since boot. Past 2^7 PI / 2, about 201 rad, newlib's `sinf` reduces the angle a far slower way, and each
+  wave crossed that at its own minute. Read the 5 s log for minutes, not seconds. A time-driven angle comes from
+  `now % period` in whole milliseconds, a running phase wraps at whole turns (living-scenes.md).
 - **The screen task starves the others on one core (M).** C3: below the screen task's priority the fetch task had
   under 1 ms a frame, map and TLS work starved IDLE into the task watchdog, a reset every 29 s. Same priority for
   fetch there, and `vTaskDelay(1)` at the end of every frame so IDLE runs. WiFi Radar met the same with a solver on

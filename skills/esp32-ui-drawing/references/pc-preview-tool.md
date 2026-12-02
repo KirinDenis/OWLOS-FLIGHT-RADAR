@@ -103,6 +103,24 @@ what the page sends a board after `_twin_opt`. The same `now` twice is the same 
 for pixel. It is the way when the Browser pane is hidden: the page there fetches twin.js but never the wasm, and its
 canvases give no context.
 
+## The loop in small: decomposition/gfx-three-targets
+
+[decomposition/gfx-three-targets](../../../decomposition/gfx-three-targets/README.md) is the whole loop cut down to one renderer and
+two scenes: `desktop/` (a session of time and taps, a PNG a shot), `web/` (the scene in WebAssembly, the pointer is the
+finger) and `esp32/` (the 2.8" and 3.5" CYDs and the round ESP32-C3), all building the same `core/` and scene files.
+What it shows that is easy to miss:
+
+- **The contract is four functions** (`scene_init`, `scene_frame`, `scene_strip`, `scene_touch`); a target knows
+  nothing else of a scene. Adding a target is one small `main.c`.
+- **Three ways to draw one shot**: 24-row strips, 12-row halves (the two cores) and the whole screen, compared pixel
+  for pixel. The run fails on a difference (M: all sessions SAME).
+- **The page equals the PC**: the same `now` gives the same pixels in WebAssembly and in the MSVC build (M: both scenes,
+  every channel). The world moves in fixed 10 ms ticks, and only the model draws random numbers.
+- **A round glass on the PC**: `BUILD.BAT aquarium round` builds 240x240 with `GFX_ROUND=1` and blacks out the corners
+  in the PNG, so the shot is what the round board shows.
+- **The board's own parts are tested on the PC where they have no hardware**: the touch alignment's fit, fed presses
+  through a known map with noise, landed within 1.4 px and refused a press 60 px off (M, a scratch test).
+
 ## tools/Guide: where to tap
 
 The README's pictures of where to tap. `GUIDE.BAT` reads `notes.txt` and draws words at the sides of a preview shot

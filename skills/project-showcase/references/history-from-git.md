@@ -60,6 +60,20 @@ N <lines added> <lines taken out> <path>     how much changed: - and - for a pic
 - For the radar on 2026-11-25: 49 commits (the maintainer squashes), 62 KB of text, 8 s in Git Bash on the Windows
   build PC [measured]. In CI it was not timed.
 - Run it in a clone, never by switching the branch of a working tree that holds someone's uncommitted work.
+- **A tag stands where its history meets the main line** (`git merge-base <tag> HEAD`, then the last commit there
+  that is not a merge). rust-lang/rust tags 1.0.0 to 1.100.0 on its stable branch. Placed at the tag itself, none of
+  them was in the main line's log, and eleven years were one "unreleased" floor. With the merge base there were 117
+  tagged commits, every release a floor [measured, 2026-11-26]. A tag on the main line is its own merge base.
+- **`--name-status` has a T** (a file became a link, or back). Written as it came, it was read as a tag line, and the
+  page showed a path as a version. It is written as M [measured, rust-lang/rust].
+- **A big repository in two passes.** Two git calls a commit is hours for rust-lang/rust (239 thousand commits). One
+  `git log --numstat` and one `git log --name-status`, joined by hash, wrote its history.txt in 4 minutes: 163 MB,
+  187 thousand files, 1.4 million changes [measured]. Given both flags at once, git gives only the last, so it is
+  two passes. The full clone is 1.2 GB; a blobless one cannot count lines.
+- **Histories brought in whole** (subtrees: clippy, rust-analyzer and others in rust-lang/rust) have roots of their
+  own and paths from their own top, so their commits put folders like `crates/` at the repository's top.
+  rust-lang/rust has 22 roots; the commits that come down from its first (`git rev-list --ancestry-path
+  <root>..HEAD`) are 177 thousand of the 239 [measured].
 
 ## A version only steps forward
 

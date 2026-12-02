@@ -53,6 +53,13 @@ To start a new one:
 2. Copy the skills it needs from this collection into its `skills/` folder, and write its `AGENTS.md` (below).
 3. When the project teaches something new, change the skill in this collection first, then refresh the copy.
 
+**Decomposition** (decided 2026-12-02): an idea that a skill explains gets a small project of its own in
+[decomposition/](../../decomposition/README.md), cut out of the big one, one folder each, and the skill links to it and
+names the file to look at. Such a project is a copy, not a library: nothing links it to the project it came from, and
+when the project moves on the idea is cut out again. It builds on its own, says how sure it is like a skill, and keeps
+its build outputs out of the folder people copy. The first:
+[gfx-three-targets](../../decomposition/gfx-three-targets/README.md), one renderer for a board, a PC and a page.
+
 ## Open Skills
 
 These skills are given away, next to the open code, so that people and their own AI agents start where we stopped:

@@ -11,6 +11,9 @@ says how sure it is: measured on a real board, built but not run on one, read fr
 measured fact, check the others.
 
 - `skills/README.md`: the index.
+- `decomposition/`: ideas of the skills cut out into small projects that build on their own, one folder each,
+  `decomposition/README.md` the index. A skill names the file to look at. The first, `gfx-three-targets`, draws
+  one picture on a board, a PC and a web page from the same C.
 - `esp32-project-playbook`: start here. The order of work, public text, people's requests, the release routine.
   Its `references/working-with-an-agent.md` is how this project was made by a maintainer and an agent: choices
   shown as mockups, remarks turned into rules, measuring instead of believing, the agent testing everything itself.

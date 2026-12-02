@@ -17,7 +17,9 @@ The map under them comes from OpenStreetMap.
 the chips and every board, one file each, the panels, buses and touch chips, the graphics, the memory and
 the watchdogs, flashing and settings, the web services. Every fact says how sure it is: measured on a real
 board, built, read from docs, or reasoned. Bring your own AI agent: [`AGENTS.md`](AGENTS.md) tells it where
-to start, and it starts where we stopped.
+to start, and it starts where we stopped. In [`decomposition/`](decomposition/) the ideas are taken apart into
+small projects that build on their own, and the skills point into them: the first draws one picture on a board,
+on a PC and in a web page.
 
 **Contents:** [What it does](#what-it-does) · [The boards](#the-boards) · [Flash it](#flash-it) ·
 [Stable or beta](#stable-or-beta) · [WiFi and home](#wifi-and-home) · [Where to tap](#where-to-tap):
@@ -592,6 +594,7 @@ What is where:
   the settings in NVS, the USB console.
 - `site/`: the page that flashes the boards and sends them their settings.
 - `skills/`: what we learned building it, in the Agent Skills format, and `AGENTS.md` for an AI agent.
+- `decomposition/`: ideas of the skills cut out into small projects that build on their own.
 
 Pull requests are welcome. They go to the next version's branch (now `0.17`), not to `main`: see
 [CONTRIBUTING.md](CONTRIBUTING.md).

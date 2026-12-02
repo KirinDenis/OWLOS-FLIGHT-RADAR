@@ -11,6 +11,24 @@ next one gets it. A whole radar with a sweeping beam runs on a classic ESP32 wit
 60 KB of RAM for all the drawing buffers (M). The same renderer was carried into another project's firmware
 (FusionEdge) for its boards without PSRAM.
 
+The smallest whole copy to start from is
+[decomposition/gfx-three-targets](../../decomposition/gfx-three-targets/README.md): the renderer, the 3x5 font and two
+scenes (the basics and an aquarium) built for the 2.8" and 3.5" CYDs, the round ESP32-C3, a PC and a web page from the
+same files, with the PC's strip check and the touch alignment. Read it beside this skill. Where to look in it:
+
+- `core/gfx.c`, `gfx.h`: the renderer (fills, anti-aliased lines, discs, rings, polygons, glow, the 565 dither) and
+  `gfx_touches`, the guard every element passes before it draws. `core/micro.c`: the 3x5 font. `core/scene.h`: the
+  contract of four functions a scene gives and a target calls.
+- `basics/basics.c`: one call of the renderer per thing on the screen, the cube from lit polygons.
+- `aquarium/tank.c`: the model in fixed 10 ms ticks and the look worked out once a frame; `aquarium/tank_draw.c`: the
+  strips, which only read the look. references/living-scenes.md explains both.
+- `desktop/main.c`: the PC session of time and taps, a PNG a shot, every shot drawn as strips, halves and whole and
+  compared. `web/main.c` and `index.html`: the same scene in WebAssembly, the pointer as the finger.
+- `esp32/main/main.c`: the board's loop, the second core drawing half of each strip, the touch read after every strip
+  and handed over between frames. `lcd.c`: the panels' start-ups (the 2.8" CYD's three revisions, ILI9341 two ways and
+  ST7789, then ST7796 and GC9A01) and the strips out by DMA. `touch.c`: XPT2046 on its own pins or on the screen's bus, CST816 on I2C. `align.c`: the five
+  crosses over a veiled scene. `board.h`: every pin, one block a board.
+
 This file is the general part and the index. Every detail, number and code piece is in `references/`, one file per
 topic, listed at the end.
 
@@ -42,7 +60,8 @@ from the repositories, named at each piece. Flight Radar's newer code (named in 
    worked out once a frame. A strip only reads, and draws what falls in it: that is what lets two cores draw strips of
    one frame. The UI works on a private copy of the data and asks for changes; secrets never enter it.
 3. **The core has no hardware in it.** Time comes in as a number, pixels leave through a canvas. So the same C builds
-   the firmware, the PC preview (PNG shots, films) and a WASM twin in the site's page.
+   the firmware, the PC preview (PNG shots, films) and a WASM twin in the site's page. With the world moved in fixed
+   ticks and one seeded generator, the page's frames equal the PC's pixel for pixel (M, the example's aquarium).
 4. **Coverage is distance.** Every smooth shape (lines, rings, discs, convex polygons, arcs, the scope's ticks, a graph's
    line) finds a pixel's distance to its edge and uses it as alpha: 1 px of soft edge, no supersampling. Per-pixel work
    is in whole numbers for the C3, which has no FPU.
@@ -56,7 +75,8 @@ from the repositories, named at each piece. Flight Radar's newer code (named in 
    its own screens drawn in inks, not the LCD in greys. Bigger glass gets the same layout scaled, in glass pixels where
    pixels are walked by hand.
 9. **The PC first.** Every page is seen in the preview before the first flash; shots prove a change changed nothing it
-   should not.
+   should not. A person tries it in the browser build before it goes to a board. The whole loop in small:
+   decomposition/gfx-three-targets.
 
 ## Design principles
 
@@ -187,6 +207,9 @@ Topic files (read the one you need):
 - [references/screens-catalog.md](references/screens-catalog.md): every page of the four projects with its numbers.
 - [references/pc-preview-tool.md](references/pc-preview-tool.md): tools/preview, the session script, shots, proving a
   change, the WASM twin, tools/Guide, QrBake, agents in the loop.
+- [references/living-scenes.md](references/living-scenes.md): a scene that lives on its own and answers a finger, the
+  aquarium of decomposition/gfx-three-targets: fixed ticks, fish from discs, turns by `cos(yaw)`, depth by size and fog,
+  plants in layers, schools, bubbles, food that brings the near fish first.
 - [references/films-and-stills.md](references/films-and-stills.md): the tour film, the finger, captions, a promo, first
   frame not black, how a longer film is assembled. The whole release film with its kit, the history window on the
   site (a WebGL tower, the code growing, a dial of versions) and filming a page frame by frame are in

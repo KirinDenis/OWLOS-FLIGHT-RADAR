@@ -24,12 +24,21 @@ code, not seen run), **docs** (read), **reasoned** (worked out, not checked). A 
   emails.
 - [references/history-window.md](references/history-window.md): the window. The three views (TOWER, CODE, BOARDS),
   how each is drawn, the road the design took with the maintainer's words at each turn, the controls, the tests.
+- [references/history-from-the-api.md](references/history-from-the-api.md): any public repository's history read by a
+  static page from GitHub's API (OWLOS Git Tower): the cheap requests, the order that makes a picture at once, the
+  hour's limit, names never emails, fixtures, colours checked for colour-blind eyes.
+- [references/video-in-the-browser.md](references/video-in-the-browser.md): an MP4 of a WebGL view made in the person's
+  browser: WebCodecs H.264, a small muxer, time stepped by hand, motion blur, players' safe zones, a mark.
+- [references/free-for-open-source.md](references/free-for-open-source.md): free for open source, a license for work
+  with private code: BSL 1.1 with a grant, and a plaque in the video instead of a wall.
 - [references/capture-in-a-hidden-pane.md](references/capture-in-a-hidden-pane.md): stepping a page's time by hand
   and saving each frame, for a film or for a test, in a browser pane nobody is looking at.
 - [references/release-film.md](references/release-film.md): the film from scenario to MP4, as the 0.16 release
   film was made.
 - [references/release-post-and-replies.md](references/release-post-and-replies.md): the post that goes with the
   film, the reply to a question, the words to use and the ones to avoid.
+- [references/git-tower-embed.md](references/git-tower-embed.md): a board project's own Git Tower on its site, as a
+  frame, with its history.txt kept by its own Actions.
 
 The files:
 

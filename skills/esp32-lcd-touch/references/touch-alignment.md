@@ -11,6 +11,10 @@ How sure: the 5 cross alignment on the 2.8" CYD, the 3.5" CYD and the round C3 (
 quadratic on the Air Quality board (worst cross 8 px) [measured]; on the capacitive S3 boards [built], on the
 CrowPanel Advance 5.0 [measured, a tester's board].
 
+A small whole copy of the 5 cross alignment, drawn over a scene that goes on behind a veil, is `esp32/main/align.c` in
+[decomposition/gfx-three-targets](../../../decomposition/gfx-three-targets/README.md), with the XPT2046 and CST816 reads beside it
+and the touch read after every strip, handed over between frames [built; its fit tested on a PC].
+
 ## When to read
 
 ```c

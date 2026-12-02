@@ -55,7 +55,11 @@ const WX_RETRY_MS = 60 * 1000;                         // and after an answer th
 const RANGES = [2, 5, 10, 25, 50, 100, 250];
 // type and cards: 0.17 on (issues #12 and #20). cards on: the map seen through the cards under the writing
 const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', conflict: 'Conflict', type: 'Type, not height', cards: 'Clear cards' };
+const SWEEPS = ['full', 'dim', 'off'];               // the radar's beam, core/ui.h SWEEP_*, in its order (0.17 on, issue #14)
 const BACKLIGHTS = [100, 50, 25, 10, 5, 2];           // the board's BACKLIGHT steps, % as core/ui.h has them (5 and 2: 0.17)
+/* the steps a board has: as many as it says (backlights, 0.17 on), 4 when it says none. offered all six, a 0.16
+ * board dropped 5% and 2% and still said OK, and the console said they were set (the review of 2026-12-02) */
+const lights = (u) => BACKLIGHTS.slice(0, u?.cfg?.backlights ?? 4);
 const ALERTS = ['storm', 'pressure', 'air', 'radiation'];   // the board's weather warnings: bit k is WXA_* k (core/weather.h)
 const NAMES = ['soft', 'thin', 'bold'];                // the map's names on the dark looks, core/ui.h NAMES_*, in its order
 /* the weather and the look taking turns, minutes: the steps of the board's WEATHER FOR (0 off) and LOOK FOR, core/ui.c
@@ -127,7 +131,7 @@ class Screen {
     this.canvas.className = 'screen';
     this.canvas.setAttribute('aria-label', "the radar's screen");
     this.finger = { down: 0, pressed: 0, x: 0, y: 0 };
-    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0 };
+    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0, sweep: 0 };
     this.m = null;
     this.drawn = false;
     this.last = 0;
@@ -200,7 +204,7 @@ class Screen {
 
   setOpts() {
     const o = this.opts;
-    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards);
+    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards, o.sweep ?? 0);
   }
 
   /* one setting by its console word. false: no such thing */
@@ -213,6 +217,9 @@ class Screen {
       this.apply({ range: Number(value) });
     } else if (name in SWITCHES && this.opts[name] !== undefined && ['on', 'off'].includes(value)) {   // undefined: the board has no such switch
       this.opts[name] = value === 'on' ? 1 : 0;
+      this.setOpts();
+    } else if (name === 'sweep' && SWEEPS.includes(value) && this.opts.sweep !== undefined) {   // undefined: a board before 0.17
+      this.opts.sweep = SWEEPS.indexOf(value);
       this.setOpts();
     } else if (name === 'names' && NAMES.includes(value) && this.m._twin_names) {
       this.m._twin_names(NAMES.indexOf(value));
@@ -237,7 +244,7 @@ class Screen {
     // a board before 0.16 (no alerts) has three looks. one flashed back from a beta can keep WEATHER's 3, which it draws as MAP
     const look = c.alerts === undefined && c.look >= LOOKS.indexOf('weather') ? LOOKS.indexOf('map') : c.look;
     this.apply({ range: c.range, up: c.up, theme: c.theme, look, map: c.map, ground: c.ground, dist_unit: c.dist_unit, alt_unit: c.alt_unit, labels: c.labels });
-    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards });   // type, cards: undefined on a board before 0.17, which has none
+    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards, sweep: c.sweep });   // type, cards, sweep: undefined on a board before 0.17, which has none
     this.setOpts();
     if (c.bare !== undefined) {                        // the radar without its panel: a board before 0.13 does not say
       this.m._twin_bare(c.bare);
@@ -357,6 +364,14 @@ class Screen {
       }
       if (this.told && now.range !== this.told.range) {
         say(`set range=${Math.round(now.range)}`, 'cmd');
+      }
+      /* a finger on the twin's own SET rows (TYPE, SWEEP, DATA BLOCK...) changes them in the twin: this copy follows.
+       * it did not, and the next switch from the page or the console sent the old values back to the board (the
+       * review of 2026-12-02). an option the board never said (one before 0.17) stays unsaid */
+      for (const key of Object.keys(this.opts)) {
+        if (this.opts[key] !== undefined && now[key] !== undefined) {
+          this.opts[key] = now[key];
+        }
       }
       this.told = now;
       drawPane();
@@ -597,7 +612,9 @@ function renderBar() {
   if ('serial' in navigator) {
     chips.push('<button class="uchip add" data-add>+ ADD A BOARD</button>');
   }
-  if (desk.wins.size > 1) {
+  // the windows that float: the docked ones (the map of boards, the history) stay in their sections, and counted
+  // with them ARRANGE was always there, doing nothing
+  if ([...desk.wins.values()].filter((w) => !w.docked).length > 1) {
     chips.push('<button class="uchip add" data-arrange>ARRANGE</button>');
   }
   $('barchips').innerHTML = chips.join('');
@@ -707,7 +724,7 @@ function setOne(u, name, value) {
     return true;
   }
   if (name === 'backlight') {                          // the board's own light: a board that says none can't turn it down
-    const step = BACKLIGHTS.indexOf(Number(value));
+    const step = lights(u).indexOf(Number(value));
     if (!u?.link || step < 0 || u.cfg?.backlight === undefined) {
       return false;
     }
@@ -715,7 +732,7 @@ function setOne(u, name, value) {
     return true;
   }
   if (name === 'night') {                              // the light from dusk till dawn: off, or a step under full
-    const step = value === 'off' ? 0 : BACKLIGHTS.indexOf(Number(value));
+    const step = value === 'off' ? 0 : lights(u).indexOf(Number(value));
     if (!u?.link || step < 0 || (step === 0 && value !== 'off') || u.cfg?.night === undefined) {
       return false;
     }
@@ -782,7 +799,8 @@ const FILES = {
       ...Object.keys(TURNS).filter((k) => u.cfg?.[k] !== undefined).map((k) => `${k}=${u.cfg[k] || 'off'}`),
       ...(u.cfg?.led_screen !== undefined ? [`led_screen=${u.cfg.led_screen ? 'on' : 'off'}`] : []),
       ...Object.entries(UNITS).filter(([, n]) => u.cfg?.[n.key] !== undefined).map(([name, n]) => `${name}=${n.words[u.cfg[n.key]] ?? 'auto'}`),
-      ...Object.keys(SWITCHES).filter((k) => u.screen.opts[k] !== undefined).map((k) => `${k}=${u.screen.opts[k] ? 'on' : 'off'}`)];
+      ...Object.keys(SWITCHES).filter((k) => u.screen.opts[k] !== undefined).map((k) => `${k}=${u.screen.opts[k] ? 'on' : 'off'}`),
+      ...(u.screen.opts.sweep !== undefined ? [`sweep=${SWEEPS[u.screen.opts.sweep] ?? SWEEPS[0]}`] : [])];
   },
   wifi: (u) => (u.nets?.length ? [...u.nets, '(passwords go in, never out)'] : ['no network set']),
   log: (u) => logLines(u),
@@ -798,7 +816,7 @@ const boardApi = {
   showLive: (u) => showLive(u),
   files: FILES,
   settings: [...THEMES.map((v) => `theme=${v}`), ...LOOKS.map((v) => `look=${v}`), ...RANGES.map((v) => `range=${v}`), ...Object.keys(SWITCHES).flatMap((k) => [`${k}=on`, `${k}=off`]), 'flip=on', 'flip=off',
-    ...BACKLIGHTS.map((p) => `backlight=${p}`), 'night=off', ...BACKLIGHTS.slice(1).map((p) => `night=${p}`),
+    ...SWEEPS.map((v) => `sweep=${v}`), ...BACKLIGHTS.map((p) => `backlight=${p}`), 'night=off', ...BACKLIGHTS.slice(1).map((p) => `night=${p}`),
     'alerts=all', 'alerts=none', ...ALERTS.map((a) => `alerts=${a}`), ...NAMES.map((v) => `names=${v}`),
     ...Object.entries(UNITS).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`)), ...WX_PAGES.map((p) => `wxpage=${p}`),
     ...Object.entries(TURNS).flatMap(([k, steps]) => steps.map((m) => `${k}=${m || 'off'}`)), 'led_screen=on', 'led_screen=off'],
@@ -1067,6 +1085,11 @@ async function attach(link, port, who) {
       u.sky = [];
       u.server = line.slice(16).trim().toUpperCase();
       u.heard = Date.now();
+    } else if (line.startsWith('OWLOS READY')) {
+      /* the board started again on this cable (another colour order on the 5" CrowPanels, a crash): its planes and
+       * its settings asked for at once. it said READY to nobody, and sent nothing till the next SKY ON, up to 30 s
+       * on (the review of 2026-12-02) */
+      link.send('OWLOS SKY ON').then(() => link.send('OWLOS GET')).catch((e) => console.warn(e));
     } else if (u.screen.take(line)) {
       u.planes = parseInt(line.slice(14), 10) || 0;
       renderBar();
@@ -1396,6 +1419,20 @@ async function flashNew(ver) {
   }
 }
 
+/* a flash asked for while another runs: said, and the running one's window brought forward, its progress kept. as a
+ * failure it took that window's place with "Flashing stopped" while the other board was still being written, and a
+ * person told "stopped" may pull its cable (the review of 2026-12-02) */
+class FlashBusy extends Error {}
+
+function refused(e) {
+  if (!(e instanceof FlashBusy)) {
+    return false;
+  }
+  say(e.message);
+  wizard();
+  return true;
+}
+
 /* ver: the version to flash, the one the board follows unless its BOARD tab picked the other (a beta board gets
  * the beta again). no erase: the settings stay */
 async function update(u, ver = follows(u)) {
@@ -1403,7 +1440,7 @@ async function update(u, ver = follows(u)) {
     throw new Error(`${u.name} is not connected`);
   }
   if (app.busy || app.settling) {                      // two at once took each other's place on the page
-    throw new Error(`${app.busy ? app.busy.name : 'a board'} is being flashed: one at a time`);
+    throw new FlashBusy(`${app.busy ? app.busy.name : 'a board'} is being flashed: one at a time`);
   }
   manage();
   const port = u.port;
@@ -1422,7 +1459,9 @@ async function updateThen(u, ver = follows(u)) {
     showLive(await update(u, ver), { top: true });
   } catch (e) {
     console.warn(e);
-    trouble('Flashing stopped', e.message);
+    if (!refused(e)) {
+      trouble('Flashing stopped', e.message);
+    }
   }
 }
 
@@ -1433,6 +1472,9 @@ async function updateAll() {
     }
   } catch (e) {                                        // one that failed: said, not "Flashing 37%" left up for good
     console.warn(e);
+    if (refused(e)) {
+      return;
+    }
     trouble('Flashing stopped', `${e.message}. The boards after it were not flashed.`);
     return;
   }
@@ -1580,7 +1622,8 @@ function panePart(u, tab) {
       /* the name in single quotes, its own ' as '\'': pasted bare, "Name's iPhone" was a quote not closed and a
        * network named x;flash ran flash (the 2026-11-27 review) */
       const quoted = `'${el.dataset.forget.replaceAll("'", "'\\''")}'`;
-      el.addEventListener('click', () => term.run(`wifi forget --board ${short(u)} ${quoted}`));
+      // and after --: a name that starts with "-" was taken for options, and forget got none
+      el.addEventListener('click', () => term.run(`wifi forget --board ${short(u)} -- ${quoted}`));
     });
     pane.querySelector('.save').addEventListener('click', async () => {
       const set = {};
@@ -1618,9 +1661,10 @@ function panePart(u, tab) {
       ${!u || u.cfg?.names !== undefined ? `<div class="field"><span>Names on the dark maps</span><div class="chips">${NAMES.map((n, i) => `<button class="chip" data-set="names=${n}" aria-pressed="${c.names === i}">${n.toUpperCase()}</button>`).join('')}</div></div>` : ''}
       <label>Range: <b class="rangeword">${Math.round(c.range)}</b> km<input type="range" class="range" min="0" max="${RANGES.length - 1}" value="${range}"></label>
       <div class="field"><span>On the radar</span><div class="chips">${Object.entries(SWITCHES).filter(([k]) => s.opts[k] !== undefined).map(([k, v]) => `<button class="chip" data-set="${k}=${s.opts[k] ? 'off' : 'on'}" aria-pressed="${!!s.opts[k]}">${v.toUpperCase()}</button>`).join('')}</div></div>
+      ${s.opts.sweep !== undefined ? `<div class="field"><span>The radar's sweep</span><div class="chips">${SWEEPS.map((w, i) => `<button class="chip" data-set="sweep=${w}" aria-pressed="${s.opts.sweep === i}">${w.toUpperCase()}</button>`).join('')}</div></div>` : ''}
       ${u ? `<div class="field"><span>The board's screen</span><div class="chips"><button class="chip" data-set="flip=${u.cfg?.flip ? 'off' : 'on'}" aria-pressed="${!!u.cfg?.flip}">UPSIDE DOWN</button>${u.cfg?.led_screen !== undefined ? `<button class="chip" data-set="led_screen=${u.cfg.led_screen ? 'off' : 'on'}" aria-pressed="${!!u.cfg.led_screen}">LED ALERTS ON SCREEN</button>` : ''}</div></div>` : ''}
-      ${u?.cfg?.backlight !== undefined ? `<div class="field"><span>Backlight</span><div class="chips">${BACKLIGHTS.map((p, i) => `<button class="chip" data-set="backlight=${p}" aria-pressed="${u.cfg.backlight === i}">${p}%</button>`).join('')}</div></div>` : ''}
-      ${u?.cfg?.night !== undefined ? `<div class="field"><span>At night, from dusk till dawn at home</span><div class="chips">${BACKLIGHTS.map((p, i) => `<button class="chip" data-set="night=${i ? p : 'off'}" aria-pressed="${u.cfg.night === i}">${i ? `${p}%` : 'OFF'}</button>`).join('')}</div></div>` : ''}
+      ${u?.cfg?.backlight !== undefined ? `<div class="field"><span>Backlight</span><div class="chips">${lights(u).map((p, i) => `<button class="chip" data-set="backlight=${p}" aria-pressed="${u.cfg.backlight === i}">${p}%</button>`).join('')}</div></div>` : ''}
+      ${u?.cfg?.night !== undefined ? `<div class="field"><span>At night, from dusk till dawn at home</span><div class="chips">${lights(u).map((p, i) => `<button class="chip" data-set="night=${i ? p : 'off'}" aria-pressed="${u.cfg.night === i}">${i ? `${p}%` : 'OFF'}</button>`).join('')}</div></div>` : ''}
       ${u?.cfg?.alerts !== undefined ? `<div class="field"><span>Weather warnings, on every look</span><div class="chips">${ALERTS.map((a, i) => `<button class="chip" data-set="alerts=${alertWords(u.cfg.alerts ^ (1 << i))}" aria-pressed="${!!(u.cfg.alerts & (1 << i))}">${a.toUpperCase()}</button>`).join('')}</div></div>` : ''}
       ${Object.entries(UNITS).filter(([, n]) => u?.cfg?.[n.key] !== undefined).map(([name, n]) => `<div class="field"><span>${n.title}${name === 'temp' ? `, AUTO: as at home${u.cfg.cc ? ` (${u.cfg.cc.toUpperCase()})` : ''}` : ''}</span><div class="chips">${n.words.map((w, i) => `<button class="chip" data-set="${name}=${w}" aria-pressed="${u.cfg[n.key] === i}">${n.shown[i]}</button>`).join('')}</div></div>`).join('')}`;
     const apply = (name, value) => {

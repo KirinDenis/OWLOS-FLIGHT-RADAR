@@ -6,8 +6,7 @@
 
 /* the columns were laid out on 320 wide, wider screens spread them. the round glass has room
  * for less: no column names, the name, the height and how far */
-#define LX(x) ((x) * GFX_W / 320)
-#define LIST_HEAD (RADAR_ROUND ? 0 : 14)
+#define LX(x) ((x) * GFX_W / 320)   /* LIST_HEAD: ui_int.h, the scroll's end counts it too */
 
 static int list_y(const ui_t *u, int k) { return LIST_Y0 + LIST_HEAD + k * LIST_ROW - u->list_scroll; }
 
@@ -84,7 +83,7 @@ enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN
        S_DIMMING,                                     /* the Waveshare 7's backlight mod (config.h) */
 #endif
        S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_CARDS,
-       S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
+       S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_SWEEP, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
        S_SOURCE, S_SERVER, S_HOME, S_WIFI, S_HELP,
        S_WX_STORM, S_WX_PRESSURE, S_WX_AIR, S_WX_RADIATION,   /* in the order of WXA_* (weather.h) */
 #if UI_EVENTS
@@ -137,13 +136,17 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "LOOK FOR",    "then the weather again",       K_NUM, RADAR_WEB ? -1 : T_VIEW },
     { "MAP",         "OpenStreetMap under the scope", K_BTN, T_VIEW },
     { "MAP NAMES",   "town names on the dark maps",  K_BTN, T_VIEW },   /* ui.h NAMES_* */
-    { "CARDS",       "under labels: solid or clear", K_BTN, T_VIEW },   /* issue #20: ui.h scope_opt_t cards */
+    /* issue #20: ui.h scope_opt_t cards. paper draws its own cards, black on white (ui_paper.c): there the row
+     * changed nothing (the review of 2026-12-02) */
+    { "CARDS",       "under labels: solid or clear", K_BTN, RADAR_EPAPER ? -1 : T_VIEW },
     { "LOWEST",      "planes under this are hidden", K_NUM, T_RADAR },
     { "HIGHEST",     "planes over this are hidden",  K_NUM, T_RADAR },
     { "TYPE",        "labels: the type, not the height", K_BTN, T_RADAR },   /* issue #12 */
     { "DATA BLOCK",  "labels: climbing and speed",   K_BTN, T_RADAR },
     { "AUTOPILOT",   "labels: the height it is set to", K_BTN, T_RADAR },
     { "VECTORS",     "a line ahead of each plane",   K_BTN, T_RADAR },
+    /* issue #14: the beam very visible. paper has none (ui_scope.c disc) */
+    { "SWEEP",       "the beam: full, dim or off",   K_BTN, RADAR_EPAPER ? -1 : T_RADAR },
     { "BEAM STEPS",  "planes move as the beam passes", K_BTN, T_RADAR },
     { "CLOCK",       "the time in UTC",              K_BTN, T_RADAR },
     { "LOST PLANES", "dim when no fresh position",   K_BTN, T_RADAR },
@@ -283,6 +286,11 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     case S_BLOCK:     snprintf(b, (size_t)sz, u->opt.block ? "ON" : "OFF"); break;
     case S_AUTOPILOT: snprintf(b, (size_t)sz, u->opt.autopilot ? "ON" : "OFF"); break;
     case S_VECTORS:   snprintf(b, (size_t)sz, u->opt.vectors ? "ON" : "OFF"); break;
+    case S_SWEEP: {
+        static const char *const NAME[SWEEPS] = { "FULL", "DIM", "OFF" };   // FULL, not BRIGHT: short on its key
+        snprintf(b, (size_t)sz, "%s", NAME[u->opt.sweep < SWEEPS ? u->opt.sweep : 0]);
+        break;
+    }
     case S_BEAM:      snprintf(b, (size_t)sz, u->opt.beam_step ? "ON" : "OFF"); break;
     case S_CLOCK:     snprintf(b, (size_t)sz, u->opt.clock ? "ON" : "OFF"); break;
     case S_LOST:      snprintf(b, (size_t)sz, u->opt.lost ? "ON" : "OFF"); break;
@@ -576,6 +584,12 @@ static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
     case S_VECTORS:                                    // a plane and the line ahead of it
         ic_plane(cv, cx - 3.5f, cy + 3.5f, 45.0f, 0.55f, c);
         ic(cv, cx - 0.5f, cy + 0.5f, cx + 8.0f, cy - 8.0f, P_GREEN);
+        return 1;
+    case S_SWEEP:                                      // the scope, the beam and the glow behind it, fading
+        gfx_ring(cv, cx, cy, 7.5f, IC_W, c, 235);
+        gfx_tri(cv, cx, cy, cx - 4.6f, cy - 4.6f, cx, cy - 6.5f, P_BLUE, 120);  // two pieces, not arcs: an arc's
+        gfx_tri(cv, cx, cy, cx, cy - 6.5f, cx + 4.6f, cy - 4.6f, P_BLUE, 230);  // pieces overlap, its alpha piles up
+        ic(cv, cx, cy, cx + 5.3f, cy - 5.3f, hi);
         return 1;
     case S_BEAM:                                       // the scope and its beam
         gfx_ring(cv, cx, cy, 7.5f, IC_W, c, 235);
@@ -966,6 +980,7 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     case S_BLOCK:     u->opt.block ^= 1; cmd->opt = 1; return;
     case S_AUTOPILOT: u->opt.autopilot ^= 1; cmd->opt = 1; return;
     case S_VECTORS:   u->opt.vectors ^= 1; cmd->opt = 1; return;
+    case S_SWEEP:     u->opt.sweep = (uint8_t)((u->opt.sweep + 1) % SWEEPS); cmd->opt = 1; return;
     case S_BEAM:      u->opt.beam_step ^= 1; cmd->opt = 1; return;
     case S_CLOCK:     u->opt.clock ^= 1; cmd->opt = 1; return;
     case S_LOST:      u->opt.lost ^= 1; cmd->opt = 1; return;

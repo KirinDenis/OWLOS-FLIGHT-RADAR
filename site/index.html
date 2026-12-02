@@ -384,8 +384,9 @@
   #histtower { position: relative; }
   #histpanel > * { animation: histin .35s ease-out both; }
   @keyframes histin { from { opacity: 0; transform: translateY(4px); } }
-  #histtip { position: absolute; z-index: 2; padding: 4px 8px; pointer-events: none; color: var(--dim); background: #050e22; border: 1px solid var(--prim); font: 400 12px var(--mono); white-space: nowrap; }
-  #histtip b { color: var(--focus); }
+  /* the dial's tip and the forks' (forks.js): with no rule of its own the forks' was a line of text under the scope */
+  #histtip, .growtip { position: absolute; z-index: 2; padding: 4px 8px; pointer-events: none; color: var(--dim); background: #050e22; border: 1px solid var(--prim); font: 400 12px var(--mono); white-space: nowrap; }
+  #histtip b, .growtip b { color: var(--focus); }
   #histlegend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 10px 0 0; color: var(--dim); font: 400 12px var(--mono); }
   #histlegend span { display: inline-flex; align-items: center; gap: 5px; }
   #histlegend i, .histnew i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
@@ -529,7 +530,11 @@
 
   @media (max-width: 719px) {
     #desk { margin: 6px 12px 0; }
-    .win { position: static !important; width: auto; max-width: none; margin-bottom: 12px; }
+    /* in the page's flow on a phone, but still the box its frame and frosted glass (::before, ::after) are drawn in:
+     * static, they were placed against the page instead, and the docked history's glass frosted the picture with the
+     * planes at the top. where a window was dragged to does not count here */
+    .win { position: relative !important; left: auto !important; top: auto !important; width: auto; max-width: none; margin-bottom: 12px; }
+    .win.maxed { left: auto !important; top: auto !important; }
     #history > .win.maxed { position: fixed !important; left: 6px !important; right: 6px; top: 40px !important; bottom: 6px; margin: 0; }
     .sky > .win { margin: 0 12px 12px; }
     .bw { flex-direction: column; }
@@ -634,6 +639,7 @@
   <p class="credits">With no board connected the planes in the picture on top are a demo. With one they are its own, over the ground around its home. Your board reads <a href="https://www.adsb.lol/">adsb.lol</a> (open data under ODbL 1.0),
     <a href="https://adsb.fi/">adsb.fi</a> or <a href="https://www.flightradar24.com/">Flightradar24</a>.
     Map: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.
+    Airlines' names: <a href="https://openflights.org/data.php">OpenFlights</a> (ODbL 1.0).
     Relief: <a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>, Mapzen. ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and
     funded under National Science Foundation awards 1043681, 1559691, and 1542736. Australia terrain data &copy; Commonwealth of Australia (Geoscience Australia) 2017.
     Austria terrain data &copy; offene Daten &Ouml;sterreichs, Digitales Gel&auml;ndemodell (DGM) &Ouml;sterreich. Canada terrain data contains information licensed under the Open

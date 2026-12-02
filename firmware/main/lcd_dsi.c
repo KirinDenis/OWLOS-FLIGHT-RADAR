@@ -81,6 +81,11 @@ void disp_init(void)
         s_col  = heap_caps_malloc(GFX_PW * DISP_STRIP * sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
         if (!s_line[0] || !s_line[1] || !s_col) {
             ESP_LOGE(TAG, "no memory for a strip");
+            heap_caps_free(s_line[0]);                 // the ones that came go back: 30 KB each of internal DMA RAM
+            heap_caps_free(s_line[1]);
+            heap_caps_free(s_col);
+            s_line[0] = s_line[1] = NULL;
+            s_col = NULL;
             s_panel = NULL;
             return;
         }
@@ -122,7 +127,8 @@ static void put(const canvas_t *cv)
         esp_err_t e = ppa_do_scale_rotate_mirror(s_ppa, &op);
         if (e == ESP_OK) return;
         if (!s_col) {                                  // no hand's strips: this strip is lost, the PPA asked again next time
-            ESP_LOGW(TAG, "the PPA refused a strip: %s", esp_err_to_name(e));
+            static uint32_t refused;                   // said once, then every 1000th: 60 strips a frame flooded the log
+            if (refused++ % 1000u == 0) ESP_LOGW(TAG, "the PPA refused a strip (%u so far): %s", (unsigned)refused, esp_err_to_name(e));
             return;
         }
         ESP_LOGW(TAG, "the PPA refused a strip: %s, turning by hand from now on", esp_err_to_name(e));

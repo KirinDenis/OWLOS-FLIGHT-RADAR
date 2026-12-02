@@ -74,6 +74,15 @@ weather (card, graphs, dial).
 - **Measure what the eye sees**: for motion, record real data and replay it through the core on the PC (positions,
   nose, steps back, worst frame), not only made-up paths (animation.md).
 - Read the shots: `shots/` is for looking. A layout bug is seen in a second.
+- **A one-off check, shots/ untouched** (M, 2026-12-02): BUILD.BAT writes into the repository's `shots/`, the
+  README's pictures. For a check, a scratch `t.c` with `#define main preview_main`, `#include "preview.c"`,
+  `#undef main` and a main of its own that takes only the shots it needs; BUILD.BAT's `cl` line with `t.c` in place
+  of preview.c and `/I tools\preview` (the quoted `../../core/` includes resolve through it), run from tools\preview so
+  it finds the tiles, its PNGs to scratch.
+- **The beam in a still**: the preview's clock moves in whole seconds, a whole number of the beam's turns, so every
+  shot had the beam at north, over the cross, and FULL, DIM and OFF looked alike. `t_ms += BEAM_TURN_MS / 3` first.
+- **Count, not only look**: the pixels that differ by more than a few levels between two shots (PowerShell's
+  System.Drawing will do; its variables are case-blind, `$a` and `$A` are one).
 
 Trap, a PC profile that lies (M): the slow state only comes after 80 s of flying. Make the run reach the device's state.
 
@@ -85,6 +94,14 @@ sides draw, only inputs and settings travel; pixels cannot: 115200 baud is about
 the page the board has the WiFi, so there is no keyboard (`RADAR_WEB`). It is the preview's sibling: a screen anyone
 can open (M, clicked through against a real board). The site side is in
 [esp32-flash-and-settings](../../esp32-flash-and-settings/SKILL.md).
+
+The twin without a browser (M, 2026-12-02): node runs `web/twin*.js` in a `vm` context with `document.currentScript`
+and `location` stubbed. This glue ignores `wasmBinary` and fetches the wasm, so the bytes go in through
+`instantiateWasm: (imports, done) => { WebAssembly.instantiate(bytes, imports).then((r) => done(r.instance)); return {}; }`.
+Then `_twin_init`, `_twin_frame(now, 0, 0, 0, 0)` gives the picture as RGBA, and `UTF8ToString(_twin_set_json())`
+what the page sends a board after `_twin_opt`. The same `now` twice is the same picture, so settings compare pixel
+for pixel. It is the way when the Browser pane is hidden: the page there fetches twin.js but never the wasm, and its
+canvases give no context.
 
 ## tools/Guide: where to tap
 

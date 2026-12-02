@@ -103,17 +103,20 @@ static uint8_t *s_phi8;                  /* angle from straight up, 1/256 of 90 
 static uint32_t s_tri[G_RQ];
 static CORE_BIG uint8_t s_ring[G_RQ * 16], s_dash[G_RQ * 16], s_glass[G_RQ + 1];
 /* the beam's afterglow and the ground's echo by how far behind the beam, built once: they were built again in every
- * strip, 514 steps and half a kilobyte of the deepest stack */
-static uint8_t s_trail_lut[257], s_echo_lut[257];
+ * strip, 514 steps and half a kilobyte of the deepest stack. [1]: SET's SWEEP DIM, SWEEP_DIM_K of it */
+static uint8_t s_trail_lut[2][257], s_echo_lut[2][257];
 
 static float cover(float r, float R, float w) { return clampf(w * 0.5f + 0.5f - fabsf(r - R), 0, 1); }
 
 int scope_init(void)
 {
     for (int i = 0; i <= 256; i++) {
-        const int f = 256 - i;
-        s_trail_lut[i] = (uint8_t)(80 * f * f >> 16);          // by distance behind the beam: no divide a pixel
-        s_echo_lut[i] = (uint8_t)(110 + (146 * f * f >> 16));   // the radar's ground: lit by the beam, then fading
+        const int f = 256 - i, trail = 80 * f * f >> 16, echo = 146 * f * f >> 16;
+        s_trail_lut[0][i] = (uint8_t)trail;                    // by distance behind the beam: no divide a pixel
+        s_echo_lut[0][i] = (uint8_t)(110 + echo > 255 ? 255 : 110 + echo);   // the ground: lit by the beam, then fading.
+                                                                // right behind it 256, which a byte held as 0: no ground there
+        s_trail_lut[1][i] = (uint8_t)(trail * SWEEP_DIM_K >> 8);
+        s_echo_lut[1][i] = (uint8_t)(110 + (echo * SWEEP_DIM_K >> 8));   // 110: the ground off the trail, the same
     }
     if (!s_phi8) s_phi8 = malloc(G_RQ * (G_RQ + 1) / 2);
     if (!s_phi8) return 0;
@@ -249,7 +252,9 @@ static ALWAYS_INLINE void disc_pass(ui_t *u, canvas_t *cv, const int radar, cons
      * was made for, the scope turns and stretches it. 1/65536 texel, a step per pixel along x */
     uint32_t gcol[GROUND_N], gpaint[GROUND_N];     // gpaint: what a texel adds, or is (classic), off the beam's trail
     uint8_t  glev[GROUND_N];
-    const uint8_t *const echo_lut = s_echo_lut, *const trail_lut = s_trail_lut;   // scope_init's
+    const int dim = u->opt.sweep == SWEEP_DIM;
+    const uint8_t *const echo_lut = s_echo_lut[dim], *const trail_lut = s_trail_lut[dim];   // scope_init's
+    const uint32_t edge_k = dim ? 190u * SWEEP_DIM_K >> 8 : 190u;   // the beam's own line
     float    gk = 0, gcu = 1, gsu = 0;
     int32_t  gdu = 0, gdv = 0, gmu = 0, gmv = 0;
     if (m) {
@@ -374,7 +379,7 @@ static ALWAYS_INLINE void disc_pass(ui_t *u, canvas_t *cv, const int radar, cons
                 if (e > -1200 && e < 1200 && r16 > 32) {
                     int32_t off = (dx * bc + dy * bs) >> 6, cov = GFX_Z(333) - (off < 0 ? -off : off);
                     if (GFX_SCALED && cov > 333) cov = 333;
-                    if (cov > 0) p = gfx_add(p, gfx_scale(focus, (uint32_t)(190 * cov >> 8)));
+                    if (cov > 0) p = gfx_add(p, gfx_scale(focus, edge_k * (uint32_t)cov >> 8));
                 }
             }
             row[x] = p;
@@ -394,8 +399,8 @@ CORE_HOT static void disc(ui_t *u, canvas_t *cv)
     }
 #endif
     /* paper: no sweep. a picture every few seconds would catch the beam anywhere, and its trail would
-     * change half the scope's pixels each time */
-    const int beam_on = !RADAR_EPAPER;
+     * change half the scope's pixels each time. SET's SWEEP OFF: none either, the ground lit steadily */
+    const int beam_on = !RADAR_EPAPER && u->opt.sweep != SWEEP_OFF;
     if (look == LOOK_RADAR && !m) disc_pass(u, cv, 1, 0, NULL, beam_on, 1);
     else disc_pass(u, cv, look == LOOK_RADAR, look == LOOK_CLASSIC, m, beam_on, 1);
 }
@@ -529,14 +534,15 @@ static int plane_lost(const ui_t *u, const plane_t *p);
 
 /* a label's second line: the height (with TYPE the plane's type), and what the radar's options add to
  * it, the way a real data block goes: FL280, up or down, >350 where the autopilot is taking it, 45 for
- * 450 knots. cv NULL: only how wide it comes out */
+ * 450 knots. on every look with planes: up to 0.16 the maps showed the height alone, and an owner took
+ * the options for lost there (issue #14). LOST PLANES stays the radar's. cv NULL: only how wide it comes out */
 static int data_line(const ui_t *u, canvas_t *cv, int x, int y, const plane_t *p, uint32_t col)
 {
     char t[12], s[16];
     fmt_label(u, p, t, sizeof t);
     if (cv) micro_text(cv, x, y, t, C_DIM, 230, 1);
     int w = micro_width(t, 1);
-    if (u->cfg.look != LOOK_RADAR || p->ground) return w;
+    if (p->ground) return w;
     if (u->opt.block && abs(p->vrate) >= 200) {        // climbing or coming down
         if (cv) {
             float ax = (float)(x + w + 3), ay = (float)(y + 2);
@@ -678,7 +684,9 @@ void scope_frame(ui_t *u)
         float x, y, sx, sy;
         plane_now(s, p, u->now, &x, &y);
         to_screen(u, x, y, &sx, &sy);
-        if (radar && u->opt.beam_step && !RADAR_EPAPER) {   // shown where the beam last saw it, till the next turn
+        /* shown where the beam last saw it, till the next turn. SWEEP OFF: no beam to see it, so no steps either: a
+         * plane froze and jumped once a turn with nothing on the glass to say why */
+        if (radar && u->opt.beam_step && u->opt.sweep != SWEEP_OFF && !RADAR_EPAPER) {
             float since = wrap360(u->beam - atan2f(sx - (float)view_cx(u), (float)SCY - sy) / D2R);
             plane_now(s, p, u->now - (uint32_t)(since * (BEAM_TURN_MS / 360.0f)), &x, &y);
             to_screen(u, x, y, &sx, &sy);
@@ -1071,7 +1079,8 @@ static void attribution(ui_t *u, canvas_t *cv)
 /* --- the square map: the whole screen, north up, home in the middle, a grid in degrees round its
  * edges, a scale in a corner. what the scope's rim and rings say, the grid and the scale say
  * here. the panel slides in over its right side from the three dots, or while a plane is picked:
- * the corners on the right move in with it --- */
+ * the corners on the right move in with it, and home to the middle of what it leaves (view_cx). the map
+ * is the screen's width round home, so what is left still has map under it all --- */
 
 void sky_status(const ui_t *u, char *buf, int sz, int *bad);
 
@@ -1375,8 +1384,11 @@ static void planes(ui_t *u, canvas_t *cv)
             silhouette(cv, p->kind, sp->x, sp->y, head, size * 1.35f, INK, 200);
         } else if (!gone && !RADAR_EPAPER) {           // paper: no glow, a grey smudge round every plane
             // phosphor: brighter for a moment after the beam went over it
-            float since = u->cfg.look == LOOK_RADAR ? wrap360(u->beam - wrap360(atan2f((float)(sp->x - view_cx(u)), (float)(SCY - sp->y)) / D2R)) : 180.0f;
-            int glow = (int)(70.0f + 100.0f * (1.0f - since / 360.0f));
+            const int sweep = u->cfg.look == LOOK_RADAR ? u->opt.sweep : SWEEP_OFF;   // no beam: as halfway round, steady
+            float since = sweep != SWEEP_OFF ? wrap360(u->beam - wrap360(atan2f((float)(sp->x - view_cx(u)), (float)(SCY - sp->y)) / D2R)) : 180.0f;
+            float pulse = 100.0f * (0.5f - since / 360.0f);   // round the steady 120: +50 just after the beam, -50 before it
+            if (sweep == SWEEP_DIM) pulse *= SWEEP_DIM_K / 256.0f;
+            int glow = (int)(120.0f + pulse);
             gfx_glow(cv, sp->x, sp->y, 10.0f * size, col, glow);
         }
         silhouette(cv, p->kind, sp->x, sp->y, head, size, gfx_mix(col, C_FOCUS, 60), gone ? 110 : 255);
@@ -1763,21 +1775,40 @@ static int panel_row(canvas_t *cv, int y, const char *key, const char *value, ui
     return y + PROW_H;
 }
 
+/* s in out, cut after its last whole word that is w pixels wide in f or less, no dash or comma left hanging:
+ * SWISS INTERNATIONAL AIR LINES on the 2.8" is SWISS. one word too wide stays whole for font_text_clip */
+static void fit_words(const font_t *f, const char *s, int w, char *out, int sz)
+{
+    snprintf(out, (size_t)sz, "%s", s);
+    char *sp;
+    while (font_width(f, out) > w && (sp = strrchr(out, ' ')) != NULL) {
+        *sp = 0;
+        size_t n = strlen(out);
+        while (n && (out[n - 1] == ' ' || out[n - 1] == '-' || out[n - 1] == ',')) out[--n] = 0;
+    }
+}
+
 static void panel_plane(ui_t *u, canvas_t *cv, const plane_t *p)
 {
-    char buf[32], b2[16];
+    char buf[40], b2[16];
     const int metres = u->cfg.alt_unit == ALT_M, wide = PANEL_WIDE, route = p->orig[0] || p->dest[0];
     const int dots = title_end(u) < TX2;               // the radar's three dots are in the panel's corner
+    const char *airline = airline_name(p->flight);     // DLH4AB: LUFTHANSA, a line of its own under the type
     uint32_t col = alt_colour(u, p);
     if (!wide && dots) panel_title(u, cv, kind_name(p->kind), NULL);   // the 2.8": what kind it is, the same on every plane
     else panel_title(u, cv, "TRACKING", kind_name(p->kind));
-    int y = (wide ? 52 : 46) + (route ? 14 : 0);       // the height's caption, under the callsign, the type and the route
+    // the height's caption, under the callsign, the type, the airline and the route
+    int y = (wide ? 52 : 46) + (airline ? (wide ? 13 : 11) : 0) + (route ? 14 : 0);
     const int vy = y + (wide ? 12 : 9);                // the height's top
     if (gfx_touches(cv, 19, vy + 26)) {                // all above the rows, in the strips it is in
         // the large font is digits only. on the 2.8" the callsign goes under the dots
         font_text_clip(cv, &FONT_MEDIUM, TX, !wide && dots ? 21 : 19, p->flight[0] ? p->flight : "NO CALLSIGN", C_FOCUS, 255, PW - 10);
         snprintf(buf, sizeof buf, "%s %s", p->type[0] ? p->type : "----", p->reg);
         font_text_clip(cv, wide ? &FONT_MEDIUM : &FONT_SMALL, TX, wide ? 36 : 34, buf, C_DIM, 235, PW - 10);
+        if (airline) {
+            fit_words(&FONT_SMALL, airline, PW - 10, buf, sizeof buf);
+            font_text_clip(cv, &FONT_SMALL, TX, wide ? 52 : 45, buf, C_PRIM, 245, PW - 10);
+        }
         if (route) {
             snprintf(buf, sizeof buf, "%s > %s", p->orig[0] ? p->orig : "?", p->dest[0] ? p->dest : "?");
             micro_text(cv, TX, y - 13, buf, C_PRIM, 240, 2);
@@ -2183,12 +2214,14 @@ void main_top(ui_t *u, canvas_t *cv)
 #if RADAR_OVERLAY
 void ui_top_info(const ui_t *u, ui_top_t *t)
 {
-    t->beam = u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !square_look(u);
+    t->beam = u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !square_look(u) && u->opt.sweep != SWEEP_OFF;
     t->cx = scope_glass_cx(u);
     t->cy = G_SCY;
     t->r = G_PR;
-    t->prim = C_PRIM;
-    t->focus = C_FOCUS;
+    /* the sweep's two colours, its glow and its line (ovl.c's only use of them): SET's SWEEP DIM turns both down,
+     * as disc_pass does on the other boards */
+    t->prim = u->opt.sweep == SWEEP_DIM ? gfx_scale(C_PRIM, SWEEP_DIM_K) : C_PRIM;
+    t->focus = u->opt.sweep == SWEEP_DIM ? gfx_scale(C_FOCUS, SWEEP_DIM_K) : C_FOCUS;
     t->turn_ms = BEAM_TURN_MS;
     t->clip_x = !RADAR_ROUND && square_look(u) && panel_shown(u) ? GFX_Z(PX - 2) : GFX_PW;
     t->any = u->view == VIEW_MAIN;

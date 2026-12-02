@@ -11,6 +11,7 @@
 #include "freertos/semphr.h"
 #include "freertos/idf_additions.h"
 #include "esp_heap_caps.h"
+#include "esp_system.h"
 #include "sdkconfig.h"
 #include "soc/soc_caps.h"
 #include "board.h"
@@ -73,6 +74,16 @@ static void usb_task(void *arg)
 }
 #endif
 
+#if CONFIG_ESP_CONSOLE_UART && CONFIG_SPIRAM
+/* esp_restart: what is still in the ring goes out first, or the last lines before a restart were lost (the review of
+ * 2026-12-02). a panic is not helped: it prints through the ROM with the driver stopped, and up to the ring's 4 KB
+ * written just before it can be missing from the log */
+static void drain(void)
+{
+    uart_wait_tx_done(UART_NUM_0, pdMS_TO_TICKS(400));
+}
+#endif
+
 void console_start(console_line_fn fn)
 {
     s_fn = fn;
@@ -97,6 +108,9 @@ void console_start(console_line_fn fn)
         return;
     }
     uart_vfs_dev_use_driver(UART_NUM_0);
+#if CONFIG_SPIRAM
+    esp_register_shutdown_handler(drain);
+#endif
 #if DISP_JC8012 || DISP_S3_LAYER
     /* (chipguyhere) its stack in the PSRAM: no deadline, and with XIP from PSRAM nothing runs with the cache off */
     if (xTaskCreateWithCaps(uart_task, "console", 4096, NULL, 3, NULL, MALLOC_CAP_SPIRAM) != pdPASS)

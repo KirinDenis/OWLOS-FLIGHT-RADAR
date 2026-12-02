@@ -106,7 +106,8 @@ function boardTable(s, boards) {
     const chip = CHIP_COLOUR[boards[r.build]?.chip] || CHIP_COLOUR.esp32;
     const parts = (r.versions || []).slice().sort((a, b) => vnum(b[0]).localeCompare(vnum(a[0])));
     const versions = parts.map(([v, n]) => `<span style="color:${vc.get(v)}">${esc(v)}: ${fmt(n)}</span>`).join(', ');
-    const bar = parts.map(([v, n]) => `<b style="flex:${n};background:${vc.get(v)};color:${vc.get(v)}"></b>`).join('');
+    // n as a number: the server's answer put into the page's markup as text is never more than that
+    const bar = parts.map(([v, n]) => `<b style="flex:${Number(n) || 0};background:${vc.get(v)};color:${vc.get(v)}"></b>`).join('');
     const live = r.online > 0;
     return `<tr><th scope="row" style="color:${chip}"><i class="chipdot" style="background:${chip}"></i>${esc(name)}</th>
       <td><span class="num">${fmt(r.flashed)}</span>${versions ? ` <small>(${versions})</small>` : ''}

@@ -291,6 +291,7 @@ export async function startHistory(BOARDS, CHIP_NAME, desk) {
 
   /* the panel: what the version brought. its numbers count up or down to the new ones */
   let said = -1;
+  let saidBoard = null;                                // the board the panel picked out last, null none
   let detailsOpen = false;
   const counted = { boards: 0, fresh: 0, chips: 0 };
   function count(elm, from, to, sign) {
@@ -352,6 +353,7 @@ export async function startHistory(BOARDS, CHIP_NAME, desk) {
       detailsOpen = ev.target.open;
     });
     said = i;
+    saidBoard = board ?? null;
     svg.setAttribute('aria-valuenow', String(i));
     svg.setAttribute('aria-valuetext', `version ${v.version}, ${v.boards.length} boards`);
   }
@@ -371,7 +373,7 @@ export async function startHistory(BOARDS, CHIP_NAME, desk) {
       const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       t = intro.to * e;
       const i = Math.floor(t + 1e-6);
-      if (i !== said) {
+      if (i !== said && view !== 'forks') {            // FORKS has the panel: the opening went on writing over its list
         say(i);
       }
       if (k >= 1) {
@@ -406,7 +408,9 @@ export async function startHistory(BOARDS, CHIP_NAME, desk) {
   function glide(i, board) {
     want = clamp(i, 0, n - 1);
     intro = null;
-    if (want !== said || board) {
+    /* only when the version or the board picked out changes: on every move of the pointer near a board's line the
+     * panel was made again, its fade starting over, so it stayed blank, and a screen reader heard it each time */
+    if (want !== said || (board ?? null) !== saidBoard) {
       say(want, board);
     }
     moveDial();

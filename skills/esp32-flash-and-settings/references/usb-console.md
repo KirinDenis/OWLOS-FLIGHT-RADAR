@@ -42,7 +42,8 @@ The list of settings is in the README, so scripts can use them. The Flight Radar
 
 - GET: the network's name, `nets` (all it remembers, names only), home (`lat`, `lon`, `place`, `country`),
   `src`, whether a `key` is stored, `up`, `flip`, `theme`, `look`, `map`, `ground`, `watch`, the radar options
-  `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`, `fl_lo`, `fl_hi`, `utc` (seconds
+  `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep` (0 FULL,
+  1 DIM, 2 OFF; 0.17 on), `fl_lo`, `fl_hi`, `utc` (seconds
   since 1970, 0 not known), `led`, `led_level`, `led_hold`, `led_near`, `led_red`, `version`, `newest` (the
   site's, `""` not heard yet), `uptime` and `ran` in seconds, `reset`, `help` (counted on the map of boards: 0
   never asked, 1 yes, 2 no), `bare`, `alerts`, `names`, `wx_for` and `look_for` (minutes), `led_screen` (the

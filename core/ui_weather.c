@@ -748,7 +748,7 @@ static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
         seg(&T->tick[T->n_tick++], x0, y0, x1, y1, 1.6f, DAWN_C, 230);
     }
     /* the hours ahead: clouds on the ring, a cluster of puffs an hour as big as the sky is covered, an overcast's
-     * running into one fluffy band (the printed dial's, "крутой худ с облаками из чернобелого"); heavy ones grey
+     * running into one fluffy band (the printed dial's, "the cool HUD with the clouds, from the black and white one"); heavy ones grey
      * with rain. rain under the ring and falling through it */
     const float band = (float)(W_ROUT - W_RIN);
     T->n_cloud = T->n_bar = T->n_drop = T->n_snow = 0;
@@ -1157,7 +1157,7 @@ static void civil_date(int64_t days, int *y, int *m, int *d)
 #if WX_HUD
 static float pressure_disp(const weather_t *w, int tt);   /* the pages' (further down): the pressure tt hours on, shown */
 /* --- the dial's column on the 480x320 screens, in place of the panel: the colour dial's sky, sun and rain with the
- * printed dial's column beside it ("берем то что круто было на цветных... и крутой худ из чернобелого"). no frame:
+ * printed dial's column beside it ("take what was cool on the colour ones... and the cool HUD from the black and white one"). no frame:
  * each row from where the dial's circle lets it start. the sky in words and now's rows in their colours, the
  * warnings in theirs, the barometer with its storm-to-fair gradient and the wind's rose beside it, the next days
  * stepping out with the circle; the buttons and the dots where the panel has them --- */
@@ -1185,7 +1185,7 @@ static int hud_row(canvas_t *cv, int y, const char *key, const char *val, uint32
     return y + lh + (GFX_H < 300 ? 2 : 3);              // the 2.8"'s rows closer
 }
 
-// the barometer's colour at f of its scale, in the theme's own ("сбалансируй палитру"): a storm's end dim, a fair day's bright
+// the barometer's colour at f of its scale, in the theme's own ("balance the palette"): a storm's end dim, a fair day's bright
 static uint32_t baro_colour(float f) { return gfx_mix(gfx_mix(C_GLASS, C_PRIM, 90u), C_FOCUS, (uint32_t)(clampf(f, 0, 1) * 256.0f)); }
 
 /* the barometer, as the printed dial's: a half dial, its scale fixed (100 hPa, 3 inHg, 80 mmHg round now), a band
@@ -1321,7 +1321,7 @@ static void hud_rose(canvas_t *cv, const weather_t *w, float cx, float base, flo
     font_text(cv, &FONT_SMALL, (int)cx - font_width(&FONT_SMALL, WIND_NAME[W.wu]) / 2, vy + FONT_LINE_H(&FONT_MEDIUM) + 1, WIND_NAME[W.wu], C_DIM, 255);
 }
 
-/* the column as one table ("чтобы все сбалансировалось в единую картину"): the clock between the look's button and
+/* the column as one table ("so that it all balances into one picture"): the clock between the look's button and
  * the dots, the day and the date under it; the sky in words; now's rows, their names against the circle, their
  * values against the right edge; the warnings; the barometer and the rose side by side, their pictures ending on
  * one line, their words on the same rows under it; the next days as the rows above: the day against the circle,
@@ -2306,8 +2306,8 @@ void weather_draw(ui_t *u, canvas_t *cv)
 #include "paper.h"
 
 /* the printed weather's inks by their parts: the paper, its light and dark greys, the ink. on the colour screens
- * the same drawing is their negative in the theme's colours ("красивенный экран погоды... перенеси на цветные
- * экраны"): the glass, a dim and a mid tone of the theme, the bright words. a tone between two of them is a
+ * the same drawing is their negative in the theme's colours ("a lovely weather screen... bring it over to the colour
+ * screens"): the glass, a dim and a mid tone of the theme, the bright words. a tone between two of them is a
  * halftone on paper (a chequer, a dither), a blend on glass */
 #if RADAR_EPAPER
 #define K_PAPER P_WHITE
@@ -2365,7 +2365,7 @@ static int night_at(const ui_t *u, uint32_t utc) { return sun_elevation(u->cfg.l
 
 /* a cloud, grown by g all round: drawn black grown, then its fill over it, it has an edge g wide. four
  * puffs, the biggest right of the middle, on a base with round ends and a flat bottom: the colour
- * screens' three discs on a box read on paper as a blob ("облака более пушистые") */
+ * screens' three discs on a box read on paper as a blob ("fluffier clouds") */
 static void pcloud(canvas_t *cv, float cx, float cy, float w, float g, uint32_t c)
 {
     static const float PUFF[4][3] = { { -0.27f, 0.02f, 0.12f }, { -0.10f, -0.10f, 0.17f }, { 0.11f, -0.15f, 0.20f },
@@ -2594,7 +2594,7 @@ static void pwx_clock(ui_t *u, canvas_t *cv, const weather_t *w, int x0)
 /* --- the graphs printed: the pressure and the temperature (plan_pages works their scales and the sun out, as for
  * the colour ones). the golden section, as the colour pages have it: the words over the graph take 0.382 of the
  * height, the graph 0.618; now stands at 0.382 of its width (PG_PAST); on the temperature the line takes 0.618 of
- * the graph and the rain under it the rest. no frames, the LCD's boxes ("на чернильнице смотрится не очень"): the
+ * the graph and the rain under it the rest. no frames, the LCD's boxes ("does not look good on the ink screen"): the
  * paper is the ground. the tones are halftones: over the line white by day and tinted by night; under it light
  * grey by day, mid by night, the hours before now a step lighter; nothing darker than mid (a warning's hours a step
  * darker made a black slab of a night). the line black, the past's dark grey and thin. the pictures in a row over
@@ -3235,7 +3235,7 @@ static void dl_hour_box(int h, char *v, int *x0, int *y0, int *x1, int *y1)
 }
 
 /* where words may start right of the dial for the rows y0 .. y1: past the rim and its ticks, and the hours'
- * numbers, and a gap. the column of words follows the circle ("не обязан же быть квадратом область текста") */
+ * numbers, and a gap. the column of words follows the circle ("the text's area does not have to be a square") */
 static int dl_free_x(int y0, int y1)
 {
     const float r = (float)DL_R + 5.0f;
@@ -3271,8 +3271,8 @@ static void dl_rim(canvas_t *cv, const weather_t *w, const wtab_t *T)
         dl_hour_box(h, v, &x0, &y0, &x1, &y1);
         if (gfx_touches(cv, y0 - 1, y1 + 1)) font_text(cv, &FONT_PAPER_S, x0, y0 - 2, v, K_INK, 255);
     }
-    /* the hand: a needle from the core to past the rim, white-edged over the greys, fine ("стрелка... брутальненько
-     * и жирно"): a hand points, it does not shout */
+    /* the hand: a needle from the core to past the rim, white-edged over the greys, fine ("the hand... brutal
+     * and fat"): a hand points, it does not shout */
     const float d0 = dl_deg(w, T->s_now), al = d0 * D2R, sx = sinf(al), sy = -cosf(al), cx = cosf(al), cy = sinf(al);
     for (int pass = 0; pass < 2; pass++) {
         const float r0 = (float)DL_RC + 1.0f, r1 = (float)DL_R + (pass ? 4.0f : 6.0f);   // to the ticks, clear of the words
@@ -3293,7 +3293,7 @@ static void dl_rim(canvas_t *cv, const weather_t *w, const wtab_t *T)
 }
 
 /* the core: now, as big as the circle holds it (one digit in the biggest letters, more in the next), how it feels
- * under it. the clock is in the corner ("температура и время не очень вписались в круг") */
+ * under it. the clock is in the corner ("the temperature and the time do not sit well in the circle") */
 static void dl_core(canvas_t *cv, const weather_t *w)
 {
     if (!gfx_touches(cv, DL_CY - DL_RC, DL_CY + DL_RC)) return;
@@ -3334,7 +3334,7 @@ static int dl_row(canvas_t *cv, int y, int x1, const char *key, const char *val)
 }
 
 /* the clock over the dial's top, as far left as the "12" lets it, the day after it, the date and the year under
- * the day ("время так и просится сдвинуться влево, а название дня недели за ним"): from the top of the glass its
+ * the day ("the time asks to move left, the day of the week's name after it"): from the top of the glass its
  * digits end over the rim. crisp, it changes every minute on its own, drawn on top in black and white. back: the
  * row under it, where the column starts */
 static int dl_clock(ui_t *u, canvas_t *cv, const weather_t *w, int x1)
@@ -3364,7 +3364,7 @@ static int dl_clock(ui_t *u, canvas_t *cv, const weather_t *w, int x1)
     return 44;
 }
 
-/* the barometer: an aneroid's half dial ("с графиком давления что-то придумать"), its scale fixed as a wall
+/* the barometer: an aneroid's half dial ("think of something for the pressure's graph"), its scale fixed as a wall
  * barometer's (100 hPa; 3 inHg; 80 mmHg round the day's own, as the home's height moves it): the needle now, the
  * thin hand where it stood a day ago (the set hand an owner turns to remember a reading), a mark outside the scale
  * where the forecast takes it. the hands' spread is the change, the mark the change to come. under the hub the
@@ -3401,7 +3401,7 @@ static int dl_barometer(canvas_t *cv, const weather_t *w, const wtab_t *T, int x
     float xa, ya, xb, yb;
     if (gfx_touches(cv, (int)(yc - r) - 8, (int)yc + 4)) {
         /* a band outside the arc, a gradient from dark where the pressure is low to white where it is high, the
-         * way a barometer's face goes from storm to fair ("на него надо добавить градиентов") */
+         * way a barometer's face goes from storm to fair ("it needs gradients") */
         const int y0 = cv->y0 > (int)(yc - r) - 7 ? cv->y0 : (int)(yc - r) - 7, y1 = cv->y0 + cv->h - 1 < (int)yc ? cv->y0 + cv->h - 1 : (int)yc;
         for (int py = y0; py <= y1; py++) {
             uint32_t *row = gfx_row(cv, py);
@@ -3477,7 +3477,7 @@ static int dl_barometer(canvas_t *cv, const weather_t *w, const wtab_t *T, int x
     return ty + 17;
 }
 
-/* the wind rose in the corner the days leave ("так и просится текущая роза ветров... в правый нижний угол"), north
+/* the wind rose in the corner the days leave ("the wind rose of now asks to go... into the bottom right corner"), north
  * up: a petal for each eighth of the compass the next 24 hours' wind comes from, as long as the share of the hours
  * it blows from there and as dark as it blows hard there; the needle now the way it blows, as the barometer's; from
  * where, how strong and the gusts under it */
@@ -3580,7 +3580,7 @@ static void dl_column(ui_t *u, canvas_t *cv, const weather_t *w)
 }
 
 /* the next days, each row from where the circle lets it start, its numbers right after its day and its sky: the rows
- * step out with the circle ("температуры так же лесенкой пододвинуться за датой и облачками"). from y down to the
+ * step out with the circle ("the temperatures, stepped the same way, move up behind the date and the clouds"). from y down to the
  * last row's top at most, not bunched under what is over them */
 static void dl_days(canvas_t *cv, const weather_t *w, int y, int last)
 {

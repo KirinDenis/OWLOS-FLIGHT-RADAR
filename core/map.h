@@ -34,8 +34,9 @@ enum {
 #define MAP_H_MAX     (GFX_SCALED ? GFX_PH : 320)
 #define MAP_BAND      8                /* rows a piece */
 /* the square looks of the biggest glasses need up to 49 (the 10.1" at some ranges, the Tab5 43): 32 left the
- * edges empty */
-#define MAP_TILES_MAX (GFX_SCALED ? 64 : 16)
+ * edges empty. the 5.79" paper's 792 wide map needs up to 18 at some homes and ranges (about 1 in 100): at 16 the
+ * bottom right tiles were left out, printed white and never asked for (the review of 2026-12-02) */
+#define MAP_TILES_MAX (GFX_SCALED ? 64 : GFX_PW > 480 ? 24 : 16)
 /* map_tile: the map and the plan do not match (a new plan meanwhile): nothing read, the tile itself is fine */
 #define MAP_NOT_NOW   (-2)
 

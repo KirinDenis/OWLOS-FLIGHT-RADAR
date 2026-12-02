@@ -39,7 +39,7 @@ static inline uint8_t ink_code(uint32_t q)
 }
 
 /* an edge a step of grey between the ink and what is under it, by how much of the pixel it covers: the halftone
- * smoothing ("сгладить полутонами"). the black as far as a crisp edge's (black from a third, above), the greys
+ * smoothing ("smooth it with halftones"). the black as far as a crisp edge's (black from a third, above), the greys
  * outside it: smoother, no thinner. never lighter than what is there */
 static int paper_dark(uint32_t q) { return (q >> 16 & 255) >= 90 ? 3 : (q >> 8 & 255) >= 128 ? 2 : (q & 255) >= 128 ? 1 : 0; }
 
@@ -96,7 +96,7 @@ void paper_line(canvas_t *cv, float x0, float y0, float x1, float y1, float w, u
 }
 
 /* a disc of radius r, or a ring w wide (w 0: the disc), soft-edged where the canvas is, else gfx's. the
- * pictures and the clouds printed whole: their round edges without steps ("не так грубо прорисовать облачка") */
+ * pictures and the clouds printed whole: their round edges without steps ("draw the clouds less roughly") */
 static void soft_round(canvas_t *cv, float cx, float cy, float r, float w, uint32_t ink)
 {
     const float out = (w > 0.0f ? r + w * 0.5f : r) + 1.0f;

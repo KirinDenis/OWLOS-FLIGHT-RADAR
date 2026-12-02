@@ -61,6 +61,13 @@ export class Terminal {
   }
 
   toggle(open) {
+    /* closed or put away (X, minimize, Ctrl+`, the CONSOLE chip) with a question still open: the question goes, as
+     * with Escape. left open, every button that runs a line waited behind it, and the next line typed once the
+     * console was back went to the board as the answer, a password too (the review of 2026-12-02) */
+    if (!open && this.cancelAsk) {
+      this.input.value = '';
+      this.cancelAsk();
+    }
     this.body.hidden = !open;
     this.head.setAttribute('aria-pressed', String(open));
     this.onToggle(open);

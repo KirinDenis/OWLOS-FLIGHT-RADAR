@@ -16,7 +16,7 @@ cl /nologo /O2 /W3 /utf-8 /std:c11 /D_CRT_SECURE_NO_WARNINGS /DRADAR_DISPLAY=%NU
    /Fobuild\%DISP%\ /Febuild\%DISP%\preview.exe ^
    preview.c ..\..\core\sky.c ..\..\core\demo.c ..\..\core\gfx.c ..\..\core\font.c ^
    ..\..\core\ui.c ... ..\..\core\map.c ..\..\core\png_decode.c ..\..\core\watch.c ..\..\core\light.c ^
-   ..\..\core\paper.c ..\..\core\ui_paper.c %FONTS%
+   ..\..\core\airlines.c ..\..\core\paper.c ..\..\core\ui_paper.c %FONTS%
 ```
 
 Visual Studio 2022's `vcvars64.bat`, one output folder per screen, then `preview.exe <out-dir>`. The sources are

@@ -186,9 +186,17 @@ int tiles_fetch(const tile_id_t *t, int n)
             whole = 0;
             status = 0;
             writer_t w;
-            if (esp_http_client_open(h, 0) == ESP_OK && esp_http_client_fetch_headers(h) >= 0) {
+            int64_t length;
+            if (esp_http_client_open(h, 0) == ESP_OK && (length = esp_http_client_fetch_headers(h)) >= 0) {
                 status = esp_http_client_get_status_code(h);
-                if (status == 200) {
+                if (status == 200 && length > (int64_t)MAX_TILE) {
+                    /* too big by its own Content-Length (0: not said, chunked): known before a byte is read. it was
+                     * known only after 160 KB came over TLS and as many of the kept tiles' sectors were erased,
+                     * after every restart again (the review of 2026-12-02). the connection goes, the body unread */
+                    big = 1;
+                    s_big[s_nbig++ % BIG_KEPT] = t[k];
+                    ESP_LOGW(TAG, "%s is %lld bytes, over %u KB: left out", url, (long long)length, MAX_TILE / 1024u);
+                } else if (status == 200) {
                     w_begin(&w);
                     int r;
                     while (!w.bad && (r = esp_http_client_read(h, buf, sizeof buf)) > 0) w_put(&w, buf, (uint32_t)r);

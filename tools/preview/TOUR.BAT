@@ -46,7 +46,7 @@ cl /nologo /O2 /W3 /utf-8 /std:c11 /D_CRT_SECURE_NO_WARNINGS /DRADAR_DISPLAY=%NU
    ..\..\core\ui.c ..\..\core\ui_scope.c ..\..\core\ui_pages.c ..\..\core\ui_wifi.c ..\..\core\ui_about.c ^
    ..\..\core\ui_weather.c ..\..\core\wx_alert.c ..\..\core\sun.c ^
    ..\..\core\qr_site.c ..\..\core\map.c ..\..\core\png_decode.c ..\..\core\watch.c ..\..\core\light.c ^
-   %FONTS%
+   ..\..\core\airlines.c %FONTS%
 if errorlevel 1 exit /b 1
 if not exist %OUT% mkdir %OUT%
 build\tour_%DISP%\tour.exe "%FFMPEG%" %OUT%\tour.mp4 %OUT%\tour.png %OUT%\tour.vtt

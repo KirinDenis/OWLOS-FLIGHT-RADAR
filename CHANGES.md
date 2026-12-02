@@ -9,7 +9,7 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.17 (beta)
 
-A page beside the weather's dial, the plane's type in its label, a smooth sweep on the 5" CrowPanels, looks that take turns, two new boards.
+A page beside the weather's dial, the plane's type in its label, a smooth sweep on the 5" CrowPanel Advance, looks that take turns, two new boards.
 
 - The weather's dial has a new page beside it on the 2.8" and 3.5" boards, in place of the panel: a
   column that follows the circle's curve. The clock and the date at its top, then how it feels, the
@@ -84,11 +84,27 @@ A page beside the weather's dial, the plane's type in its label, a smooth sweep 
   CLEAR shows the map through them as up to 0.16.1: the planes' labels, the degrees, OpenStreetMap's name, and the
   ring's numbers on no card at all. SOLID at first. GET and SET `cards`, a chip on the site's VIEW tab and its
   console's `set cards=on`. Kept on the board by itself, as TYPE is.
+- From an owner's notes (issue #14): TYPE, DATA BLOCK and AUTOPILOT change the labels on MAP and CLASSIC too,
+  where up to 0.16 they said the height alone and the options seemed lost. On the square maps, the panel slid
+  in moves home to the middle of the part left beside it, as the radar's scope does; it stayed under the
+  panel's edge. SET, RADAR, SWEEP: the radar's beam FULL as up to 0.16, DIM (its line, its glow and the
+  ground it lights at about a third) or OFF, the ground lit evenly and the planes steady. GET and SET `sweep`,
+  chips on the site's VIEW tab and its console's `set sweep=dim`. Kept on the board by itself, as TYPE is.
+  Not on e-paper, which has no beam.
+- The picked plane's panel names its airline under the type, from the callsign's first three letters: DLH4AB
+  is LUFTHANSA (issue #14). About a thousand airlines, the ones OpenFlights' airline database (ODbL 1.0)
+  marks as flying, a few out of date codes set right by hand, no Russian ones, the names in English letters;
+  kept on the board, no server asked. A long name is cut at a word on a small screen, SWISS on the 2.8". `tools/AirlineBake` makes the
+  table, `core/airlines.c`; about 20 KB of flash.
 - The site's history at the bottom of the page: TOWER is now OWLOS Git Tower, our own project, in a frame,
   reading the site's own history; FORKS takes the place of CODE, the repository's forks on a scope of their
   own, how far each is behind, its own commits and its pull requests. The map of boards opens in a window of
   its own, and its table colours each board by its chip, its flashes by version from the newest, the
   brightest, to the oldest, and the boards online now.
+- The picture at the top of the site on a phone: the history window's frosted glass, placed against the page
+  instead of its window, lay over it and blurred it; a page opened in a tab behind, with no size yet, left it
+  empty for good; and it made its boards' little screens again about 120 times a second while in view. All
+  three mended.
 - A pass over all the code before the beta, and what it found mended:
   - A map tile whose row said a filter PNG has not wrote past the end of the decoder's row. The tile is
     kept, so a broken or made-up one crashed the board at every start. It is now refused like any bad tile,

@@ -70,8 +70,8 @@ export function columns(ctx, entries) {
   }
 }
 
-/** A typed answer that says yes: y, yes, д, да. */
-export const yes = a => /^(y|yes|д|да)$/i.test((a ?? '').trim());
+/** A typed answer that says yes: y or yes. English only. */
+export const yes = a => /^(y|yes)$/i.test((a ?? '').trim());
 
 export const CORE_COMMANDS = [
   // ------------------------------------------------------------ the shell

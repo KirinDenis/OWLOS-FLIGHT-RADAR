@@ -127,18 +127,28 @@ export function options(words, valued = []) {
         if (valued.includes(k)) { opts[k] = w.slice(j + 1) || words[++i]; break; }
         opts[k] = true;
       }
-    } else args.push(w);
+    } else {
+      args.push(w);
+    }
   }
   return { opts, args };
 }
 
 /** The nearest names to a mistyped one: the ones a letter or two away. */
 function nearest(name, names) {
-  if (name.length > 40) return [];                     // a pasted page is no command's typo: the table froze the tab
+  if (name.length > 40) {                              // a pasted page is no command's typo: the table froze the tab
+    return [];
+  }
   const d = (a, b) => {
     const m = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-    for (let j = 1; j <= b.length; j++) m[0][j] = j;
-    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    for (let j = 1; j <= b.length; j++) {
+      m[0][j] = j;
+    }
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+    }
     return m[a.length][b.length];
   };
   return names.map(n => [n, d(name, n)]).filter(([, k]) => k <= 2).sort((a, b) => a[1] - b[1]).slice(0, 3).map(([n]) => n);

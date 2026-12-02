@@ -123,10 +123,11 @@ if(RADAR_DISPLAY EQUAL 5 OR RADAR_DISPLAY EQUAL 6)
     list(APPEND FONTS "font_paper_s.c" "font_paper_m.c" "font_paper_l.c" "font_paper_xl.c" "font_paper_xxl.c")
 endif()
 idf_component_register(SRCS "sky.c" "demo.c" "gfx.c" "font.c" "ui.c" "ui_scope.c" "ui_pages.c" "ui_wifi.c" "paper.c" "ui_paper.c"
-                            "ui_about.c" "ui_weather.c" "wx_parse.c" "wx_alert.c" "qr_site.c" "map.c" "png_decode.c" "watch.c" "light.c" "sun.c"
+                            "ui_about.c" "ui_weather.c" "wx_parse.c" "wx_alert.c" "qr_site.c" "map.c" "png_decode.c" "watch.c" "light.c" "sun.c" "airlines.c"
                             ${FONTS}
                        INCLUDE_DIRS ".")
-target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -ffast-math)
+# -fno-finite-math-only: fast-math alone folds isnan() to 0, and a null in a JSON answer read as NAN went on as a number
+target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -ffast-math -fno-finite-math-only)
 ```
 
 `-O2 -ffast-math` on core only: it is all float maths and pixels, the rest keeps the project's level. Fonts are
@@ -653,7 +654,7 @@ call emcc @emcc.args %~4 -DFLIGHT_VERSION=\"%VER%\" -DRADAR_DISPLAY=%1 -sEXPORT_
 twin.c
 ../core/sky.c ../core/demo.c ../core/gfx.c ../core/font.c ../core/ui.c ../core/ui_scope.c ../core/ui_pages.c
 ../core/ui_wifi.c ../core/ui_about.c ../core/ui_weather.c ../core/wx_parse.c ../core/wx_alert.c ../core/sun.c
-../core/qr_site.c ../core/map.c ../core/png_decode.c ../core/watch.c ../core/light.c
+../core/qr_site.c ../core/map.c ../core/png_decode.c ../core/watch.c ../core/light.c ../core/airlines.c
 -sMODULARIZE=1
 -sENVIRONMENT=web
 -sALLOW_MEMORY_GROWTH=1

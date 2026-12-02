@@ -75,7 +75,8 @@ typedef struct {
     uint8_t  vectors;      /* a line ahead of every plane: which way and how fast */
     uint8_t  beam_step;    /* a plane moves only when the beam goes over it, as on a real scope */
     uint8_t  clock;        /* the time in UTC */
-    uint8_t  block;        /* the label says climbing or coming down, and the speed in tens of knots */
+    uint8_t  block;        /* the label says climbing or coming down, and the speed in tens of knots. on the maps too
+                            * since 0.17, as TYPE and AUTOPILOT (issue #14) */
     uint8_t  autopilot;    /* the label says the height set on the autopilot */
     uint8_t  lost;         /* a plane with no fresh position is marked */
     uint8_t  conflict;     /* two planes closing on each other go red */
@@ -84,7 +85,10 @@ typedef struct {
     uint8_t  type;         /* the label's second line is the plane's type, B738, not its height (issue #12) */
     uint8_t  cards;        /* SET's CARDS: 0 SOLID, the writing on the map on solid cards; 1 CLEAR, the map seen
                             * through them as up to 0.16.1 (issue #20) */
+    uint8_t  sweep;        /* SET's SWEEP, the radar's beam: SWEEP_FULL as up to 0.16, DIM or OFF (issue #14) */
 } scope_opt_t;
+enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEPS };
+#define SWEEP_DIM_K 96     /* DIM: the beam's light, the glow behind it and the ground it lights, in 1/256 */
 #define SCOPE_OPT_KEPT offsetof(scope_opt_t, type)   /* the "scope" blob: up to here */
 void scope_opt_defaults(scope_opt_t *o);
 float range_km(const fr_cfg_t *c);                 /* the radius of the scope */
@@ -323,7 +327,7 @@ void ui_key(ui_t *u, int key, ui_cmd_t *cmd);
 void ui_key_wait(ui_t *u, int key);
 /* paper: the dial (the range, or the weather's page), MENU and EXIT (the look after, the look before) are not taken
  * at once: each press moves what is asked for, its third of the strip says it, and after PEND_MS with no press the
- * firmware takes it, one print for them all ("на две секунды остановился, применяют"); asked back to where it was,
+ * firmware takes it, one print for them all ("stopped for two seconds, it is applied"); asked back to where it was,
  * nothing. ui_key_pend: 1 gathered (a different kind before it taken first, into cmd), 0 a key for ui_key_wait.
  * ui_pend_take: 1 it changed the screen */
 enum { PEND_NONE, PEND_RANGE, PEND_PAGE, PEND_LOOK };

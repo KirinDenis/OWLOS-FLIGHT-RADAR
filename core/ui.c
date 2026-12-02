@@ -1,6 +1,7 @@
 /* ui: colour themes, helpers, the background, touch, touch alignment, strip dispatch.
  * the scope and its panel are in ui_scope.c, the list and setup in ui_pages.c */
 #include "ui_int.h"
+#include "airlines.h"
 #include <stdlib.h>
 
 const theme_t UI_THEME[UI_THEMES] = {
@@ -162,12 +163,33 @@ void fmt_alt(const ui_t *u, const plane_t *p, char *buf, int sz, int short_form)
     else snprintf(buf, (size_t)sz, "%d FT", (int)p->alt);
 }
 
-/* a label's second line: the height in short, or on the radar with SET's TYPE the plane's type. a plane
- * that has not said its type keeps its height there: its colour says the height either way */
+/* a label's second line: the height in short, or with SET's TYPE the plane's type, on the maps as well since
+ * 0.17 (issue #14: the label's settings seemed lost there). a plane that has not said its type keeps its height
+ * there: its colour says the height either way */
 void fmt_label(const ui_t *u, const plane_t *p, char *buf, int sz)
 {
-    if (u->opt.type && u->cfg.look == LOOK_RADAR && p->type[0]) { snprintf(buf, (size_t)sz, "%s", p->type); return; }
+    if (u->opt.type && p->type[0]) { snprintf(buf, (size_t)sz, "%s", p->type); return; }
     fmt_alt(u, p, buf, sz, 1);
+}
+
+/* the airline a callsign is flown for (issue #14): its first three letters are ICAO's designator when a digit
+ * follows them, DLH4AB. a registration has a letter there (DEABC, OKABC, GABCD) and an N-number a digit first.
+ * NULL: none, or one the table does not have (airlines.c, OpenFlights' airlines, made by tools/AirlineBake) */
+const char *airline_name(const char *flight)
+{
+    if (!flight) return NULL;
+    for (int i = 0; i < 3; i++) {
+        if (flight[i] < 'A' || flight[i] > 'Z') return NULL;
+    }
+    if (flight[3] < '0' || flight[3] > '9') return NULL;
+    int lo = 0, hi = AIRLINES - 1;
+    while (lo <= hi) {                                 // the codes are sorted
+        const int mid = (lo + hi) / 2, d = memcmp(flight, AIRLINE_CODE[mid], 3);
+        if (!d) return AIRLINE_NAMES + AIRLINE_AT[mid];
+        if (d < 0) hi = mid - 1;
+        else lo = mid + 1;
+    }
+    return NULL;
 }
 
 void fmt_dist(const ui_t *u, float km, char *buf, int sz)
@@ -453,7 +475,9 @@ static int *list_scroll_of(ui_t *u, int *maxs)
     const int rows = list ? u->n_order : wifi ? wifi_rows(u) : setup_rows(u);
     const int rh = list ? LIST_ROW : wifi ? NET_H : ROW_H;
     const int y1 = list ? LIST_Y1 : BAR_Y - 3;
-    *maxs = rows * rh - (y1 - LIST_Y0);
+    /* the list's rows start under its column names: without them the last row stopped 14 px under the end, 8 of
+     * its 22 showing, and could not be read (the review of 2026-12-02) */
+    *maxs = rows * rh - (y1 - LIST_Y0 - (list ? LIST_HEAD : 0));
     if (*maxs < 0) *maxs = 0;
     return list ? &u->list_scroll : wifi ? &u->wifi_scroll : &u->setup_scroll;
 }
@@ -761,7 +785,7 @@ static void next_theme(ui_t *u, ui_cmd_t *cmd)
 }
 
 /* the look after this one: the radar, the flat map, the map in its own colours, the weather. paper has no flat map
- * ("экран MAP убираем"): CLASSIC is its map */
+ * ("we take the MAP screen away"): CLASSIC is its map */
 int ui_look_after(int look)
 {
     look = (look + 1) % LOOKS;
@@ -769,7 +793,7 @@ int ui_look_after(int look)
     return look;
 }
 
-// and the one before it: paper's EXIT, when no plane is picked to let go ("нижняя кнопка не задействована")
+// and the one before it: paper's EXIT, when no plane is picked to let go ("the bottom key does nothing")
 int ui_look_before(int look)
 {
     look = (look + LOOKS - 1) % LOOKS;
@@ -994,7 +1018,6 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
 
 #if RADAR_OVERLAY
 /* (chipguyhere) see ui.h. the numbers are ui_touch's own (just below) and the pages' gfx_sub bounds */
-#define SCROLL_LIST_HEAD (RADAR_ROUND ? 0 : 14)        /* ui_pages.c LIST_HEAD */
 int ui_scroll_info(const ui_t *u, ui_scroll_t *s)
 {
     const int list = u->view == VIEW_LIST, wifi = u->view == VIEW_WIFI, setup = u->view == VIEW_SETUP;
@@ -1002,9 +1025,9 @@ int ui_scroll_info(const ui_t *u, ui_scroll_t *s)
     const int rows = list ? u->n_order : wifi ? wifi_rows(u) : setup_rows(u);
     const int rh = list ? LIST_ROW : wifi ? NET_H : ROW_H;
     const int y1 = list ? LIST_Y1 : BAR_Y - 3;
-    const int maxs = rows * rh - (y1 - LIST_Y0);
+    const int maxs = rows * rh - (y1 - LIST_Y0 - (list ? LIST_HEAD : 0));   // as list_scroll_of
     if (maxs <= 0) return 0;
-    s->y0 = list ? LIST_Y0 + SCROLL_LIST_HEAD : LIST_Y0;
+    s->y0 = list ? LIST_Y0 + LIST_HEAD : LIST_Y0;
     s->y1 = list ? LIST_Y1 : BAR_Y - 2;
     s->scroll = list ? u->list_scroll : wifi ? u->wifi_scroll : u->setup_scroll;
     s->max = maxs;

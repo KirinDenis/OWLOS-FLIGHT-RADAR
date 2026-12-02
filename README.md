@@ -224,6 +224,9 @@ smaller letters and its list of the nearest planes without their heights.
 
 - The panel says its callsign, type and registration, height, speed and track, how far it is and which
   way, its squawk. Flightradar24 adds where it comes from and where it goes.
+- Under the type, the airline, from the callsign's first three letters: DLH4AB is LUFTHANSA. The board
+  knows about a thousand airlines by heart, from OpenFlights, and asks no server. A long name is cut at a
+  word on a small screen: SWISS on the 2.8".
 - The line ahead of it is where it will be in a minute.
 - **NEXT** picks the next nearest one, **X** lets it go.
 - **WATCH** puts it on the watch list by its registration (lit while it is on it), again takes it off.
@@ -244,7 +247,8 @@ smaller letters and its list of the nearest planes without their heights.
   whole, the small roads quieter the wider the range. CLASSIC keeps OpenStreetMap's colours, its rivers with
   a deeper blue edge.
 - The grid's lines are whole degrees or minutes, named at the edges. The scale is in the corner.
-- **The three dots** slide the panel in and out. A picked plane brings it by itself.
+- **The three dots** slide the panel in and out. A picked plane brings it by itself. With the panel in,
+  home moves to the middle of the part of the map left beside it.
 - **Drag** anywhere on the map to zoom.
 
 ### The weather
@@ -327,13 +331,17 @@ smaller letters and its list of the nearest planes without their heights.
   weather's; **RADAR** the radar look's options; **LED** what lights the LED and the look's button (on the
   boards with no LED the tab is **ALARM**, on the round glass these rows are under DATA).
 - **The gear** under the scope opens the RADAR tab. On the round glass these rows and the units are under VIEW. All of it
-  is off until you turn it on, and all of it is for the radar look only:
+  is off until you turn it on. TYPE, DATA BLOCK and AUTOPILOT change the labels on the maps too; the rest is
+  for the radar look only:
   - **LOWEST** and **HIGHEST**: only planes between these two heights. The picked plane stays.
   - **TYPE**: the label says the plane's type, `B738`, where it says the height; a plane that has not said its
     type keeps its height there. Its colour says the height either way.
-  - **DATA BLOCK**: the label says climbing or coming down, and the speed in tens of knots.
+  - **DATA BLOCK**: the label says climbing or coming down, and the speed in tens of knots, as a
+    controller's data block does: `37` is 370 kt.
   - **AUTOPILOT**: the label says the height set on the autopilot, when the plane sends it: `FL280>350`.
   - **VECTORS**: a line ahead of each plane, its length says how fast.
+  - **SWEEP**: the beam as bright as ever (FULL), DIM, or OFF, the ground then lit evenly. Not on e-paper,
+    which has no beam.
   - **BEAM STEPS**: a plane moves only when the beam goes over it, as on a real scope.
   - **CLOCK**: the time in UTC. The board asks pool.ntp.org for it as soon as the WiFi is up, whether
     this is on or not.
@@ -342,6 +350,7 @@ smaller letters and its list of the nearest planes without their heights.
     blink red with a line between them. This is a toy: it is public data, and nothing to act on.
 - **CARDS** (VIEW, issue #20): SOLID, the labels, the ring's numbers, the degrees and OpenStreetMap's name on
   dark cards that hide the map under them; CLEAR, the map seen through them, as up to 0.16.1. SOLID at first.
+  Not on e-paper, which prints its own cards, black on white.
 - Each row has a small picture beside its name. A switch's word says its state: ON in green, OFF dim.
 - A picked plane's panel shows all that is known of it: the height, climb, what is set on the autopilot,
   ground speed, track, airspeed and Mach, the wind where it is, distance, squawk. Not every plane sends all
@@ -478,8 +487,8 @@ in here. The notes on the design, the measurements and what is still open are in
 live traffic.
 
 Since the 0.17 beta the two 5" Elecrow CrowPanels, the Advance 5.0 and the plain 5.0, have it too, through
-the same library with their own pins and clocks. That is experimental: it has not run on either board
-yet. Up to 0.16 they drew the whole picture again for every frame, a few frames a second. A line in
+the same library with their own pins and clocks. That is experimental: an owner runs the Advance build
+and finds the sweep very smooth; the plain 5.0 has not run it yet. Up to 0.16 they drew the whole picture again for every frame, a few frames a second. A line in
 `firmware/CMakeLists.txt` (`RADAR_RGB_LAYER`) puts a board back on that way.
 
 - The frame in PSRAM holds only what stands still, and is drawn again in the background as time allows.
@@ -513,7 +522,7 @@ and a PC preview.
   `es3c28p`, `nmcydc5`, `zlx2`, `fnk0104n`, `crowadv28`, `crowadv50`, `crow50`, `jc8048w550`, `tab5`, `esp4827s043`, `crow70`,
   `wave7`, `wave7b`, `jc8012`. Each screen has its own build folder and sdkconfig.
 - `firmware/build.sh <screen> [port]` does the same on macOS and Linux for `wave7`, `wave7b`, `jc8012`,
-  `crow70` and `crow50`.
+  `crow70`, `crow50` and `fnk0104n`.
 - `.github/workflows/pages.yml` builds them all in Espressif's ESP-IDF image and publishes the site
   with them on GitHub Pages, on every push to main. Run workflow with a board's build name in "board" builds that
   board only, in a few minutes: in a fork it becomes the fork's own flasher site, here it is built and never
@@ -553,6 +562,10 @@ and a PC preview.
   as its `site-fw` artifact for 90 days. 0.2 and 0.3 came before the site kept versions: they come
   once from the runs that built them, `.github/archive-seed.txt`.
 - `tools/QrBake` (.NET 8) writes the site's address and its QR code into `core/qr_site.h` and `.c`.
+- `tools/AirlineBake` (.NET 8) writes `core/airlines.h` and `.c`, the airlines by the first three letters of a
+  callsign, from OpenFlights' `data/airlines.dat` (ODbL 1.0): `dotnet run -- airlines.dat ../../core`. Only the
+  ones it marks as flying, a few out of date codes set right by hand in the tool, no Russian airlines, the names
+  in English letters (AEROMEXICO, WIDEROE).
 - `web/BUILD.BAT` (Emscripten in `C:\emsdk`) builds `core/` for WebAssembly: `web/index.html` is the radar
   in a web page, the 5" layout. A demo sky till a board is connected over Web Serial, then the board's
   planes, and what a finger does on either side goes to the other. Serve that folder with any web server.
@@ -618,7 +631,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
 - `OWLOS GET` is answered with `OWLOS CFG {...}`: the network's name, `nets` (all it remembers, names
   only; `OWLOS SET {"forget":"name"}` takes one out), home (`lat`, `lon`, `place`,
   `country`), `src`, whether a `key` is stored, `up`, `flip`, `theme`, `look`, `map`, `ground`, `watch`,
-  `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `fl_lo`, `fl_hi`, `utc` (seconds
+  `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `fl_lo`, `fl_hi`, `utc` (seconds
   since 1970, 0 not known), `led`, `led_level`, `led_hold`, `led_near`, `led_red`, `version`, `newest` (the site's, `""` not heard
   yet), `uptime` and `ran` in seconds, `reset`, `help` (counted on the map of boards: 0 never asked, 1 yes,
   2 no), `bare` (1 the radar and the weather without their panel), `alerts` (the weather's warnings shown), `names`
@@ -632,7 +645,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   (the weather's page: 0 the dial, 1 the pressure, 2 the temperature; not kept), `map`, `ground`
   (1 planes on the ground shown, 0 hidden), `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`,
   `conflict`, `type` (each 1 on, 0 off), `cards` (1 CLEAR, the map seen through the cards under the writing,
-  0 SOLID), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
+  0 SOLID), `sweep` (the radar's beam: 0 FULL, 1 DIM, 2 OFF), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
   (`"EZY12AB, G-EUPT"`, `""` empties it), `led` (what
   lights it, added up: 1 SOS, 2 in range, 4 take-off, 8 landing, 16 any near, 32 no data, 64 weather), `led_near`
   (1, 2, 5 or 10 of the distance unit), `led_level` (0 low, 1 mid,
@@ -659,6 +672,8 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
 - Planes: [adsb.lol](https://adsb.lol/) (ODbL) and [adsb.fi](https://adsb.fi/), or
   [Flightradar24](https://fr24api.flightradar24.com/) with your own key.
 - The map and the town names: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
+- The airlines' names: [OpenFlights](https://openflights.org/data.php) airline database (ODbL 1.0). The
+  table made from it, `core/airlines.c`, is under the ODbL too.
 - The weather and the air: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). The WEATHER look names it
   in its corner. The air's index is the European Environment Agency's.
 - Flashing from the browser: [ESP Web Tools](https://esphome.github.io/esp-web-tools/).

@@ -102,12 +102,10 @@ static int apply(int at)
 }
 
 /* this one did not answer: on to the next, round and round, and the one in reach comes up. with
- * one network nothing changes */
+ * one network nothing changes. under s_lock */
 static void next_network(void)
 {
-    xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_nets.count > 1 && apply((s_at + 1) % s_nets.count)) ESP_LOGI(TAG, "on to network \"%s\"", s_name);
-    xSemaphoreGive(s_lock);
 }
 
 /* the next try after a lost WiFi, 2 s on: the router gets a breath. on a timer of its own, not a vTaskDelay in
@@ -116,13 +114,19 @@ static void next_network(void)
 static esp_timer_handle_t s_retry;
 static volatile int       s_retry_reason;
 
+/* on the esp_timer task, every timer of the system behind it: the lock is not waited for. it is net_reconnect's
+ * while that changes the network, and it connects by itself after. waiting held the timer task; and the connect
+ * made outside the lock could land between its disconnect and its new settings, which the driver then refused,
+ * the old network kept (the review of 2026-12-02) */
 static void retry(void *arg)
 {
     (void)arg;
+    if (xSemaphoreTake(s_lock, 0) != pdTRUE) return;
     if (s_have_ssid && s_scan != SCAN_RUNNING && !s_up) {
         if (s_retry_reason != WIFI_REASON_ASSOC_LEAVE) next_network();   // that one is the board's own doing
         esp_wifi_connect();
     }
+    xSemaphoreGive(s_lock);
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -244,9 +248,10 @@ void net_reconnect(const nets_t *l)
 {
     if (!s_started) { net_start(l); return; }
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_retry) esp_timer_stop(s_retry);              // a try for the old network pending: this one replaces it
     esp_wifi_disconnect();
     s_nets = *l;
-    apply(0);
+    if (!apply(0)) ESP_LOGW(TAG, "the WiFi driver did not take the new settings");
     xSemaphoreGive(s_lock);
     if (s_have_ssid) esp_wifi_connect();
     ESP_LOGI(TAG, "WiFi settings changed, network \"%s\", %d kept", s_name, s_nets.count);

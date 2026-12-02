@@ -22,11 +22,14 @@ cd /d "%HERE%"
 if not exist h017_%NUM% mkdir h017_%NUM%
 if not exist tiles mkdir tiles
 if not exist "%OUT%" mkdir "%OUT%"
+rem the airlines by callsign (core/airlines.c): ui.c needs it once the archived branch has it
+set AIRL=
+if exist %C%\airlines.c set AIRL=%C%\airlines.c
 cl /nologo /O2 /W3 /utf-8 /std:c11 /D_CRT_SECURE_NO_WARNINGS /DRADAR_DISPLAY=%NUM% /DFLIGHT_VERSION=\"0.17\" /DHUD017 /I%C% /I%P% ^
    /Foh017_%NUM%\ /Feh017_%NUM%\film5.exe film5.c ^
    %C%\sky.c %C%\demo.c %C%\gfx.c %C%\font.c %C%\ui.c %C%\ui_scope.c %C%\ui_pages.c %C%\ui_wifi.c %C%\ui_about.c ^
    %C%\ui_weather.c %C%\wx_alert.c %C%\sun.c %C%\qr_site.c %C%\map.c %C%\png_decode.c %C%\watch.c %C%\light.c ^
-   %C%\paper.c %C%\ui_paper.c %FONTS% > h017_%NUM%\cl.txt 2>&1
+   %C%\paper.c %C%\ui_paper.c %AIRL% %FONTS% > h017_%NUM%\cl.txt 2>&1
 if errorlevel 1 (
   type h017_%NUM%\cl.txt
   exit /b 1

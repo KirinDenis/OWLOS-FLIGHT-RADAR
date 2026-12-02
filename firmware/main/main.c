@@ -1117,7 +1117,7 @@ static void say_cfg(void)
      * waited ~90 ms at 115200 baud for every GET and every step of a held + (the 2026-11-27 review).
      * the line itself from the heap while it is said: static, its 2 KB were the 2.8" CYD's heap for good,
      * which its map tiles need (2026-12-01). no memory for it: printed under the lock, as up to 0.16 */
-    static char ssid[70], place[84], country[68], watch[WATCH_TEXT], dim[48], units[112], turns[64], nets[NETS_KEPT * 72];
+    static char ssid[70], place[84], country[68], watch[WATCH_TEXT], dim[80], units[112], turns[64], nets[NETS_KEPT * 72];
     char *line = malloc(CFG_LINE);
     if (s_say) xSemaphoreTake(s_say, portMAX_DELAY);
     lock();
@@ -1125,7 +1125,9 @@ static void say_cfg(void)
     if (!RADAR_EPAPER) snprintf(turns + nt, sizeof turns - (size_t)nt, ",\"led_screen\":%d", s_screen_alarm);   // and ON SCREEN: paper has none
     dim[0] = 0;
 #if RADAR_HAS_DIM
-    snprintf(dim, sizeof dim, ",\"backlight\":%d,\"night\":%d", s_backlight, s_night);   // only where the light turns down: the site shows them then
+    /* only where the light turns down: the site shows them then. backlights: how many steps this firmware has, so the
+     * site offers no step a board would drop (0.16 has 4, 0.17 6; one that does not say has 4) */
+    snprintf(dim, sizeof dim, ",\"backlight\":%d,\"night\":%d,\"backlights\":%d", s_backlight, s_night, UI_BACKLIGHTS);
 #endif
 #if RADAR_BL_GPIO6
     snprintf(dim + strlen(dim), sizeof dim - strlen(dim), ",\"bl_pwm\":%d", s_bl_pwm);   // the Waveshare 7's mod: dims on GPIO 6
@@ -1143,7 +1145,7 @@ static void say_cfg(void)
     cfg_line(line, CFG_LINE, "OWLOS CFG {\"ssid\":\"%s\",\"nets\":[%s],\"lat\":%.5f,\"lon\":%.5f,\"place\":\"%s\",\"country\":\"%s\",\"src\":\"%s\",\"key\":%s,"
            "\"up\":%d,\"flip\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"watch\":\"%s\","
            "\"vectors\":%d,\"beam_step\":%d,\"clock\":%d,\"block\":%d,\"autopilot\":%d,\"lost\":%d,\"conflict\":%d,\"type\":%d,\"cards\":%d,"
-           "\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
+           "\"sweep\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
            "\"led\":%d,\"led_level\":%d,\"led_hold\":%d,\"led_near\":%d,\"led_red\":%d,\"version\":\"%s\",\"newest\":\"%s\","
            "\"uptime\":%u,\"ran\":%u,\"reset\":\"%s\",\"screen\":%d,"
            "\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,\"labels\":%d,\"help\":%d,\"bare\":%d,\"alerts\":%d,\"names\":%d%s%s%s}\n",
@@ -1151,7 +1153,7 @@ static void say_cfg(void)
            json_esc(s_cfg.place, place, sizeof place), json_esc(s_cfg.country, country, sizeof country),
            s_cfg.source == SRC_FR24 ? "fr24" : "free", s_sec.key[0] ? "true" : "false", s_cfg.up, s_cfg.flip,
            s_cfg.theme, s_cfg.look, s_cfg.map, s_cfg.ground, watch, s_opt.vectors, s_opt.beam_step, s_opt.clock,
-           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.fl_lo, s_opt.fl_hi,
+           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.fl_lo, s_opt.fl_hi,
            (unsigned)net_utc(), led, s_light_cfg.level, s_light_cfg.hold,
            light_near_units(&s_light_cfg), light_red_gpio(&s_light_cfg), FLIGHT_VERSION, s_newest,
            (unsigned)(esp_timer_get_time() / 1000000), (unsigned)s_ran_s, s_reset, s_screen,   // uptime past 49.7 days too
@@ -1278,6 +1280,7 @@ static int set_opt(const char *j, scope_opt_t *o)
         if (json_num(j, SWITCHES[i].name, &v)) { *SWITCHES[i].on = v != 0; opted = 1; }
     if (json_num(j, "fl_lo", &v) && v >= 0 && v <= SCOPE_FL_MAX) { o->fl_lo = (int16_t)v; opted = 1; }
     if (json_num(j, "fl_hi", &v) && v >= 0 && v <= SCOPE_FL_MAX) { o->fl_hi = (int16_t)v; opted = 1; }
+    if (json_num(j, "sweep", &v) && v >= 0 && v < SWEEPS) { o->sweep = (uint8_t)v; opted = 1; }   // 0 FULL, 1 DIM, 2 OFF (issue #14)
     return opted;
 }
 
@@ -1295,6 +1298,15 @@ static int set_light(const char *j, light_cfg_t *l)
     if (json_num(j, "led_near", &v) && (k = light_near_index((int)v)) >= 0) { l->near = (uint8_t)k; lit = 1; }   // 1, 2, 5 or 10
     if (json_num(j, "led_red", &v) && (k = light_red_index((int)v)) >= 0) { l->red = (uint8_t)k; lit = 1; }      // GPIO 4 or 22
     return lit;
+}
+
+/* a wipe the compiler keeps. a memset just before free, or of a stack buffer not read after it, is a store nobody
+ * reads, and GCC takes it out: on the RISC-V boards (C3, C5, P4) the password stayed in the freed block (the review
+ * of 2026-12-02). each byte through a volatile pointer is written */
+static void wipe(void *p, size_t n)
+{
+    volatile unsigned char *b = p;
+    while (n--) *b++ = 0;
 }
 
 /* what a SET is read into: the secrets and the network list as it is now */
@@ -1366,7 +1378,7 @@ static void on_line(const char *line)
         return;
     }
     on_set(line + 10, &m->sec, &m->nets);
-    memset(m, 0, sizeof *m);                           // the password and the key not left in the heap
+    wipe(m, sizeof *m);                                // the password and the key not left in the heap
     free(m);
 }
 
@@ -1521,9 +1533,11 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
     if (forget[0] && nets_forget(&s_nets, forget)) wifi = 1;
     if (wifi) nets_changed(sec);
     else if (keyed) {                                  // the key alone: the network stays as it is now
-        secrets_t now = s_sec;
-        memcpy(now.key, sec->key, sizeof now.key);
-        *sec = now;
+        char key[sizeof sec->key];                     // the key only on the stack, not all the secrets, and wiped
+        memcpy(key, sec->key, sizeof key);
+        *sec = s_sec;
+        memcpy(sec->key, key, sizeof key);
+        wipe(key, sizeof key);
     }
     if (wifi || keyed) s_sec = *sec;                   // the secrets only when the SET named them
     fr_cfg_t live = s_cfg;                             // the settings as they are now, the SET's fields on them
@@ -1591,8 +1605,8 @@ static void wifi_from_screen(void)
     nets = s_nets;                                     // under the lock: the site may change the list meanwhile
     unlock();
     net_reconnect(&nets);
-    memset(&nets, 0, sizeof nets);                     // the passwords off the stack
-    memset(sec.pass, 0, sizeof sec.pass);
+    wipe(&nets, sizeof nets);                          // the passwords off the stack
+    wipe(sec.pass, sizeof sec.pass);
     ESP_LOGI(TAG, "WiFi from the screen: network \"%s\"", sec.ssid);
     xTaskNotifyGive(s_fetch);
 }
@@ -1771,8 +1785,14 @@ static void helper_set(int on)
 static void pick_screen(int screen, uint32_t now, const char *by)
 {
     store_save_screen(screen);
-    disp_profile(screen);
     s_screen = screen;
+#if DISP_RGB_LAYER
+    /* these boards start again in the other colours (disp_profile): the page told first. the GET it sent after its
+     * SET was answered before the restart, with the old colours, and the page kept them pressed (the review of
+     * 2026-12-02). said whether a page shows the radar or not: one may be on the cable all the same */
+    say_cfg();
+#endif
+    disp_profile(screen);
 #if RADAR_HAS_BUTTON
     ui_screen_name = disp_profile_name();
 #endif
@@ -2905,8 +2925,8 @@ static void ui_task(void *arg)
 #endif
 #if DISP_EPD
         /* paper: a key pressed prints its third of the keys' strip black first, drawn on top in a second; the pass
-         * after that picture takes it and the screen is printed whole ("на секунду поменять цвет... потом
-         * рефрешить экран"). keys pressed meanwhile go in with it, one print for them all */
+         * after that picture takes it and the screen is printed whole ("change the colour for a second... then
+         * refresh the screen"). keys pressed meanwhile go in with it, one print for them all */
         if (s_key_n && s_key_shown) {
             for (int i = 0; i < s_key_n; i++) {
                 ui_key(&s_ui, s_key_wait[i], &cmd);
@@ -2919,7 +2939,7 @@ static void ui_task(void *arg)
         }
         /* the dial and MENU are gathered: each press says what it asks for in its third at once (drawn on top), and
          * after PEND_MS with none it is taken, one print for them all; asked back to where it was, nothing
-         * ("200-150-100... на две секунды остановился, применяют") */
+         * ("200-150-100... stopped for two seconds, it is applied") */
         if (ui_pend_due(&s_ui, now)) {
             const int changed = ui_pend_take(&s_ui, &cmd);
             ESP_LOGI(TAG, "keys taken after the quiet: %s; look %d, range %g, page %d", changed ? "changed" : "as it was",

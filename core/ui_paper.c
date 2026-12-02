@@ -93,7 +93,7 @@ static pbox_t osm_chip(void)
 }
 
 /* the keys' strip at the edge they are on: light grey, a third of the height for each, from the top the key,
- * the dial, the key ("отступить от края... разделить на три равных области... буквы повернуть на 90"). in
+ * the dial, the key ("step back from the edge... split it into three equal parts... turn the letters by 90"). in
  * each, turned to read downwards, what pressing it does now; the dial's three, each with its sign. a key
  * that does nothing here says nothing. a key pressed prints its third black till the press is taken
  * (main.c: the next picture shows it, then the key goes in and the screen is printed whole) */
@@ -261,7 +261,7 @@ void paper_frame(ui_t *u)
         const spot_t *sp = &u->spot[i];
         if (sp->vis != 1) continue;
         char alt[16];
-        fmt_label(u, p, alt, sizeof alt);                 // the height, or on the radar with TYPE its type
+        fmt_label(u, p, alt, sizeof alt);                 // the height, or with TYPE its type
         int w = font_width(&FONT_PAPER_S, plane_name(p)), wa = font_width(&FONT_PAPER_S, alt);
         w = (w > wa ? w : wa) + 7;
         const int cand[6][2] = { { 10, -LAB_H / 2 }, { -10 - w, -LAB_H / 2 }, { 6, -LAB_H - 6 }, { 6, 6 },
@@ -444,7 +444,7 @@ static void home(const ui_t *u, canvas_t *cv)
     gfx_disc(cv, cx, cy, 1.9f, P_BLACK, 255);
 }
 
-/* the height in halftones, the radar's ("полутона на радаре"): each plane casts a shadow, a halftone of itself
+/* the height in halftones, the radar's ("halftones on the radar"): each plane casts a shadow, a halftone of itself
  * down and to the right of it, as far off as it is high: on the ground none, at 40 000 ft ten pixels. black and
  * white dots only: a plane moves, it is drawn on top by the partial refresh, which has no greys. (its inside
  * filled by the height first: the wings are two pixels, the dots read as a broken plane.) not known: as high.
@@ -619,8 +619,8 @@ static void osm(ui_t *u, canvas_t *cv)               // whose map it is: its lic
     font_text(cv, &FONT_PAPER_S, b.x + 4, b.y + 1, "\xC2\xA9 OpenStreetMap", P_BLACK, 255);
 }
 
-/* --- the RADAR look printed, the weather's dial's sister ("радар доработать под чернильный экран по уже
- * выработанному стилю"): the scope a circle on the left where the radar's own is (ui_scope.c: view_cx, SCY,
+/* --- the RADAR look printed, the weather's dial's sister ("finish the radar for the ink screen in the style
+ * already worked out"): the scope a circle on the left where the radar's own is (ui_scope.c: view_cx, SCY,
  * PR), so its planes stand where it puts them. inside it the map faint: the water light grey, the towns a light
  * hatch, the main roads dotted, the motorways and the names dark grey, the rest paper; the range's half dashed,
  * its edge solid; round it a tick every 10 degrees, the bearing every 30, N E S W bold, turned as the scope is.
@@ -666,7 +666,7 @@ static int rd_free_x(const ui_t *u, int y0, int y1)
     return (int)ceilf(x) + 6;
 }
 
-/* the scope's paper: the CLASSIC's printed map ("у нас же уже есть карта обработанная под чернильницу"), its
+/* the scope's paper: the CLASSIC's printed map ("we already have a map made for the ink screen"), its
  * kinds and tones (sheet_kinds, area_kind, ink_at), inside the range, turned and scaled as the radar's disc
  * (ui_scope.c disc_pass: on paper a texel a pixel). the patterns go by the glass's pixel, the areas by their
  * neighbours on the map. round it, under the ticks, a light grey band: the glass's rim */

@@ -56,7 +56,9 @@ static void reg(uint8_t c, const uint8_t *d, int n)
     t.address_bits = 24;
     t.base.length = (size_t)n * 8;
     t.base.tx_buffer = n ? d : NULL;
-    spi_device_polling_transmit(s_spi, &t.base);
+    /* counted with the strips lost: the driver copies a buffer not fit for DMA into one of its own, and with the heap
+     * short that copy fails, the command with it (a window's, and a strip lands where the last one did) */
+    if (spi_device_polling_transmit(s_spi, &t.base) != ESP_OK) s_lost++;
 }
 
 /* the strip in flight is out. max 200 ms, then it counts as lost */
@@ -146,6 +148,7 @@ static const init_cmd_t INIT[] = {
 
 void disp_backlight(int percent)
 {
+    if (!s_pack) percent = 0;                          // no strips can be sent (disp_init): dark, not the panel's raw memory lit
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
     ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, (uint32_t)(1023 * percent / 100));
@@ -204,12 +207,21 @@ void disp_init(void)
 
     s_pack = heap_caps_malloc(strip_px * sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     for (int i = 0; i < 2; i++) s_dma[i] = heap_caps_malloc(strip_px * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    if (!s_pack || !s_dma[0] || !s_dma[1]) ESP_LOGE(TAG, "no DMA memory for the strips");
+    if (!s_pack || !s_dma[0] || !s_dma[1]) {
+        /* all three or none: one that came was 15 KB of internal RAM kept for nothing, as no strip goes out without
+         * the others (the review of 2026-12-02). s_pack NULL keeps the light off too (disp_backlight) */
+        ESP_LOGE(TAG, "no DMA memory for the strips: the screen stays dark");
+        heap_caps_free(s_pack);
+        heap_caps_free(s_dma[0]);
+        heap_caps_free(s_dma[1]);
+        s_pack = s_dma[0] = s_dma[1] = NULL;
+    }
 
     for (size_t i = 0; i < sizeof INIT / sizeof INIT[0]; i++) {
         reg(INIT[i].cmd, INIT[i].data, INIT[i].len);
         if (INIT[i].delay_ms) vTaskDelay(pdMS_TO_TICKS(INIT[i].delay_ms));
     }
+    if (s_lost) ESP_LOGE(TAG, "%u of the panel's start-up commands did not go out", (unsigned)s_lost);
     ESP_LOGI(TAG, "ST77922 %dx%d on QSPI %d MHz, turned in software, %d-row strips", GFX_W, GFX_H,
              LCD_SPI_HZ / 1000000, DISP_STRIP);
 }

@@ -50,7 +50,7 @@
   </div>
   <p id="state">Starting.</p>
   <p>Nothing goes to a server of ours: the planes come over the cable, the map's tiles from OpenStreetMap, the weather
-     from Open-Meteo. Needs Chrome or Edge on a computer.</p>
+     from Open-Meteo. The airlines' names are OpenFlights' (ODbL 1.0), kept in the page. Needs Chrome or Edge on a computer.</p>
 </div>
 <script src="twin.js"></script>
 <script>
@@ -287,7 +287,10 @@ class Link {
     const look = c.alerts === undefined && c.look >= 3 ? 1 : c.look;
     this.call(this.m._twin_cfg, c.lat, c.lon, c.place || 'HOME', c.country || '', c.range, c.up, c.theme, look, c.map,
               c.ground, c.dist_unit, c.alt_unit, c.labels);
-    this.m._twin_opt(c.vectors, c.beam_step, c.clock, c.block, c.autopilot, c.lost, c.conflict, c.fl_lo, c.fl_hi);
+    // type, cards, sweep: what a 0.17 board says. left out, they came as 0, and the next change made here sent
+    // them back to the board as off, saved there. a board before 0.17 says none and reads none
+    this.m._twin_opt(c.vectors, c.beam_step, c.clock, c.block, c.autopilot, c.lost, c.conflict, c.fl_lo, c.fl_hi,
+                     c.type ?? 0, c.cards ?? 0, c.sweep ?? 0);
     if (c.bare !== undefined) {                        // the radar without its panel: a board before 0.13 does not say
       this.m._twin_bare(c.bare);
     }

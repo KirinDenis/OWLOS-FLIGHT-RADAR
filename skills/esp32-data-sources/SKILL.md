@@ -67,6 +67,8 @@ Web services, one file each:
 - [overpass.md](references/apis/overpass.md): tried for place names, refused; never for names. [measured]
 - [vrs-standing-data.md](references/apis/vrs-standing-data.md), [adsbdb.md](references/apis/adsbdb.md): routes without FR24,
   researched and declined. [docs, measured]
+- [openflights-airlines.md](references/apis/openflights-airlines.md): the airline by a callsign's three letters, a table on
+  the board; the active flag is not to be trusted alone. [measured]
 - [ntp-pool.md](references/apis/ntp-pool.md): the time. [measured]
 - [version-json.md](references/apis/version-json.md): the site's file that says a newer firmware exists. [measured]
 - [radarstats.md](references/apis/radarstats.md): the project's own count of boards: what a board sends, what is kept.

@@ -9,6 +9,8 @@ tools/FontBake/bin/
 tools/FontBake/obj/
 tools/QrBake/bin/
 tools/QrBake/obj/
+tools/AirlineBake/bin/
+tools/AirlineBake/obj/
 .vs/
 .vscode/
 tools/preview/tiles/

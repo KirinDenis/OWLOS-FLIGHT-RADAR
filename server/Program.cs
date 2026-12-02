@@ -86,9 +86,10 @@ string CountryOf(HttpContext ctx, Countries countries) => countries.Of(ctx.Conne
 app.MapGet("/api/stats", (Counts counts) => Results.Ok(counts.Answer()));
 
 // the page, once a flash it made went through and its owner allowed counting it
-app.MapPost("/api/flash", (BoardReport r, HttpContext ctx, Counts counts, Countries countries, Published published) =>
+app.MapPost("/api/flash", async (BoardReport r, HttpContext ctx, Counts counts, Countries countries, Published published) =>
 {
-    if (!Known(r) || !published.Has(r.Version!))     // only what the site has published: the page flashes nothing else
+    // only what the site has published: the page flashes nothing else. one just published is looked for again
+    if (!Known(r) || !await published.HasAsync(r.Version!, ctx.RequestAborted))
     {
         return Results.BadRequest();
     }

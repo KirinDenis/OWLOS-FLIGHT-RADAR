@@ -115,6 +115,7 @@ extern const theme_t *TH;
 #define BAR_R    GFX_W
 #endif
 #define LIST_ROW 22
+#define LIST_HEAD (RADAR_ROUND ? 0 : 14)   /* the list's column names over its rows: its rows start under them */
 
 enum {
     HIT_NONE, HIT_SCOPE, HIT_ROWNEAR, HIT_PANEL, HIT_LOOK, HIT_DOTS,
@@ -162,17 +163,21 @@ int ui_look_before(int look);                        /* and EXIT's, the one befo
 static inline int square_look(const ui_t *u) { return !RADAR_ROUND && u->cfg.look != LOOK_RADAR && u->cfg.look != LOOK_WEATHER; }
 static inline int view_up(const ui_t *u) { return square_look(u) ? 0 : u->cfg.up; }   /* what is at the top */
 /* the square map fills the screen, home in its middle. the panel slides in over its right side
- * from the three dots, and by itself while a plane is picked. the radar has the panel beside the
+ * from the three dots, and by itself while a plane is picked, and home goes to the middle of what it
+ * leaves, as the radar's scope does (issue #14: up to 0.16 it stayed under the panel's edge, and a
+ * plane picked at the left edge now slides off it, a dart there). the radar has the panel beside the
  * scope; its three dots, in the panel's corner, take it away and the scope goes to the middle of
  * the screen. a picked plane brings it back for as long as it is picked. the weather's dots are the
- * radar's, kept the same way: without the panel its dial stands in the middle, now's numbers round it */
+ * radar's, kept the same way: without the panel its dial stands in the middle, now's numbers round it.
+ * paper's map (ui_paper.c) has no panel: the sheet stays whole and home in its middle, a plane picked or not.
+ * with one, its planes went to the panel's middle and off the printed map, and right of it to darts */
 static inline int panel_shown(const ui_t *u)
 {
     if (u->t_panel) return u->t_panel - 1;          /* a finger turns or zooms: nothing moves under it till it lifts */
     if (u->cfg.look == LOOK_WEATHER) return !RADAR_ROUND && !u->bare;
-    return square_look(u) ? u->panel_open || u->sel : RADAR_ROUND || !u->bare || u->sel;
+    return square_look(u) ? !RADAR_EPAPER && (u->panel_open || u->sel) : RADAR_ROUND || !u->bare || u->sel;
 }
-static inline int view_cx(const ui_t *u) { return square_look(u) || !panel_shown(u) ? GFX_W / 2 : SCX; }
+static inline int view_cx(const ui_t *u) { return !panel_shown(u) ? GFX_W / 2 : SCX; }
 static inline int view_right(const ui_t *u) { return !panel_shown(u) ? GFX_W : PX - 2; }
 /* the scope's middle on the glass: G_SCX beside the panel, else moved by the layout's pixels in the
  * glass's, rounded (GFX_Z alone floors, 3/4 of a pixel off on the 5"). the disc and the grid behind it */
@@ -218,6 +223,7 @@ int watched(const ui_t *u, const plane_t *p);         /* on the watch list */
 uint32_t alt_colour(const ui_t *u, const plane_t *p);
 void fmt_alt(const ui_t *u, const plane_t *p, char *buf, int sz, int short_form);
 void fmt_label(const ui_t *u, const plane_t *p, char *buf, int sz);   /* the label's second line: height or type */
+const char *airline_name(const char *flight);        /* DLH4AB: LUFTHANSA; NULL none known (airlines.c) */
 void fmt_height(const ui_t *u, int feet, char *buf, int sz);   /* in short: FL350, 4200, or metres */
 void fmt_dist(const ui_t *u, float km, char *buf, int sz);
 void sky_status(const ui_t *u, char *buf, int sz, int *bad);   /* where the planes come from and how fresh (ui_scope.c) */

@@ -20,6 +20,7 @@ twin.c
 ../core/png_decode.c
 ../core/watch.c
 ../core/light.c
+../core/airlines.c
 -sMODULARIZE=1
 -sENVIRONMENT=web
 -sALLOW_MEMORY_GROWTH=1

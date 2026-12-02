@@ -25,7 +25,7 @@ extern int paper_new_sheet;
 
 /* 1: a new screen waits for its map (another look, another range): the firmware draws nothing meanwhile, the glass
  * keeps the old screen till the new one is printed whole once. a white sheet drawn on top of it first was a long
- * refresh for nothing ("перерисовывать все, а это долго и не нужно"). ui_frame sets it */
+ * refresh for nothing ("redraw it all, which is slow and not needed"). ui_frame sets it */
 extern int paper_hold;
 
 /* the sheet's tones (ui_paper.c): 0 the 4 inks and black and white patterns, 1 more tones from

@@ -470,6 +470,9 @@ export function startScene(canvas, getRadar, onPick) {
   }
 
   function update(dt) {
+    if (!world) {                                      // no size yet (resize): nothing built to move
+      return;
+    }
     clock += dt;
     world.planes = world.planes.filter((p) => !p.gone || p.seen > 0.02);
     for (const p of world.planes) {
@@ -724,14 +727,16 @@ export function startScene(canvas, getRadar, onPick) {
   }
 
   /* one canvas a step of the halving, resized in place. kept by their sizes, a new one came for every few pixels of a
-   * window being resized, up to a megabyte each, and none went (the 2026-11-27 review) */
-  const smallOnes = [];
+   * window being resized, up to a megabyte each, and none went (the 2026-11-27 review). a chain for each size of
+   * screen: the board and the other boards shared one, and each frame the two sizes took turns on the same canvas,
+   * about 120 bitmaps made again a second while the picture was in view, on a phone too */
+  const chains = { board: [], other: [] };
 
-  function step(level, from, w, h) {
-    let c = smallOnes[level];
+  function step(chain, level, from, w, h) {
+    let c = chain[level];
     if (!c) {
       c = document.createElement('canvas');
-      smallOnes[level] = c;
+      chain[level] = c;
     }
     if (c.width !== w || c.height !== h) {
       c.width = w;
@@ -745,16 +750,16 @@ export function startScene(canvas, getRadar, onPick) {
   }
 
   /* by halves: only Chrome filters a big step well, a half at a time comes out the same everywhere */
-  function shrunk(radar, w, h) {
+  function shrunk(chain, radar, w, h) {
     let from = radar;
     let level = 0;
     while (from.width / 2 >= w) {
-      from = step(level++, from, Math.round(from.width / 2), Math.round(from.height / 2));
+      from = step(chain, level++, from, Math.round(from.width / 2), Math.round(from.height / 2));
     }
-    return step(level, from, w, h);
+    return step(chain, level, from, w, h);
   }
 
-  function screenOn(x, y, z, L, h) {
+  function screenOn(x, y, z, L, h, chain) {
     const radar = getRadar();
     const tl = iso(x, y, z + h);
     const tr = iso(x + L, y, z + h);
@@ -764,7 +769,7 @@ export function startScene(canvas, getRadar, onPick) {
       // one go the picture falls apart: lines and letters lose pixels at random
       const rw = Math.max(8, Math.round(Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) * dpr * 1.25));
       const rh = Math.max(8, Math.round(Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) * dpr * 1.25));
-      const small0 = shrunk(radar, rw, rh);
+      const small0 = shrunk(chain, radar, rw, rh);
       pen.save();
       pen.setTransform(dpr * (tr[0] - tl[0]) / rw, dpr * (tr[1] - tl[1]) / rw, dpr * (bl[0] - tl[0]) / rh, dpr * (bl[1] - tl[1]) / rh, dpr * tl[0], dpr * tl[1]);
       pen.imageSmoothingEnabled = true;
@@ -796,7 +801,7 @@ export function startScene(canvas, getRadar, onPick) {
       const z = b.z + b.h * (0.16 + i * 0.17);
       line(pen, iso(edge, b.y, z), iso(edge + m * 1.5, b.y, z), rgba(WIRE, 0.5));
     }
-    screenOn(b.x, b.y, b.z, b.L, b.h);
+    screenOn(b.x, b.y, b.z, b.L, b.h, chains.board);
     poly(pen, [iso(b.x, b.y, b.z + b.h), iso(b.x + b.L, b.y, b.z + b.h), iso(b.x + b.L, b.y, b.z), iso(b.x, b.y, b.z)], rgba(WIFI, 0.25 + glow * 0.75), null, 1 + glow);
     const led = iso(edge + m * 0.7, b.y, b.z + b.h + m * 0.2);
     pen.fillStyle = rgba(WIFI, 0.45 + 0.55 * Math.max(glow, 0.5 + 0.5 * Math.sin(t * 2)));
@@ -817,7 +822,7 @@ export function startScene(canvas, getRadar, onPick) {
       line(pen, iso(b.x + 10, b.y, b.z), iso(b.x + 10, b.y, o.z), rgba(WIRE, 0.5));
       line(pen, iso(b.x + 44, b.y, b.z), iso(b.x + 44, b.y, o.z), rgba(WIRE, 0.5));
       poly(pen, [iso(b.x - 3, b.y, b.z + b.h + 3), iso(b.x + b.L + 3, b.y, b.z + b.h + 3), iso(b.x + b.L + 3, b.y, b.z - 3), iso(b.x - 3, b.y, b.z - 3)], rgba(WIRE, 0.7 + o.glow * 0.3), rgba(NIGHT, 1));
-      screenOn(b.x, b.y, b.z, b.L, b.h);
+      screenOn(b.x, b.y, b.z, b.L, b.h, chains.other);   // the other boards are one size: one chain for them
     });
   }
 
@@ -1067,6 +1072,9 @@ export function startScene(canvas, getRadar, onPick) {
   }
 
   function draw(t) {
+    if (!world) {                                      // no size yet (resize)
+      return;
+    }
     spots = [];
     findSpots();
     pen.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1092,7 +1100,7 @@ export function startScene(canvas, getRadar, onPick) {
 
   /* the real planes take the demo's place; those no longer answered fade away */
   function applySky() {
-    if (!sky) {
+    if (!sky || !world) {                              // no world yet: resize builds it, then applies the sky
       return;
     }
     if (!world.live) {
@@ -1119,6 +1127,12 @@ export function startScene(canvas, getRadar, onPick) {
   function resize() {
     W = canvas.clientWidth;
     H = canvas.clientHeight;
+    /* not laid out yet, 0 wide or high: a tab opened behind, a phone's page while its screen was off, a hidden pane.
+     * the ground's lines then came out NaN, paintBack threw, and as this runs before the first frame is asked for,
+     * the picture stayed empty for good. nothing is built till it has a size: the ResizeObserver calls again then */
+    if (!W || !H) {
+      return;
+    }
     dpr = Math.min(devicePixelRatio || 1, 1.75);
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);

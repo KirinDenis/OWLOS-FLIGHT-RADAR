@@ -85,10 +85,14 @@ void light_expire(light_t *l, uint32_t now)
 {
     /* past the longest window (a minute) a moment is over: forgotten, or 2^32 ms on, 49.7 days, its age came round
      * under a minute and an old emergency lit red again (the 2026-11-27 review). a state still there keeps its
-     * time: WHILE lights by the state, and blinks from when it came */
-    for (int ev = 0; ev < LIGHT_EVENTS; ev++)
-        if (l->since[ev] && !l->holds[ev] && now - l->since[ev] >= 60000u) l->since[ev] = 0;
-    if (l->test && now - l->test >= LIGHT_TEST_MS) l->test = 0;
+     * time: WHILE lights by the state, and blinks from when it came.
+     * the age signed: the ui task's now is from its frame's start, and the fetch task stamps a take-off or a landing
+     * with a later one meanwhile. unsigned, that age came out as 49 days and the moment was gone before it was shown
+     * (the review of 2026-12-02); a stamp ahead of now is fresh */
+    for (int ev = 0; ev < LIGHT_EVENTS; ev++) {
+        if (l->since[ev] && !l->holds[ev] && (int32_t)(now - l->since[ev]) >= 60000) l->since[ev] = 0;
+    }
+    if (l->test && (int32_t)(now - l->test) >= (int32_t)LIGHT_TEST_MS) l->test = 0;
 }
 
 // lit now: switched on, and still within its time. take-off and landing are moments, not states

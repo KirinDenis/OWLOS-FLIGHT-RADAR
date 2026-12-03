@@ -326,6 +326,25 @@ on the site; none of the built ones here has been run on that board yet unless i
   asked to be named LazyManJoe. To learn: does the site's beta build behave as their own did; 80 MHz, as
   Freenove run it.
 
+## LCDWIKI ES3C35P 3.5": asked 2026-12-03, the FNK0104N's pins, nothing to build
+
+- Asked in a message, with photos of the board and its box: is there anything that works on it? Their own
+  code put nothing on the screen, though the serial log said the writes went through. The box:
+  ESP32-S3_3.5inch, ST77922, IPS, 320x480, CTP, SKU ES3C35P.
+- LCDWIKI's page (https://www.lcdwiki.com/3.5inch_ESP32-S3_Display): ESP32-S3 N16R8 (16 MB flash, 8 MB
+  octal PSRAM), ST77922 320x480 IPS on QSPI, touch built into the screen on I2C, USB-C on the S3's own USB.
+  ES3C35P comes with a speaker, ES3C35P-NS without.
+- Its pin table is the `fnk0104n` build's, every pin: QSPI CS 10, SCLK 12, D0 11, D1 13, D2 14, D3 9, the
+  screen's reset on EN, backlight 41 (high = lit); touch I2C SDA 38, SCL 39, reset 48, INT 47; the RGB LED
+  with its own IC on 40; BOOT 0. So the 0.17 beta's `fnk0104n` should run it as it is (docs, not run on
+  one). The touch chip's I2C address is not on the page: the build asks 0x55, the ST77922's own.
+- Not driven by that build: the amplifier's enable on 1 (low = on), the I2S audio (17, 18, 15, 21, 16),
+  the SD card on SDIO (5, 4, 6, 7, 2, 3), the battery on 8, the extra pins 45 and 46.
+- Why their own code shows nothing, reasoned: the ST77922 has no DC pin, every command goes as a QSPI
+  write (0x02, the register as a 24-bit address), so a setup for a 4-wire SPI panel prints success and the
+  glass stays dark; the backlight on 41 must be driven high; the reset is EN, no pin for it.
+- 2026-12-03, the asker: the `fnk0104n` beta works on it. Colours and touch not yet reported.
+
 ## Others on sale, nobody asked yet
 
 Looked up 2026-11-03 to see what else people build things like this on. Pins are in the board JSONs

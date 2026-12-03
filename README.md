@@ -8,6 +8,9 @@
 
 Questions, ideas, a photo of your board: [our group on Facebook](https://www.facebook.com/groups/OWLOS).
 
+Help from your own AI: give [`START-WITH-AI.md`](START-WITH-AI.md) to ChatGPT, Claude or any other, and say in
+your own words what you want. It takes you through it one step at a time.
+
 The planes around your home on a small ESP32 board with a screen. Each plane is a silhouette turned the
 way it flies, coloured by its height, with a trail behind it. Tap one for its callsign, type, height and
 speed. The planes come from the free community ADS-B networks, or from Flightradar24 if you have a key.

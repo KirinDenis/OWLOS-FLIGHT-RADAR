@@ -3,6 +3,10 @@
 This file is for the AI agent a person brings to this repository: Claude Code (its `CLAUDE.md` points here),
 Codex, Copilot, Cursor or any other. Read it before you change anything.
 
+If the person wants help with their own radar rather than a change to the code (putting it on a board, the
+planes of their own receiver, the board in a sketch of their own), read [`START-WITH-AI.md`](START-WITH-AI.md)
+first: it says how to guide someone who is not a programmer.
+
 ## Start with the skills
 
 OWLOS Flight Radar is an Open Skills project. The folder `skills/` holds what we learned building it, in the

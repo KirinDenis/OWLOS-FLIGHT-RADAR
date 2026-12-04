@@ -87,21 +87,26 @@ extern "C" uint16_t *w7_fb(int idx) { return s_disp.framebufferByIndex((uint8_t)
 extern "C" int w7_active(void) { return s_disp.activeFramebuffer(); }
 extern "C" int w7_pending(void) { return s_disp.pendingFramebuffer(); }
 extern "C" void w7_show(int idx) { s_disp.setActiveFramebuffer((uint8_t)idx, false); }
-extern "C" void w7_backlight(int percent) { s_disp.setBacklight(percent); }
+/* the light the radar last asked for, said again by w7_log. the library lights it full at the start */
+static volatile int s_bl_last = 100;
+extern "C" void w7_backlight(int percent) { s_bl_last = percent; s_disp.setBacklight(percent); }
 extern "C" uint32_t w7_period_us(void) { return s_disp.framePeriodUs(); }
 extern "C" const char *w7_model_name(void) { return s_board.modelName(); }
 
 extern "C" void w7_log(void)
 {
-    /* the backlight, said again (it was seen to go dim on its own, 2026-11-11, and not come back):
+    /* the backlight, said again (it was seen to go dim on its own, 2026-11-11, and not come back), at the
+     * level the radar last set: written full, it undid SET's BACKLIGHT on the 7B every 10 s (issue #14).
      * did the expander take it, are its lines where they should be, and the supply the battery ADC
      * sees. a sag there when it dims points at the power, not the firmware */
     if (s_board.model() == ESP32S3_Touch_LCD_7_7B_Board::MODEL_7B) {
-        const bool ok = s_board.setBacklightBrightness(100);
+        const int pct = s_bl_last;
+        const bool ok = pct > 0 && s_board.setBacklightBrightness((uint8_t)(pct > 100 ? 100 : pct));
         const uint8_t io = s_board.exioReadAll();
-        ESP_LOGI(TAG, "backlight: written %s; expander pins 0x%02x (backlight %s, panel reset %s, panel supply %s); "
+        ESP_LOGI(TAG, "backlight %d%%: %s; expander pins 0x%02x (backlight %s, panel reset %s, panel supply %s); "
                       "battery input %.2f V",
-                 ok ? "ok" : "NOT ACKNOWLEDGED", io, io & (1 << 2) ? "on" : "OFF", io & (1 << 3) ? "released" : "HELD",
+                 pct, pct <= 0 ? "off, not written" : ok ? "written ok" : "NOT ACKNOWLEDGED", io,
+                 io & (1 << 2) ? "on" : "OFF", io & (1 << 3) ? "released" : "HELD",
                  io & (1 << 6) ? "on" : "OFF", s_board.batteryVoltage());
     }
     static uint32_t skipped0, q0[4], dma0;

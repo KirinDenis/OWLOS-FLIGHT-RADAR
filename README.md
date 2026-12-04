@@ -219,6 +219,9 @@ smaller letters and its list of the nearest planes without their heights.
 - **HUE** changes the colours, **LIST** shows every flight, **SET** has the settings.
 - **Colour is height**: grey on the ground, warm under 10 000 ft (3 km), the theme's colour up to 25 000
   (7.6 km), white above. The legend in a corner says it in the height's unit. Emergency squawks blink.
+- **A small triangle past the ring** is a plane just outside the range, up to 1.6 times it. On MAP and
+  CLASSIC it stands at the map's edge, up to 2.4 times the range. It points to where the plane is, in the
+  plane's colour, and a tap picks it like any other. A bigger range brings it inside.
 - **The planes glide**: the free networks give a plane's position every 5 seconds, Flightradar24 every 20.
   In between the board flies it on along its track, round its curve in a turn, and when the next position
   comes the plane slides onto it, never faster than it flies. One the board lost and found again jumps.

@@ -7,7 +7,7 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
-## 0.17 (beta)
+## 0.17
 
 A page beside the weather's dial, the plane's type in its label, a smooth sweep on the 5" CrowPanel Advance, looks that take turns, two new boards.
 
@@ -42,18 +42,18 @@ A page beside the weather's dial, the plane's type in its label, a smooth sweep 
   The first build had 1%, where the Waveshare 7's light went out; its owner asked for 2%, and it went
   out there too. So on the Waveshare 7 the light never goes under 5%, what its backlight driver holds:
   its 2% is as light as its 5%. The other boards keep 2%.
+- On the Waveshare 7B the light keeps SET's BACKLIGHT (issue #21). A check every 10 seconds, left from the
+  first 7B tests, wrote it full again, so a step held for a few seconds and then jumped.
 - A build for the 3.2" CYD, ESP32-2432S032 (`esp2432s032`): ESP32, ST7789 320x240 IPS, in its R, C and N
   versions. Experimental: the pins come from the maker's schematics and demos and from the board files in
   rzeldent/platformio-espressif32-sunton, and it has not run on one yet. They are the 3.5" CYD's pins
   with another screen, so the 3.5" build gave a garbled, flickering picture on it. RGB first, BGR behind
-  BOOT, inverted as an IPS panel is, the screen's bus in SPI mode 3 as the maker drives it. The stable has
-  no build for it, so the site flashes it the beta.
+  BOOT, inverted as an IPS panel is, the screen's bus in SPI mode 3 as the maker drives it.
 - A build for the 3.5" Freenove FNK0104N (`fnk0104n`): ESP32-S3, ST77922 480x320 IPS on QSPI, the screen
   chip's own touch, a WS2812 LED. Written and run on the board by LazyManJoe (pull request #17, issue #16):
   the picture, the colours and the touch work there. The glass stands, so each strip of the picture is
   turned on its way to it. The touch reads its whole table every time, and counts a finger lifted only
-  after 80 ms of nothing, or one tap gave two letters. Experimental, not run on one here. The stable has
-  no build for it, so the site flashes it the beta.
+  after 80 ms of nothing, or one tap gave two letters. Experimental, not run on one here.
 - The look's button goes both ways (an owner's idea): its right half to the next look, its left half back
   to the one before, an arrow at each end. Going back is one tap, not a whole round. The button is a
   little wider, to the left, so WEATHER and CLASSIC keep their size beside the arrows. Boards without

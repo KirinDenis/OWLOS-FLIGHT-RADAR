@@ -94,13 +94,13 @@ on a PC and in a web page.
   come from Elecrow's examples and schematic.
 - **5" Elecrow CrowPanel Advance** (the 5.0" HMI ESP32 AI display, V1.0 to V1.3): ESP32-S3, 800x480 IPS
   on the RGB bus, capacitive touch (GT911). Experimental, never run on a real board here: the pins come
-  from Elecrow's examples. Since the 0.17 beta the sweep turns at the panel's own frame rate (see The
+  from Elecrow's examples. Since 0.17 the sweep turns at the panel's own frame rate (see The
   moving layer), experimental too; an owner runs it and finds the sweep very smooth.
 - **5" Elecrow CrowPanel**, the plain one (DIS07050H), not the Advance: ESP32-S3, 800x480 on the RGB
   bus, capacitive touch (GT911), the same layout. Experimental, brought in by Bert van Mullem (bertvm,
   pull request #11): the pins are the ones a P2000 firmware already runs on this board, and the radar
   itself has not run on one yet. Its BOOT button is the screen's clock line, so the firmware does not
-  read it. Since the 0.17 beta the sweep turns at the panel's own frame rate (see The moving layer),
+  read it. Since 0.17 the sweep turns at the panel's own frame rate (see The moving layer),
   experimental too.
 - **5" Guition JC8048W550**: ESP32-S3, 800x480 on the RGB bus, capacitive touch (GT911). Experimental,
   never run on a real board here: the pins come from one board file so far.
@@ -494,7 +494,7 @@ in here. The notes on the design, the measurements and what is still open are in
 [a video of the 7B](https://github.com/chipguyhere/OWLOS-FLIGHT-RADAR-7-7B/blob/main/media/wave7b.mp4) on
 live traffic.
 
-Since the 0.17 beta the two 5" Elecrow CrowPanels, the Advance 5.0 and the plain 5.0, have it too, through
+Since 0.17 the two 5" Elecrow CrowPanels, the Advance 5.0 and the plain 5.0, have it too, through
 the same library with their own pins and clocks. That is experimental: an owner runs the Advance build
 and finds the sweep very smooth; the plain 5.0 has not run it yet. Up to 0.16 they drew the whole picture again for every frame, a few frames a second. A line in
 `firmware/CMakeLists.txt` (`RADAR_RGB_LAYER`) puts a board back on that way.

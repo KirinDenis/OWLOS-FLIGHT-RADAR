@@ -5,7 +5,7 @@ Thank you for helping. These few rules make a pull request easy to take in.
 ## Which branch
 
 - `main` is the stable version, the firmware the site flashes. Pull requests are not merged into it.
-- The next version is built on a branch of its own, named by its number: now `0.17`. Open your pull request
+- The next version is built on a branch of its own, named by its number: now `0.18`. Open your pull request
   against that branch (the "base" box at the top of a new pull request).
 - If a pull request went to `main` by mistake, nothing is lost: the base can be changed on its page, by you or
   by the maintainer.

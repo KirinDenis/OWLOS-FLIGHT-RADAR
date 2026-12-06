@@ -1219,6 +1219,8 @@ static const char *board_name(void)
     return "wave7b";
 #elif RADAR_DISPLAY == DISPLAY_JC8012_1280x800
     return "jc8012";
+#elif RADAR_DISPLAY == DISPLAY_2424S012C_240x240
+    return "2424s012c";
 #else
     return "other";
 #endif

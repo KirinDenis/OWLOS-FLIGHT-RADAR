@@ -345,6 +345,19 @@ on the site; none of the built ones here has been run on that board yet unless i
   glass stays dark; the backlight on 41 must be driven high; the reset is EN, no pin for it.
 - 2026-12-03, the asker: the `fnk0104n` beta works on it. Colours and touch not yet reported.
 
+## ESP32-2424S012C 1.28": built and tested 2026-12-04 as `2424s012c` on 0.18
+
+- ESP32-C3-MINI-1U, 4 MB flash, GC9A01 240x240 round IPS display, CST816-family capacitive touch.
+- Display: SPI, SCLK GPIO 6, MOSI GPIO 7, CS GPIO 10, DC GPIO 2, no MISO, reset tied to EN.
+  Backlight GPIO 3, active high. SPI at 40 MHz.
+- Touch: I2C, SDA GPIO 4, SCL GPIO 5, interrupt GPIO 0, reset GPIO 1, address 0x15.
+  BOOT button GPIO 9.
+- Build name `2424s012c`, display number 22, ESP32-C3 target. Uses a board-specific 4 MB flash
+  configuration.
+- Built successfully with ESP-IDF 5.5.6. Tested on real hardware: display, touch, startup calibration,
+  Wi-Fi configuration and live aircraft data all working. Around 28-29 fps reported during operation.
+- Port and hardware testing by johntheweegie.
+
 ## Others on sale, nobody asked yet
 
 Looked up 2026-11-03 to see what else people build things like this on. Pins are in the board JSONs
@@ -356,7 +369,7 @@ check each against a second source before a build. From the easiest port to the 
   ESP32-2432S024 C/R/N (2.4", ILI9341, CST820 or XPT2046); ESP32-2432S032 C/R/N (3.2", ST7789, GT911 or
   XPT2046; asked 2026-11-25, above); Elecrow CrowPanel 2.8 and 2.4 ESP32 HMI, the plain ones (ILI9341V, XPT2046 on the LCD
   bus, CS 33); the CrowPanel Advance 2.4 (S3, Elecrow's examples are shared with the 2.8's);
-  ESP32-2424S012C (round, ESP32-C3, GC9A01 and CST816, near the CrowPanel 1.28); WT32-SC01 (3.5"
+  WT32-SC01 (3.5"
   ST7796, FT6336, ESP32 with PSRAM); LilyGO T-Deck (S3, ST7789 320x240, keyboard).
 - A new touch chip, a power chip or an IO expander in the way: Waveshare ESP32-S3-Touch-LCD-2.8
   (CST328), Waveshare ESP32-C5-Touch-LCD-2.8 (CST3530, reset and backlight on a CH32V003), M5Stack

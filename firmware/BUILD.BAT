@@ -16,6 +16,7 @@ rem           crow70 (Elecrow CrowPanel 7.0", ESP32-S3)
 rem           crow50 (Elecrow CrowPanel 5.0" plain, DIS07050H, ESP32-S3)
 rem           wave7 (Waveshare ESP32-S3-Touch-LCD-7)  wave7b (Waveshare ESP32-S3-Touch-LCD-7B, 1024x600)
 rem           jc8012 (Guition JC8012P4A1C 10.1", ESP32-P4)
+rem           2424s012c (ESP32-2424S012C 1.28" round, ESP32-C3)
 rem           epd400 (4.2" e-paper, S3)  epd792 (5.79" e-paper, S3)
 rem each display gets its own build folder and sdkconfig, so switching doesnt rebuild everything
 setlocal
@@ -32,6 +33,7 @@ if /i "%DISP%"=="st7796"  (set NUM=2& set TARGET=esp32)
 if /i "%DISP%"=="esp2432s032" (set NUM=20& set TARGET=esp32)
 if /i "%DISP%"=="ili9486" (set NUM=3& set TARGET=esp32)
 if /i "%DISP%"=="gc9a01"  (set NUM=4& set TARGET=esp32c3)
+if /i "%DISP%"=="2424s012c" (set NUM=22& set TARGET=esp32c3)
 if /i "%DISP%"=="epd400"  (set NUM=5& set TARGET=esp32s3)
 if /i "%DISP%"=="epd792"  (set NUM=6& set TARGET=esp32s3)
 if /i "%DISP%"=="es3c28p" (set NUM=7& set TARGET=esp32s3)
@@ -49,7 +51,7 @@ if /i "%DISP%"=="wave7" (set NUM=15& set TARGET=esp32s3)
 if /i "%DISP%"=="wave7b" (set NUM=16& set TARGET=esp32s3)
 if /i "%DISP%"=="jc8012" (set NUM=17& set TARGET=esp32p4)
 if "%NUM%"=="" (
-  echo unknown display %DISP%, pick one of: ili9341 st7796 esp2432s032 ili9486 gc9a01 es3c28p nmcydc5 zlx2 fnk0104n crowadv28 crowadv50 crow50 jc8048w550 tab5 esp4827s043 crow70 wave7 wave7b jc8012 epd400 epd792
+  echo unknown display %DISP%, pick one of: ili9341 st7796 esp2432s032 ili9486 gc9a01 es3c28p nmcydc5 zlx2 fnk0104n crowadv28 crowadv50 crow50 jc8048w550 tab5 esp4827s043 crow70 wave7 wave7b jc8012 epd400 epd792 2424s012c
   exit /b 1
 )
 rem the CYD keeps the plain build folder and sdkconfig it always had

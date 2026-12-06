@@ -92,6 +92,7 @@ on a PC and in a web page.
 - **2.8" Elecrow CrowPanel Advance** (the 2.8" HMI ESP32 AI display): ESP32-S3, ST7789 320x240 IPS,
   capacitive touch (FT6336), two USB-C ports (either works). New, not run on one here yet: the pins
   come from Elecrow's examples and schematic.
+- **1.28" round ESP32-2424S012C**: ESP32-C3, GC9A01 240x240, CST816-family capacitive touch. Build `2424s012c` (0.18); tested on a real board with display, touch, Wi-Fi and live aircraft data working. Ported and tested by johntheweegie.
 - **5" Elecrow CrowPanel Advance** (the 5.0" HMI ESP32 AI display, V1.0 to V1.3): ESP32-S3, 800x480 IPS
   on the RGB bus, capacitive touch (GT911). Experimental, never run on a real board here: the pins come
   from Elecrow's examples. Since 0.17 the sweep turns at the panel's own frame rate (see The

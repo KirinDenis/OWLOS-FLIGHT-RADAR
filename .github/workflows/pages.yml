@@ -63,6 +63,7 @@ jobs:
           - { disp: wave7b, num: 16, target: esp32s3 }
           - { disp: jc8012, num: 17, target: esp32p4 }
           - { disp: crow50, num: 18, target: esp32s3 }
+          - { disp: 2424s012c, num: 22, target: esp32c3 }
     # a run by hand for one board: the other boards' jobs pass over every step and end at once
     steps:
       - uses: actions/checkout@v4

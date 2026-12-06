@@ -28,6 +28,7 @@ const BOARDS = {
   // LazyManJoe's (pull request #17): the ST77922 on QSPI, its own touch. USB-C is the S3's own USB
   fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin2', shot: 'st7796/02-live.png' },
   gc9a01: { name: '1.28" round', spec: 'Elecrow CrowPanel, ESP32-C3', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
+  2424s012c: { name: '1.28" round ESP32-2424S012C', spec: 'ESP32-C3, GC9A01 240x240, CST816 capacitive touch', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
   nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
   zlx2: { name: '2.8" ZLX-ESP32-2', spec: 'ESP32-C5, 320x240, resistive touch, experimental', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
   es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'three' },

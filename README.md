@@ -138,6 +138,16 @@ on a PC and in a web page.
   GPL-2.0 and so not in this tree: install it once with
   [chipguyhere's installer](https://github.com/chipguyhere/ESP32-P4-C6-firmware-installer). Without it
   the radar runs with the touch off and the log says why. The writing is 3/5 of its size for now.
+- **4.2" Elecrow CrowPanel E-Paper** (the CrowPanel ESP32 4.2" E-Paper HMI display): ESP32-S3, SSD1683
+  400x300 e-paper in 4 greys, a dial and two keys on its right edge, no touch. Since 0.17, run here on one
+  for weeks. Its screens are drawn for paper: CLASSIC (the map in greys, the planes black on it), RADAR
+  and the three WEATHER pages. A screen is printed whole when it changes, the planes are drawn over it
+  every few seconds. The strip at the right edge says what each key does: MENU the next look (held:
+  ABOUT), EXIT the look before or lets a picked plane go, the dial the range nearer or further (on the
+  WEATHER look its pages), the dial pressed picks a plane and then the next one (held: WATCH). Steps of
+  the range, the page or the look are gathered: the screen is printed once, two seconds after the last
+  press. No sweep, no LED, no backlight.
+  The 5.79" one is built too (`epd792`) but not run on one yet, so the site does not offer it.
 
 ## Flash it
 
@@ -528,7 +538,8 @@ and a PC preview.
 - `firmware/BUILD.BAT <screen> [COMx]` builds one screen's firmware (and flashes it to COMx). Screens:
   `ili9341` (2.8" CYD, the default), `st7796` (3.5" CYD), `esp2432s032` (3.2" CYD), `gc9a01` (round), `ili9486` (RPi LCD),
   `es3c28p`, `nmcydc5`, `zlx2`, `fnk0104n`, `crowadv28`, `crowadv50`, `crow50`, `jc8048w550`, `tab5`, `esp4827s043`, `crow70`,
-  `wave7`, `wave7b`, `jc8012`. Each screen has its own build folder and sdkconfig.
+  `wave7`, `wave7b`, `jc8012`, `epd400` (4.2" e-paper), `epd792` (5.79" e-paper, not run on one yet and not on
+  the site). Each screen has its own build folder and sdkconfig.
 - `firmware/build.sh <screen> [port]` does the same on macOS and Linux for `wave7`, `wave7b`, `jc8012`,
   `crow70`, `crow50` and `fnk0104n`.
 - `.github/workflows/pages.yml` builds them all in Espressif's ESP-IDF image and publishes the site

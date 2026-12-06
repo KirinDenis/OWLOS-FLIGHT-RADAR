@@ -6,6 +6,8 @@
  * them over the serial port in the free networks' own words, this reads them with sky_read.
  * the WEATHER look's forecast the page asks Open-Meteo for, with the questions the board asks, and this
  * reads the answers with the board's own reader (wx_parse.c)
+ * the 4.2" e-paper (display 5) too: its own screen in its 4 greys, as the PC preview prints it. it has
+ * keys and no touch, so the pointer is not its finger here either
  */
 #include <emscripten.h>
 #include <math.h>
@@ -17,6 +19,9 @@
 #include "demo.h"
 #include "map.h"
 #include "wx_parse.h"
+#if RADAR_EPAPER
+#include "paper.h"
+#endif
 
 #define STRIP 48
 #define ANSWER_MS 5000u                                /* an answer every 5 s, like the board asks */
@@ -37,6 +42,9 @@ static uint8_t    s_page_told;                         /* the WEATHER look's pag
 static weather_t  s_wx;                                /* the forecast for the WEATHER look, s_ui.wx once read */
 static uint32_t   s_strip[GFX_PW * STRIP];
 static uint32_t   s_rgba[GFX_PW * GFX_PH];             /* bytes R G B A, what a canvas wants */
+#if RADAR_EPAPER
+static uint8_t    s_paper[PAPER_STRIDE * GFX_H];       /* the e-paper's 4 greys, 2 bits a pixel, as epd.c gets them */
+#endif
 
 static map_t      s_map;
 static map_plan_t s_plan;
@@ -90,7 +98,9 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
     ui_cmd_t cmd;
     memset(&cmd, 0, sizeof cmd);
     s_ui.snap = s_sky;
-    ui_touch(&s_ui, down, x * GFX_W / GFX_PW, y * GFX_H / GFX_PH, 0, 0, now, &cmd);
+    if (!RADAR_EPAPER) {                               // the e-paper has keys, not a touch: a finger does nothing there
+        ui_touch(&s_ui, down, x * GFX_W / GFX_PW, y * GFX_H / GFX_PH, 0, 0, now, &cmd);
+    }
     if (cmd.cfg || cmd.opt || cmd.bare || cmd.names) {
         s_changed |= TWIN_CFG;
     }
@@ -108,6 +118,17 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
         canvas_t cv = { s_strip, y0, y0 + STRIP <= GFX_PH ? STRIP : GFX_PH - y0, 0 };
         ui_strip(&s_ui, &cv);
         uint32_t *to = s_rgba + y0 * GFX_PW;
+#if RADAR_EPAPER
+        paper_pack(&cv, s_paper);                      // the strip in its inks, as the panel gets it (paper_inks)
+        for (int r = 0; r < cv.h; r++) {
+            const uint8_t *row = s_paper + (y0 + r) * PAPER_STRIDE;
+            for (int px = 0; px < GFX_PW; px++) {
+                const uint32_t g = PAPER_LEVEL[row[px >> 2] >> (6 - 2 * (px & 3)) & 3];   // the glass's own grey
+                to[r * GFX_PW + px] = 0xFF000000u | g << 16 | g << 8 | g;
+            }
+        }
+        continue;
+#endif
         for (int i = 0; i < GFX_PW * cv.h; i++) {
             const uint32_t p = s_strip[i];             // 0x00RRGGBB, and in the bytes of a word it is the other way
             to[i] = 0xFF000000u | (p & 0x00FF00u) | (p >> 16 & 0xFFu) | (p & 0xFFu) << 16;

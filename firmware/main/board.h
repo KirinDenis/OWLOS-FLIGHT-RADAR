@@ -554,7 +554,9 @@
 /* Elecrow CrowPanel e-paper 4.2" (400x300) and 5.79" (792x272), ESP32-S3 N8R8. panel pins and command
  * sequences are ViewOwl's (ViewOwl.ESP32_EPD.Client). the 4.2" runs this radar (2026-11-22, 4 greys,
  * drawn on top in 1.2 s); its keys are the same as the 5.79"'s in Elecrow's 4.2" wiki and in
- * Mischianti's pinout of it, not yet pressed here. the 5.79" ran the WiFi radar */
+ * Mischianti's pinout of it, all pressed here since: the dial, OK, MENU and EXIT. on the site since 0.17
+ * (2026-12-06), after weeks on a desk. the 5.79" ran the WiFi radar, not this one: it is built, not on
+ * the site */
 #define DISP_EPD       1
 #define EPD_PIN_SCK   12
 #define EPD_PIN_MOSI  11

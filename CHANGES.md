@@ -9,7 +9,7 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.17
 
-A page beside the weather's dial, the plane's type in its label, a smooth sweep on the 5" CrowPanel Advance, looks that take turns, two new boards.
+A page beside the weather's dial, the plane's type in its label, a smooth sweep on the 5" CrowPanel Advance, looks that take turns, three new boards, one of them e-paper.
 
 - The weather's dial has a new page beside it on the 2.8" and 3.5" boards, in place of the panel: a
   column that follows the circle's curve. The clock and the date at its top, then how it feels, the
@@ -54,6 +54,12 @@ A page beside the weather's dial, the plane's type in its label, a smooth sweep 
   the picture, the colours and the touch work there. The glass stands, so each strip of the picture is
   turned on its way to it. The touch reads its whole table every time, and counts a finger lifted only
   after 80 ms of nothing, or one tap gave two letters. Experimental, not run on one here.
+- The 4.2" Elecrow CrowPanel E-Paper (`epd400`) on the site: ESP32-S3, SSD1683 400x300 e-paper in 4 greys,
+  a dial and two keys. Its screens are drawn for paper: CLASSIC with the map in greys, RADAR, and the
+  WEATHER's three pages, printed whole when the screen changes, the planes over it every few seconds.
+  The strip at the right edge says what each key does. Run here on one for weeks; its build was in the
+  0.17 beta's code, now the site flashes it, with its own picture beside the settings. The 5.79" one
+  (`epd792`) is built too and not run on one yet: not on the site.
 - The look's button goes both ways (an owner's idea): its right half to the next look, its left half back
   to the one before, an arrow at each end. Going back is one tap, not a whole round. The button is a
   little wider, to the left, so WEATHER and CLASSIC keep their size beside the arrows. Boards without

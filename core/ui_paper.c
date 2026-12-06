@@ -27,8 +27,8 @@
 #if RADAR_EPAPER
 
 /* where the keys are, along which edge: on the right of the screen as drawn, from the top a key, the dial,
- * a key (the 4.2" in hand; the wiki and the pinout do not say). NOTE: which key is MENU and which EXIT
- * is a guess, MENU the top one */
+ * a key (the 4.2" in hand; the wiki and the pinout do not say). MENU the top one, EXIT the bottom one:
+ * a guess at first, found right on the 4.2" after weeks of use (2026-12-06) */
 #define KEYS_RIGHT 1
 #define KS_W       PAPER_KEYS_W                        /* the keys' strip, 20-30 px in from the edge as asked */
 

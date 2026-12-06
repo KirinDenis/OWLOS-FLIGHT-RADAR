@@ -7,6 +7,15 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
+## 0.18 (beta)
+
+The Tab5's WiFi kept awake.
+
+- The M5Stack Tab5's WiFi radio no longer sleeps between the router's beacons, as on the Waveshare 7"
+  boards (issue #23). An owner's Tab5 joined the network and had its address, but never had an answer
+  when it looked a name up, so no map, planes or weather came. Its radio is a second chip, an ESP32-C6,
+  and the log now says whether it took the setting. Not run on a Tab5 here.
+
 ## 0.17
 
 A page beside the weather's dial, the plane's type in its label, a smooth sweep on the 5" CrowPanel Advance, looks that take turns, two new boards.

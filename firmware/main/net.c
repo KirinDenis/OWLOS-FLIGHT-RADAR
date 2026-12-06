@@ -235,11 +235,15 @@ void net_start(const nets_t *l)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     apply(0);
     ESP_ERROR_CHECK(esp_wifi_start());
-#if RADAR_OVERLAY
+#if RADAR_OVERLAY || RADAR_DISPLAY == DISPLAY_TAB5_1280x720
     /* the Waveshare 7/7B (chipguyhere): no modem sleep. their antenna sits behind a 7" panel and its
      * backlight, the signal is weak (-77 to -85 dBm seen), and a radio that sleeps between beacons there
-     * missed DNS answers and lost the network. the boards run from a wall supply */
-    esp_wifi_set_ps(WIFI_PS_NONE);
+     * missed DNS answers and lost the network. the boards run from a wall supply.
+     * the Tab5 too since 0.18 (issue #23): one joined, had its address and never had a DNS answer, every
+     * lookup given up after 7 s. its radio is the C6 over ESP-Hosted, which may refuse the call: said in the log */
+    const esp_err_t ps = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (ps != ESP_OK) ESP_LOGW(TAG, "the radio's sleep stays on: %s", esp_err_to_name(ps));
+    else ESP_LOGI(TAG, "the radio does not sleep");
 #endif
     ESP_LOGI(TAG, "WiFi started, network \"%s\", %d kept", s_name, s_nets.count);
 }

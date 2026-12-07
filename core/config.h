@@ -24,6 +24,7 @@
 #define DISPLAY_ZLX2_320x240    19   // ZLX-ESP32-2 2.8": ESP32-C5, ST7789, XPT2046 touch on its own pins
 #define DISPLAY_2432S032_320x240 20  // ESP32-2432S032 3.2" CYD: ESP32, ST7789 IPS, the 3.5" CYD's pins and touch
 #define DISPLAY_FNK0104N_480x320 21  // Freenove FNK0104N 3.5": ESP32-S3, ST77922 on QSPI, its own touch (LazyManJoe)
+#define DISPLAY_2424S012C_240x240 22  // ESP32-C3 round display
 
 #ifndef RADAR_DISPLAY
 #define RADAR_DISPLAY DISPLAY_ILI9341_320x240
@@ -38,7 +39,7 @@
       RADAR_DISPLAY == DISPLAY_FNK0104N_480x320
 #define GFX_W 480
 #define GFX_H 320
-#elif RADAR_DISPLAY == DISPLAY_GC9A01_240x240
+#elif RADAR_DISPLAY == DISPLAY_GC9A01_240x240 || RADAR_DISPLAY == DISPLAY_2424S012C_240x240
 #define GFX_W 240
 #define GFX_H 240
 #define RADAR_ROUND 1                // glass is a circle, nothing may sit in the corners
@@ -155,7 +156,8 @@
 /* boards with touch. all of them go thru the 5 cross alignment once: the resistive ones
  * need it anyway, and on the round one it finds out how the touch chip's axes sit */
 #define RADAR_TOUCH_CAL (RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ST7796_480x320 || \
-                         RADAR_DISPLAY == DISPLAY_GC9A01_240x240 || RADAR_DISPLAY == DISPLAY_ES3C28P_320x240 || \
+                         RADAR_DISPLAY == DISPLAY_GC9A01_240x240 || RADAR_DISPLAY == DISPLAY_2424S012C_240x240 || \
+                         RADAR_DISPLAY == DISPLAY_ES3C28P_320x240 || \
                          RADAR_DISPLAY == DISPLAY_NMCYDC5_320x240 || RADAR_DISPLAY == DISPLAY_CROWADV28_320x240 || \
                          RADAR_DISPLAY == DISPLAY_ZLX2_320x240 || RADAR_DISPLAY == DISPLAY_2432S032_320x240 || \
                          RADAR_DISPLAY == DISPLAY_FNK0104N_480x320 || \
@@ -207,6 +209,8 @@
 #define RADAR_BOARD "3.5\" RPI LCD, ILI9486 480x320"
 #elif RADAR_DISPLAY == DISPLAY_GC9A01_240x240
 #define RADAR_BOARD "1.28\" ROUND, GC9A01"
+#elif RADAR_DISPLAY == DISPLAY_2424S012C_240x240
+#define RADAR_BOARD "1.28\" ROUND, ESP32-2424S012C"
 #elif RADAR_DISPLAY == DISPLAY_ES3C28P_320x240
 #define RADAR_BOARD "2.8\" ES3C28P, ESP32-S3"
 #elif RADAR_DISPLAY == DISPLAY_NMCYDC5_320x240

@@ -243,7 +243,8 @@ static const init_cmd_t INIT[] = {
     { 0x29, 0, { 0 }, 20 },
 };
 #define CHIP "GC9A01"
-
+#endif
+#if RADAR_DISPLAY == DISPLAY_GC9A01_240x240
 /* PI4IOE5V6408 expander: backlight on, LCD and touch out of reset */
 static void expander_power_on(void)
 {
@@ -429,7 +430,7 @@ void disp_init(void)
         };
         ESP_ERROR_CHECK(ledc_channel_config(&ccfg));
     }
-#if LCD_CHIP_GC9A01
+#if LCD_CHIP_GC9A01 && RADAR_DISPLAY == DISPLAY_GC9A01_240x240
     expander_power_on();
 #endif
 #ifdef PIN_SD_CS
@@ -467,6 +468,9 @@ void disp_init(void)
     if (!alloc_bufs(DISP_STRIP)) ESP_LOGE(TAG, "no DMA memory for the strips");
 
     run_profile();
+#if RADAR_DISPLAY == DISPLAY_2424S012C_240x240
+    disp_backlight(100);
+#endif
     s_ready = 1;
     ESP_LOGI(TAG, "%s %dx%d, SPI %d MHz, %d-row strips", PROFILE_LIST[s_profile].name, GFX_W, GFX_H,
              LCD_SPI_HZ / 1000000, DISP_STRIP);

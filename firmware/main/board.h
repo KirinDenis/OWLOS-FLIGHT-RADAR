@@ -178,6 +178,27 @@
 #define CST816_ADDR    0x15
 #define PIN_BUTTON     9        // BOOT on the C3
 
+#elif RADAR_DISPLAY == DISPLAY_2424S012C_240x240
+/* ESP32-2424S012C: ESP32-C3, direct GPIO backlight, GC9A01, CST816 */
+#define DISP_LCD_SPI   1
+#define LCD_CHIP_GC9A01 1
+#define PIN_LCD_SCLK   6
+#define PIN_LCD_MOSI   7
+#define PIN_LCD_MISO  (-1)
+#define PIN_LCD_DC     2
+#define PIN_LCD_CS    10
+#define PIN_LCD_RST   (-1)      // LCD reset connected to ESP32 EN
+#define PIN_LCD_BL     3        // direct active-high backlight
+#define LCD_SPI_HZ    (40 * 1000 * 1000)
+#define LCD_MADCTL    0x68
+#define DISP_STRIP    16
+#define PIN_I2C_SDA    4
+#define PIN_I2C_SCL    5
+#define PIN_T_RST      1
+#define PIN_T_IRQ      0
+#define TOUCH_CST816   1
+#define CST816_ADDR    0x15
+#define PIN_BUTTON     9        // BOOT on the C3
 #elif RADAR_DISPLAY == DISPLAY_ES3C28P_320x240
 /* LCDWIKI ES3C28P, 2.8": ESP32-S3 N16R8, ILI9341V 240x320 IPS, FT6336G capacitive touch. pins
  * from LCDWIKI's pin table and schematic (lcdwiki.com/2.8inch_ESP32-S3_Display), the same in

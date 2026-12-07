@@ -53,6 +53,7 @@ jobs:
           - { disp: nmcydc5, num: 8, target: esp32c5 }
           - { disp: zlx2, num: 19, target: esp32c5 }
           - { disp: fnk0104n, num: 21, target: esp32s3 }
+          - { disp: 2424s012c, num: 22, target: esp32c3 }
           - { disp: crowadv28, num: 9, target: esp32s3 }
           - { disp: crowadv50, num: 10, target: esp32s3 }
           - { disp: jc8048w550, num: 11, target: esp32s3 }

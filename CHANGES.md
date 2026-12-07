@@ -16,6 +16,10 @@ The Tab5's WiFi kept awake.
   when it looked a name up, so no map, planes or weather came. Its radio is a second chip, an ESP32-C6,
   and the log now says whether it took the setting. Not run on a Tab5 here.
 
+- A build for the 1.28" round ESP32-2424S012C (`2424s012c`): ESP32-C3, GC9A01 240x240 IPS,
+  CST816-family capacitive touch. Tested on a real board: display, touch and calibration, Wi-Fi
+  configuration and live aircraft data all work. Ported and tested by johntheweegie.
+
 ## 0.17
 
 A page beside the weather's dial, the plane's type in its label, a smooth sweep on the 5" CrowPanel Advance, looks that take turns, two new boards.
@@ -62,7 +66,8 @@ A page beside the weather's dial, the plane's type in its label, a smooth sweep 
   chip's own touch, a WS2812 LED. Written and run on the board by LazyManJoe (pull request #17, issue #16):
   the picture, the colours and the touch work there. The glass stands, so each strip of the picture is
   turned on its way to it. The touch reads its whole table every time, and counts a finger lifted only
-  after 80 ms of nothing, or one tap gave two letters. Experimental, not run on one here.
+  after 80 ms of nothing, or one tap gave two letters. Experimental, not run on one here. The stable has
+  no build for it, so the site flashes it the beta.
 - The look's button goes both ways (an owner's idea): its right half to the next look, its left half back
   to the one before, an arrow at each end. Going back is one tap, not a whole round. The button is a
   little wider, to the left, so WEATHER and CLASSIC keep their size beside the arrows. Boards without

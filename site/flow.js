@@ -46,6 +46,8 @@ const BOARDS = {
   wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
   wave7b: { name: '7" Waveshare Touch-LCD-7B', spec: 'ESP32-S3, 1024x600, capacitive touch, experimental', chip: 's3', w: 1024, h: 600, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
   jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin', shot: 'crowadv50/02-live.png', nvsfw: true },
+  // the 4.2" e-paper (0.17 on): its own screen in 4 greys, printed when it changes. keys and a dial, no touch
+  epd400: { name: '4.2" CrowPanel E-Paper', spec: 'ESP32-S3, 400x300 e-paper, 4 greys, keys and a dial', chip: 's3', w: 400, h: 300, inch: 4.2, touch: 'none, keys and a dial', twin: 'Twin6', shot: 'epd400/02-live.png', keys: true },
 };
 const CHIP_NAME = { esp32: 'ESP32', s3: 'ESP32-S3', c3: 'ESP32-C3', c5: 'ESP32-C5', p4: 'ESP32-P4' };
 const THEMES = ['arctic', 'phosphor', 'amber', 'crimson', 'synth'];
@@ -1773,7 +1775,9 @@ function fillBoard(u) {
   const round = u && BOARDS[u.build].round;
   // people took the screen here for a picture of one: over it, in words that can't be missed, that it is
   // the board's own, now, and that a touch here reaches the board
-  const onair = u ? '<div class="onair"><p><i></i><b>LIVE</b><span>your board\'s own screen, right now</span></p><small>Touch it here and the board moves too</small></div>'
+  // the e-paper has keys, not a touch: its picture here does not take one (web/twin.c)
+  const reach = u && BOARDS[u.build].keys ? 'Its keys are on the board, SETTINGS here changes it too' : 'Touch it here and the board moves too';
+  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>your board's own screen, right now</span></p><small>${reach}</small></div>`
     : '<div class="onair demo"><p><b>DEMO</b><span>a radar in this page, no board on it</span></p></div>';
   w.body.innerHTML = `<div class="bw"><div class="main">${onair}<div class="gl glass"></div>
     <div class="zoom"><button class="zo" aria-label="smaller">-</button><span class="zw"></span><button class="zi" aria-label="bigger">+</button>
@@ -1858,7 +1862,7 @@ async function showLive(u, { top = false, background = false } = {}) {
   w.show(u ? document.querySelector(`[data-u="${u.mac}"]`) : null);
   fillBoard(u);
   w.front();
-  if (u?.online) {
+  if (u?.online && !BOARDS[u.build].keys) {         // the e-paper's picture takes no touch
     offerTip(w, u);
   }
   renderBar();

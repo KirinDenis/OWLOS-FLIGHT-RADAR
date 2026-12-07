@@ -17,15 +17,17 @@ cd /d "%~dp0"
 rem the version, as the firmware takes it: the first "## " line of CHANGES.md
 set VER=
 for /f "tokens=2" %%v in ('findstr /b /c:"## " ..\CHANGES.md') do if not defined VER set VER=%%v
-rem one radar for each size of screen: 800x480, 320x240, 480x320, the round one, 480x272
-rem each with its own letters: the 5" has its own set, in the glass's pixels
+rem one radar for each size of screen: 800x480, 320x240, 480x320, the round one, 480x272, the 4.2" e-paper
+rem each with its own letters: the 5" has its own set, in the glass's pixels, the paper its bold ones too
 set FONTS=../core/font_small.c ../core/font_medium.c ../core/font_large.c ../core/font_huge.c
 set GLASS=../core/font_glass_small.c ../core/font_glass_medium.c ../core/font_glass_large.c ../core/font_glass_huge.c ../core/font_glass_tiny.c
+set PAPER=%FONTS% ../core/font_paper_s.c ../core/font_paper_m.c ../core/font_paper_l.c ../core/font_paper_xl.c ../core/font_paper_xxl.c
 call :one 10 Twin twin "%GLASS%" || exit /b 1
 call :one 1 Twin1 twin1 "%FONTS%" || exit /b 1
 call :one 2 Twin2 twin2 "%FONTS%" || exit /b 1
 call :one 4 Twin4 twin4 "%FONTS%" || exit /b 1
 call :one 13 Twin5 twin5 "%FONTS%" || exit /b 1
+call :one 5 Twin6 twin6 "%PAPER%" || exit /b 1
 echo built the radars, version %VER%
 exit /b 0
 

@@ -92,7 +92,6 @@ on a PC and in a web page.
 - **2.8" Elecrow CrowPanel Advance** (the 2.8" HMI ESP32 AI display): ESP32-S3, ST7789 320x240 IPS,
   capacitive touch (FT6336), two USB-C ports (either works). New, not run on one here yet: the pins
   come from Elecrow's examples and schematic.
-- **1.28" round ESP32-2424S012C**: ESP32-C3, GC9A01 240x240, CST816-family capacitive touch. Build `2424s012c` (0.18); tested on a real board with display, touch, Wi-Fi and live aircraft data working. Ported and tested by johntheweegie.
 - **5" Elecrow CrowPanel Advance** (the 5.0" HMI ESP32 AI display, V1.0 to V1.3): ESP32-S3, 800x480 IPS
   on the RGB bus, capacitive touch (GT911). Experimental, never run on a real board here: the pins come
   from Elecrow's examples. Since 0.17 the sweep turns at the panel's own frame rate (see The
@@ -113,6 +112,9 @@ on a PC and in a web page.
   pins come from Elecrow's examples and its V3.0 schematic. Its BOOT button is the screen's clock line, so
   the firmware does not read it.
 - **1.28" round** (Elecrow CrowPanel): ESP32-C3, GC9A01 240x240, capacitive touch.
+- **1.28" round ESP32-2424S012C**: ESP32-C3, GC9A01 240x240, capacitive touch (CST816), its light on a
+  PWM pin. Experimental, brought in by johntheweegie (pull request #24), who wrote it and runs it on one:
+  the picture, the touch, the WiFi and the planes work. Not run on one here.
 - **3.5" RPi LCD** (Waveshare RPi LCD (A) on the OWLOSAirQuality board): ESP32, ILI9486 480x320, no touch.
 - **5" M5Stack Tab5**: ESP32-P4 with an ESP32-C6 for the WiFi, 720x1280 IPS on MIPI-DSI turned to lie
   flat, capacitive touch, through Espressif's board package. Experimental, brought in by Paris Pitts

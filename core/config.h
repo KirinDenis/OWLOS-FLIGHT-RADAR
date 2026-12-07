@@ -24,7 +24,7 @@
 #define DISPLAY_ZLX2_320x240    19   // ZLX-ESP32-2 2.8": ESP32-C5, ST7789, XPT2046 touch on its own pins
 #define DISPLAY_2432S032_320x240 20  // ESP32-2432S032 3.2" CYD: ESP32, ST7789 IPS, the 3.5" CYD's pins and touch
 #define DISPLAY_FNK0104N_480x320 21  // Freenove FNK0104N 3.5": ESP32-S3, ST77922 on QSPI, its own touch (LazyManJoe)
-#define DISPLAY_2424S012C_240x240 22  // ESP32-C3 round display
+#define DISPLAY_2424S012C_240x240 22  // ESP32-2424S012C 1.28": ESP32-C3, GC9A01, CST816 touch, its light on a PWM pin (johntheweegie)
 
 #ifndef RADAR_DISPLAY
 #define RADAR_DISPLAY DISPLAY_ILI9341_320x240

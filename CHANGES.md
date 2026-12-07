@@ -16,9 +16,10 @@ The Tab5's WiFi kept awake.
   when it looked a name up, so no map, planes or weather came. Its radio is a second chip, an ESP32-C6,
   and the log now says whether it took the setting. Not run on a Tab5 here.
 
-- A build for the 1.28" round ESP32-2424S012C (`2424s012c`): ESP32-C3, GC9A01 240x240 IPS,
-  CST816-family capacitive touch. Tested on a real board: display, touch and calibration, Wi-Fi
-  configuration and live aircraft data all work. Ported and tested by johntheweegie.
+- A build for the 1.28" round ESP32-2424S012C (`2424s012c`): ESP32-C3, GC9A01 240x240 IPS, the CST816's
+  capacitive touch, its light on a PWM pin. Written and run on the board by johntheweegie (pull request
+  #24, issue #22): the picture, the touch and its alignment, the WiFi and the planes work there.
+  Experimental, not run on one here.
 
 ## 0.17
 

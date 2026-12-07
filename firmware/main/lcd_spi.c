@@ -468,9 +468,6 @@ void disp_init(void)
     if (!alloc_bufs(DISP_STRIP)) ESP_LOGE(TAG, "no DMA memory for the strips");
 
     run_profile();
-#if RADAR_DISPLAY == DISPLAY_2424S012C_240x240
-    disp_backlight(100);
-#endif
     s_ready = 1;
     ESP_LOGI(TAG, "%s %dx%d, SPI %d MHz, %d-row strips", PROFILE_LIST[s_profile].name, GFX_W, GFX_H,
              LCD_SPI_HZ / 1000000, DISP_STRIP);

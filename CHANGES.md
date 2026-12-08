@@ -21,6 +21,14 @@ The Tab5's WiFi kept awake.
   #24, issue #22): the picture, the touch and its alignment, the WiFi and the planes work there.
   Experimental, not run on one here.
 
+- The Waveshare 7B's screen and touch come back when its expander loses its lines (issue #21). An
+  owner's log showed the small chip that holds the panel's supply, its reset and the touch's reset
+  set all of them low in the middle of backlight changes while it still answered: a black screen and
+  no touch until the power went off. The radar now reads those lines back after each change of the
+  light and every 10 seconds, and when they are lost it sets them again and starts the panel and the
+  touch over; the log counts how often. A change of the light also writes that chip half as often.
+  Not run on a 7B here.
+
 ## 0.17
 
 A page beside the weather's dial, the plane's type in its label, a smooth sweep on the 5" CrowPanel Advance, looks that take turns, three new boards, one of them e-paper.

@@ -24,6 +24,7 @@
 volatile uint32_t g_busy;                              // TEMP (busy.h): here, as every build sets the bits
 #include "net.h"
 #include "map.h"
+#include "piaware.h"
 #include "qr_site.h"
 #include "sky.h"
 #include "store.h"
@@ -61,6 +62,8 @@ volatile uint32_t g_busy;                              // TEMP (busy.h): here, a
 #define DEMO_BYTES     6144            /* the demo's answer: 12 planes */
 #define FREE_EVERY_MS  5000u           /* the free networks allow a request a second */
 #define FR24_EVERY_MS  20000u          /* FR24 counts credits: slower */
+#define PIAWARE_AGAIN_MS 120000u       /* MY PIAWARE not found on the network: looked for again this much later */
+#define PIAWARE_LOST   3               /* answers missed in a row before it is looked for again */
 
 static const char *TAG = "flight";
 
@@ -921,14 +924,18 @@ static void fetch_task(void *arg)
         }
 #endif
         fr_cfg_t c;
-        int configured, fr24;
+        int configured, fr24, pi;
         static char key[sizeof s_sec.key];
+        static int was_source = -1;
         s_fp = FP_HOME;
         home_find();                                   // first: the planes are asked round the new home
         lock();
         c = s_cfg;
         configured = s_sec.ssid[0] != 0;
         fr24 = c.source == SRC_FR24 && s_sec.key[0];
+        pi = RADAR_PIAWARE && c.source == SRC_PIAWARE;
+        if (was_source >= 0 && c.source != was_source) s_sky.n = 0;   // another source: the planes of the one before go
+        was_source = c.source;                         // at once, MY PIAWARE's are never mixed with a network's
         memcpy(key, s_sec.key, sizeof key);
         sky_hide_ground(&s_sky, !c.ground);            // the screen's or the site's setting, at once
         unlock();
@@ -1002,9 +1009,28 @@ static void fetch_task(void *arg)
                 said = now_ms();
             }
             update_check();
+        } else if (pi && !piaware_url()[0]) {          // MY PIAWARE, not found yet: looked for on the home network
+            lock();
+            s_sky.status = SKY_CONNECTING;
+            snprintf(s_sky.note, sizeof s_sky.note, "LOOKING FOR PIAWARE");
+            unlock();
+            s_fp = FP_HTTP;
+            const int found = piaware_find();
+            s_fp = FP_OTHER;
+            if (found) {
+                every = 0;                             // its planes at once
+            } else {
+                lock();
+                s_sky.status = SKY_HTTP;
+                snprintf(s_sky.note, sizeof s_sky.note, "PIAWARE NOT FOUND");
+                unlock();
+                every = PIAWARE_AGAIN_MS;              // or at once, when a setting changes
+            }
         } else {
             int server = next < 0 ? (c.server < FREE_SERVERS ? c.server : 0) : next;
-            if (fr24) fr24_url(&c, url, sizeof url);
+            const char *name = pi ? "PIAWARE" : fr24 ? "FR24" : FREE_NAME[server];
+            if (pi) snprintf(url, sizeof url, "%s", piaware_url());
+            else if (fr24) fr24_url(&c, url, sizeof url);
             else free_url(&c, server, url, sizeof url);
             static char said[sizeof url];
             if (strcmp(url, said)) {                   // what goes out, once each time it changes (no key in it)
@@ -1016,6 +1042,7 @@ static void fetch_task(void *arg)
             lock();
             sky_read_begin(&rd, &s_sky, fr24, now_ms());   // only the home is taken from the sky here
             unlock();
+            if (pi) rd.reach2 = ask_km(&c) * ask_km(&c);  // it gives all it hears: no further than a network would
             s_fp = FP_HTTP;
             busy_on(BUSY_HTTP);
             int len = net_get(url, fr24 ? key : NULL, to_reader, &rd, &status);
@@ -1032,7 +1059,7 @@ static void fetch_task(void *arg)
                     s_sky.status = SKY_PARSE;
                     snprintf(s_sky.note, sizeof s_sky.note, "STRANGE ANSWER");
                 } else {
-                    snprintf(s_server, sizeof s_server, "%s", fr24 ? "FLIGHTRADAR24" : FREE_NAME[server]);
+                    snprintf(s_server, sizeof s_server, "%s", pi ? "MY PIAWARE" : fr24 ? "FLIGHTRADAR24" : FREE_NAME[server]);
                     s_fetched = now;
                     char came[40] = "";
                     uint32_t pick = 0;
@@ -1047,18 +1074,25 @@ static void fetch_task(void *arg)
                 }
             } else {
                 s_sky.status = SKY_HTTP;
-                if (status) snprintf(s_sky.note, sizeof s_sky.note, "%s HTTP %d", fr24 ? "FR24" : FREE_NAME[server], status);
-                else snprintf(s_sky.note, sizeof s_sky.note, "%s NO ANSWER", fr24 ? "FR24" : FREE_NAME[server]);
+                if (status) snprintf(s_sky.note, sizeof s_sky.note, "%s HTTP %d", name, status);
+                else snprintf(s_sky.note, sizeof s_sky.note, "%s NO ANSWER", name);
             }
             s_http = status;
             sky_forget(&s_sky, now);
             int planes = s_sky.n;
             unlock();
             if (n >= 0) sky_out();
-            if (!fr24 && n < 0) next = (server + 1) % FREE_SERVERS;   // that one failed: the next one next time
+            if (pi) {                                  // MY PIAWARE gone quiet: looked for again, it may have a new address
+                static int missed;
+                missed = n < 0 ? missed + 1 : 0;
+                if (missed >= PIAWARE_LOST) {
+                    piaware_forget();
+                    missed = 0;
+                }
+            } else if (!fr24 && n < 0) next = (server + 1) % FREE_SERVERS;   // that one failed: the next one next time
             else if (!fr24) next = server;
             ESP_LOGI(TAG, "%s: HTTP %d, %d bytes in %d ms, %d planes in it, %d kept, %d on the list, heap %u, at least %u since power on",
-                     fr24 ? "FR24" : FREE_NAME[server], status, len, ms, rd.total, n, planes,
+                     name, status, len, ms, rd.total, n, planes,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
             if (fr24) every = FR24_EVERY_MS;
             if (status == 429) every *= 3;            // too many requests: slow down
@@ -1151,7 +1185,8 @@ static void say_cfg(void)
            "\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,\"labels\":%d,\"help\":%d,\"bare\":%d,\"alerts\":%d,\"names\":%d%s%s%s}\n",
            json_esc(s_sec.ssid, ssid, sizeof ssid), nets, (double)s_cfg.lat, (double)s_cfg.lon,
            json_esc(s_cfg.place, place, sizeof place), json_esc(s_cfg.country, country, sizeof country),
-           s_cfg.source == SRC_FR24 ? "fr24" : "free", s_sec.key[0] ? "true" : "false", s_cfg.up, s_cfg.flip,
+           s_cfg.source == SRC_FR24 ? "fr24" : RADAR_PIAWARE && s_cfg.source == SRC_PIAWARE ? "piaware" : "free",
+           s_sec.key[0] ? "true" : "false", s_cfg.up, s_cfg.flip,
            s_cfg.theme, s_cfg.look, s_cfg.map, s_cfg.ground, watch, s_opt.vectors, s_opt.beam_step, s_opt.clock,
            s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.fl_lo, s_opt.fl_hi,
            (unsigned)net_utc(), led, s_light_cfg.level, s_light_cfg.hold,
@@ -1251,7 +1286,9 @@ static int set_cfg(const char *j, fr_cfg_t *c, int has_key)
     const int land = json_str(j, "country", c->country, sizeof c->country);
     if (home && !named) c->place[0] = 0;                    // a new home without a name: the board asks OSM for it
     if (home && !land) c->country[0] = 0;
-    if (json_str(j, "src", src, sizeof src)) c->source = !strcmp(src, "fr24") ? SRC_FR24 : SRC_FREE;
+    if (json_str(j, "src", src, sizeof src)) {
+        c->source = !strcmp(src, "fr24") ? SRC_FR24 : RADAR_PIAWARE && !strcmp(src, "piaware") ? SRC_PIAWARE : SRC_FREE;
+    }
     if (c->source == SRC_FR24 && !has_key) c->source = SRC_FREE;
     // how the screen shows it: a board without touch has no other way to these
     if (json_num(j, "up", &v)) c->up = (int16_t)((((int)lround(v)) % 360 + 360) % 360);
@@ -1580,7 +1617,8 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
     }
     if (wifi) net_reconnect(nets);                     // the passwords in it and in sec: on_line wipes them
     ESP_LOGI(TAG, "settings from the site: network \"%s\", home %.4f %.4f, %s%s", sec->ssid, (double)c.lat, (double)c.lon,
-             c.source == SRC_FR24 ? "FR24" : "free networks", sec->key[0] ? ", FR24 key stored" : "");
+             c.source == SRC_FR24 ? "FR24" : RADAR_PIAWARE && c.source == SRC_PIAWARE ? "MY PIAWARE" : "free networks",
+             sec->key[0] ? ", FR24 key stored" : "");
     printf("OWLOS OK\n");
     xTaskNotifyGive(s_fetch);
 }
@@ -3574,6 +3612,7 @@ void app_main(void)
     char watch[WATCH_TEXT];
     store_load_watch(watch, sizeof watch);
     watch_set(&s_watch, watch);
+    piaware_start();
     store_load_light(&s_light_cfg);
     store_load_opt(&s_opt);
     s_help = (uint8_t)store_load_help();

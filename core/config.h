@@ -176,6 +176,11 @@
 #define RADAR_LED_RED_PIN (RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ST7796_480x320 || \
                            RADAR_DISPLAY == DISPLAY_2432S032_320x240)
 
+/* MY PIAWARE, a third SOURCE in SET: the planes from a receiver on the home WiFi, a PiAware or readsb, which
+ * the board finds by itself (firmware/main/piaware.c). the 2.8" CYD only for now: its owner asked on that
+ * board, and the round one has no flash to spare. the other boards get none of it */
+#define RADAR_PIAWARE (RADAR_DISPLAY == DISPLAY_ILI9341_320x240)
+
 /* a BOOT button the firmware can read: every board but the Tab5, whose buttons go to its power
  * chip and its C6, not the P4, and the plain CrowPanel 5.0 and the CrowPanel 7.0, whose BOOT is
  * the screen's clock line. the pages say what BOOT does only where there is one */

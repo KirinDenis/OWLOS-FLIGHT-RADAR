@@ -9,7 +9,15 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.18 (beta)
 
-The Tab5's WiFi kept awake.
+Your own receiver's planes on the 2.8" CYD, the Tab5's WiFi kept awake, a new round board.
+
+- MY PIAWARE on the 2.8" CYD: the planes from your own receiver on the home WiFi, a PiAware or readsb,
+  in place of the networks'. SET, DATA, the DATA row goes FREE, FR24 (with a key), PIAWARE. Nothing to
+  type: the board knocks on each address of its own network at the ports 8080 and 80 and keeps the
+  first that answers with a receiver's aircraft.json, up to half a minute, once. Only that receiver's
+  planes, no further than a network would answer for the range; no aircraft type, which a receiver does
+  not know. Asked for by an owner with a PiAware. Tried against a made-up receiver (`tools/FakePiAware`),
+  not yet with a real one. The other boards get none of it.
 
 - The M5Stack Tab5's WiFi radio no longer sleeps between the router's beacons, as on the Waveshare 7"
   boards (issue #23). An owner's Tab5 joined the network and had its address, but never had an answer

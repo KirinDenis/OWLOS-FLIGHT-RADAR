@@ -514,6 +514,7 @@ static void keep(sky_reader_t *r, const plane_t *p)
     float x, y;
     geo_offset(r->home_lat, r->home_lon, p->lat, p->lon, &x, &y);
     float d = x * x + y * y;
+    if (r->reach2 > 0.0f && d > r->reach2) return;    // a receiver's own list: past what the networks would answer
     // one on the ground left out is kept only to say it has landed: every plane in the air goes
     // before it. 1e9 km squared is further than anywhere on Earth
     if (r->hide_ground && on_ground(p)) d += 1e9f;
@@ -538,6 +539,7 @@ void sky_read_begin(sky_reader_t *r, const sky_t *s, int fr24, uint32_t now)
     r->home_lat = s->home_lat;
     r->home_lon = s->home_lon;
     r->hide_ground = s->hide_ground;
+    r->reach2 = 0.0f;
     r->now = r->asked = now;
     r->fix0 = 0;
     r->made = 0;

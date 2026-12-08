@@ -12,6 +12,7 @@ int  net_up(void);                           // 1 = connected, has an address
 int  net_why(void);                          // WHY_*: the network it is trying is not up because
 void net_ssid(char *buf, int cap);           // the network it is on, or is trying
 void net_ip(char *buf, int cap);
+int  net_ip4(uint32_t *ip, uint32_t *mask);  // the address and its network's mask, host byte order. 0: not up
 /* the time, for the radar's clock. asked as soon as the WiFi is up, whether or not the clock is drawn */
 void     net_time_start(void);               // again does nothing: it keeps itself right from then on
 uint32_t net_utc(void);                      // seconds since 1970, 0: not known yet

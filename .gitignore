@@ -18,6 +18,8 @@ tools/Guide/bin/
 tools/Guide/obj/
 tools/WorldBake/bin/
 tools/WorldBake/obj/
+tools/FakePiAware/bin/
+tools/FakePiAware/obj/
 server/bin/
 server/obj/
 skills/**/bin/

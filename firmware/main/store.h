@@ -63,3 +63,6 @@ void store_save_screen_alarm(int on);
  * before it was, whatever ended it (a reset by the USB line or a power cut too) */
 uint32_t store_load_ran(void);
 void     store_save_ran(uint32_t s);
+/* MY PIAWARE (piaware.c): the address of the receiver's planes the board found, "" none. kept by itself */
+void store_load_piaware(char *url, int cap);
+void store_save_piaware(const char *url);

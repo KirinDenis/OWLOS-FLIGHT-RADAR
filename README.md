@@ -28,7 +28,8 @@ on a PC and in a web page.
 [Stable or beta](#stable-or-beta) · [WiFi and home](#wifi-and-home) · [Where to tap](#where-to-tap):
 [the radar](#the-radar), [a plane picked](#a-plane-picked), [the map](#the-map), [the weather](#the-weather),
 [weather warnings](#weather-warnings), [LIST](#list), [SET](#set), [the demo](#no-wifi-yet-the-demo),
-[the networks](#the-networks), [the password](#the-password), [home](#home), [watch](#watch),
+[the networks](#the-networks), [the password](#the-password), [home](#home),
+[your own receiver](#my-piaware-your-own-receiver), [watch](#watch),
 [the LED](#the-led), [ABOUT and a new version](#about-and-a-new-version),
 [the 2.8" CYD's screens](#the-28-cyd-which-screen), [the round glass](#the-round-glass) ·
 [If it ever stands still](#if-it-ever-stands-still) · [The moving layer](#the-moving-layer) ·
@@ -413,6 +414,23 @@ smaller letters and its list of the nearest planes without their heights.
   the town's name always works.
 - **#+=** has the space. The round board and the RPi LCD take their home from the site.
 
+### MY PIAWARE: your own receiver
+
+- On the 2.8" CYD, since the 0.18 beta: the planes from your own receiver on the home WiFi, a PiAware
+  (FlightAware's dump1090-fa) or readsb with tar1090. SET, DATA, the **DATA** row: FREE, FR24 (with a key),
+  **PIAWARE**.
+- Nothing to type. The board looks for it on its own network: it knocks on each address at the ports
+  8080 and 80, where a receiver serves its planes (`/data/aircraft.json`, `/skyaware/data/aircraft.json`,
+  `/tar1090/data/aircraft.json`), and keeps the first that answers with them. LOOKING FOR PIAWARE for
+  up to half a minute, once: the address is kept. Three answers missed in a row, it is looked for again.
+- Only what that receiver hears, no plane from a network, and none further from home than a network
+  would answer for the range.
+- A receiver does not know an aircraft's type or registration: TYPE shows the height there, as for any
+  plane that has not said its type.
+- The board and the receiver on one network: at home, not from away. A guest WiFi kept apart from the
+  rest finds nothing: PIAWARE NOT FOUND, and it is looked for again in two minutes.
+- Tried here against a made-up receiver, `tools/FakePiAware`; not run with a real PiAware here yet.
+
 ### Watch
 
 ![The keyboard for the planes to follow, with arrows](shots/guide/watch.png)
@@ -693,7 +711,8 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   files: MIT, and Apache-2.0 for the panel drivers `esp_lcd_jd9365` (Espressif's) and
   `esp_lcd_panel_dpi_bb` (Espressif's, changed by chipguyhere) in `chipguy_jc8012`.
 - Planes: [adsb.lol](https://adsb.lol/) (ODbL) and [adsb.fi](https://adsb.fi/), or
-  [Flightradar24](https://fr24api.flightradar24.com/) with your own key.
+  [Flightradar24](https://fr24api.flightradar24.com/) with your own key, or on the 2.8" CYD your own
+  receiver on the home WiFi (MY PIAWARE).
 - The map and the town names: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 - The airlines' names: [OpenFlights](https://openflights.org/data.php) airline database (ODbL 1.0). The
   table made from it, `core/airlines.c`, is under the ODbL too.

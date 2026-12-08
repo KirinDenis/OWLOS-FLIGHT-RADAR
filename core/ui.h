@@ -17,7 +17,7 @@ enum { VIEW_MAIN, VIEW_LIST, VIEW_SETUP, VIEW_CAL, VIEW_WIFI, VIEW_KEYS, VIEW_AB
 enum { KB_PASS, KB_HOME, KB_WATCH };               /* what the keyboard types */
 #define UI_THEMES 5
 
-enum { SRC_FREE, SRC_FR24 };                       /* where the planes come from */
+enum { SRC_FREE, SRC_FR24, SRC_PIAWARE };          /* where the planes come from. PIAWARE: config.h RADAR_PIAWARE */
 enum { FREE_ADSB_LOL, FREE_ADSB_FI, FREE_SERVERS };           /* open, no key: airplanes.live and adsb.one closed to strangers */
 enum { DIST_KM, DIST_NM, DIST_MI };
 enum { ALT_FT, ALT_M };

@@ -11,6 +11,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "lwip/def.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -18,6 +19,7 @@
 static const char *TAG = "net";
 static volatile int s_up, s_why;
 static char s_ip[16];
+static uint32_t s_ip4, s_mask4;        /* the address and its network's mask, host byte order: MY PIAWARE looks round it */
 static int s_started, s_have_ssid;
 
 /* the networks it remembers and the one it tries now. the event task goes round them, the site
@@ -161,6 +163,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
         snprintf(s_ip, sizeof s_ip, IPSTR, IP2STR(&e->ip_info.ip));
+        s_ip4 = lwip_ntohl(e->ip_info.ip.addr);
+        s_mask4 = lwip_ntohl(e->ip_info.netmask.addr);
         s_up = 1;
         s_why = WHY_NONE;
         ESP_LOGI(TAG, "WiFi up, %s, network \"%s\"", s_ip, s_name);
@@ -266,6 +270,14 @@ int net_up(void) { return s_up; }
 void net_ssid(char *buf, int cap) { snprintf(buf, (size_t)cap, "%s", s_name); }
 
 void net_ip(char *buf, int cap) { snprintf(buf, (size_t)cap, "%s", s_ip); }
+
+int net_ip4(uint32_t *ip, uint32_t *mask)
+{
+    if (!s_up) return 0;
+    *ip = s_ip4;
+    *mask = s_mask4;
+    return 1;
+}
 
 void net_time_start(void)
 {

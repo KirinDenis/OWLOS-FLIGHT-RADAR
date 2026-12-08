@@ -365,3 +365,21 @@ void store_save_ran(uint32_t s)
     nvs_commit(h);
     nvs_close(h);
 }
+
+void store_load_piaware(char *url, int cap)
+{
+    url[0] = 0;
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) return;
+    load_str(h, "piaware", url, (size_t)cap);
+    nvs_close(h);
+}
+
+void store_save_piaware(const char *url)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_str(h, "piaware", url);
+    nvs_commit(h);
+    nvs_close(h);
+}

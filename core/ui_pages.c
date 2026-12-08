@@ -151,7 +151,11 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "CLOCK",       "the time in UTC",              K_BTN, T_RADAR },
     { "LOST PLANES", "dim when no fresh position",   K_BTN, T_RADAR },
     { "CONFLICT",    "two planes closing turn red",  K_BTN, T_RADAR },
+#if RADAR_PIAWARE
+    { "DATA",        "free, FR24 or your PiAware",   K_BTN, T_DATA },
+#else
     { "DATA",        "free, or FR24 with a key",     K_BTN, T_DATA },
+#endif
     { "FREE SERVER", "tried first, others back up",  K_BTN, T_DATA },
     { "HOME",        "",                             UI_WIFI_PAGE ? K_BTN : K_INFO, T_DATA },   /* typed on the WiFi keyboard */
     { "WIFI",        "",                             UI_WIFI_PAGE ? K_BTN : K_INFO, T_DATA },
@@ -295,7 +299,9 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     case S_CLOCK:     snprintf(b, (size_t)sz, u->opt.clock ? "ON" : "OFF"); break;
     case S_LOST:      snprintf(b, (size_t)sz, u->opt.lost ? "ON" : "OFF"); break;
     case S_CONFLICT:  snprintf(b, (size_t)sz, u->opt.conflict ? "ON" : "OFF"); break;
-    case S_SOURCE: snprintf(b, (size_t)sz, c->source == SRC_FR24 ? "FR24" : "FREE"); break;
+    case S_SOURCE:
+        snprintf(b, (size_t)sz, c->source == SRC_FR24 ? "FR24" : RADAR_PIAWARE && c->source == SRC_PIAWARE ? "PIAWARE" : "FREE");
+        break;
     case S_SERVER: snprintf(b, (size_t)sz, "%s", SERVER_NAME[c->server < FREE_SERVERS ? c->server : 0]); break;
     case S_TOUCH:  snprintf(b, (size_t)sz, "ALIGN"); break;
     case S_WIFI:   snprintf(b, (size_t)sz, u->net.configured ? "CHANGE" : "SET UP"); break;
@@ -986,8 +992,15 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     case S_LOST:      u->opt.lost ^= 1; cmd->opt = 1; return;
     case S_CONFLICT:  u->opt.conflict ^= 1; cmd->opt = 1; return;
     case S_SOURCE:
+#if RADAR_PIAWARE
+        // FREE, FR24 when it has a key, PIAWARE, and round again
+        if (c->source == SRC_FREE) c->source = u->net.has_key ? SRC_FR24 : SRC_PIAWARE;
+        else if (c->source == SRC_FR24) c->source = SRC_PIAWARE;
+        else c->source = SRC_FREE;
+#else
         if (c->source == SRC_FREE && !u->net.has_key) { toast(u, "NO FR24 KEY: SEND IT FROM THE SITE"); return; }
         c->source = c->source == SRC_FREE ? SRC_FR24 : SRC_FREE;
+#endif
         cmd->refetch = 1;
         break;
     case S_SERVER: c->server = (uint8_t)((c->server + 1) % FREE_SERVERS); cmd->refetch = 1; break;

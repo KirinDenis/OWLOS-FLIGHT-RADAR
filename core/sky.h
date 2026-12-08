@@ -101,6 +101,8 @@ typedef struct {
                                    * site's twin. sky_read_begin sets it as fr24, the twin over that */
     float    home_lat, home_lon;
     int      hide_ground;
+    float    reach2;             /* km squared: planes further from home left out, 0 none. the networks answer round
+                                  * a point, a receiver of one's own (MY PIAWARE) gives every plane it hears */
     uint32_t now;                /* the positions' time while it reads, when it came for the merge */
     uint32_t asked;              /* our ms clock when the request went out */
     uint32_t fix0;               /* FR24: the time of the answer's first position, s since 2000. 0: none */

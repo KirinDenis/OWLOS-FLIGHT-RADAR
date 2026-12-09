@@ -11,6 +11,24 @@ The line under each heading says the version in a few words, for the dial of ver
 
 The Tab5's WiFi kept awake.
 
+- The flat touch boards open on a desktop. Six apps stand on tiles round the owl, each with the server it
+  asks and how that server is doing: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. A line from the owl to
+  each tile shows every question go out and every answer come back, the golden spiral measures how long
+  the board has been up, and the sun and the moon stand on the owl's compass. A tap opens an app on the
+  whole screen, the house in the top right corner brings the desktop back, the gear opens SET. SKY and
+  WIFI SCAN are not built yet. Run on the 2.8" and the 3.5" CYD here. The other flat touch boards (the
+  3.2" CYD, ES3C28P, FNK0104N, CrowPanel Advance 2.8", ESP32-4827S043, NM-CYD-C5, ZLX-ESP32-2) are
+  built with it, not run on one here.
+
+- SHIPS: the ships round home on the radar's scope, from Open Waters' AIS (open data, no key, named on
+  the screen). They are asked only while SHIPS is open, every 30 seconds, and a tap on one shows its
+  card. Between answers a ship under way moves on along its course for a minute at most, and when the
+  next answer comes it slides to its new place, so it never jumps back. Run on the 2.8" and the 3.5"
+  CYD here.
+
+- The map's PNG reader borrows the planes reader's buffer while it reads a tile, idle just then: a tile
+  needs 27 KB of the heap instead of 37 KB on the boards without PSRAM.
+
 - The M5Stack Tab5's WiFi radio no longer sleeps between the router's beacons, as on the Waveshare 7"
   boards (issue #23). An owner's Tab5 joined the network and had its address, but never had an answer
   when it looked a name up, so no map, planes or weather came. Its radio is a second chip, an ESP32-C6,

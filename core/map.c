@@ -120,6 +120,8 @@ int map_url(const tile_id_t *t, char *buf, int cap)
 
 void *(*map_mem)(size_t bytes);
 void  *map_scratch;
+void  *map_spare;
+size_t map_spare_len;
 
 static void map_free(map_t *m)
 {
@@ -584,7 +586,7 @@ int map_tile(map_t *m, const map_plan_t *p, int k, png_read_fn rd, void *rctx)
     c.kind = work + RING * 128;
     c.stack = (uint16_t *)(void *)(work + RING * 128 + 256);
     memset(c.ring, 0, RING * 128);
-    int r = png_decode(rd, rctx, tile_head, tile_row, &c);
+    int r = png_decode_with(rd, rctx, tile_head, tile_row, &c, map_spare, map_spare_len);
     if (work != map_scratch) free(work);
     c.ring = c.kind = NULL;
     c.stack = NULL;

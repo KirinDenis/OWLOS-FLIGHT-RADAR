@@ -210,17 +210,223 @@ static void stormy_day(weather_t *w, uint32_t utc)
     memcpy(w->day, DAYS, sizeof DAYS);
 }
 
+#if UI_DESK
+/* the OWLOS desktop: preview <out-dir> desk. the servers' questions and answers as net.c notes them, made up */
+static void ask(int s, uint32_t at)
+{
+    ui.net.src[s].asked = at;
+    ui.net.bytes_out += 420u;
+}
+
+static void answer(int s, int http, int ms, uint32_t bytes)
+{
+    ui.net.src[s].http = (int16_t)http;
+    ui.net.src[s].ms = (uint16_t)ms;
+    ui.net.src[s].at = t_ms;
+    ui.net.bytes_in += bytes;
+}
+
+static void desk_tap(int x, int y) { tap(x, y); }
+
+/* the ships: the made-up fleet (sea.c) through the real reader in pieces, as the board gets Open Waters' answer */
+static sea_t sea;
+static void sail(void)
+{
+    static char sj[SEA_DEMO_BYTES];
+    static sea_reader_t rd;
+    const int n = sea_demo_json(sj, sizeof sj, HOME_LAT, HOME_LON, range_km(&ui.cfg), t_ms);
+    sea_read_begin(&rd, &sea, HOME_LAT, HOME_LON, t_ms, 0);
+    for (int at = 0; at < n; at += 37) sea_read(&rd, sj + at, n - at < 37 ? n - at : 37);
+    if (sea_read_end(&rd) < 0) printf("ships: parse failed\n");
+}
+
+/* where a tile stands on the golden desk (ui_desk.c layout): its middle */
+static void tile_at(int left, int row, int *x, int *y)
+{
+    const float k = (float)(GFX_W < GFX_H ? GFX_W : GFX_H) / 240.0f, phi = 1.61803399f, bar = roundf(18.0f * k);
+    const float ha = GFX_H - bar, cy = bar + ha / 2, eb = ha / 2 - 2 * k, ea = fminf(eb * phi, GFX_W / 2.0f - 2 * k);
+    const float m = 4 * k, gap = 6 * k, th = (ha - 2 * m - 2 * gap) / 3, tw = th * phi, dy = (row - 1) * (th + gap), q = dy / eb;
+    const float inset = (ea - ea * sqrtf(fmaxf(0.0f, 1.0f - q * q))) * 0.3f;
+    *x = (int)(left ? m + inset + tw / 2 : GFX_W - m - inset - tw / 2);
+    *y = (int)(cy + dy);
+}
+
+static void desk_shots(void)
+{
+    static weather_t w;
+    const float k = (float)(GFX_W < GFX_H ? GFX_W : GFX_H) / 240.0f;
+    const float hx = GFX_W / 2.0f, hy = roundf(18.0f * k) + (GFX_H - roundf(18.0f * k)) / 2.0f;
+    int rx, ry, wx, wy, mx, my, sx, sy;
+    tile_at(1, 0, &rx, &ry);                         // RADAR
+    tile_at(0, 0, &wx, &wy);                         // WEATHER
+    tile_at(1, 1, &mx, &my);                         // MAP
+    tile_at(0, 2, &sx, &sy);                         // SHIPS
+    ui.net.demo = 0;
+    ui.net.configured = ui.net.wifi = 1;
+    ui.net.rssi = -61;
+    snprintf(ui.net.server, sizeof ui.net.server, "ADSB.LOL");
+    ui.cfg.range = 50;
+    ui.net.utc = 1796743200u;                        // 2026-12-08 15:20 UTC: dusk at home
+    stormy_day(&w, ui.net.utc);
+    ui.wx = &w;
+    sail();                                          // the ships too: the SHIPS tile says how many
+    ui.sea = &sea;
+    ui.net.bytes_in = 18400000u;
+    ui.net.bytes_out = 1930000u;
+    for (int s = 0; s < NSRCS; s++) { if (s == NSRC_FI || s == NSRC_OSM) continue; ask(s, t_ms); answer(s, 200, 240, 3000u); }
+    t_ms = 3u * 3600000u + 12u * 60000u;             // up a while
+    fly(40);                                         // planes and their tracks
+    render();                                        // the desk comes up: its first sweep starts 300 ms on
+    t_ms += 1800u;
+    shot("d00-first-sweep");
+    t_ms += 3000u;
+    fly(5);
+    t_ms += 300u;
+    render();
+    ask(NSRC_METEO, t_ms);                           // the board asks the forecast: a dash runs out
+    ask(NSRC_LOL, t_ms);
+    render();
+    t_ms += 350u;
+    shot("d01-asking");
+    answer(NSRC_LOL, 200, 310, 9000u);
+    answer(NSRC_METEO, 429, 180, 200u);
+    render();
+    t_ms += 700u;
+    shot("d02-answers");
+    t_ms += 2000u;
+    shot("d03-desk");
+    desk_tap((int)hx, (int)hy);
+    shot("d04-card-board");
+    {   // its colours, five lamps under its six rows (ui_desk.c card_box): a tap on the second, PHOSPHOR
+        const float bar = roundf(18.0f * k), lh = FONT_LINE_H(&FONT_MEDIUM) + 3 * k, head = FONT_LINE_H(&FONT_MEDIUM) + 11 * k;
+        const float w = fminf(GFX_W - 16 * k, 280 * k), h = head + lh * 6 + 6 * k + 26 * k + 9 * k, y = bar + (GFX_H - bar - h) / 2;
+        desk_tap((int)((GFX_W - w) / 2 + w * 1.5f / 5), (int)(y + head + lh * 6 + 6 * k + 13 * k));
+        shot("d05-card-colours");
+        ui.cfg.theme = 0;
+        ui_set_theme(&ui, 0);
+    }
+    desk_tap(10, GFX_H / 2);                         // off the card: away
+    desk_tap((int)hx, (int)(hy - (GFX_H - roundf(18.0f * k)) / 2.0f + 4 * k));   // the gold at the top of the ellipse: what it is
+    shot("d06-gold-card");
+    desk_tap(10, GFX_H / 2);
+    desk_tap(rx, ry);                                // RADAR
+    t_ms += 200u;
+    shot("d07-opening-radar");
+    t_ms += 600u;
+    fly(5);
+    shot("d08-radar-with-home");
+    desk_tap(GFX_W - 20, GFX_H / 2 + 40);            // the edge's band, well off the drawer's dots: out
+    t_ms += 200u;
+    shot("d08b-radar-drawer-out");
+    desk_tap(PX - 4, GFX_H / 2 - 40);                // the drawer's edge, off its tab: in again
+    t_ms += 200u;
+    shot("d08c-radar-drawer-in");
+    desk_tap(GFX_W - 30, 34);                        // the corner, off the way home's button: home
+    t_ms += 200u;
+    shot("d09-home-sweep");
+    t_ms += 600u;
+    desk_tap(wx, wy);                                // WEATHER
+    t_ms += 800u;
+    shot("d10-weather-with-home");
+    desk_tap(GFX_W - 4, GFX_H / 2);
+    t_ms += 200u;
+    shot("d10b-weather-drawer-out");
+    desk_tap(GFX_W - 10, 10);
+    t_ms += 800u;
+    desk_tap(mx, my);                                // MAP
+    t_ms += 800u;
+    shot("d11-map-with-home");
+    desk_tap(GFX_W - 4, GFX_H / 2);
+    t_ms += 200u;
+    shot("d11b-map-drawer-out");
+    desk_tap(GFX_W - 10, 10);
+    t_ms += 800u;
+    ui.cfg.look = LOOK_CLASSIC;                      // SET's LOOK: the map in its own colours, the MAP tile opens it
+    desk_tap(mx, my);
+    t_ms += 800u;
+    shot("d11c-classic-with-home");
+    desk_tap(GFX_W - 4, GFX_H / 2);
+    t_ms += 200u;
+    shot("d11d-classic-drawer-out");
+    desk_tap(GFX_W - 10, 10);
+    t_ms += 800u;
+    desk_tap(sx, sy);                                // SHIPS: the radar's scope, the ships on it
+    t_ms += 800u;
+    sail();
+    shot("d12-ships");
+    desk_tap(GFX_W - 20, GFX_H / 2 + 40);            // the drawer out: the nearest ships
+    t_ms += 200u;
+    shot("d12b-ships-drawer-out");
+    desk_tap(TX + 20, NEAR_Y0 + NEAR_H / 2);         // the nearest: its card
+    t_ms += 200u;
+    shot("d12c-ship-picked");
+    desk_tap(TX + 20, BTN_Y + BTN_H / 2);            // NEXT
+    t_ms += 200u;
+    shot("d12d-ship-next");
+    desk_tap(TX - 3 + BTN2_W + 3 + 20, BTN_Y + BTN_H / 2);   // X: the list again
+    t_ms += 200u;
+    desk_tap(PX - 4, GFX_H / 2 - 40);                // the drawer in
+    t_ms += 200u;
+    {   // a ship picked on the scope itself: the moving tanker, a finger on its mark
+        const float was = ui.cfg.range;
+        ui.cfg.range = 2;                            // zoomed in on the harbour: a big ship drawn to scale
+        sail();
+        render();
+        for (int k = 0; k < ui.sea_n; k++) {
+            const vessel_t *v = &sea.v[ui.sea_order[k]];
+            if (v->type == 80) { desk_tap(ui.sea_spot[ui.sea_order[k]].x, ui.sea_spot[ui.sea_order[k]].y); break; }
+        }
+        t_ms += 200u;
+        shot("d12e-ships-close-picked");
+        desk_tap(TX - 3 + BTN2_W + 3 + 20, BTN_Y + BTN_H / 2);   // X
+        ui.cfg.range = was;
+        sail();
+    }
+    desk_tap(GFX_W - 10, 10);                        // home
+    t_ms += 800u;
+    ui.net.utc = 1796765400u;                        // 21:30 UTC: night, the stars, the moon on the bezel
+    ui.wx = NULL;
+    fly(5);
+    shot("d13-night");
+    ui.net.utc = 1796725800u;                        // 10:30 UTC: day
+    ui.wx = &w;
+    shot("d14-day");
+    ui.net.wifi = 0;                                 // the WiFi gone
+    ui.net.rssi = 0;
+    t_ms += 1000u;
+    shot("d15-no-wifi");
+    ui.net.wifi = 1;
+    ui.net.rssi = -52;
+    t_ms += 2u * 86400000u;                          // two days up: the gold round the spiral and on into the ellipse
+    shot("d16-two-days-up");
+    for (int t = 1; t < 5; t++) {
+        ui_set_theme(&ui, t);
+        char n[32];
+        snprintf(n, sizeof n, "d2%d-theme-%d", t, t);
+        shot(n);
+    }
+    ui_set_theme(&ui, 0);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     g_dir = argc > 1 ? argv[1] : ".";
     setvbuf(stdout, NULL, _IONBF, 0);                // what it said reaches the screen even if it falls
     crc_init();
     ui_init(&ui, 0);
+#if UI_DESK
+    const int desk = argc > 2 && !strcmp(argv[2], "desk");
+    if (!desk) ui.view = VIEW_MAIN;                  // the radar's script starts on the radar
+#endif
     ui_screen_name = "ILI9341 V2";                  // the 2.8" CYD offers its other screens; a new one starts as v2
     ui_version = FLIGHT_VERSION;                     // CHANGES.md's, BUILD.BAT passes it
     sky_init(&sky, HOME_LAT, HOME_LON);
     demo_init(&demo, range_km(&ui.cfg), 82);
     ui.net.demo = 1;
+#if UI_DESK
+    if (desk) { desk_shots(); return 0; }
+#endif
 
     fly(6);                                          // power on: the first planes, BOOT picks the screen
     shot("00-boot");

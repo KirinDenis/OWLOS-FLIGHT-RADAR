@@ -252,8 +252,13 @@ static void map_service(const fr_cfg_t *c)
      * memory into pieces the tiles then could not use */
     if (!same && s_fail_at && s_fail_kpx == kpx && !again && now_ms() - s_fail_at < 15000u) return;
     /* the weather's tables go back to the heap on the screen's next frame (ui_weather.c weather_frame), and the look
-     * change woke this task before it: a few frames on even the slowest boards first */
+     * change woke this task before it: a few frames on even the slowest boards first. on the desk boards the look
+     * changes as an app opens, and the desk's picture (9 KB) is held for its sweep, 450 ms: the 3.5"'s square map
+     * then found no room for its first round and came 8 s on, at the next (2026-12-09) */
     if (from_weather) vTaskDelay(pdMS_TO_TICKS(500));
+#if UI_DESK
+    else if (look_new) vTaskDelay(pdMS_TO_TICKS(600));
+#endif
     if (!same) map_plan(&s_plan, c->lat, c->lon, kpx, w, h, disc);   // a retry asks for the same tiles again
     s_map_try = now_ms();
     int kept = tiles_fetch(s_plan.tiles, s_plan.ntiles);      // the missing ones, when the WiFi is up
@@ -675,6 +680,96 @@ static void wx_service(const fr_cfg_t *c)
     free(buf);
 }
 
+#if UI_DESK
+/* --- the desk's SHIPS (core/ui_sea.c): Open Waters AIS round home, every SEA_EVERY_MS while they are on the
+ * screen and only then, as the map's tiles (the desk says ON DEMAND). their two tables, 4.5 KB, are made at the
+ * first question and let go SEA_KEEP_MS after the ships left the screen, by the screen task, never while one is
+ * being filled: kept while the board ran, they cost the 3.5" 6 KB of its 44 free in every other app. the screen
+ * reads one while the next is filled, as the weather's. home rounded as the planes' (vague), the box round it as
+ * far as the planes' darts reach --- */
+#define SEA_SOON_MS 5000u                              /* the soonest again: a new range or home asks at once, not faster */
+#define SEA_KEEP_MS 60000u                             /* the tables after the ships left the screen: the desk's tile says
+                                                          how many till their source goes ON DEMAND, a minute on */
+static sea_t            *s_sea;                        // two of them, NULL: none now. under s_lock: the fetch task
+                                                       // makes them, the screen task lets them go
+static int               s_sea_cur = -1;               // the one the screen reads, -1: none yet. under s_lock
+static uint8_t           s_sea_filling;                // the fetch task reads into the other: not let go. under s_lock
+static volatile uint8_t  s_sea_on;                     // the screen task's: the ships on the screen
+static uint32_t          s_sea_seen;                   // the screen task's: when they were on it last
+
+static void to_sea(void *ctx, const char *data, int len) { sea_read((sea_reader_t *)ctx, data, len); }
+
+static void sea_service(const fr_cfg_t *c, int demo)
+{
+    static uint32_t asked;
+    static float for_lat = 999, for_lon = 999, for_km;
+    static uint8_t was_on;
+    if (!s_sea_on) {                                   // only while they are on the screen
+        was_on = 0;
+        return;
+    }
+    const uint32_t now = now_ms();
+    const float lat = vague(c->lat), lon = vague(c->lon), km = range_km(c) * 1.6f;
+    // at once when they come on the screen, or home moved, or the scope reaches past what was asked
+    const int news = !was_on || lat != for_lat || lon != for_lon || range_km(c) > for_km;
+    if (asked && now - asked < (news ? SEA_SOON_MS : demo ? SEA_DEMO_MS : SEA_EVERY_MS)) return;
+    was_on = 1;
+    asked = now ? now : 1;
+    for_lat = lat;                                     // asked for, answered or not: a server that fails is not asked
+    for_lon = lon;                                     // again every SEA_SOON_MS
+    for_km = km;
+    sea_reader_t *rd = malloc(sizeof *rd);            // only while it reads: 1 KB
+    lock();
+    if (rd && !s_sea) s_sea = calloc(2, sizeof(sea_t));
+    sea_t *s = rd && s_sea ? &s_sea[s_sea_cur == 0 ? 1 : 0] : NULL;   // the one the screen does not read
+    s_sea_filling = s != NULL;
+    unlock();
+    if (!s) {
+        ESP_LOGW(TAG, "ships: no memory to read them, heap %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+        free(rd);
+        return;
+    }
+    const uint32_t t0 = now_ms();
+    int status = 0, len = 0, n = -1;
+    if (demo) {                                        // no WiFi: made up round home, as the planes are
+        char *buf = malloc(SEA_DEMO_BYTES);
+        if (buf) {
+            len = sea_demo_json(buf, SEA_DEMO_BYTES, lat, lon, range_km(c), now);
+            sea_read_begin(rd, s, lat, lon, now, 0);
+            sea_read(rd, buf, len);
+            free(buf);
+            status = 200;
+        }
+    } else {
+        static char url[160];
+        sea_url(url, sizeof url, lat, lon, km);
+        sea_read_begin(rd, s, lat, lon, now, net_utc());
+        len = net_get(url, NULL, to_sea, rd, &status);
+    }
+    lock();
+    if (status == 200 && len > 0 && (n = sea_read_end(rd)) >= 0) {
+        s->demo = (uint8_t)demo;
+        // each ship slides to its new place from where it was drawn. the made-up ones are where they are said to be
+        sea_glide(s, !demo && s_sea_cur >= 0 ? &s_sea[s_sea_cur] : NULL, now_ms());
+        s_sea_cur = s == &s_sea[0] ? 0 : 1;
+    } else {                                           // the last ships stay, said to be old; none yet: why
+        sea_t *f = s_sea_cur >= 0 ? &s_sea[s_sea_cur] : s;
+        if (s_sea_cur < 0) {
+            f->n = 0;
+            s_sea_cur = s == &s_sea[0] ? 0 : 1;
+        }
+        f->status = status == 200 ? SEA_PARSE : SEA_HTTP;
+        f->http = (int16_t)status;
+    }
+    const int total = s->total, cut = s->truncated;    // the tables may go the moment this lets them
+    s_sea_filling = 0;
+    unlock();
+    ESP_LOGI(TAG, "ships: HTTP %d, %d bytes in %u ms, %d in it, %d kept%s%s, heap %u", status, len, (unsigned)(now_ms() - t0),
+             total, n, cut ? ", cut short" : "", demo ? ", made up" : "", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+    free(rd);
+}
+#endif
+
 static void update_check(void)
 {
     static uint32_t asked;                             // ms of the last question, 0: never
@@ -783,6 +878,9 @@ static void watch_lookup(sky_reader_t *rd, int planes_server)
 #define SKY_OUT_MS 60000u
 static volatile uint32_t s_sky_until;                  // now_ms till which it goes out
 static volatile uint32_t s_pick;                       // OWLOS PICK from the page: the plane picked there
+#if RADAR_HAS_TOUCH
+static volatile uint32_t s_tap_said;                   // OWLOS TAP: 1 << 31 | x << 16 | y, a finger as if there. 0: none
+#endif
 #if DISP_EPD
 static volatile int      s_key_said;                   // OWLOS KEY: a key as if pressed, the next pass takes it
 static uint8_t           s_key_wait[4];                // keys pressed, their third of the strip printed black first
@@ -902,6 +1000,13 @@ static void fetch_task(void *arg)
 {
     (void)arg;
     static CORE_BIG sky_reader_t rd;                   // the answer is read into this as it comes
+#if !CONFIG_SPIRAM
+    /* its 10 KB are the first of the PNG's window while a tile is read: the map is made at this loop's head, after
+     * the answer before was merged and watch_lookup is done with it, before sky_read_begin starts the next. the
+     * window wants 32 KB of a heap that on the 3.5" desk had 36 free in the square map's look */
+    map_spare = &rd;
+    map_spare_len = sizeof rd;
+#endif
     static char url[200];
     int next = -1;                                     // free server to try, -1 = the one in the settings
     uint32_t down = 0;                                 // since when the WiFi is not there
@@ -984,6 +1089,9 @@ static void fetch_task(void *arg)
                 sky_out();
             }
             if (configured) every = 1000;              // the WiFi set may come back any moment: look each second
+#if UI_DESK
+            sea_service(&c, 1);                        // and the ships made up too, once they were opened
+#endif
         } else if (!up) {
             lock();
             s_sky.status = SKY_CONNECTING;
@@ -1070,6 +1178,9 @@ static void fetch_task(void *arg)
             alive_report();
             s_fp = FP_OTHER;
             wx_service(&c);
+#if UI_DESK
+            sea_service(&c, 0);                        // the ships, once they were opened
+#endif
         }
         lock();                                        // the LED's no data: the WiFi set is not there, or no answer
         light_hold(&s_light, LIGHT_NODATA, configured && (demo || s_sky.status >= SKY_HTTP), now_ms());
@@ -1362,6 +1473,15 @@ static void on_line(const char *line)
         const long i = strtol(line + 13, &end, 10);
         if (end == line + 13 || *end != ' ') { disp_lut_poke(0, -1); return; }   // no byte given: all back
         disp_lut_poke((int)i, (int)strtol(end + 1, NULL, 16));
+        return;
+    }
+#endif
+#if RADAR_HAS_TOUCH
+    if (!strncmp(line, "OWLOS TAP ", 10)) {            // a finger on the glass a moment at x y, the screen's pixels
+        char *end;
+        const long x = strtol(line + 10, &end, 10);
+        const long y = strtol(end, NULL, 10);
+        if (x >= 0 && x < GFX_W && y >= 0 && y < GFX_H) s_tap_said = 1u << 31 | (uint32_t)x << 16 | (uint32_t)y;
         return;
     }
 #endif
@@ -1659,6 +1779,27 @@ static void scrolltest(uint32_t now)
         ESP_LOGI(TAG, "scroll test: done. %u ui passes with the finger down, %u of them with the list moved, the longest gap %u ms",
                  (unsigned)s_st_passes, (unsigned)s_st_moves, (unsigned)s_st_gap_max);
     }
+}
+#endif
+
+#if RADAR_HAS_TOUCH
+/* OWLOS TAP x y on the console: a finger on the glass at x, y (the screen's pixels, as ui_touch takes them) for
+ * TAP_MS, then lifted, as the e-paper's OWLOS KEY: a test needs no one at the glass. the real touch is not
+ * listened to meanwhile */
+#define TAP_MS 150u
+static void tap_said(uint32_t now)
+{
+    static uint32_t xy, from;
+    if (s_tap_said) {
+        xy = s_tap_said;
+        s_tap_said = 0;
+        from = now ? now : 1u;
+    }
+    if (!from) return;
+    const int down = now - from < TAP_MS;
+    s_nts = 0;
+    s_ts[s_nts++] = (tsample_t){ (uint8_t)down, (int16_t)(xy >> 16 & 0x7fffu), (int16_t)(xy & 0xffffu), 0, 0, now };
+    if (!down) from = 0;
 }
 #endif
 
@@ -2970,6 +3111,9 @@ static void ui_task(void *arg)
 #if DISP_JC8012
         scrolltest(now);
 #endif
+#if RADAR_HAS_TOUCH
+        tap_said(now);                                 // or one said on the console
+#endif
         int finger = 0;                                // a sample comes every frame, with a finger or without
         for (int i = 0; i < s_nts; i++) finger |= s_ts[i].down;
         if (finger || ev || key) {                     // a finger, BOOT or a key: what the LED shows is seen, it goes out
@@ -3029,6 +3173,10 @@ static void ui_task(void *arg)
             dirty = now ? now : 1;
             if (flipped) screen_flip(c.flip);
         }
+#if UI_DESK
+        s_sea_on = s_ui.sea_on && s_ui.view == VIEW_MAIN;   // the desk's SHIPS on the screen: before the fetch task is woken
+        if (s_sea_on) s_sea_seen = now;
+#endif
         if (cmd.refetch) xTaskNotifyGive(s_fetch);
         if (cmd.scan) net_scan_request(now);
         if (cmd.wifi) wifi_from_screen();
@@ -3256,11 +3404,26 @@ static void ui_task(void *arg)
         n->http = s_http;
         n->fetched = s_fetched;
         n->utc = net_utc();
+        net_sources(n->src, &n->bytes_in, &n->bytes_out);   // the desktop's lines, and what came and went
+        n->rssi = (int8_t)net_rssi();
         s_ui.watch = s_watch;                          // SET says what the watched planes do
         memcpy(s_ui.newest, s_newest, sizeof s_ui.newest);   // and ABOUT what the site has
         memcpy(s_ui.home_cc, s_home_cc, sizeof s_ui.home_cc);   // the weather's units, AUTO: home's country's own
         s_ui.wx = s_wx_cur >= 0 ? &s_wx[s_wx_cur] : NULL;     // the WEATHER look's forecast, the one not being filled
+#if UI_DESK
+        int sea_gone = 0;                              // the ships left the screen a while ago: their memory back
+        if (s_sea && !s_sea_on && !s_sea_filling && now - s_sea_seen > SEA_KEEP_MS) {
+            free(s_sea);
+            s_sea = NULL;
+            s_sea_cur = -1;
+            sea_gone = 1;
+        }
+        s_ui.sea = s_sea && s_sea_cur >= 0 ? &s_sea[s_sea_cur] : NULL;   // the desk's SHIPS, the table not being filled
+#endif
         unlock();
+#if UI_DESK
+        if (sea_gone) ESP_LOGI(TAG, "ships: their tables let go, heap %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+#endif
         net_ip(n->ip, sizeof n->ip);
         int naps = 0;
         n->scan = (uint8_t)net_scan_get(n->aps, &naps);   // what the WiFi page shows

@@ -29,3 +29,6 @@ enum { PNG_OK = 1, PNG_BAD = 0, PNG_NO_MEMORY = -1 };
  * row(). PNG_BAD: not a PNG this reads, broken, or head() said no. it takes about 37 KB while it
  * runs (OSM's 8 bit palette tiles), the largest piece 3 KB, and gives it all back */
 int png_decode(png_read_fn rd, void *rctx, png_head_fn head, png_row_fn row, void *ctx);
+/* the same, the window's first pieces in spare (spare_len bytes, nothing else using it meanwhile): that much less
+ * from the heap. NULL: all from the heap, as png_decode */
+int png_decode_with(png_read_fn rd, void *rctx, png_head_fn head, png_row_fn row, void *ctx, void *spare, size_t spare_len);

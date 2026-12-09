@@ -56,7 +56,7 @@ void wifi_draw(ui_t *u, canvas_t *cv)
             int y = net_y(u, k);
             if (!gfx_touches(&lc, y, y + NET_H)) continue;
             const ap_t *a = &u->net.aps[k];
-            int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_NET + k;
+            int pressed = ui_pressing(u) && u->t_hit == HIT_NET + k;
             int now = u->net.configured && !strcmp(a->ssid, u->net.ssid);   // the one that is set
             if (pressed) gfx_fill(&lc, PG_L + 4, y, PG_R - PG_L - 8, NET_H - 2, C_PRIM, 70);
             gfx_hline(&lc, PG_L + 6, PG_R - 7, y + NET_H - 1, C_QUIET, 70);
@@ -244,15 +244,18 @@ void keys_draw(ui_t *u, canvas_t *cv)
             key_span(u, cell, &a, &b);
             if (a != cell) continue;                   // drawn with the first cell of its run
             int c = key_code(u, cell), x = a % 10 * KB_CW + 2, w = (b - a + 1) * KB_CW - 4;
-            int pressed = u->t_down && !u->t_moved && u->t_hit >= HIT_KEY + a && u->t_hit <= HIT_KEY + b;
+            int pressed = ui_pressing(u) && u->t_hit >= HIT_KEY + a && u->t_hit <= HIT_KEY + b;
             int lit = c == K_SHIFT && u->kb_page == 1;
             const char *name = key_name(u, c);
+#if UI_DESK
+            desk_key(cv, (float)x, (float)(y + 2), (float)w, (float)(KB_RH - 4), pressed ? 2 : name ? lit : 0);
+#else
+            button(cv, x, y + 2, w, KB_RH - 4, NULL, pressed ? 2 : name ? lit : 0);
+#endif
             if (name) {
-                button(cv, x, y + 2, w, KB_RH - 4, NULL, pressed ? 2 : lit);
-                micro_text(cv, x + (w - micro_width(name, 1)) / 2, y + KB_RH / 2 - 2, name, pressed || lit ? C_FOCUS : C_PRIM, 240, 1);
+                hud_text(cv, x + (w - hud_width(name)) / 2, y + KB_RH / 2 - 2, name, pressed || lit ? C_FOCUS : C_PRIM, 240);
             } else {
                 char one[2] = { (char)c, 0 };
-                button(cv, x, y + 2, w, KB_RH - 4, NULL, pressed ? 2 : 0);
                 font_text(cv, &FONT_MEDIUM, x + (w - font_width(&FONT_MEDIUM, one)) / 2, y + (KB_RH - FONT_LINE_H(&FONT_MEDIUM)) / 2,
                           one, pressed ? C_FOCUS : C_PRIM, 255);
             }

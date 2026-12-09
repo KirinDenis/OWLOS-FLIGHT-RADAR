@@ -187,6 +187,8 @@ int tiles_fetch(const tile_id_t *t, int n)
             status = 0;
             writer_t w;
             int64_t length;
+            int came = 0;                                   // the tile's bytes, for the desktop's OSM line
+            const uint32_t asked = net_note_ask(NSRC_OSM, (int)strlen(url) + (int)strlen(NET_USER_AGENT) + 80);
             if (esp_http_client_open(h, 0) == ESP_OK && (length = esp_http_client_fetch_headers(h)) >= 0) {
                 status = esp_http_client_get_status_code(h);
                 if (status == 200 && length > (int64_t)MAX_TILE) {
@@ -199,7 +201,10 @@ int tiles_fetch(const tile_id_t *t, int n)
                 } else if (status == 200) {
                     w_begin(&w);
                     int r;
-                    while (!w.bad && (r = esp_http_client_read(h, buf, sizeof buf)) > 0) w_put(&w, buf, (uint32_t)r);
+                    while (!w.bad && (r = esp_http_client_read(h, buf, sizeof buf)) > 0) {
+                        w_put(&w, buf, (uint32_t)r);
+                        came += r;
+                    }
                     whole = !w.bad && esp_http_client_is_complete_data_received(h) && w_end(&w, &t[k]);
                     big = w.big;
                     if (whole) { got++; fresh++; }
@@ -214,6 +219,7 @@ int tiles_fetch(const tile_id_t *t, int n)
                     ESP_LOGW(TAG, "%s: HTTP %d", url, status);
                 }
             }
+            net_note_answer(NSRC_OSM, status, came, asked);
             /* anything but a whole tile: a new connection for the next one. a tile cut short (the
              * memory short for TLS) leaves TLS without its buffers, and the next request written into
              * it crashed the 3.5" (LoadProhibited, a memcpy to NULL) */

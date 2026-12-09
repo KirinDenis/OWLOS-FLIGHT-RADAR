@@ -29,7 +29,7 @@ void list_draw(ui_t *u, canvas_t *cv)
             int y = list_y(u, k);
             if (!gfx_touches(&lc, y, y + LIST_ROW)) continue;
             const plane_t *p = &u->snap.p[u->order[k]];
-            int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_ROW + k;
+            int pressed = ui_pressing(u) && u->t_hit == HIT_ROW + k;
             if (pressed || p->icao == u->sel) gfx_fill(&lc, PG_L + 4, y, PG_R - PG_L - 8, LIST_ROW - 2, C_PRIM, pressed ? 70 : 35);
             gfx_hline(&lc, PG_L + 6, PG_R - 7, y + LIST_ROW - 1, C_QUIET, 70);
             uint32_t col = alt_colour(u, p);
@@ -777,7 +777,7 @@ static void state_button(canvas_t *cv, int x, int y, int w, int h, const char *v
 
 static void small_key(ui_t *u, canvas_t *cv, int x, int y, int hit, int plus)
 {
-    int pressed = u->t_down && !u->t_moved && u->t_hit == hit;
+    int pressed = ui_pressing(u) && u->t_hit == hit;
     chamfer_box(cv, x, y, SB_W, SK_H, pressed ? C_PRIM : C_PANEL, pressed ? 150 : 170, pressed ? C_FOCUS : C_PRIM, 210);
     float cx = x + SB_W / 2.0f, cy = y + SK_H / 2.0f;
     uint32_t c = pressed ? C_FOCUS : SET_ICONS ? (plus ? P_RED : P_BLUE) : C_PRIM;   // more red, less blue
@@ -844,7 +844,7 @@ void setup_draw(ui_t *u, canvas_t *cv)
                 small_key(u, &lc, SB_X + SB_W + 4, y + SK_Y, HIT_SINC + i, 1);
             } else if (ROWS[i].kind == K_BTN) {
                 /* a switch that is on is lit: ON and OFF in the same box read as nothing happened */
-                int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_SBTN + i, on = !strcmp(v, "ON");
+                int pressed = ui_pressing(u) && u->t_hit == HIT_SBTN + i, on = !strcmp(v, "ON");
 #if SET_ICONS
                 (void)on;
                 uint32_t lit = 0;                      // an LED event's row: ON in the event's own colour

@@ -210,8 +210,9 @@ int tp_read(int *rx, int *ry)
 #endif
     static uint32_t n;
     static int was;                                  // the last read of the chip said pressed
+    static int held, hx, hy;                         // what the last call said, and where the finger was then
     int idle = s_irq && gpio_get_level(PIN_T_IRQ);
-    if (idle && !was && ++n % 20) return 0;          // not pressed, says the pin. every 20th, and after a press read: ask anyway
+    if (idle && !was && ++n % 20) { held = 0; return 0; }   // not pressed, says the pin. every 20th, and after a press read: ask anyway
     chip_select(1);
     int z1 = xfer(0xB1), z2 = xfer(0xC1);
     int z = z1 + 4095 - z2;
@@ -230,12 +231,18 @@ int tp_read(int *rx, int *ry)
      * noise: now and then after a restart it said a press at the 3.5"'s look button, and the look went one on
      * (four times in a day), or it took the pen interrupt for a liar and slowed every frame from then on */
     const int sure = pressed && was;
-    was = pressed;
     if (sure && idle) {
         s_irq = 0;
         ESP_LOGW(TAG, "a press the pen interrupt did not show: every sample asks the chip from now on");
     }
-    return sure;
+    /* and a lift counts once two reads in a row say it: one light read in the middle of a press (a finger rolls,
+     * the pressure dips under Z_MIN) made the press two taps, and a drawer or a card opened and shut at once.
+     * that read keeps where the finger was */
+    held = held ? pressed || was : sure;
+    was = pressed;
+    if (pressed) { hx = *rx; hy = *ry; }
+    else if (held) { *rx = hx; *ry = hy; }
+    return held;
 }
 
 #elif TOUCH_GT911

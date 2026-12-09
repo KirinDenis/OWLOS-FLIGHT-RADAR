@@ -294,6 +294,11 @@ static const int FILL_A[3] = { 170, 70, 150 };
 
 void button(canvas_t *cv, int x, int y, int w, int h, const char *label, int state)
 {
+#if UI_DESK
+    // the desk boards: the desk's glass and frame, the words in its smooth letters (button_font)
+    button_font(cv, x, y, w, h, label, state, h >= 20 ? &FONT_MEDIUM : &FONT_SMALL);
+    return;
+#endif
     chamfer_box(cv, x, y, w, h, state ? C_PRIM : C_PANEL, FILL_A[state], state ? C_FOCUS : C_PRIM, state == 2 ? 255 : 210);
     if (!label || !*label) return;
     int sc = micro_width(label, 2) <= w - 8 ? 2 : 1;
@@ -304,8 +309,14 @@ void button(canvas_t *cv, int x, int y, int w, int h, const char *label, int sta
 // the same with a smooth font, for the pages you read
 void button_font(canvas_t *cv, int x, int y, int w, int h, const char *label, int state, const font_t *f)
 {
+#if UI_DESK
+    desk_box(cv, (float)x, (float)y, (float)w, (float)h, state);
+    if (!label || !*label || !gfx_touches(cv, y, y + h)) return;
+    if (f == &FONT_MEDIUM && font_width(f, label) > w - 8) f = &FONT_SMALL;   // too long for the big letters
+#else
     chamfer_box(cv, x, y, w, h, state ? C_PRIM : C_PANEL, FILL_A[state], state ? C_FOCUS : C_PRIM, state == 2 ? 255 : 210);
     if (!label || !*label) return;
+#endif
     uint32_t c = state ? C_FOCUS : C_PRIM;
     int lw = font_width(f, label);
     if (lw > w - 6) {                                  // too long for it: the narrow pixel font
@@ -323,7 +334,7 @@ void bar(ui_t *u, canvas_t *cv, const char *const *labels, int n, int lit)
     if (!gfx_touches(cv, BAR_Y, BAR_Y + BAR_H)) return;
     int w = bar_w(n);
     for (int i = 0; i < n; i++) {
-        int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_BAR + i;
+        int pressed = ui_pressing(u) && u->t_hit == HIT_BAR + i;
         button_font(cv, BAR_L + 4 + i * (w + 4), BAR_Y, w, BAR_H, labels[i], pressed ? 2 : (i == lit ? 1 : 0),
                     RADAR_ROUND ? &FONT_SMALL : &FONT_MEDIUM);
     }
@@ -457,6 +468,9 @@ int ui_init(ui_t *u, uint32_t now)
                                      { in, GFX_H - in }, { GFX_W / 2, GFX_H / 2 } };
     memcpy(CAL_PT, pts, sizeof CAL_PT);
     ui_set_theme(u, 0);
+#if UI_DESK
+    u->view = VIEW_DESK;                               // the desktop first; the radar is one of its apps
+#endif
     return 1;
 }
 
@@ -548,7 +562,10 @@ void ui_frame(ui_t *u, uint32_t now)
     if (!ui_until(u->menu_until, now)) u->menu_until = 0;
     u->beam = wrap360((float)(now % BEAM_TURN_MS) * (360.0f / BEAM_TURN_MS));
     if (u->sel && !sel_plane(u)) u->sel = 0;                // it flew away
-    grid_columns(scope_glass_cx(u));                        // the background's grid through the scope's middle
+#if UI_DESK
+    if (u->sea_sel && !sea_picked(u)) u->sea_sel = 0;      // it sailed out of the nearest kept
+#endif
+    grid_columns(u->view == VIEW_DESK ? GFX_Z(GFX_W / 2) : scope_glass_cx(u));   // the grid through the scope's middle, or the desk's
     scope_frame(u);
     {   /* a list grown shorter under its scroll (planes gone) back to its end: scrolled past every row the page stood
          * empty, with no NOTHING IN RANGE either, till a drag (the 2026-11-27 review) */
@@ -557,6 +574,10 @@ void ui_frame(ui_t *u, uint32_t now)
     }
 #if RADAR_EPAPER
     paper_frame(u);                                         // the paper's own main screen, when it is the one shown
+#endif
+    desk_frame(u);                                          // the desktop's, every frame: it sees each question and answer go by
+#if UI_DESK
+    if (u->t_flash && (int32_t)(u->now - u->t_flash) >= 0) u->t_flash = 0;   // the tap's moment gone: weeks on it would come back
 #endif
 }
 
@@ -662,7 +683,12 @@ static void cal_touch(ui_t *u, int down, int rx, int ry, uint32_t now, ui_cmd_t 
 
 static int hit_at(const ui_t *u, int x, int y)
 {
+    if (desk_tab_hit(u, x, y)) return HIT_DESK_HOME;
+    if (drawer_hit(u, x, y)) return HIT_DOTS;          // the drawer's tab: over what is under it
     switch (u->view) {
+#if UI_DESK
+    case VIEW_DESK:  return desk_hit(u, x, y);
+#endif
     case VIEW_MAIN:  return main_hit(u, x, y);
     case VIEW_LIST:  return list_hit(u, x, y);
     case VIEW_SETUP: return setup_hit(u, x, y);
@@ -812,6 +838,32 @@ static void set_look(ui_t *u, ui_cmd_t *cmd, int look)
 
 static void next_look(ui_t *u, ui_cmd_t *cmd) { set_look(u, cmd, ui_look_after(u->cfg.look)); }
 
+#if UI_DESK
+void ui_open_look(ui_t *u, ui_cmd_t *cmd, int look)
+{
+    const uint8_t was = u->bare;
+    u->view = VIEW_MAIN;
+    u->sel = 0;
+    u->sea_on = 0;                                     // the ships' own scope (ui_open_sea) goes too
+    u->sea_sel = 0;
+    u->menu_until = 0;
+    u->panel_open = 0;                                 // the app comes whole, the drawer shut: only its tab at the edge
+    u->bare = 1;
+    if (u->bare != was) cmd->bare = 1;
+    if (u->cfg.look != look) set_look(u, cmd, look);
+}
+
+/* the desk's SHIPS: the radar's scope, the ships round home on it in place of the planes (ui_sea.c). the firmware
+ * asks Open Waters for them while they are on the screen: at once, the refetch */
+void ui_open_sea(ui_t *u, ui_cmd_t *cmd)
+{
+    ui_open_look(u, cmd, LOOK_RADAR);
+    u->sea_on = 1;
+    cmd->refetch = 1;
+    toast(u, "SHIPS");
+}
+#endif
+
 /* the look's button, top right: its name, and on a touch screen an arrow at each end. the left half goes to the
  * look before, the right half to the next (an owner's idea: back is one tap, not a whole round). main_hit tells
  * the halves apart with look_hit. paper: the light map's own button */
@@ -853,7 +905,7 @@ static void alarm_face(canvas_t *cv, int x, int y, int w, int h, const char *lab
 void look_button(const ui_t *u, canvas_t *cv, const char *name, int paper)
 {
     const int x = look_x(u), w = look_w(u);
-    const int pressed = u->t_down && !u->t_moved && (u->t_hit == HIT_LOOK || u->t_hit == HIT_LOOK_BACK);
+    const int pressed = ui_pressing(u) && (u->t_hit == HIT_LOOK || u->t_hit == HIT_LOOK_BACK);
     uint32_t fill = 0, ink = 0;
     const int alarm = !pressed && alarm_colours(u, paper, &fill, &ink);   // a finger on it puts it out anyway
     if (alarm) alarm_face(cv, x, LOOK_Y, w, LOOK_H, name, paper, fill, ink);
@@ -922,6 +974,10 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
 {
     if (u->view == VIEW_SETUP) { setup_act(u, hit, longp, cmd); return; }
     if (longp) return;
+#if UI_DESK
+    if (hit == HIT_DESK_HOME) { desk_home(u); return; }
+    if (u->view == VIEW_DESK) { if (hit >= HIT_DESK && hit < HIT_DESK_HOME) desk_act(u, hit, cmd); return; }
+#endif
     if (u->view == VIEW_WIFI) { wifi_act(u, hit, cmd); return; }
     if (u->view == VIEW_KEYS) { keys_act(u, hit, cmd); return; }
     if (u->view == VIEW_ABOUT) { about_act(u, hit); return; }
@@ -940,6 +996,10 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
                 }
                 return;
             }
+#if UI_DESK
+            u->sea_on = 0;                             // from the ships too: the weather is the planes' radar's look
+            u->sea_sel = 0;
+#endif
             u->cfg.look = LOOK_WEATHER;
             u->wx_page = k == WXA_PRESSURE ? WXP_PRESSURE : WXP_DIAL;   // the pressure's warning: straight to its graph
             u->panel_open = 0;
@@ -949,6 +1009,9 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
             return;
         }
         if (hit == HIT_WXPAGE) { next_wx_page(u); return; }
+#if UI_DESK
+        if (u->sea_on && sea_act(u, hit, x, y)) return;   // the desk's SHIPS: a ship picked, its NEXT and X
+#endif
         if (hit == HIT_SCOPE) {
 #if RADAR_ROUND
             if (u->cfg.look == LOOK_WEATHER) {         // the round glass's dial or graph: the next page, and the row to leave by
@@ -980,6 +1043,9 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
                 const uint8_t was = u->bare;
                 if (panel_shown(u)) {                  // kept, or there for the picked plane: away, and the plane let go
                     u->bare = 1;
+#if UI_DESK
+                    u->sea_sel = 0;
+#endif
                     u->sel = 0;
                 } else {
                     u->bare = 0;
@@ -1058,7 +1124,8 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
         u->t_x0 = u->t_x = x;
         u->t_y0 = u->t_y = y;
         u->t_since = now;
-        u->t_moved = u->t_long = u->t_ns = u->t_reps = u->t_rpt = u->t_turn = 0;
+        u->t_moved = u->t_long = u->t_ns = u->t_reps = u->t_rpt = u->t_turn = u->t_far = 0;
+        u->t_flash = 0;
         u->t_panel = 0;
         u->t_caught = u->fling;                        // (chipguyhere) a finger on a coasting list stops it, nothing more
         u->fling = 0;
@@ -1091,8 +1158,26 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
                 u->t_range0 = u->cfg.range;
             }
         }
+        /* how far a finger on a tap wanders. past it two readings in a row and it drags: one alone was the reading
+         * as the finger lifts (the pressure going, it jumps), and a plane tapped on the scope zoomed the scope
+         * instead of being picked. a turn or a zoom then starts from where the finger is: no jump by the slop */
+#if UI_DESK
+        const int slop = GFX_H >= 320 ? 16 : 14;
+        if (u->t_ns >= 3 && !u->t_moved) {
+            u->t_far = abs(x - u->t_x0) + abs(y - u->t_y0) > slop ? u->t_far + 1 : 0;
+            if (u->t_far >= 2) {
+                u->t_moved = 1;
+                if (u->t_turn) {
+                    float dx = (float)(x - view_cx(u)), dy = (float)(SCY - y);
+                    u->t_a0 = atan2f(dx, dy) / D2R;
+                    u->t_r0 = fmaxf(sqrtf(dx * dx + dy * dy), 8.0f);
+                }
+            }
+        }
+#else
         int slop = u->t_turn ? 8 : 14;                 // a turn or a zoom should start soon, not jump
         if (u->t_ns >= 3 && abs(x - u->t_x0) + abs(y - u->t_y0) > slop) u->t_moved = 1;
+#endif
         if (u->t_moved && u->t_turn) {
             float dx = (float)(x - view_cx(u)), dy = (float)(SCY - y);
             if (u->t_turn == 1) {
@@ -1137,7 +1222,13 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
         if (!u->t_moved && !u->t_long && !u->t_reps && !u->t_caught) {   // (a catch only stopped the list: no tap)
             int n = u->t_ns > 2 ? u->t_ns - 1 : u->t_ns;
             int tx = median16(u->t_sx, n), ty = median16(u->t_sy, n);
-            act(u, hit_at(u, tx, ty), 0, tx, ty, cmd);
+            const int hit = hit_at(u, tx, ty), view = u->view;
+            act(u, hit, 0, tx, ty, cmd);
+#if UI_DESK
+            if (u->view == view) { u->t_hit = hit; u->t_flash = now + 160u; }   // shown pressed a moment: ui_pressing
+#else
+            (void)view;
+#endif
         } else if (u->t_moved && u->t_turn == 1) {
             if (u->cfg.up <= 4 || u->cfg.up >= 356) { u->cfg.up = 0; toast(u, "NORTH UP"); }   // close is north
             cmd->cfg = 1;
@@ -1145,7 +1236,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             u->cfg.range = range_snap(u->cfg.range);
             say_range(u);
             cmd->cfg = cmd->refetch = 1;
-        } else if (u->t_moved && u->view == VIEW_MAIN && abs(dx) > 70 && abs(dx) > 2 * abs(dy)) {
+        } else if (u->t_moved && u->view == VIEW_MAIN && !SEA_ON(u) && abs(dx) > 70 && abs(dx) > 2 * abs(dy)) {
             u->view = dx < 0 ? VIEW_LIST : VIEW_SETUP;  // a swipe on the panel
 #if RADAR_OVERLAY
         /* the boards with the moving layer only, for now: on the others a list stops where the
@@ -1185,8 +1276,14 @@ void ui_button(ui_t *u, int ev, ui_cmd_t *cmd)
         u->view = VIEW_MAIN;
         u->sel = 0;
         memset(u->wifi_pass, 0, sizeof u->wifi_pass);   // left the keyboard: what was typed goes
+#if UI_DESK
+        desk_home(u);                                  // held: home, the desktop
+#endif
         return;
     }
+#if UI_DESK
+    if (u->view == VIEW_DESK || u->view == VIEW_SOON) return;   // no range there
+#endif
     next_range(u, cmd);
 }
 
@@ -1300,10 +1397,22 @@ void ui_strip(ui_t *u, canvas_t *cv)
     }
 #endif
     ui_lap(u, cv, -1);
-    if (u->view != VIEW_MAIN || !square_look(u))       // the square map covers every pixel of it
-        draw_background(cv, u->view == VIEW_MAIN || u->view == VIEW_CAL);   // pages of text read better on a plain ground
+#if UI_DESK
+    const int desk = u->view == VIEW_DESK || desk_covering(u);   // an app opening: the desk under the beam a moment more
+#else
+    const int desk = 0;
+#endif
+    if (desk || u->view != VIEW_MAIN || !square_look(u))   // the square map covers every pixel of it
+        draw_background(cv, desk || u->view == VIEW_MAIN || u->view == VIEW_CAL);   // pages of text read better on a plain ground
     ui_lap(u, cv, 0);
+#if UI_DESK
+    if (desk) desk_draw(u, cv);
+    else
+#endif
     switch (u->view) {
+#if UI_DESK
+    case VIEW_SOON:  soon_draw(u, cv); break;
+#endif
     case VIEW_LIST:  list_draw(u, cv); break;
     case VIEW_SETUP: setup_draw(u, cv); break;
     case VIEW_CAL:   cal_draw(u, cv); break;
@@ -1312,6 +1421,9 @@ void ui_strip(ui_t *u, canvas_t *cv)
     case VIEW_ABOUT: about_draw(u, cv); break;
     default:         main_draw(u, cv); boot_banner(u, cv); break;
     }
+#if UI_DESK
+    if (!desk) desk_tab(u, cv);                        // the way home, on an app's screen
+#endif
     if (ui_until(u->toast_until, u->now)) {
         int w = font_width(&FONT_MEDIUM, u->toast) + 20;
         int ty = u->view == VIEW_CAL ? GFX_H / 2 + 52 : GFX_H / 2 - 16;

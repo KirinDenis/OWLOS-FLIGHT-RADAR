@@ -27,6 +27,12 @@ typedef void (*net_sink_fn)(void *ctx, const char *data, int len);
 int  net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status);
 /* (chipguyhere) since the last call: net_get requests on a kept connection, connections made */
 void net_get_stats(uint32_t *reused, uint32_t *fresh);
+/* the desktop's lines (ui.h nsrc_t): net_get notes each question and answer by the host asked; a request made
+ * elsewhere (the map's tiles) notes its own. ask returns when, for answer. src -1: only the bytes counted */
+uint32_t net_note_ask(int src, int bytes);
+void net_note_answer(int src, int status, int bytes, uint32_t asked);
+void net_sources(nsrc_t *src, uint32_t *in, uint32_t *out);   /* a copy for the screen, and the bytes since power on */
+int  net_rssi(void);                         /* dBm of the network it is on, 0: none */
 /* POST a small JSON body, the answer's body is not read. 0 = it went and an answer came, -1 not;
  * *status = the HTTP status */
 int  net_post_json(const char *url, const char *body, int *status);

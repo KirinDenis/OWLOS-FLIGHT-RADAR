@@ -164,9 +164,7 @@ const char *kind_name(int kind)
 }
 
 /* --- a small JSON walker. it reads in place, nothing is allocated: on a board without PSRAM
- * the answer is the biggest thing in memory already --- */
-
-typedef struct { const char *p, *end; } jc_t;
+ * the answer is the biggest thing in memory already (jc_t, jv_t: sky.h) --- */
 
 static void ws(jc_t *c)
 {
@@ -216,12 +214,6 @@ static int skip_value(jc_t *c)
     return 1;
 }
 
-typedef struct {
-    int  is_str, is_num;
-    char s[24];
-    double num;
-} jv_t;
-
 static int read_value(jc_t *c, jv_t *v)
 {
     ws(c);
@@ -240,6 +232,12 @@ static int read_value(jc_t *c, jv_t *v)
     }
     return skip_value(c);                              // object, array, true, false, null: not wanted
 }
+
+// the walker for the other readers (sky.h)
+void jc_ws(jc_t *c) { ws(c); }
+int  jc_str(jc_t *c, char *out, int cap) { return read_str(c, out, cap); }
+int  jc_skip(jc_t *c) { return skip_value(c); }
+int  jc_value(jc_t *c, jv_t *v) { return read_value(c, v); }
 
 static void trim(char *s)
 {

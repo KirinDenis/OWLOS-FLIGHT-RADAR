@@ -135,3 +135,16 @@ float plane_track(const sky_t *s, const plane_t *p, uint32_t now);
 /* km east and north of (lat0, lon0). flat earth, good to a fraction of a percent at 300 km */
 void geo_offset(float lat0, float lon0, float lat, float lon, float *east, float *north);
 const char *kind_name(int kind);
+
+/* the small JSON walker the planes are read with, the ships too (sea.c). it reads text in memory in place and
+ * allocates nothing: on a board without PSRAM the answer is the biggest thing in memory already */
+typedef struct { const char *p, *end; } jc_t;
+typedef struct {
+    int  is_str, is_num;
+    char s[24];
+    double num;
+} jv_t;
+void jc_ws(jc_t *c);                                /* past spaces and line ends */
+int  jc_str(jc_t *c, char *out, int cap);          /* a string at c->p, at most cap - 1 of it kept (out may be NULL) */
+int  jc_skip(jc_t *c);                              /* past any one value */
+int  jc_value(jc_t *c, jv_t *v);                   /* a string or a number; anything else passed over */

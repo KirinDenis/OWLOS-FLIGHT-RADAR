@@ -73,6 +73,10 @@ extern void *(*map_mem)(size_t bytes);
  * lends a buffer of its own that nothing uses while the map is read */
 #define MAP_SCRATCH 3968               /* map.c's ring of 25 rows, a row of kinds, the stack */
 extern void  *map_scratch;
+/* and the PNG's window, the first of its 32 KB (png_decode_with): map_spare_len bytes lent by the firmware, idle while
+ * a tile is read, or NULL: all of it from the heap */
+extern void  *map_spare;
+extern size_t map_spare_len;
 
 /* the zoom whose tile pixels come nearest a texel: 2 .. 17 */
 int  map_zoom(float lat, float kpx);

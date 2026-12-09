@@ -1659,7 +1659,7 @@ void soon_draw(ui_t *u, canvas_t *cv)
 
 /* --- the way home: a button top right on an app's screen, where a window's close is, the same on every one, drawn
  * as the window's other buttons are (the drawer's tab, the panel's): on the light map the paper's --- */
-static int tab_shown(const ui_t *u) { return u->view == VIEW_MAIN || u->view == VIEW_SOON; }
+static int tab_shown(const ui_t *u) { return u->view == VIEW_MAIN || u->view == VIEW_SOON || u->view == VIEW_SKY; }
 
 void desk_tab(ui_t *u, canvas_t *cv)
 {
@@ -1699,6 +1699,7 @@ void desk_home(ui_t *u)
 {
     int app = A_RADAR;                                 // the app that was open: the sweep goes round its tile
     if (u->view == VIEW_SOON) app = u->desk.soon;
+    else if (u->view == VIEW_SKY) app = A_SKY;
     else if (u->sea_on) app = A_SHIPS;
     else if (u->cfg.look == LOOK_WEATHER) app = A_WEATHER;
     else if (u->cfg.look == LOOK_MAP || u->cfg.look == LOOK_CLASSIC) app = A_MAP;
@@ -1706,6 +1707,7 @@ void desk_home(ui_t *u)
     u->sel = 0;
     u->sea_on = 0;                                     // the firmware stops asking for the ships every 30 s
     u->sea_sel = 0;
+    u->dome_sel = 0;
     u->menu_until = 0;
     u->desk.ret = 0;
     u->desk.card = 0;
@@ -1760,6 +1762,7 @@ void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
         else if (i == A_WEATHER) ui_open_look(u, cmd, LOOK_WEATHER);
         else if (i == A_MAP) ui_open_look(u, cmd, u->cfg.look == LOOK_CLASSIC ? LOOK_CLASSIC : LOOK_MAP);
         else if (i == A_SHIPS) ui_open_sea(u, cmd);
+        else if (i == A_SKY) { u->view = VIEW_SKY; u->dome_sel = 0; }
         else { u->view = VIEW_SOON; u->desk.soon = (uint8_t)i; }
         return;
     }

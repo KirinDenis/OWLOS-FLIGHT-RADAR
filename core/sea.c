@@ -256,9 +256,11 @@ void sea_read(sea_reader_t *r, const char *data, int len)
     }
 }
 
+/* whole only with its list closed. a stream cut in the middle of it (the heap short: 36858 bytes of 102 KB, HTTP 200,
+ * on both CYDs, 2026-12-09) held the ships of its first part, not the nearest: the table before stays, said to be old */
 int sea_read_end(sea_reader_t *r)
 {
-    if (!r->state) return -1;
+    if (r->state != 2) return -1;
     r->s->updated = r->now ? r->now : 1u;
     r->s->status = SEA_OK;
     r->s->http = 200;

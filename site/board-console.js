@@ -221,6 +221,31 @@ export function boardCommands(api) {
       },
     },
     {
+      name: 'ships', group: 'boards', summary: 'where a desk board\'s SHIPS looks: round home, or a port, a town or a point of its own', usage: 'ships [home|PLACE] [--board NAME]', where: 'here',
+      options: { board: on.board }, valued: ['board'], effect: 'writes', data: '{ ships_home } or { ships_lat, ships_lon, ships_place, ships_country }',
+      async run(ctx) {
+        const [u] = chosen(ctx);
+        if (!api.hasShips(u)) {
+          ctx.err(`${api.short(u)} has no SHIPS`);
+          return 1;
+        }
+        const text = ctx.args.join(' ').trim();
+        if (!text) {                                   // where it looks now
+          ctx.out(api.shipsNow(u));
+          return 0;
+        }
+        const set = await api.shipsSet(text);
+        if (!set) {
+          ctx.err(`OpenStreetMap does not know "${text}"`);
+          return 1;
+        }
+        await api.send(u, `OWLOS SET ${JSON.stringify(set)}`);
+        await api.send(u, 'OWLOS GET');
+        ctx.data(set);
+        return 0;
+      },
+    },
+    {
       name: 'screen', group: 'boards', summary: 'which of the screens a board is sold with: V1, V2, V3, or RGB, BGR', usage: 'screen NAME [--board NAME]', where: 'here',
       options: { board: on.board }, valued: ['board'], effect: 'writes', data: 'none',
       complete: (word) => ['V1', 'V2', 'V3', 'RGB', 'BGR'].filter((n) => n.startsWith(word)),

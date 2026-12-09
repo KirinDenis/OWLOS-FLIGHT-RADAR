@@ -179,7 +179,7 @@ static float k_glass(const ui_t *u) { return GFX_PL(k_px(u)); }   // pixels of t
 static const map_t *ground(const ui_t *u)
 {
     const map_t *m = u->map;
-    if (!m || !m->ready || !m->tiles || !u->cfg.map || m->lat != u->cfg.lat || m->lon != u->cfg.lon) return NULL;
+    if (!m || !m->ready || !m->tiles || !u->cfg.map || m->lat != mid_lat(u) || m->lon != mid_lon(u)) return NULL;
     int w, h, disc;
     ui_ground_size(&u->cfg, &w, &h, &disc);
     return m->w == w && m->h == h ? m : NULL;          // the look just changed: its map is still being made
@@ -498,7 +498,10 @@ int overlap(box_t a, box_t b)
 static const char *plane_name(const plane_t *p) { return p->flight[0] ? p->flight : p->reg[0] ? p->reg : "------"; }
 
 // what the top left corner calls home
-static inline const char *home_name(const ui_t *u) { return u->net.demo ? "DEMO SKY" : u->cfg.place[0] ? u->cfg.place : "HOME"; }
+static inline const char *home_name(const ui_t *u)
+{
+    return u->net.demo ? "DEMO SKY" : mid_place(u)[0] ? mid_place(u) : SEA_AWAY(u) ? "SEA POINT" : "HOME";
+}
 
 // the height legend in the height's unit. the colours stay at 10 000 and 25 000 ft, in metres 3 and 7.6 km
 static inline const char *const *height_legend(const ui_t *u)
@@ -755,6 +758,38 @@ int scope_boxes(const ui_t *u, box_t *used)
 
 CORE_BIG box_t scope_used[SCOPE_USED];
 
+#if UI_DESK
+/* SHIPS round home: the planes faint under the ships, where each stands now. a mark each: no list, no names, no
+ * trails, nothing a finger picks. SHIPS at a point of its own: none, the planes are round home */
+static void ghost_frame(ui_t *u)
+{
+    const sky_t *s = &u->snap;
+    const float range = range_km(&u->cfg);
+    for (int i = 0; i < s->n; i++) {
+        const plane_t *p = &s->p[i];
+        float x, y, sx, sy;
+        u->ghost_x[i] = INT16_MIN;
+        if (SEA_AWAY(u) || !in_band(u, p)) continue;
+        plane_now(s, p, u->now, &x, &y);
+        if (x * x + y * y > range * range) continue;
+        to_screen(u, x, y, &sx, &sy);
+        u->ghost_x[i] = (int16_t)lroundf(sx);
+        u->ghost_y[i] = (int16_t)lroundf(sy);
+    }
+}
+
+static void ghost_planes(ui_t *u, canvas_t *cv)
+{
+    const sky_t *s = &u->snap;
+    const float size = plane_size() * 0.85f;
+    for (int i = 0; i < s->n; i++) {
+        const int x = u->ghost_x[i], y = u->ghost_y[i];
+        if (x == INT16_MIN || !gfx_touches(cv, y - 12, y + 12)) continue;
+        silhouette(cv, s->p[i].kind, (float)x, (float)y, screen_ang(u, plane_track(s, &s->p[i], u->now)), size, C_DIM, 120);
+    }
+}
+#endif
+
 /* what the strips share is worked out here, once a frame. the strips only read: on the boards with
  * two cores both draw them at once (main.c), every view and every look */
 void scope_frame(ui_t *u)
@@ -766,9 +801,11 @@ void scope_frame(ui_t *u)
     if (u->sea_on) {                                   // the desk's SHIPS: the planes neither drawn nor listed, the ships instead
         for (int i = 0; i < u->snap.n; i++) { u->spot[i].vis = 0; u->spot[i].lw = 0; }
         u->n_order = 0;
+        ghost_frame(u);
         sea_frame(u);
         return;
     }
+    sea_ghost_frame(u);                                // the ships faint under the planes, when SHIPS looks round home
 #endif
     sky_t *s = &u->snap;
     // nearest first
@@ -1560,10 +1597,10 @@ static void gesture(ui_t *u, canvas_t *cv)
     }
 }
 
-// home as the screen says it: two decimals (a kilometre), N S E W instead of signs
+// home as the screen says it: two decimals (a kilometre), N S E W instead of signs. SHIPS' own point while it shows
 void home_coords(const ui_t *u, char *buf, int sz)
 {
-    float la = u->cfg.lat, lo = u->cfg.lon;
+    float la = mid_lat(u), lo = mid_lon(u);
     snprintf(buf, (size_t)sz, "%.2f%c %.2f%c", (double)fabsf(la), la < 0 ? 'S' : 'N', (double)fabsf(lo), lo < 0 ? 'W' : 'E');
 }
 
@@ -2312,6 +2349,9 @@ void main_draw(ui_t *u, canvas_t *cv)
         grid_draw(u, cv);
         ui_lap(u, cv, 1);
         ui_lap(u, cv, 2);
+#if UI_DESK
+        sea_ghosts(u, cv);                             // SHIPS round home: the ships faint under the planes
+#endif
         if (!LAYER_BG) planes(u, cv);
         home(u, cv);
         gesture(u, cv);
@@ -2342,10 +2382,16 @@ void main_draw(ui_t *u, canvas_t *cv)
         ui_lap(u, cv, 2);
         if (u->cfg.look == LOOK_RADAR) home_ring(u, cv);
 #if UI_DESK
-        if (u->sea_on) sea_draw(u, cv);                // the desk's SHIPS: the ships in place of the planes
-        else
-#endif
+        if (u->sea_on) {                               // the desk's SHIPS: the ships in place of the planes, and round
+            ghost_planes(u, cv);                       // home the planes faint under them
+            sea_draw(u, cv);
+        } else {
+            sea_ghosts(u, cv);                         // and the other way round
+            planes(u, cv);
+        }
+#else
         if (!LAYER_BG) planes(u, cv);
+#endif
         if (u->cfg.look != LOOK_RADAR) home(u, cv);    // the round glass: its maps keep the pin
         attribution(u, cv);
         gesture(u, cv);

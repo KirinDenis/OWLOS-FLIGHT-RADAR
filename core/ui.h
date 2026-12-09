@@ -15,8 +15,9 @@
 #include "sea.h"
 
 enum { VIEW_MAIN, VIEW_LIST, VIEW_SETUP, VIEW_CAL, VIEW_WIFI, VIEW_KEYS, VIEW_ABOUT,   /* WIFI: the networks, KEYS: the password */
-       VIEW_DESK, VIEW_SOON };   /* DESK: the OWLOS desktop, the apps round the board (ui_desk.c); SOON: an app not built yet */
-enum { KB_PASS, KB_HOME, KB_WATCH };               /* what the keyboard types */
+       VIEW_DESK, VIEW_SOON,     /* DESK: the OWLOS desktop, the apps round the board (ui_desk.c); SOON: an app not built yet */
+       VIEW_SKY };               /* the desk's SKY: the sky over home now (ui_dome.c) */
+enum { KB_PASS, KB_HOME, KB_WATCH, KB_SHIPS };     /* what the keyboard types. KB_SHIPS: SHIPS' own point */
 #define UI_THEMES 5
 
 enum { SRC_FREE, SRC_FR24 };                       /* where the planes come from */
@@ -164,6 +165,7 @@ typedef struct {
     uint8_t names;         /* ui_t.names changed: keep it */
     uint8_t turns;         /* ui_t.turn_wx or turn_look changed: keep them */
     uint8_t screen_alarm;  /* ui_t.screen_alarm changed: keep it */
+    uint8_t ships;         /* SET's SHIPS AT: ui_t.home_text is where, as for home. "": round home again */
 } ui_cmd_t;
 
 #define TRAIL_GAP INT16_MIN       /* a trail point off the scope: the trail breaks there */
@@ -261,9 +263,13 @@ typedef struct {
     const sea_t *sea;      /* the ships, NULL: none yet. the firmware hands them over like wx */
     uint8_t  sea_on;       /* the scope shows the ships */
     uint32_t sea_sel;      /* the picked ship's MMSI, 0 none */
-    sea_spot_t sea_spot[SEA_MAX];
+    uint8_t  dome_sel;     /* the desk's SKY: the picked body, 1 + AST_*, 0 none */
+    sea_spot_t sea_spot[SEA_MAX];  /* on RADAR and MAP the same, for the ships standing faint under the planes */
     uint8_t  sea_order[SEA_MAX];   /* nearest first, the ships before the buoys */
     int      sea_n;
+    sea_at_t sea_at;       /* where SHIPS looks: home, or its own point. the firmware keeps it */
+    int16_t  ghost_x[SKY_MAX], ghost_y[SKY_MAX];   /* SHIPS round home: each plane standing faint under the ships,
+                                                      ghost_x INT16_MIN: not on the scope */
 #endif
     uint8_t  wx_page;      /* the WEATHER look's page shown, WXP_*: the dial each time the look comes */
     uint8_t  alerts;      /* the weather's warnings shown on every look, 1 << WXA_* (weather.h): SET's DATA tab,

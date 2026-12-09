@@ -97,11 +97,20 @@ void sea_status(const ui_t *u, char *buf, int sz, int *bad)
     }
 }
 
+/* the table, if it was asked round the scope's middle (to the 0.01 degree the firmware rounds it to): a new home or
+ * a new point, and the last answer is not drawn round it till the next one comes */
+static const sea_t *sea_here(const ui_t *u)
+{
+    const sea_t *s = u->sea;
+    if (!s || fabsf(s->home_lat - mid_lat(u)) > 0.006f || fabsf(s->home_lon - mid_lon(u)) > 0.006f) return NULL;
+    return s;
+}
+
 /* --- once a frame: where each is on the screen, nearest first, and their labels --- */
 
 void sea_frame(ui_t *u)
 {
-    const sea_t *s = u->sea;
+    const sea_t *s = sea_here(u);
     u->sea_n = 0;
     if (!s) return;
     const float range = range_km(&u->cfg);
@@ -325,6 +334,61 @@ void sea_draw(ui_t *u, canvas_t *cv)
     }
 }
 
+/* --- RADAR and MAP, SHIPS looking round home: the ships faint under the planes. a mark each in one quiet colour, as
+ * the radar's own colours there say how high a plane flies: no names, no buoys, nothing a finger picks --- */
+
+/* the table under the planes: round home, and only while SHIPS looks there too. one older than SEA_GHOST_MS is not
+ * drawn: where the board has no room to ask under the planes (the 2.8"'s MAP), the ships would stand where they were */
+#define SEA_GHOST_MS (4u * SEA_EVERY_MS)
+static const sea_t *sea_under(const ui_t *u)
+{
+    const sea_t *s = u->sea_at.own ? NULL : sea_here(u);
+    return s && s->updated && u->now - s->updated <= SEA_GHOST_MS ? s : NULL;
+}
+
+void sea_ghost_frame(ui_t *u)
+{
+    const sea_t *s = sea_under(u);
+    const float range = range_km(&u->cfg);
+    for (int i = 0; s && i < s->n; i++) {
+        const vessel_t *v = &s->v[i];
+        sea_spot_t *sp = &u->sea_spot[i];
+        float x, y, sx, sy;
+        vessel_now(s, v, u->now, &x, &y);
+        to_screen(u, x, y, &sx, &sy);
+        sp->lw = 0;
+        sp->x = sp->vx = (int16_t)lroundf(sx);
+        sp->y = sp->vy = (int16_t)lroundf(sy);
+        if (square_look(u)) sp->vis = sx >= 4 && sx < view_right(u) - 4 && sy >= 4 && sy < GFX_H - 4;   // the flat map: on it
+        else sp->vis = sqrtf(x * x + y * y) <= range;
+        sp->vis = sp->vis && v->kind != SEAK_ATON;
+    }
+}
+
+void sea_ghosts(ui_t *u, canvas_t *cv)
+{
+    const sea_t *s = sea_under(u);
+    const float z = sea_size() * 0.85f;
+    for (int i = 0; s && i < s->n; i++) {
+        const vessel_t *v = &s->v[i];
+        const sea_spot_t *sp = &u->sea_spot[i];
+        if (!sp->vis || !gfx_touches(cv, sp->y - 10, sp->y + 10)) continue;
+        const float x = sp->x, y = sp->y, hd = vessel_head(v);
+        if (hd < 0.0f) {                               // neither its heading nor a course: a ring
+            gfx_ring(cv, x, y, 2.6f * z, 1.0f, C_DIM, 120);
+            continue;
+        }
+        const float a = screen_ang(u, hd) * D2R, fx = sinf(a), fy = -cosf(a), rx = cosf(a), ry = sinf(a);
+        const float ax = x + fx * 6.5f * z, ay = y + fy * 6.5f * z;   // the ship's own mark, smaller and faint
+        const float bx = x - fx * 4.5f * z + rx * 3.4f * z, by = y - fy * 4.5f * z + ry * 3.4f * z;
+        const float cx = x - fx * 4.5f * z - rx * 3.4f * z, cy = y - fy * 4.5f * z - ry * 3.4f * z;
+        if (vessel_moving(v)) gfx_tri(cv, ax, ay, bx, by, cx, cy, C_DIM, 90);
+        gfx_line(cv, ax, ay, bx, by, 1.0f, C_DIM, 130);
+        gfx_line(cv, bx, by, cx, cy, 1.0f, C_DIM, 130);
+        gfx_line(cv, cx, cy, ax, ay, 1.0f, C_DIM, 130);
+    }
+}
+
 /* --- the panel --- */
 
 // the two buttons of a picked ship, NEXT and X, each as wide as one and a half of the radar's three
@@ -356,8 +420,8 @@ static void sea_overview(ui_t *u, canvas_t *cv)
         }
     }
     const int cy = wide ? 48 : 41, py = wide ? 64 : 52;   // the town is in the corner: its country and the point here
-    if (u->cfg.country[0] && gfx_touches(cv, cy, cy + (wide ? 14 : 10)))
-        font_text_clip(cv, wide ? &FONT_MEDIUM : &FONT_SMALL, TX, cy, u->cfg.country, C_DIM, 235, TX2 - TX);
+    if (mid_country(u)[0] && gfx_touches(cv, cy, cy + (wide ? 14 : 10)))   // SHIPS' own point: its own
+        font_text_clip(cv, wide ? &FONT_MEDIUM : &FONT_SMALL, TX, cy, mid_country(u), C_DIM, 235, TX2 - TX);
     if (gfx_touches(cv, py, py + (wide ? 10 : 6))) {
         home_coords(u, buf, sizeof buf);
         if (wide) font_text(cv, &FONT_SMALL, TX, py, buf, C_QUIET, 240);

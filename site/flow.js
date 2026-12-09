@@ -831,6 +831,9 @@ const boardApi = {
     await u.link.send(line);
   },
   findHome: (text) => findHome(text),
+  hasShips,
+  shipsNow,
+  shipsSet,
   screens: (u) => SCREENS[BOARDS[u.build].screens]?.names ?? [],
   flash: (u) => updateThen(u),
   follow(on, u) {
@@ -1567,6 +1570,49 @@ async function findHome(text) {
   return list[0] ? { lat: Number(list[0].lat), lon: Number(list[0].lon) } : null;
 }
 
+/* the desk's SHIPS round a point of its own, for a home far from the sea: a port or a town, with the names the board
+ * writes in its corner, taken as its own search takes them (firmware main.c PLACE_KIND). "lat lon" has no names */
+async function findPlace(text) {
+  const point = text.match(/^\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)\s*$/);
+  if (point) {
+    const lat = Number(point[1]);
+    const lon = Number(point[2]);
+    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, place: '', country: '' } : null;
+  }
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&accept-language=en&q=${encodeURIComponent(text)}`;
+  const list = await (await fetch(url)).json();
+  if (!list[0]) {
+    return null;
+  }
+  const a = list[0].address ?? {};
+  const kind = ['city', 'town', 'village', 'municipality', 'hamlet', 'county', 'state'].find((k) => a[k]);
+  const place = kind ? a[kind] : (list[0].name ?? '');
+  return { lat: Number(list[0].lat), lon: Number(list[0].lon), place: place.slice(0, 39), country: (a.country ?? '').slice(0, 31) };
+}
+
+// what SET's SHIPS AT says: round home, or the point's names, or its numbers
+function shipsNow(u) {
+  const c = u.cfg ?? {};
+  if (c.ships_home || c.ships_lat === undefined) {
+    return 'round home, with the planes';
+  }
+  return c.ships_place ? `${c.ships_place}${c.ships_country ? `, ${c.ships_country}` : ''}` : `${c.ships_lat.toFixed(3)} ${c.ships_lon.toFixed(3)}`;
+}
+
+// a board with SHIPS says where it looks in its settings line: the boards without send neither field
+function hasShips(u) {
+  return u?.cfg?.ships_home !== undefined || u?.cfg?.ships_lat !== undefined;
+}
+
+// "home", or a place: what OWLOS SET takes for it. null: OpenStreetMap does not know it
+async function shipsSet(text) {
+  if (text.toLowerCase() === 'home') {
+    return { ships_home: 1 };
+  }
+  const at = await findPlace(text);
+  return at ? { ships_lat: at.lat, ships_lon: at.lon, ships_place: at.place, ships_country: at.country } : null;
+}
+
 const winOf = (u) => desk.get(u ? u.mac : 'demo');
 
 function zoomWords(u) {
@@ -1619,6 +1665,7 @@ function panePart(u, tab) {
       <label>Password<input type="password" class="pass" autocomplete="off"></label>
       ${nets ? `<div class="nets"><span>Kept on the board</span>${nets}</div>` : ''}
       <label>Your town<input type="text" class="home" autocomplete="off" placeholder="a town, a postcode or a point"></label>
+      ${hasShips(u) ? `<label>SHIPS round: <b>${esc(shipsNow(u))}</b><input type="text" class="ships" autocomplete="off" placeholder="home, a port, a town or a point"></label>` : ''}
       <button class="btn quiet save">SEND TO THE BOARD</button>
       <small class="saved">They go to the board over the cable, never to a server of ours. A town is looked up on OpenStreetMap.</small>`;
     pane.querySelectorAll('[data-forget]').forEach((el) => {
@@ -1645,6 +1692,16 @@ function panePart(u, tab) {
         }
         Object.assign(set, found);
         say(`home ${town}`, 'cmd');
+      }
+      const ships = pane.querySelector('.ships')?.value.trim() ?? '';
+      if (ships) {
+        const at = await shipsSet(ships);
+        if (!at) {
+          pane.querySelector('.saved').textContent = `OpenStreetMap does not know "${ships}".`;
+          return;
+        }
+        Object.assign(set, at);
+        say(`ships ${ships}`, 'cmd');
       }
       if (Object.keys(set).length && u.link) {
         await u.link.send(`OWLOS SET ${JSON.stringify(set)}`);

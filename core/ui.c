@@ -577,6 +577,9 @@ void ui_frame(ui_t *u, uint32_t now)
 #endif
     desk_frame(u);                                          // the desktop's, every frame: it sees each question and answer go by
 #if UI_DESK
+    dome_frame(u);                                          // SKY's: its sky worked out while it is shown, let go after
+#endif
+#if UI_DESK
     if (u->t_flash && (int32_t)(u->now - u->t_flash) >= 0) u->t_flash = 0;   // the tap's moment gone: weeks on it would come back
 #endif
 }
@@ -688,6 +691,7 @@ static int hit_at(const ui_t *u, int x, int y)
     switch (u->view) {
 #if UI_DESK
     case VIEW_DESK:  return desk_hit(u, x, y);
+    case VIEW_SKY:   return dome_hit(u, x, y);
 #endif
     case VIEW_MAIN:  return main_hit(u, x, y);
     case VIEW_LIST:  return list_hit(u, x, y);
@@ -977,6 +981,7 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
 #if UI_DESK
     if (hit == HIT_DESK_HOME) { desk_home(u); return; }
     if (u->view == VIEW_DESK) { if (hit >= HIT_DESK && hit < HIT_DESK_HOME) desk_act(u, hit, cmd); return; }
+    if (u->view == VIEW_SKY) { dome_act(u, hit, x, y); return; }
 #endif
     if (u->view == VIEW_WIFI) { wifi_act(u, hit, cmd); return; }
     if (u->view == VIEW_KEYS) { keys_act(u, hit, cmd); return; }
@@ -1282,7 +1287,7 @@ void ui_button(ui_t *u, int ev, ui_cmd_t *cmd)
         return;
     }
 #if UI_DESK
-    if (u->view == VIEW_DESK || u->view == VIEW_SOON) return;   // no range there
+    if (u->view == VIEW_DESK || u->view == VIEW_SOON || u->view == VIEW_SKY) return;   // no range there
 #endif
     next_range(u, cmd);
 }
@@ -1403,7 +1408,7 @@ void ui_strip(ui_t *u, canvas_t *cv)
     const int desk = 0;
 #endif
     if (desk || u->view != VIEW_MAIN || !square_look(u))   // the square map covers every pixel of it
-        draw_background(cv, desk || u->view == VIEW_MAIN || u->view == VIEW_CAL);   // pages of text read better on a plain ground
+        draw_background(cv, desk || u->view == VIEW_MAIN || u->view == VIEW_CAL || u->view == VIEW_SKY);   // pages of text read better on a plain ground
     ui_lap(u, cv, 0);
 #if UI_DESK
     if (desk) desk_draw(u, cv);
@@ -1412,6 +1417,7 @@ void ui_strip(ui_t *u, canvas_t *cv)
     switch (u->view) {
 #if UI_DESK
     case VIEW_SOON:  soon_draw(u, cv); break;
+    case VIEW_SKY:   dome_draw(u, cv); break;
 #endif
     case VIEW_LIST:  list_draw(u, cv); break;
     case VIEW_SETUP: setup_draw(u, cv); break;

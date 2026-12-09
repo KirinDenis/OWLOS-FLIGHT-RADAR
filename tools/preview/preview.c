@@ -269,12 +269,12 @@ static void desk_shots(void)
     ui.net.utc = 1796743200u;                        // 2026-12-08 15:20 UTC: dusk at home
     stormy_day(&w, ui.net.utc);
     ui.wx = &w;
-    sail();                                          // the ships too: the SHIPS tile says how many
-    ui.sea = &sea;
     ui.net.bytes_in = 18400000u;
     ui.net.bytes_out = 1930000u;
     for (int s = 0; s < NSRCS; s++) { if (s == NSRC_FI || s == NSRC_OSM) continue; ask(s, t_ms); answer(s, 200, 240, 3000u); }
     t_ms = 3u * 3600000u + 12u * 60000u;             // up a while
+    sail();                                          // the ships too, asked now: the SHIPS tile says how many, and an
+    ui.sea = &sea;                                   // older table is not drawn under the planes
     fly(40);                                         // planes and their tracks
     render();                                        // the desk comes up: its first sweep starts 300 ms on
     t_ms += 1800u;
@@ -382,6 +382,25 @@ static void desk_shots(void)
         ui.cfg.range = was;
         sail();
     }
+    {   // SET's SHIPS AT, a home far from the sea: the ships round a port of their own, its name in the corner, no
+        // planes under them (they are round home). no map: the preview's tiles are home's alone, none fetched for this
+        const sea_at_t was = ui.sea_at;
+        static char sj[SEA_DEMO_BYTES];
+        static sea_reader_t rd;
+        ui.sea_at.lat = 51.95f;
+        ui.sea_at.lon = 4.05f;
+        ui.sea_at.own = 1;
+        snprintf(ui.sea_at.place, sizeof ui.sea_at.place, "Rotterdam");
+        snprintf(ui.sea_at.country, sizeof ui.sea_at.country, "Netherlands");
+        const int n = sea_demo_json(sj, sizeof sj, ui.sea_at.lat, ui.sea_at.lon, range_km(&ui.cfg), t_ms);
+        sea_read_begin(&rd, &sea, ui.sea_at.lat, ui.sea_at.lon, t_ms, 0);
+        sea_read(&rd, sj, n);
+        if (sea_read_end(&rd) < 0) printf("ships: parse failed\n");
+        t_ms += 200u;
+        shot("d12f-ships-own-point");
+        ui.sea_at = was;
+        sail();
+    }
     desk_tap(GFX_W - 10, 10);                        // home
     t_ms += 800u;
     ui.net.utc = 1796765400u;                        // 21:30 UTC: night, the stars, the moon on the bezel
@@ -406,6 +425,48 @@ static void desk_shots(void)
         shot(n);
     }
     ui_set_theme(&ui, 0);
+    {   // SKY: the sky over home at four hours, the highest picked
+        int kx, ky;
+        tile_at(0, 1, &kx, &ky);
+        ui.net.utc = 1796839200u;                    // 2026-12-09 18:00 UTC: night, the moon new
+        desk_tap(kx, ky);
+        t_ms += 800u;
+        shot("d30-sky-night");
+        desk_tap(TX + 20, DOME_LIST_Y0 + DOME_LIST_H / 2);   // the highest in the list: its card
+        t_ms += 200u;
+        shot("d31-sky-picked");
+        desk_tap(TX - 3 + BTN2_W + 3 + 20, BTN_Y + BTN_H / 2);   // X
+        t_ms += 200u;
+        ui.net.utc = 1796743200u;                    // 2026-12-08 15:20 UTC: dusk
+        shot("d32-sky-dusk");
+        ui.net.utc = 1796725800u;                    // 10:30 UTC: day
+        shot("d33-sky-day");
+        ui.net.utc = 1798059600u;                    // 2026-12-23 21:00 UTC: the moon full
+        shot("d34-sky-full-moon");
+        desk_tap(GFX_W - 10, 10);                    // home
+        t_ms += 800u;
+    }
+    {   // SET's DATA: SHIPS AT under HOME, round home. CHANGE: the keyboard, a port typed
+        const int tabs = 4 + (UI_EVENTS ? 1 : 0);
+        desk_tap(GFX_W - 10, 10);                    // the desk's gear
+        t_ms += 400u;
+        press_bar(1, tabs + 1);                      // DATA
+        t_ms += 400u;
+        shot("d40-set-data");
+        drag(GFX_W / 2, GFX_H - 60, GFX_W / 2, 60);
+        t_ms += 400u;
+        shot("d40b-set-ships-at");
+        ships_open(&ui);
+        static const int PORT[][2] = { { 3, 0 }, { 1, 3 }, { 1, 8 }, { 1, 4 }, { 1, 4 }, { 1, 2 }, { 1, 3 }, { 2, 2 }, { 2, 0 }, { 3, 7 } };   // shift R o t t e r d a m
+        for (int k = 0; k < 10; k++) tap(PORT[k][1] * KB_CW + KB_CW / 2, KB_Y0 + PORT[k][0] * KB_RH + KB_RH / 2);
+        printf("ships typed: %s\n", ui.home_text);
+        ui.kb_typed = t_ms;
+        shot("d41-ships-at-keyboard");
+        press_bar(1, 3);                             // CANCEL: back to SET
+        printf("after cancel: %s\n", ui.view == VIEW_SETUP ? "SET" : "?");
+        press_bar(tabs, tabs + 1);                   // BACK
+        t_ms += 800u;
+    }
 }
 #endif
 

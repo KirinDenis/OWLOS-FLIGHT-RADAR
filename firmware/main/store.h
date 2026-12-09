@@ -59,6 +59,9 @@ void store_save_turns(int wx, int look);
 /* SET's ON SCREEN (core/ui.h screen_alarm): the LED's events light the screen too. on till set */
 int  store_load_screen_alarm(void);
 void store_save_screen_alarm(int on);
+/* where the desk's SHIPS looks (core/sea.h sea_at_t): round home till set. kept by itself */
+void store_load_sea_at(sea_at_t *a);
+void store_save_sea_at(const sea_at_t *a);
 /* how long this run has lasted, s, saved once a minute: the next start says how long the run
  * before it was, whatever ended it (a reset by the USB line or a power cut too) */
 uint32_t store_load_ran(void);

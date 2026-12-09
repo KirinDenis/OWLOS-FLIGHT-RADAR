@@ -176,10 +176,42 @@ static inline int view_up(const ui_t *u) { return square_look(u) ? 0 : u->cfg.up
 #if UI_DESK
 #define SEA_ON(u) ((u)->sea_on)
 #define SEA_SEL(u) ((u)->sea_sel)
+/* SHIPS at a point of its own (sea_at_t): the scope's middle is there, its map, its lines and its name. else home */
+#define SEA_AWAY(u) ((u)->sea_on && (u)->sea_at.own)
 #else
 #define SEA_ON(u) 0
 #define SEA_SEL(u) 0u
+#define SEA_AWAY(u) 0
 #endif
+/* the scope's middle: home, or SHIPS' own point */
+static inline float mid_lat(const ui_t *u)
+{
+#if UI_DESK
+    if (SEA_AWAY(u)) return u->sea_at.lat;
+#endif
+    return u->cfg.lat;
+}
+static inline float mid_lon(const ui_t *u)
+{
+#if UI_DESK
+    if (SEA_AWAY(u)) return u->sea_at.lon;
+#endif
+    return u->cfg.lon;
+}
+static inline const char *mid_place(const ui_t *u)
+{
+#if UI_DESK
+    if (SEA_AWAY(u)) return u->sea_at.place;
+#endif
+    return u->cfg.place;
+}
+static inline const char *mid_country(const ui_t *u)
+{
+#if UI_DESK
+    if (SEA_AWAY(u)) return u->sea_at.country;
+#endif
+    return u->cfg.country;
+}
 /* the square map fills the screen, home in its middle. the panel slides in over its right side
  * from the three dots, and by itself while a plane is picked, and home goes to the middle of what it
  * leaves, as the radar's scope does (issue #14: up to 0.16 it stayed under the panel's edge, and a
@@ -317,6 +349,17 @@ void sea_status(const ui_t *u, char *buf, int sz, int *bad);   /* the corner's l
 const char *const *sea_legend(void);                /* the four colours' names, as the height legend */
 const vessel_t *sea_picked(const ui_t *u);          /* the picked ship, NULL none */
 int  sea_count(const ui_t *u);                      /* the ships in the scope's range, for the desk's tile */
+/* RADAR and MAP with SHIPS round home: the ships faint under the planes, and on SHIPS the planes under the ships */
+void sea_ghost_frame(ui_t *u);                      /* once a frame, for scope_frame: where the ships stand */
+void sea_ghosts(ui_t *u, canvas_t *cv);             /* under the planes */
+void ships_open(ui_t *u);                           /* SET's SHIPS AT: the keyboard, for SHIPS' own point */
+/* the desk's SKY (ui_dome.c): a page of its own, the sky over home as a round chart, and a panel */
+#define DOME_LIST_Y0 (PANEL_WIDE ? 78 : 67)          /* its panel's list of what is up now: the first row, a row */
+#define DOME_LIST_H  (PANEL_WIDE ? WIDE_ROW : 15)
+void dome_frame(ui_t *u);                           /* once a frame: shown, the sky worked out now and then; else let go */
+void dome_draw(ui_t *u, canvas_t *cv);
+int  dome_hit(const ui_t *u, int x, int y);
+void dome_act(ui_t *u, int hit, int x, int y);
 #endif
 int  range_can_step(const ui_t *u, int dir);          /* the dial's short list (ui.c) goes on nearer (-1) or further (1) */
 #if RADAR_EPAPER

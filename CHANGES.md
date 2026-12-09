@@ -15,8 +15,8 @@ The Tab5's WiFi kept awake.
   asks and how that server is doing: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. A line from the owl to
   each tile shows every question go out and every answer come back, the golden spiral measures how long
   the board has been up, and the sun and the moon stand on the owl's compass. A tap opens an app on the
-  whole screen, the house in the top right corner brings the desktop back, the gear opens SET. SKY and
-  WIFI SCAN are not built yet. Run on the 2.8" and the 3.5" CYD here. The other flat touch boards (the
+  whole screen, the house in the top right corner brings the desktop back, the gear opens SET. WIFI
+  SCAN is not built yet. Run on the 2.8" and the 3.5" CYD here. The other flat touch boards (the
   3.2" CYD, ES3C28P, FNK0104N, CrowPanel Advance 2.8", ESP32-4827S043, NM-CYD-C5, ZLX-ESP32-2) are
   built with it, not run on one here.
 
@@ -25,6 +25,27 @@ The Tab5's WiFi kept awake.
   card. Between answers a ship under way moves on along its course for a minute at most, and when the
   next answer comes it slides to its new place, so it never jumps back. Run on the 2.8" and the 3.5"
   CYD here.
+
+- SHIPS can look round a point of its own, for a home far from the sea: SET's SHIPS AT takes a port, a
+  town or a point on the keyboard, and HOME under the keys takes it back round home. The site's settings
+  and its console (ships PLACE, ships home) set it too; the map and the name in the corner follow it.
+  While SHIPS looks round home the two share one scope: on SHIPS the planes stand faint under the ships,
+  and on RADAR and MAP the ships stand faint under the planes, asked every 30 seconds while those are
+  open. Round a home with no ships near it they are asked every 10 minutes. A board short of memory for
+  that second question does not ask it: on the CYDs that is MAP, whose map fills the screen. An answer
+  cut short is not taken for the whole: the ships before stay, said to be old. Run on the 2.8" and the
+  3.5" CYD here.
+
+- SKY: the sky over home now, worked out on the board from its clock and home alone, no server asked.
+  A round chart with the zenith in the middle and the horizon its rim, north up and east on the left as
+  on a star chart: held over your head, or turned so the way you face is at the bottom, it is the sky
+  you see. On it the sun, the moon in its phase, the five bright planets and the ecliptic. The dome
+  takes the sky's colour at the hour, blue by day, the sun's glow low down at dusk and dawn, dark at
+  night, and a planet shows as bright as it can be seen then. The panel says what part of the day it
+  is, how long till sunset, the dark or sunrise, the moon's phase and what is up now; a tap on a body
+  or its row shows how high it stands, which way, when it sets or rises and how far it is. The places
+  agree with JPL Horizons to a few minutes of arc, the risings and settings with a scan of the sky
+  minute by minute to half a minute. Run on the 2.8" and the 3.5" CYD here.
 
 - The map's PNG reader borrows the planes reader's buffer while it reads a tile, idle just then: a tile
   needs 27 KB of the heap instead of 37 KB on the boards without PSRAM.

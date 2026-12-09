@@ -117,6 +117,16 @@ void home_open(ui_t *u)
     u->kb_typed = 0;
 }
 
+#if UI_DESK
+/* and for SHIPS' own point (sea_at_t), found the same way: a home far from the sea watches a port. HOME under the
+ * keys takes it back round home */
+void ships_open(ui_t *u)
+{
+    home_open(u);
+    u->kb_mode = KB_SHIPS;
+}
+#endif
+
 /* and for the watch list: what is on it now, to change. letters come out as capitals, the way
  * callsigns and registrations are written */
 void watch_open(ui_t *u)
@@ -145,7 +155,7 @@ static const char KEYS[3][4][11] = {
 // what the keys type into: the password, the home or the watch list
 static char *typed(ui_t *u, int *cap)
 {
-    if (u->kb_mode == KB_HOME) { *cap = (int)sizeof u->home_text; return u->home_text; }
+    if (u->kb_mode == KB_HOME || u->kb_mode == KB_SHIPS) { *cap = (int)sizeof u->home_text; return u->home_text; }
     if (u->kb_mode == KB_WATCH) { *cap = (int)sizeof u->watch_text; return u->watch_text; }
     *cap = (int)sizeof u->wifi_pass;
     return u->wifi_pass;
@@ -168,7 +178,7 @@ static void key_span(const ui_t *u, int cell, int *a, int *b)
 
 int keys_hit(const ui_t *u, int x, int y)
 {
-    int b = bar_hit(x, y, u->kb_mode == KB_PASS ? 3 : 2);
+    int b = bar_hit(x, y, u->kb_mode == KB_PASS || u->kb_mode == KB_SHIPS ? 3 : 2);
     if (b >= 0) return HIT_BAR + b;
     if (y < KB_Y0 || y >= KB_Y0 + 4 * KB_RH) return HIT_NONE;
     int col = x / KB_CW, row = (y - KB_Y0) / KB_RH;
@@ -201,6 +211,7 @@ static void field(ui_t *u, canvas_t *cv)
     const int x = 6, w = GFX_W - 12, y = FIELD_Y, h = FIELD_H;
     if (!gfx_touches(cv, y - 12, y + h)) return;
     const char *above = u->kb_mode == KB_HOME ? "a town, a postcode, or lat lon: 48.9 18.1" :
+                        u->kb_mode == KB_SHIPS ? "a port, a town, or lat lon. HOME: round home" :
                         u->kb_mode == KB_WATCH ? "callsigns, registrations, hex: EZY12AB, G-EUPT" : u->wifi_ssid;
     font_text_clip(cv, &FONT_SMALL, x + 2, y - 12, above, C_DIM, 235, w - 4);
     chamfer_box(cv, x, y, w, h, C_BG0, 200, C_PRIM, 220);
@@ -266,6 +277,11 @@ void keys_draw(ui_t *u, canvas_t *cv)
         bar(u, cv, H, 2, u->home_text[0] ? 1 : -1);
         return;
     }
+    if (u->kb_mode == KB_SHIPS) {
+        static const char *const S[3] = { "HOME", "CANCEL", "FIND" };
+        bar(u, cv, S, 3, u->home_text[0] ? 2 : -1);
+        return;
+    }
     if (u->kb_mode == KB_WATCH) {
         static const char *const W[2] = { "CANCEL", "SAVE" };
         bar(u, cv, W, 2, 1);
@@ -275,9 +291,19 @@ void keys_draw(ui_t *u, canvas_t *cv)
     bar(u, cv, L, 3, u->wifi_pass[0] ? 2 : -1);
 }
 
-// the two keys under the keyboard for the home and the watch list. 1: it was one of them
+// the keys under the keyboard for the home, SHIPS' point and the watch list. 1: it was one of them
 static int text_bar(ui_t *u, int hit, ui_cmd_t *cmd)
 {
+    if (u->kb_mode == KB_SHIPS) {                      // HOME, CANCEL, FIND
+        if (hit == HIT_BAR + 1) { u->view = VIEW_SETUP; return 1; }
+        if (hit == HIT_BAR + 0) u->home_text[0] = 0;   // "": round home again
+        else if (hit != HIT_BAR + 2) return 0;
+        else if (!u->home_text[0]) { toast(u, "TYPE A PORT, OR LAT LON"); return 1; }
+        cmd->ships = 1;
+        u->view = VIEW_SETUP;
+        toast(u, u->home_text[0] ? "LOOKING FOR IT" : "SHIPS ROUND HOME");
+        return 1;
+    }
     if (hit == HIT_BAR + 0) { u->view = VIEW_SETUP; return 1; }
     if (hit != HIT_BAR + 1) return 0;
     if (u->kb_mode == KB_WATCH) {                      // empty is fine: nothing watched

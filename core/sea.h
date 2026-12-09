@@ -74,6 +74,16 @@ typedef struct {
     uint8_t  demo;                /* made up: no WiFi */
 } sea_t;
 
+/* where SHIPS looks: round home, or a point of its own for a home far from the sea (a port, a strait). the firmware
+ * keeps it apart from the settings (store.c "seaat"), so a board that goes back to an older version keeps them */
+typedef struct {
+    float    lat, lon;
+    char     place[40];           /* its town or port, "" none said: the point's numbers are shown */
+    char     country[32];
+    uint8_t  own;                 /* 1: SHIPS looks round lat, lon. 0: round home, and the two share one scope: the
+                                     planes stand faint under the ships, the ships faint under the planes */
+} sea_at_t;
+
 /* an answer read as it arrives, into a table: one Feature held at a time, the nearest SEA_MAX kept */
 typedef struct {
     sea_t   *s;
@@ -89,7 +99,7 @@ typedef struct {
 void sea_url(char *url, int cap, float lat, float lon, float km);
 void sea_read_begin(sea_reader_t *r, sea_t *s, float lat, float lon, uint32_t now, uint32_t utc);
 void sea_read(sea_reader_t *r, const char *data, int len);
-int  sea_read_end(sea_reader_t *r);                 /* ships kept, -1: the answer had no list */
+int  sea_read_end(sea_reader_t *r);                 /* ships kept, -1: the answer had no list, or it was cut */
 /* a made-up answer round (lat, lon), as wide as the scope: owls of all kinds, going about the sea at `now` */
 int  sea_demo_json(char *buf, int cap, float lat, float lon, float km, uint32_t now);
 

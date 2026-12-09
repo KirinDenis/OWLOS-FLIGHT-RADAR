@@ -1,4 +1,5 @@
 #include "store.h"
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include "nvs.h"
@@ -345,6 +346,23 @@ void store_save_screen_alarm(int on)
 {
     const uint8_t v = (uint8_t)(on != 0);
     save_blob("ledscreen", &v, sizeof v);
+}
+
+/* never set, or not a point on the Earth: round home, as a fresh board has it */
+void store_load_sea_at(sea_at_t *a)
+{
+    sea_at_t v;
+    memset(&v, 0, sizeof v);
+    if (!load_blob(NS, "seaat", &v, sizeof v) || !(fabsf(v.lat) <= 90.0f) || !(fabsf(v.lon) <= 180.0f) || v.own > 1)
+        memset(&v, 0, sizeof v);
+    v.place[sizeof v.place - 1] = 0;
+    v.country[sizeof v.country - 1] = 0;
+    *a = v;
+}
+
+void store_save_sea_at(const sea_at_t *a)
+{
+    save_blob("seaat", a, sizeof *a);
 }
 
 uint32_t store_load_ran(void)

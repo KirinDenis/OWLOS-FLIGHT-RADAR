@@ -29,7 +29,7 @@ void list_draw(ui_t *u, canvas_t *cv)
             int y = list_y(u, k);
             if (!gfx_touches(&lc, y, y + LIST_ROW)) continue;
             const plane_t *p = &u->snap.p[u->order[k]];
-            int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_ROW + k;
+            int pressed = ui_pressing(u) && u->t_hit == HIT_ROW + k;
             if (pressed || p->icao == u->sel) gfx_fill(&lc, PG_L + 4, y, PG_R - PG_L - 8, LIST_ROW - 2, C_PRIM, pressed ? 70 : 35);
             gfx_hline(&lc, PG_L + 6, PG_R - 7, y + LIST_ROW - 1, C_QUIET, 70);
             uint32_t col = alt_colour(u, p);
@@ -84,7 +84,11 @@ enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN
 #endif
        S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_CARDS,
        S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_SWEEP, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
-       S_SOURCE, S_SERVER, S_HOME, S_WIFI, S_HELP,
+       S_SOURCE, S_SERVER, S_HOME,
+#if UI_DESK
+       S_SHIPS,                                       /* where SHIPS looks: home, or a point of its own */
+#endif
+       S_WIFI, S_HELP,
        S_WX_STORM, S_WX_PRESSURE, S_WX_AIR, S_WX_RADIATION,   /* in the order of WXA_* (weather.h) */
 #if UI_EVENTS
        S_LED_SOS, S_LED_RANGE, S_LED_UP, S_LED_DOWN, S_LED_NEAR, S_LED_NEAR_KM, S_LED_NODATA, S_LED_WEATHER, S_LED_SCREEN,
@@ -154,6 +158,9 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "DATA",        "free, or FR24 with a key",     K_BTN, T_DATA },
     { "FREE SERVER", "tried first, others back up",  K_BTN, T_DATA },
     { "HOME",        "",                             UI_WIFI_PAGE ? K_BTN : K_INFO, T_DATA },   /* typed on the WiFi keyboard */
+#if UI_DESK
+    { "SHIPS AT",    "",                             K_BTN, T_DATA },   /* the same keyboard, or HOME */
+#endif
     { "WIFI",        "",                             UI_WIFI_PAGE ? K_BTN : K_INFO, T_DATA },
     /* the site's map of boards: country and board type, only when on. the page's radar has no board to count */
     { "COUNT ME",    "country, board: the site's map", K_BTN, RADAR_WEB ? -1 : T_DATA },
@@ -175,6 +182,7 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "NO DATA",     "no WiFi or no answer: amber",  K_BTN, T_LED },
     { "WEATHER",     "a weather warning: yellow",    K_BTN, T_LED },
     { "ON SCREEN",   RADAR_ROUND ? "the rim lights in its colour" :
+                     UI_DESK ? "the house lights too, or the owl" :
                      RADAR_HAS_LED ? "the look's button lights too" : "the look's button lights in its colour", K_BTN,
                      UI_SCREEN_ALARM ? T_LED : -1 },
     { "BRIGHTNESS",  "low for the night",            K_BTN, RADAR_HAS_LED ? T_LED : -1 },
@@ -300,6 +308,9 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     case S_TOUCH:  snprintf(b, (size_t)sz, "ALIGN"); break;
     case S_WIFI:   snprintf(b, (size_t)sz, u->net.configured ? "CHANGE" : "SET UP"); break;
     case S_HOME:   snprintf(b, (size_t)sz, "CHANGE"); break;
+#if UI_DESK
+    case S_SHIPS:  snprintf(b, (size_t)sz, "CHANGE"); break;
+#endif
     case S_WATCH:  snprintf(b, (size_t)sz, u->watch.n ? "CHANGE" : "SET UP"); break;
     case S_HELP:   snprintf(b, (size_t)sz, u->help == 1 ? "ON" : "OFF"); break;
     case S_WX_STORM: case S_WX_PRESSURE: case S_WX_AIR: case S_WX_RADIATION:
@@ -638,6 +649,17 @@ static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
         ic(cv, cx - 6.0f, cy + 7.5f, cx + 6.0f, cy + 7.5f, c);
         gfx_fill(cv, (int)cx - 1, (int)cy + 2, 3, 5, P_GREEN, 255);
         return 1;
+#if UI_DESK
+    case S_SHIPS:                                      // a ship on the water
+        ic(cv, cx - 8.5f, cy + 1.0f, cx + 8.5f, cy + 1.0f, c);
+        ic(cv, cx - 8.5f, cy + 1.0f, cx - 5.5f, cy + 5.5f, c);
+        ic(cv, cx + 8.5f, cy + 1.0f, cx + 5.5f, cy + 5.5f, c);
+        ic(cv, cx - 5.5f, cy + 5.5f, cx + 5.5f, cy + 5.5f, c);
+        ic_box(cv, cx - 4.0f, cy - 4.0f, cx + 2.0f, cy + 1.0f, c);
+        ic(cv, cx - 1.0f, cy - 8.5f, cx - 1.0f, cy - 4.0f, c);
+        gfx_line(cv, cx - 8.5f, cy + 8.5f, cx + 8.5f, cy + 8.5f, IC_W, P_BLUE, 235);
+        return 1;
+#endif
     case S_WIFI:
         ic_wifi(cv, cx, cy, P_BLUE);
         return 1;
@@ -777,7 +799,7 @@ static void state_button(canvas_t *cv, int x, int y, int w, int h, const char *v
 
 static void small_key(ui_t *u, canvas_t *cv, int x, int y, int hit, int plus)
 {
-    int pressed = u->t_down && !u->t_moved && u->t_hit == hit;
+    int pressed = ui_pressing(u) && u->t_hit == hit;
     chamfer_box(cv, x, y, SB_W, SK_H, pressed ? C_PRIM : C_PANEL, pressed ? 150 : 170, pressed ? C_FOCUS : C_PRIM, 210);
     float cx = x + SB_W / 2.0f, cy = y + SK_H / 2.0f;
     uint32_t c = pressed ? C_FOCUS : SET_ICONS ? (plus ? P_RED : P_BLUE) : C_PRIM;   // more red, less blue
@@ -809,6 +831,15 @@ void setup_draw(ui_t *u, canvas_t *cv)
                 else snprintf(d, sizeof d, UI_WIFI_PAGE ? "%.4f %.4f" : "%.4f %.4f, from the site", (double)u->cfg.lat,
                               (double)u->cfg.lon);
                 desc = d;
+#if UI_DESK
+            } else if (i == S_SHIPS) {                  // home, with the planes; or its own point
+                const sea_at_t *a = &u->sea_at;
+                if (!a->own) snprintf(d, sizeof d, "round home, with the planes");
+                else if (a->place[0]) snprintf(d, sizeof d, "%s%s%s, %.3f %.3f", a->place, a->country[0] ? ", " : "", a->country,
+                                               (double)a->lat, (double)a->lon);
+                else snprintf(d, sizeof d, "%.4f %.4f", (double)a->lat, (double)a->lon);
+                desc = d;
+#endif
             } else if (i == S_WIFI) {
                 if (!u->net.configured) snprintf(d, sizeof d, UI_WIFI_PAGE ? "not set: SET UP, or from the site" : "not set: send it from the site");
                 else snprintf(d, sizeof d, "%s, %s", u->net.ssid, u->net.wifi ? u->net.ip : "not connected");
@@ -844,7 +875,7 @@ void setup_draw(ui_t *u, canvas_t *cv)
                 small_key(u, &lc, SB_X + SB_W + 4, y + SK_Y, HIT_SINC + i, 1);
             } else if (ROWS[i].kind == K_BTN) {
                 /* a switch that is on is lit: ON and OFF in the same box read as nothing happened */
-                int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_SBTN + i, on = !strcmp(v, "ON");
+                int pressed = ui_pressing(u) && u->t_hit == HIT_SBTN + i, on = !strcmp(v, "ON");
 #if SET_ICONS
                 (void)on;
                 uint32_t lit = 0;                      // an LED event's row: ON in the event's own colour
@@ -994,6 +1025,9 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     case S_TOUCH:  ui_start_calibration(u); return;
     case S_WIFI:   wifi_open(u, cmd); return;
     case S_HOME:   home_open(u); return;
+#if UI_DESK
+    case S_SHIPS:  ships_open(u); return;
+#endif
     case S_WATCH:  watch_open(u); return;
     case S_HELP:                                       // asked or not, a tap is an answer
         u->help = u->help == 1 ? 2 : 1;

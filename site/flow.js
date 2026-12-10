@@ -28,6 +28,7 @@ const BOARDS = {
   // LazyManJoe's (pull request #17): the ST77922 on QSPI, its own touch. USB-C is the S3's own USB
   fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin2', shot: 'st7796/02-live.png' },
   gc9a01: { name: '1.28" round', spec: 'Elecrow CrowPanel, ESP32-C3', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
+  '2424s012c': { name: '1.28" round ESP32-2424S012C', spec: 'ESP32-C3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
   nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
   zlx2: { name: '2.8" ZLX-ESP32-2', spec: 'ESP32-C5, 320x240, resistive touch, experimental', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
   es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'three' },
@@ -184,7 +185,7 @@ class Screen {
     this.canvas.width = this.w;
     this.canvas.height = this.h;
     this.pen = this.canvas.getContext('2d');
-    this.apply({ range: 50, ...this.first });
+    this.apply({ range: 5, ...this.first });           // New York's harbour, as a new board opens (core/ui.h FIRST_RANGE)
     started -= 60000;                                  // a new sky is empty till its next answer: that is now
   }
 
@@ -195,7 +196,7 @@ class Screen {
   apply(change) {
     const m = this.m;
     const c = { ...this.cfg(), ...change };
-    const at = this.home ?? { lat: 50.9, lon: 4.48, place: 'DEMO SKY', country: '' };
+    const at = this.home ?? { lat: 40.67, lon: -74.05, place: 'DEMO SKY', country: '' };   // core/ui.h FIRST_LAT
     const place = m.stringToNewUTF8(at.place || 'HOME');
     const country = m.stringToNewUTF8(at.country || '');
     m._twin_cfg(at.lat, at.lon, place, country, c.range, c.up, c.theme, c.look, c.map, c.ground, c.dist_unit, c.alt_unit, c.labels);
@@ -830,6 +831,9 @@ const boardApi = {
     await u.link.send(line);
   },
   findHome: (text) => findHome(text),
+  hasShips,
+  shipsNow,
+  shipsSet,
   screens: (u) => SCREENS[BOARDS[u.build].screens]?.names ?? [],
   flash: (u) => updateThen(u),
   follow(on, u) {
@@ -1566,6 +1570,49 @@ async function findHome(text) {
   return list[0] ? { lat: Number(list[0].lat), lon: Number(list[0].lon) } : null;
 }
 
+/* the desk's SHIPS round a point of its own, for a home far from the sea: a port or a town, with the names the board
+ * writes in its corner, taken as its own search takes them (firmware main.c PLACE_KIND). "lat lon" has no names */
+async function findPlace(text) {
+  const point = text.match(/^\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)\s*$/);
+  if (point) {
+    const lat = Number(point[1]);
+    const lon = Number(point[2]);
+    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, place: '', country: '' } : null;
+  }
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&accept-language=en&q=${encodeURIComponent(text)}`;
+  const list = await (await fetch(url)).json();
+  if (!list[0]) {
+    return null;
+  }
+  const a = list[0].address ?? {};
+  const kind = ['city', 'town', 'village', 'municipality', 'hamlet', 'county', 'state'].find((k) => a[k]);
+  const place = kind ? a[kind] : (list[0].name ?? '');
+  return { lat: Number(list[0].lat), lon: Number(list[0].lon), place: place.slice(0, 39), country: (a.country ?? '').slice(0, 31) };
+}
+
+// what SET's SHIPS AT says: round home, or the point's names, or its numbers
+function shipsNow(u) {
+  const c = u.cfg ?? {};
+  if (c.ships_home || c.ships_lat === undefined) {
+    return 'round home, with the planes';
+  }
+  return c.ships_place ? `${c.ships_place}${c.ships_country ? `, ${c.ships_country}` : ''}` : `${c.ships_lat.toFixed(3)} ${c.ships_lon.toFixed(3)}`;
+}
+
+// a board with SHIPS says where it looks in its settings line: the boards without send neither field
+function hasShips(u) {
+  return u?.cfg?.ships_home !== undefined || u?.cfg?.ships_lat !== undefined;
+}
+
+// "home", or a place: what OWLOS SET takes for it. null: OpenStreetMap does not know it
+async function shipsSet(text) {
+  if (text.toLowerCase() === 'home') {
+    return { ships_home: 1 };
+  }
+  const at = await findPlace(text);
+  return at ? { ships_lat: at.lat, ships_lon: at.lon, ships_place: at.place, ships_country: at.country } : null;
+}
+
 const winOf = (u) => desk.get(u ? u.mac : 'demo');
 
 function zoomWords(u) {
@@ -1618,6 +1665,7 @@ function panePart(u, tab) {
       <label>Password<input type="password" class="pass" autocomplete="off"></label>
       ${nets ? `<div class="nets"><span>Kept on the board</span>${nets}</div>` : ''}
       <label>Your town<input type="text" class="home" autocomplete="off" placeholder="a town, a postcode or a point"></label>
+      ${hasShips(u) ? `<label>SHIPS round: <b>${esc(shipsNow(u))}</b><input type="text" class="ships" autocomplete="off" placeholder="home, a port, a town or a point"></label>` : ''}
       <button class="btn quiet save">SEND TO THE BOARD</button>
       <small class="saved">They go to the board over the cable, never to a server of ours. A town is looked up on OpenStreetMap.</small>`;
     pane.querySelectorAll('[data-forget]').forEach((el) => {
@@ -1644,6 +1692,16 @@ function panePart(u, tab) {
         }
         Object.assign(set, found);
         say(`home ${town}`, 'cmd');
+      }
+      const ships = pane.querySelector('.ships')?.value.trim() ?? '';
+      if (ships) {
+        const at = await shipsSet(ships);
+        if (!at) {
+          pane.querySelector('.saved').textContent = `OpenStreetMap does not know "${ships}".`;
+          return;
+        }
+        Object.assign(set, at);
+        say(`ships ${ships}`, 'cmd');
       }
       if (Object.keys(set).length && u.link) {
         await u.link.send(`OWLOS SET ${JSON.stringify(set)}`);
@@ -1775,8 +1833,11 @@ function fillBoard(u) {
   // people took the screen here for a picture of one: over it, in words that can't be missed, that it is
   // the board's own, now, and that a touch here reaches the board
   // the e-paper has keys, not a touch: its picture here does not take one (web/twin.c)
-  const reach = u && BOARDS[u.build].keys ? 'Its keys are on the board, SETTINGS here changes it too' : 'Touch it here and the board moves too';
-  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>your board's own screen, right now</span></p><small>${reach}</small></div>`
+  // a board with the desktop (0.18 on) may show another app: the radar here has no desktop, SHIPS, SKY or WIFI SCAN
+  const apps = hasShips(u);
+  const reach = u && BOARDS[u.build].keys ? 'Its keys are on the board, SETTINGS here changes it too'
+    : apps ? 'The desktop, SHIPS, SKY and WIFI SCAN are on the board only' : 'Touch it here and the board moves too';
+  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>${apps ? 'your board\'s radar, with its own planes' : 'your board\'s own screen, right now'}</span></p><small>${reach}</small></div>`
     : '<div class="onair demo"><p><b>DEMO</b><span>a radar in this page, no board on it</span></p></div>';
   w.body.innerHTML = `<div class="bw"><div class="main">${onair}<div class="gl glass"></div>
     <div class="zoom"><button class="zo" aria-label="smaller">-</button><span class="zw"></span><button class="zi" aria-label="bigger">+</button>

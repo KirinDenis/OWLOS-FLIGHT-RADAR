@@ -11,6 +11,10 @@ tools/QrBake/bin/
 tools/QrBake/obj/
 tools/AirlineBake/bin/
 tools/AirlineBake/obj/
+tools/IconBake/bin/
+tools/IconBake/obj/
+tools/StarBake/bin/
+tools/StarBake/obj/
 .vs/
 .vscode/
 tools/preview/tiles/

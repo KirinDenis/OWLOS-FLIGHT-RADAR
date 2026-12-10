@@ -243,7 +243,8 @@ static const init_cmd_t INIT[] = {
     { 0x29, 0, { 0 }, 20 },
 };
 #define CHIP "GC9A01"
-
+#endif
+#if RADAR_DISPLAY == DISPLAY_GC9A01_240x240
 /* PI4IOE5V6408 expander: backlight on, LCD and touch out of reset */
 static void expander_power_on(void)
 {
@@ -429,7 +430,7 @@ void disp_init(void)
         };
         ESP_ERROR_CHECK(ledc_channel_config(&ccfg));
     }
-#if LCD_CHIP_GC9A01
+#if LCD_CHIP_GC9A01 && RADAR_DISPLAY == DISPLAY_GC9A01_240x240
     expander_power_on();
 #endif
 #ifdef PIN_SD_CS

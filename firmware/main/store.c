@@ -1,4 +1,5 @@
 #include "store.h"
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include "nvs.h"
@@ -345,6 +346,61 @@ void store_save_screen_alarm(int on)
 {
     const uint8_t v = (uint8_t)(on != 0);
     save_blob("ledscreen", &v, sizeof v);
+}
+
+/* never set, or not a point on the Earth: round home, as a fresh board has it */
+void store_load_sea_at(sea_at_t *a)
+{
+    sea_at_t v;
+    memset(&v, 0, sizeof v);
+    if (!load_blob(NS, "seaat", &v, sizeof v) || !(fabsf(v.lat) <= 90.0f) || !(fabsf(v.lon) <= 180.0f) || v.own > 1)
+        memset(&v, 0, sizeof v);
+    v.place[sizeof v.place - 1] = 0;
+    v.country[sizeof v.country - 1] = 0;
+    *a = v;
+}
+
+void store_save_sea_at(const sea_at_t *a)
+{
+    save_blob("seaat", a, sizeof *a);
+}
+
+int store_load_dome_up(void)
+{
+    int16_t v = 0;
+    if (!load_blob(NS, "domeup", &v, sizeof v) || v < 0 || v > 359) v = 0;
+    return v;
+}
+
+void store_save_dome_up(int up)
+{
+    const int16_t v = (int16_t)up;
+    save_blob("domeup", &v, sizeof v);
+}
+
+int store_load_map_light(void)
+{
+    uint8_t v = 0;
+    if (!load_blob(NS, "maplight", &v, sizeof v) || v > 1) return -1;
+    return v;
+}
+
+void store_save_map_light(int light)
+{
+    const uint8_t v = light ? 1 : 0;
+    save_blob("maplight", &v, sizeof v);
+}
+
+int store_load_map_ships(void)
+{
+    uint8_t v = 0;
+    return load_blob(NS, "mapships", &v, sizeof v) && v == 1;
+}
+
+void store_save_map_ships(int ships)
+{
+    const uint8_t v = ships ? 1 : 0;
+    save_blob("mapships", &v, sizeof v);
 }
 
 uint32_t store_load_ran(void)

@@ -73,6 +73,10 @@ extern void *(*map_mem)(size_t bytes);
  * lends a buffer of its own that nothing uses while the map is read */
 #define MAP_SCRATCH 3968               /* map.c's ring of 25 rows, a row of kinds, the stack */
 extern void  *map_scratch;
+/* and the PNG's window, the first of its 32 KB (png_decode_with): map_spare_len bytes lent by the firmware, idle while
+ * a tile is read, or NULL: all of it from the heap */
+extern void  *map_spare;
+extern size_t map_spare_len;
 
 /* the zoom whose tile pixels come nearest a texel: 2 .. 17 */
 int  map_zoom(float lat, float kpx);
@@ -82,6 +86,7 @@ void map_plan(map_plan_t *p, float lat, float lon, float kpx, int w, int h, int 
 int  map_url(const tile_id_t *t, char *buf, int cap);    /* the tile's address on tile.openstreetmap.org */
 
 int  map_alloc(map_t *m, int w, int h, int disc);        /* 0 = no memory, then it holds none */
+void map_release(map_t *m);                             /* its texels back to the heap: not ready, holds none */
 void map_begin(map_t *m);                               /* not ready, every texel M_NONE */
 /* read tile k of the plan into the texels: png_decode's PNG_OK, PNG_BAD or PNG_NO_MEMORY. a texel
  * that covers more than one pixel of the tile keeps the kind that would be lost: the road, not the

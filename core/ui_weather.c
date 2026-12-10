@@ -488,7 +488,7 @@ static void cloud_puffs(canvas_t *cv, float x, float y, float w, uint32_t c, int
     }
 }
 
-static void sun_pic(canvas_t *cv, float cx, float cy, float r, float t, int a)
+void sun_pic(canvas_t *cv, float cx, float cy, float r, float t, int a)
 {
     gfx_glow(cv, cx, cy, r * 2.6f, SUN_C, a / 3);
     gfx_disc(cv, cx, cy, r, SUN_C, a);
@@ -503,7 +503,7 @@ static void sun_pic(canvas_t *cv, float cx, float cy, float r, float t, int a)
 /* the moon as it is tonight, pixel by pixel on the glass: lit where the sun reaches it, the rest
  * a faint disc of earthshine. the edge between them is half an ellipse, cos(phase) wide: none lit at
  * a new moon, the right half at the first quarter, all of it full, then the left side going */
-static void moon_pic(canvas_t *cv, float cx, float cy, float r, float phase, int a)
+void moon_pic(canvas_t *cv, float cx, float cy, float r, float phase, int a)
 {
     const uint32_t lit = RGB(238, 242, 250);
     const float gx = GFX_PX(cx), gy = GFX_PX(cy), gr = GFX_PL(r), k = cosf(phase * 2.0f * 3.14159265f);
@@ -525,14 +525,14 @@ static void moon_pic(canvas_t *cv, float cx, float cy, float r, float phase, int
     }
 }
 
-static float moon_phase(uint32_t utc)   // 0 new, 0.5 full: from a new moon of 2000, by the synodic month
+float moon_phase(uint32_t utc)   // 0 new, 0.5 full: from a new moon of 2000, by the synodic month
 {
     const double d = ((double)utc - 947182440.0) / 86400.0;
     double p = fmod(d / 29.530588853, 1.0);
     return (float)(p < 0 ? p + 1.0 : p);
 }
 
-static void wx_pic(canvas_t *cv, int kind, int night, float cx, float cy, float s, float t, int a)
+void wx_pic(canvas_t *cv, int kind, int night, float cx, float cy, float s, float t, int a)
 {
     const uint32_t cc = night ? RGB(160, 176, 200) : RGB(226, 234, 246);
     switch (kind) {
@@ -793,7 +793,7 @@ static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
     seg(&T->hand[1], hx0, hy0, hx1, hy1, 1.7f, C_FOCUS, 240);
     at_deg(W.now_deg, W_MID, &T->now_x, &T->now_y);
     T->now_sun = T->el[(int)W.now_deg % 360] > -1;
-    T->phase = moon_phase(u->net.utc ? u->net.utc : w->at);
+    T->phase = moon_side(u, moon_phase(u->net.utc ? u->net.utc : w->at));
     // every three hours: the wind there as an arrow on the loop, the temperature's number outside it in its colour
     T->n_pt = 0;
     for (int i = 0; i < WX_HOURS; i += 3) {
@@ -893,17 +893,25 @@ static int prow(canvas_t *cv, int y, const char *key, const char *value, uint32_
 static int panel_frame(ui_t *u, canvas_t *cv)
 {
     chamfer_box(cv, PX, 2, PW, GFX_H - 4, C_PANEL, 120, C_QUIET, 200);
+#if UI_DESK
+    const int end = DESK_HOME_X - 4;                   // the way home in the corner
+#else
     const int end = RADAR_HAS_TOUCH ? RDOTS_X - 4 : TX2;
+#endif
     if (PANEL_WIDE) font_text(cv, &FONT_SMALL, TX, 4, "OWLOS WEATHER", C_FOCUS, 245);
     else micro_text(cv, TX, 7, "WEATHER", C_FOCUS, 240, 1);
     const int tw = PANEL_WIDE ? font_width(&FONT_SMALL, "OWLOS WEATHER") : micro_width("WEATHER", 1);
     if (end - TX - tw - 4 > 4) gfx_hatch(cv, TX + tw + 4, 7, end - TX - tw - 4, 5, C_QUIET, 130);
     gfx_hline(cv, TX, end, 15, C_QUIET, 150);
+#if UI_DESK
+    list_set_buttons(u, cv);
+#else
     static const char *const L[3] = { "HUE", "LIST", "SET" };
     for (int i = 0; i < 3; i++) {
-        const int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_BTN + i;
+        const int pressed = ui_pressing(u) && u->t_hit == HIT_BTN + i;
         button(cv, TX - 3 + i * (BTN_W + 3), BTN_Y, BTN_W, BTN_H, L[i], pressed ? 2 : 0);
     }
+#endif
     return 20;
 }
 
@@ -918,7 +926,7 @@ static void pressure_arrow(canvas_t *cv, float x, float y, int down, uint32_t c)
 
 /* a warning's second line in the panel: how much, and when by the home's clock. the 2.8"'s narrow
  * panel has some twenty letters of the pixel font: the gusts without their word, the station without
- * how far */
+ * how far. wide -1: tighter still, no unit (the desk boards' column, beside the drawer's tab) */
 static void alert_detail(const weather_t *w, const wx_alert_t *a, int k, char *b, int sz, int wide)
 {
     char when[12];
@@ -930,14 +938,15 @@ static void alert_detail(const weather_t *w, const wx_alert_t *a, int k, char *b
     switch (k) {
     case WXA_STORM:
         if (a->thunder) snprintf(b, (size_t)sz, "%s", when);
-        else if (wide) snprintf(b, (size_t)sz, "GUSTS %d %s %s", w_of(a->value[k]), WIND_NAME[W.wu], when);
-        else snprintf(b, (size_t)sz, "%d %s %s", w_of(a->value[k]), WIND_NAME[W.wu], when);
+        else if (wide > 0) snprintf(b, (size_t)sz, "GUSTS %d %s %s", w_of(a->value[k]), WIND_NAME[W.wu], when);
+        else if (wide == 0) snprintf(b, (size_t)sz, "%d %s %s", w_of(a->value[k]), WIND_NAME[W.wu], when);
+        else snprintf(b, (size_t)sz, "%d %s", w_of(a->value[k]), when);   // -1, tighter still: the wind's row has no unit either
         break;
     case WXA_PRESSURE:
         fmt_dp(d, sizeof d, dp_of(a->value[k], w));
         snprintf(b, (size_t)sz, "%s %s", d, when);
         break;
-    case WXA_AIR:      snprintf(b, (size_t)sz, "INDEX %d %s", a->value[k], when); break;
+    case WXA_AIR:      snprintf(b, (size_t)sz, wide < 0 ? "%d %s" : "INDEX %d %s", a->value[k], when); break;
     default:
         if (wide) snprintf(b, (size_t)sz, "%d.%02d \xC2\xB5SV/H, %d KM", a->value[k] / 1000, a->value[k] % 1000 / 10, w->gamma_km);
         else snprintf(b, (size_t)sz, "%d.%02d USV/H", a->value[k] / 1000, a->value[k] % 1000 / 10);
@@ -947,17 +956,45 @@ static void alert_detail(const weather_t *w, const wx_alert_t *a, int k, char *b
 
 /* the scope's corners, as the radar has them: where, and from where how fresh, on the left; the
  * look's button on the right (the three dots go over the panel, after it) */
+#if UI_DESK
+// where the dial's circle starts on the left for the rows y0 .. y1, less a gap: the corner's words end before it
+static int dial_left(int y0, int y1)
+{
+    const float r = (float)SR + 2.0f;
+    float x = (float)GFX_W;                            // rows over the circle: nothing in the way
+    for (int y = y0; y <= y1; y++) {
+        const float dy = (float)y + 0.5f - (float)SCY;
+        if (fabsf(dy) < r) x = fminf(x, (float)W.cx - gfx_sqrt(r * r - dy * dy));
+    }
+    return (int)x - 2;
+}
+#endif
+
 static void corners(ui_t *u, canvas_t *cv, const weather_t *w)
 {
     if (RADAR_ROUND || !gfx_touches(cv, 0, LOOK_Y + LOOK_H + 2 * FONT_LINE_H(&FONT_SMALL))) return;   // the round glass has no corners
-    char v[24];
-    if (u->cfg.place[0]) font_text_clip(cv, &FONT_SMALL, 6, 4, u->cfg.place, C_FOCUS, 245, view_cx(u) - 40);
+    char v[24] = { 0 };
     if (w) {
         const float h = local_hours(w, w->updated ? w->updated : w->at);
         snprintf(v, sizeof v, "OPEN-METEO %02d:%02d", (int)h, (int)(fmodf(h, 1.0f) * 60.0f));   // its licence asks for the name
-        micro_text(cv, 6, 6 + FONT_LINE_H(&FONT_SMALL), v, C_DIM, 220, 1);
     }
+#if UI_DESK
+    /* as far as the dial lets them: with the drawer out on the 2.8" the circle leaves room for little. what does not
+     * fit goes, its time first, then the place: the source's name stays (its licence), on the first line if it must */
+    const int x = 6, lh = FONT_LINE_H(&FONT_SMALL), y2 = 6 + lh;
+    const int r1 = dial_left(4, 4 + lh - 2) - x, r2 = dial_left(y2, y2 + MICRO_H) - x, rm = dial_left(6, 6 + MICRO_H) - x;
+    const int src = w ? micro_width("OPEN-METEO", 1) : 0;
+    if (!w || r2 >= src) {                             // the place, and the source under it
+        if (u->cfg.place[0] && r1 >= 24) font_text_clip(cv, &FONT_SMALL, x, 4, u->cfg.place, C_FOCUS, 245, r1);
+        if (w) micro_text(cv, x, y2, micro_width(v, 1) <= r2 ? v : "OPEN-METEO", C_DIM, 220, 1);
+    } else {                                           // the source alone, up a line
+        micro_text(cv, x, 6, micro_width(v, 1) <= rm ? v : "OPEN-METEO", C_DIM, 220, 1);
+    }
+#else
+    if (u->cfg.place[0]) font_text_clip(cv, &FONT_SMALL, 6, 4, u->cfg.place, C_FOCUS, 245, view_cx(u) - 40);
+    if (w) micro_text(cv, 6, 6 + FONT_LINE_H(&FONT_SMALL), v, C_DIM, 220, 1);
     look_button(u, cv, "WEATHER", 0);
+#endif
 }
 
 /* the panel, row by row. a strip only words the rows it reaches: the panel is as tall as the screen,
@@ -1134,13 +1171,8 @@ static void hud_item(canvas_t *cv, const item_t *it, int x, int y, int right, co
     if (it->sn) scale_bar(cv, right ? x - bw : x, vy + vh + 2, bw, it->sn, it->slv, it->sc);
 }
 
-#if RADAR_EPAPER || WX_HUD
-static const char *const WDAY_FULL[7] = { "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" };
-static const char *const MONTH[12] = { "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
-                                       "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER" };
-
-// the calendar's day from the days since 1970 (H. Hinnant's civil_from_days, sky.c has the other way)
-static void civil_date(int64_t days, int *y, int *m, int *d)
+// the calendar's day from the days since 1970 (H. Hinnant's civil_from_days, sky.c has the other way). SKY's too
+void civil_date(int64_t days, int *y, int *m, int *d)
 {
     days += 719468;
     const int64_t era = (days >= 0 ? days : days - 146096) / 146097;
@@ -1152,6 +1184,11 @@ static void civil_date(int64_t days, int *y, int *m, int *d)
     *m = (int)(mp < 10 ? mp + 3 : mp - 9);
     *y = (int)(yoe + era * 400 + (*m <= 2));
 }
+
+#if RADAR_EPAPER || WX_HUD
+static const char *const WDAY_FULL[7] = { "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" };
+static const char *const MONTH[12] = { "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
+                                       "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER" };
 #endif
 
 #if WX_HUD
@@ -1330,12 +1367,17 @@ static void wx_hud(ui_t *u, canvas_t *cv, const weather_t *w)
 {
     char v[40], k[16];
     const int small = GFX_H < 300;                     // the 2.8": half the room, the same table with less in it
-    const int x1 = GFX_W - 8, ca = look_x(u) + look_w(u) + 6, cb = RDOTS_X - 6;
+    const int x1 = GFX_W - 8;
+#if UI_DESK
+    const int ca = PX - 3, cb = DESK_HOME_X - 6, under = DESK_HOME_Y + DESK_HOME_H + 2;   // no look; the way home in the corner
+#else
+    const int ca = look_x(u) + look_w(u) + 6, cb = RDOTS_X - 6, under = LOOK_Y + LOOK_H + 2;
+#endif
     clock_now(u, w, v, sizeof v);
     const font_t *cf = font_width(&FONT_LARGE, v) <= cb - ca ? &FONT_LARGE : &FONT_MEDIUM;
     if (gfx_touches(cv, 0, FONT_LINE_H(cf))) font_text(cv, cf, (ca + cb - font_width(cf, v)) / 2, 0, v, C_FOCUS, 255);
     int y = FONT_LINE_H(cf) + 2;
-    if (y < LOOK_Y + LOOK_H + 2) y = LOOK_Y + LOOK_H + 2;   // the date under the buttons' row: it runs under the dots
+    if (y < under) y = under;                          // the date under the buttons' row: it runs under the dots
     if (u->net.utc && gfx_touches(cv, y, y + FONT_LINE_H(&FONT_SMALL))) {
         const int64_t s = (int64_t)u->net.utc + (int64_t)w->utc_min * 60, days = s / 86400;
         int yy, mm, dd;
@@ -1384,6 +1426,11 @@ static void wx_hud(ui_t *u, canvas_t *cv, const weather_t *w)
         alert_detail(w, &u->alert, i, v, sizeof v, !small);
         const uint32_t c = alert_colour(u->alert.level[i]);
         const int lh = FONT_LINE_H(&FONT_SMALL);
+#if UI_DESK
+        // right-aligned, it may run in past the column's start: not in under the drawer's tab
+        if (y + 2 * lh > DRAWER_Y && y + lh < DRAWER_Y + DRAWER_H && x1 - font_width(&FONT_SMALL, v) < drawer_x(u) + DRAWER_W + 2)
+            alert_detail(w, &u->alert, i, v, sizeof v, -1);
+#endif
         if (gfx_touches(cv, y, y + 2 * lh)) {
             font_text(cv, &FONT_SMALL, hud_x(y, y + lh), y, head, c, 255);
             font_text(cv, &FONT_SMALL, x1 - font_width(&FONT_SMALL, v), y + lh, v, c, 235);
@@ -1415,11 +1462,15 @@ static void wx_hud(ui_t *u, canvas_t *cv, const weather_t *w)
         font_text(cv, &FONT_MEDIUM, x1 - font_width(&FONT_MEDIUM, v), y, v, C_DIM, 255);
     }
     // the buttons where the panel has them
+#if UI_DESK
+    list_set_buttons(u, cv);
+#else
     static const char *const L[3] = { "HUE", "LIST", "SET" };
     for (int i = 0; i < 3 && gfx_touches(cv, BTN_Y, BTN_Y + BTN_H); i++) {
-        const int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_BTN + i;
+        const int pressed = ui_pressing(u) && u->t_hit == HIT_BTN + i;
         button(cv, TX - 3 + i * (BTN_W + 3), BTN_Y, BTN_W, BTN_H, L[i], pressed ? 2 : 0);
     }
+#endif
 }
 #endif
 
@@ -1454,8 +1505,13 @@ static void hud(ui_t *u, canvas_t *cv, const weather_t *w)
     if (3 * step + ih > bottom - top) step = (bottom - top - ih) / 3;
     const int y0 = top + (bottom - top - (3 * step + ih)) / 2;
     if (!gfx_touches(cv, y0 - 4, y0 + 3 * step + ih + 4)) return;
+#if UI_DESK
+    const int in = DRAWER_W - 4;                       // both columns in, clear of the drawer's tab
+#else
+    const int in = 0;
+#endif
     int room[4];
-    for (int i = 0; i < 4; i++) room[i] = room_at(y0 + i * step, ih);
+    for (int i = 0; i < 4; i++) room[i] = room_at(y0 + i * step, ih) - in;
     item_t L[4], R[4];
     char a[24], b[16];
     memset(L, 0, sizeof L);
@@ -1543,8 +1599,8 @@ static void hud(ui_t *u, canvas_t *cv, const weather_t *w)
     R[3].lv = u->alert.level[WXA_AIR];
     const float br = 0.5f + 0.5f * sinf((float)u->now / 1000.0f * 2.0f);
     for (int i = 0; i < 4; i++) {
-        hud_item(cv, &L[i], 8, y0 + i * step, 0, vf, bw, br);
-        hud_item(cv, &R[i], GFX_W - 8, y0 + i * step, 1, vf, bw, br);
+        hud_item(cv, &L[i], 8 + in, y0 + i * step, 0, vf, bw, br);
+        hud_item(cv, &R[i], GFX_W - 8 - in, y0 + i * step, 1, vf, bw, br);
     }
 }
 
@@ -2240,8 +2296,8 @@ void weather_frame(ui_t *u)
     if (shown && shown != W.shown) W.opened = u->now ? u->now : 1;
     W.shown = shown;
 #if !RADAR_OVERLAY
-    if (u->cfg.look != LOOK_WEATHER) {
-        weather_close();                               // another look: the tables back to the heap
+    if (u->cfg.look != LOOK_WEATHER || u->view == VIEW_DESK || u->view == VIEW_SKY || u->view == VIEW_AIR) {
+        weather_close();                               // another look or another app: the tables back to the heap
     } else if (u->view == VIEW_MAIN) {
         const uint32_t t0 = ui_clock_us ? ui_clock_us() : 0;
         prepare(u);
@@ -2297,7 +2353,9 @@ void weather_draw(ui_t *u, canvas_t *cv)
         if (panel_in) panel(u, cv, w);
 #endif
     }
-#if RADAR_HAS_TOUCH && !RADAR_ROUND
+#if UI_DESK
+    drawer_tab(u, cv);
+#elif RADAR_HAS_TOUCH && !RADAR_ROUND
     if (gfx_touches(cv, LOOK_Y, LOOK_Y + LOOK_H)) panel_dots(u, cv, RDOTS_X, LOOK_Y, RDOTS_W);   // over the panel's corner, or where it was
 #endif
 }

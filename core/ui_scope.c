@@ -108,16 +108,8 @@ static uint8_t s_trail_lut[2][257], s_echo_lut[2][257];
 
 static float cover(float r, float R, float w) { return clampf(w * 0.5f + 0.5f - fabsf(r - R), 0, 1); }
 
-int scope_init(void)
+static int phi_make(void)
 {
-    for (int i = 0; i <= 256; i++) {
-        const int f = 256 - i, trail = 80 * f * f >> 16, echo = 146 * f * f >> 16;
-        s_trail_lut[0][i] = (uint8_t)trail;                    // by distance behind the beam: no divide a pixel
-        s_echo_lut[0][i] = (uint8_t)(110 + echo > 255 ? 255 : 110 + echo);   // the ground: lit by the beam, then fading.
-                                                                // right behind it 256, which a byte held as 0: no ground there
-        s_trail_lut[1][i] = (uint8_t)(trail * SWEEP_DIM_K >> 8);
-        s_echo_lut[1][i] = (uint8_t)(110 + (echo * SWEEP_DIM_K >> 8));   // 110: the ground off the trail, the same
-    }
     if (!s_phi8) s_phi8 = malloc(G_RQ * (G_RQ + 1) / 2);
     if (!s_phi8) return 0;
     int at = 0;
@@ -128,6 +120,34 @@ int scope_init(void)
             s_phi8[at++] = (uint8_t)(a + 0.5f > 255.0f ? 255.0f : a + 0.5f);
         }
     }
+    return 1;
+}
+
+#if UI_DESK
+/* the angles are the radar's disc's alone, 12 KB on the 3.5" and 6 on the 2.8": let go under the desk, SKY, WEATHER and
+ * the flat map, which has the least memory of them all, and made again when a disc is shown. before the strips */
+static void phi_frame(const ui_t *u)
+{
+    if (u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR) {
+        if (!s_phi8) phi_make();                       // no memory: the scope without its disc, tried the next frame
+    } else if (s_phi8 && (u->view == VIEW_MAIN || u->view == VIEW_DESK || u->view == VIEW_SKY)) {
+        free(s_phi8);
+        s_phi8 = NULL;
+    }
+}
+#endif
+
+int scope_init(void)
+{
+    for (int i = 0; i <= 256; i++) {
+        const int f = 256 - i, trail = 80 * f * f >> 16, echo = 146 * f * f >> 16;
+        s_trail_lut[0][i] = (uint8_t)trail;                    // by distance behind the beam: no divide a pixel
+        s_echo_lut[0][i] = (uint8_t)(110 + echo > 255 ? 255 : 110 + echo);   // the ground: lit by the beam, then fading.
+                                                                // right behind it 256, which a byte held as 0: no ground there
+        s_trail_lut[1][i] = (uint8_t)(trail * SWEEP_DIM_K >> 8);
+        s_echo_lut[1][i] = (uint8_t)(110 + (echo * SWEEP_DIM_K >> 8));   // 110: the ground off the trail, the same
+    }
+    if (!phi_make()) return 0;
     for (int i = 0; i < G_RQ * 16; i++) {
         float r = (float)i / 16.0f, a = 0, d = 0;
         const float in = GFX_PL(10.0f);
@@ -173,14 +193,13 @@ static inline int32_t off_line(int dx, int dy, int k)
  * echoes of the land, the flat map shows it steady, both in the theme's colours; the classic
  * look paints OpenStreetMap's own --- */
 
-static float k_px(const ui_t *u);
 static float k_glass(const ui_t *u) { return GFX_PL(k_px(u)); }   // pixels of the glass a km
 
 // the map, when there is one for this home and the user wants it
 static const map_t *ground(const ui_t *u)
 {
     const map_t *m = u->map;
-    if (!m || !m->ready || !m->tiles || !u->cfg.map || m->lat != u->cfg.lat || m->lon != u->cfg.lon) return NULL;
+    if (!m || !m->ready || !m->tiles || !u->cfg.map || m->lat != mid_lat(u) || m->lon != mid_lon(u)) return NULL;
     int w, h, disc;
     ui_ground_size(&u->cfg, &w, &h, &disc);
     return m->w == w && m->h == h ? m : NULL;          // the look just changed: its map is still being made
@@ -389,6 +408,9 @@ static ALWAYS_INLINE void disc_pass(ui_t *u, canvas_t *cv, const int radar, cons
 
 CORE_HOT static void disc(ui_t *u, canvas_t *cv)
 {
+#if UI_DESK
+    if (!s_phi8) return;                               // no memory for its angles just now (phi_frame)
+#endif
     const map_t *m = ground(u);
     const int look = u->cfg.look;
 #if RADAR_OVERLAY
@@ -446,10 +468,10 @@ static void ticks_top(ui_t *u, canvas_t *cv)
 
 /* --- where things are on the screen --- */
 
-static float k_px(const ui_t *u) { return (float)PR / range_km(&u->cfg); }
+float k_px(const ui_t *u) { return (float)PR / range_km(&u->cfg); }
 
 // km east/north of home -> screen pixel, the map turned so view_up is at the top
-static void to_screen(const ui_t *u, float x, float y, float *sx, float *sy)
+void to_screen(const ui_t *u, float x, float y, float *sx, float *sy)
 {
     static float cu = 1.0f, su = 0.0f;                 // the turn of the map, worked out when it changes
     static int at = 0;
@@ -462,10 +484,10 @@ static void to_screen(const ui_t *u, float x, float y, float *sx, float *sy)
 }
 
 // a compass bearing -> the angle on the screen, clockwise from straight up
-static float screen_ang(const ui_t *u, float brg) { return wrap360(brg - (float)view_up(u)); }
+float screen_ang(const ui_t *u, float brg) { return wrap360(brg - (float)view_up(u)); }
 
 // inside what shows the map: the range ring, or on the flat square the whole left side
-static int in_view(const ui_t *u, float sx, float sy)
+int in_view(const ui_t *u, float sx, float sy)
 {
     if (square_look(u)) return sx >= 0 && sx < GFX_W && sy >= 0 && sy < GFX_H;
     const float dx = sx - view_cx(u);
@@ -473,8 +495,6 @@ static int in_view(const ui_t *u, float sx, float sy)
 }
 
 static float plane_size(void) { return (float)GFX_H / 240.0f; }
-
-typedef struct { int x, y, w, h; } box_t;
 
 #if !RADAR_ROUND
 /* the square map's corners and what sits in them: home's name and how the sky is; the look, the
@@ -486,25 +506,32 @@ static box_t sq_box(const ui_t *u, int k)
     const int r = view_right(u), lx = look_x(u);
     switch (k) {
     case 0:  return (box_t){ 0, 0, 98, 30 };
-    case 1:  return (box_t){ lx - 4, 0, r - lx + 4, LOOK_Y + LOOK_H + 22 };
+#if UI_DESK
+    case 1: {                                          // their way home there, and the map's two buttons left of it
+        const int bx = desk_map_left(u) < lx ? desk_map_left(u) : lx;
+        return (box_t){ bx - 4, 0, r - bx + 4, UNDER_TR + 18 };
+    }
+#else
+    case 1:  return (box_t){ lx - 4, 0, r - lx + 4, UNDER_TR + 18 };
+#endif
     case 2:  return (box_t){ 0, GFX_H - 24, 156, 24 };
     default: return (box_t){ r - 100, GFX_H - 36, 100, 36 };
     }
 }
 #endif
 
-static int overlap(box_t a, box_t b)
+int overlap(box_t a, box_t b)
 {
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-#define LABEL_W 60
-#define LABEL_H 18
-
 static const char *plane_name(const plane_t *p) { return p->flight[0] ? p->flight : p->reg[0] ? p->reg : "------"; }
 
 // what the top left corner calls home
-static inline const char *home_name(const ui_t *u) { return u->net.demo ? "DEMO SKY" : u->cfg.place[0] ? u->cfg.place : "HOME"; }
+static inline const char *home_name(const ui_t *u)
+{
+    return u->net.demo ? "DEMO SKY" : mid_place(u)[0] ? mid_place(u) : SEA_AWAY(u) ? "SEA POINT" : "HOME";
+}
 
 // the height legend in the height's unit. the colours stay at 10 000 and 25 000 ft, in metres 3 and 7.6 km
 static inline const char *const *height_legend(const ui_t *u)
@@ -529,42 +556,41 @@ static void ring_label_at(const ui_t *u, int k, int *x, int *y)
 }
 
 static void grid_frame(ui_t *u);
-static int clip_circle(float cx, float *ax, float *ay, float *bx, float *by, float r);
 static int plane_lost(const ui_t *u, const plane_t *p);
 
 /* a label's second line: the height (with TYPE the plane's type), and what the radar's options add to
  * it, the way a real data block goes: FL280, up or down, >350 where the autopilot is taking it, 45 for
  * 450 knots. on every look with planes: up to 0.16 the maps showed the height alone, and an owner took
  * the options for lost there (issue #14). LOST PLANES stays the radar's. cv NULL: only how wide it comes out */
-static int data_line(const ui_t *u, canvas_t *cv, int x, int y, const plane_t *p, uint32_t col)
+static int data_line(const ui_t *u, canvas_t *cv, int x, int y, const plane_t *p, const label_ink_t *ink)
 {
     char t[12], s[16];
     fmt_label(u, p, t, sizeof t);
-    if (cv) micro_text(cv, x, y, t, C_DIM, 230, 1);
-    int w = micro_width(t, 1);
+    if (cv) hud_text(cv, x, y, t, ink->dim, 230);
+    int w = hud_width(t);
     if (p->ground) return w;
     if (u->opt.block && abs(p->vrate) >= 200) {        // climbing or coming down
         if (cv) {
             float ax = (float)(x + w + 3), ay = (float)(y + 2);
-            if (p->vrate > 0) gfx_tri(cv, ax - 3, ay + 3, ax + 3, ay + 3, ax, ay - 3, col, 240);
-            else gfx_tri(cv, ax - 3, ay - 3, ax + 3, ay - 3, ax, ay + 3, col, 240);
+            if (p->vrate > 0) gfx_tri(cv, ax - 3, ay + 3, ax + 3, ay + 3, ax, ay - 3, ink->arrow, 240);
+            else gfx_tri(cv, ax - 3, ay - 3, ax + 3, ay - 3, ax, ay + 3, ink->arrow, 240);
         }
         w += 7;
     }
     if (u->opt.autopilot && p->sel_fl && p->has_alt && abs(p->sel_fl * 100 - (int)p->alt) >= 200) {
         fmt_height(u, p->sel_fl * 100, t, sizeof t);   // not there yet: where it is going
         snprintf(s, sizeof s, ">%s", t[0] == 'F' ? t + 2 : t);
-        if (cv) micro_text(cv, x + w + 1, y, s, C_PRIM, 235, 1);
-        w += 1 + micro_width(s, 1);
+        if (cv) hud_text(cv, x + w + 1, y, s, ink->more, 235);
+        w += 1 + hud_width(s);
     }
     if (u->opt.block && p->has_spd) {
         snprintf(s, sizeof s, "%d", (int)lroundf(p->gs / 10.0f));
-        if (cv) micro_text(cv, x + w + 4, y, s, C_DIM, 230, 1);
-        w += 4 + micro_width(s, 1);
+        if (cv) hud_text(cv, x + w + 4, y, s, ink->dim, 230);
+        w += 4 + hud_width(s);
     }
     if (plane_lost(u, p)) {
-        if (cv) micro_text(cv, x + w + 4, y, "CST", C_LOW, 235, 1);
-        w += 4 + micro_width("CST", 1);
+        if (cv) hud_text(cv, x + w + 4, y, "CST", C_LOW, 235);
+        w += 4 + hud_width("CST");
     }
     return w;
 }
@@ -572,12 +598,64 @@ static int data_line(const ui_t *u, canvas_t *cv, int x, int y, const plane_t *p
 /* the speed line on the radar, pixels a knot: a minute's flight at a range of 50 km. the same length
  * at any zoom, so that zooming in does not fill the scope with lines */
 #define VECTOR_PX ((float)PR / 1620.0f)
-#define CLOCK_Y 26                                     /* under how the sky is: on the right it runs into the rim on the 2.8" */
+/* the corners' words and where they stand. on the desk boards clear of the brackets' arms all round: there the
+ * brackets burn, and a word on an arm or in a cut's glow could not be read. elsewhere as they always stood */
+#if UI_DESK
+#define HUD_L (HUD_BIG ? 14 : 11)                      /* the left column, off the arm at x 3 */
+/* where the right column ends: beside the panel off the bracket's arm at view_right - 4; without it no brackets on the
+ * right, the way home top right and the gear bottom right, and the words against the two buttons' right edge */
+#define HUD_R(u) (panel_shown(u) ? view_right(u) - (HUD_BIG ? 15 : 12) : GFX_W - 3)
+#define TITLE_Y (HUD_BIG ? 10 : 9)                     /* home's name, its accents under the top arm */
+#define NUDGE 3                                        /* the rows under it, that much lower with it: no more, the rim's 330 is under them */
+#define LEGEND_Y (GFX_H - (HUD_BIG ? 17 : 15))         /* the lowest row, over the bottom arms */
+/* the radar's options: the way home's mirror in the bottom right corner; with the panel out in its row of buttons,
+ * beside LIST, in the same corner (the panel has no SET: the desk's bar has it) */
+#define GEAR_W DESK_HOME_W
+#define GEAR_H(u) (panel_shown(u) ? BTN_H : DESK_HOME_H)
+#define GEAR_X(u) (GFX_W - 2 - GEAR_W)
+#define GEAR_Y(u) (panel_shown(u) ? BTN_Y : GFX_H - 2 - DESK_HOME_H)
+#define NORTH_Y (UNDER_TR + (HUD_BIG ? 3 : 0))         /* north's row under the way home */
+#else
+#define HUD_L 9
+#define HUD_R(u) (scope_edge(u) - 9)
+#define TITLE_Y 6
+#define NUDGE 0
+#define LEGEND_Y (GFX_H - 10)
+#define GEAR_W (GFX_H >= 320 ? 26 : 20)               /* the radar's options: under the scope, on the right */
+#define GEAR_H(u) GEAR_W
+#define GEAR_X(u) (HUD_R(u) - GEAR_W)
+#define GEAR_Y(u) (GFX_H - 28 - GEAR_W)                /* over the three lines in that corner */
+#define NORTH_Y UNDER_TR
+#endif
+#define CLOCK_Y (NUDGE + (HUD_BIG ? 36 : 26))          /* under how the sky is: on the right it runs into the rim on the 2.8" */
+#define TITLE_F (HUD_BIG ? &FONT_MEDIUM : &FONT_SMALL) /* home's name in the top left corner */
+#define STATUS_Y (NUDGE + (HUD_BIG ? 24 : 18))         /* how the sky is, under it */
 /* the right edge of what is round the radar: where the panel starts, or the screen's edge without it */
 static inline int scope_edge(const ui_t *u) { return panel_shown(u) ? PX : GFX_W; }
-#define GEAR_W (GFX_H >= 320 ? 26 : 20)                /* the radar's options: under the scope, on the right */
-#define GEAR_X(u) (scope_edge(u) - 9 - GEAR_W)
-#define GEAR_Y (GFX_H - 28 - GEAR_W)
+#define GEAR_SHOWN(u) (!UI_DESK || (!SEA_ON(u) && (!panel_shown(u) || !(u)->sel)))   /* the desk boards: a plane's card has its own three buttons there; the ships have none */
+
+#if RADAR_HAS_TOUCH
+// the radar's options: a cog in a button, in the bottom right corner (GEAR_X, GEAR_Y)
+static void gear_button(ui_t *u, canvas_t *cv)
+{
+    const int gx = GEAR_X(u), gy = GEAR_Y(u), gh = GEAR_H(u);
+    if (!gfx_touches(cv, gy - 6, gy + gh + 6)) return;
+    const int state = ui_pressing(u) && u->t_hit == HIT_GEAR ? 2 : 0;
+    const float gcx = gx + GEAR_W / 2.0f, gcy = gy + gh / 2.0f, r = GEAR_W * 0.2f;
+    button(cv, gx, gy, GEAR_W, gh, "", state);
+#if UI_DESK
+    (void)r;
+    desk_gear(cv, gcx, gcy, DESK_HOME_H * 0.3f, state ? C_FOCUS : C_PRIM, desk_glass(state));   // the desk bar's gear
+#else
+    for (int i = 0; i < 8; i++) {
+        float a = (float)i * 45.0f * D2R;
+        gfx_line(cv, gcx + r * sinf(a), gcy - r * cosf(a), gcx + r * 1.65f * sinf(a), gcy - r * 1.65f * cosf(a), 2.0f, C_FOCUS, 245);
+    }
+    gfx_ring(cv, gcx, gcy, r, 1.8f, C_FOCUS, 245);
+#endif
+}
+#endif
+
 #define LOST_MS 12000                                  /* a position older than this is a guess */
 #define LOST_FR24_MS (LOST_MS + 20000)                 /* FR24 answers every 20 s: a position that old is not lost */
 /* a conflict: both over the floor, closer than 3 NM and 1000 ft within two minutes. under the floor
@@ -655,13 +733,114 @@ static void conflicts(ui_t *u)
     }
 }
 
+/* what a label keeps off on the scope, at most SCOPE_BOXES: the ring numbers, the corners' texts and buttons, the
+ * drawer's tab, the pin on home. the planes' labels (scope_frame) and the ships' (ui_sea.c) both */
+int scope_boxes(const ui_t *u, box_t *used)
+{
+    int nu = 0;
+#if RADAR_ROUND
+    for (int k = 1; k <= 4; k++) {
+        int x, y;
+        ring_label_at(u, k, &x, &y);
+        used[nu++] = (box_t){ x - 1, y - 1, 24, 8 };
+    }
+    used[nu++] = (box_t){ SCX - 78, SCY + 20, 156, 62 };  // the card or the note under home
+    used[nu++] = (box_t){ SCX - 42, SCY - PR + 11, 84, 12 };   // OpenStreetMap's name
+#else
+    if (square_look(u)) {                               // the flat square: its corners and edges
+        for (int k = 0; k < SQ_BOXES; k++) used[nu++] = sq_box(u, k);
+    } else {
+        const int edge = scope_edge(u);
+        for (int k = 1; k <= 4; k++) {
+            int x, y;
+            ring_label_at(u, k, &x, &y);
+            used[nu++] = HUD_BIG ? (box_t){ x - 2, y - 4, 32, 12 } : (box_t){ x - 1, y - 1, 24, 8 };
+        }
+        const int cw = (HUD_BIG ? 130 : 92) + HUD_L - 9;   // the corner texts
+        used[nu++] = (box_t){ 0, 0, cw, u->opt.clock ? CLOCK_Y + HUD_ROW + 1 : NUDGE + (HUD_BIG ? 36 : 30) };
+        int nw = font_width(TITLE_F, home_name(u));    // the town's name, as far as corners() lets it run
+        if (nw > view_cx(u) - 40) nw = view_cx(u) - 40;
+        if (HUD_L + 1 + nw > cw) used[nu++] = (box_t){ 0, 0, HUD_L + 1 + nw, TITLE_Y + (HUD_BIG ? 16 : 11) };
+#if UI_DESK
+        used[nu++] = (box_t){ edge - (HUD_BIG ? 100 : 82), 0, HUD_BIG ? 100 : 82, NORTH_Y + (HUD_BIG ? 10 : 7) };   // the way home and north under it
+        used[nu++] = (box_t){ drawer_x(u) - 4, DRAWER_Y - 4, DRAWER_W + 4, DRAWER_H + 8 };   // the drawer's tab
+#else
+        if (panel_shown(u)) used[nu++] = (box_t){ PX - 82, 0, 82, 34 };
+        else used[nu++] = (box_t){ look_x(u) - 8, 0, GFX_W - look_x(u) + 8, 34 };   // the look and the three dots
+#endif
+        used[nu++] = HUD_BIG ? (box_t){ 0, GFX_H - 36, 215, 36 } : (box_t){ 0, GFX_H - 24, 150 + HUD_L - 9, 24 };
+        if (UI_DESK && !panel_shown(u)) used[nu++] = HUD_BIG ? (box_t){ edge - 100, GFX_H - 76, 100, 76 } : (box_t){ edge - 66, GFX_H - 52, 66, 52 };   // over the gear
+        else used[nu++] = HUD_BIG ? (box_t){ edge - 100, GFX_H - 48, 100, 48 } : (box_t){ edge - 66, GFX_H - 31, 66, 31 };
+        used[nu++] = (box_t){ view_cx(u) - 42, SCY + PR - 18, 84, 12 };
+#if RADAR_HAS_TOUCH
+        if (GEAR_SHOWN(u)) used[nu++] = (box_t){ GEAR_X(u) - 2, GEAR_Y(u) - 2, GEAR_W + 4, GEAR_H(u) + 4 };
+#endif
+        note_box_t nb;                                  // without the panel the note is under the town's name
+        if (!panel_shown(u) && update_note_box(u, &nb)) used[nu++] = (box_t){ nb.x, nb.y, nb.w, nb.h };
+    }
+#endif
+    if (u->cfg.look != LOOK_RADAR) {
+        const int s = (int)(plane_size() * 8.0f);       // the pin on home: a label under it can't be read
+        used[nu++] = (box_t){ view_cx(u) - s, SCY - s * 5 / 2, s * 2, s * 5 / 2 + 2 };
+    }
+    return nu;
+}
+
+CORE_BIG box_t scope_used[SCOPE_USED];
+
+#if UI_DESK
+/* SHIPS round home: the planes faint under the ships, where each stands now. a mark each: no list, no names, no
+ * trails, nothing a finger picks. SHIPS at a point of its own: none, the planes are round home */
+static void ghost_frame(ui_t *u)
+{
+    const sky_t *s = &u->snap;
+    const float range = range_km(&u->cfg);
+    for (int i = 0; i < s->n; i++) {
+        const plane_t *p = &s->p[i];
+        float x, y, sx, sy;
+        u->ghost_x[i] = INT16_MIN;
+        if (SEA_AWAY(u) || !in_band(u, p)) continue;
+        plane_now(s, p, u->now, &x, &y);
+        to_screen(u, x, y, &sx, &sy);
+        if (square_look(u) ? !on_square(u, sx, sy) : x * x + y * y > range * range) continue;
+        u->ghost_x[i] = (int16_t)lroundf(sx);
+        u->ghost_y[i] = (int16_t)lroundf(sy);
+    }
+}
+
+static void ghost_planes(ui_t *u, canvas_t *cv)
+{
+    const sky_t *s = &u->snap;
+    const float size = plane_size() * 0.85f;
+    const uint32_t c = ghost_col(u);
+    for (int i = 0; i < s->n; i++) {
+        const int x = u->ghost_x[i], y = u->ghost_y[i];
+        if (x == INT16_MIN || !gfx_touches(cv, y - 12, y + 12)) continue;
+        silhouette(cv, s->p[i].kind, (float)x, (float)y, screen_ang(u, plane_track(s, &s->p[i], u->now)), size, c, 120);
+    }
+}
+#endif
+
 /* what the strips share is worked out here, once a frame. the strips only read: on the boards with
  * two cores both draw them at once (main.c), every view and every look */
 void scope_frame(ui_t *u)
 {
     const int radar = u->cfg.look == LOOK_RADAR;
+#if UI_DESK
+    phi_frame(u);
+#endif
     tick_lines(u->cfg.up);                             // the disc's ticks and the compass letters stand on them
     grid_frame(u);
+#if UI_DESK
+    if (SEA_ON(u)) {                                   // the desk's SHIPS, or the map's: the planes not listed, the ships instead
+        for (int i = 0; i < u->snap.n; i++) { u->spot[i].vis = 0; u->spot[i].lw = 0; }
+        u->n_order = 0;
+        ghost_frame(u);
+        sea_frame(u);
+        return;
+    }
+    sea_ghost_frame(u);                                // the ships faint under the planes, when SHIPS looks round home
+#endif
     sky_t *s = &u->snap;
     // nearest first
     u->n_order = 0;
@@ -694,7 +873,7 @@ void scope_frame(ui_t *u)
         float d = sqrtf(x * x + y * y);
         sp->lw = 0;
         if (square_look(u)) {                          // the flat square: on it, or a dart at its edge
-            int on = sx >= 4 && sx < view_right(u) - 4 && sy >= 4 && sy < GFX_H - 4;
+            int on = on_square(u, sx, sy);
             sp->vis = on ? 1 : d <= range * 2.4f ? 2 : 0;
             if (sp->vis == 2) {
                 sx = clampf(sx, 5, (float)(view_right(u) - 6));
@@ -741,46 +920,8 @@ void scope_frame(ui_t *u)
 
     /* labels: the picked one first, then the nearest, each tries six places round its plane
      * and takes the first that covers nothing: other labels, planes, ring numbers, corners */
-    static CORE_BIG box_t used[SKY_MAX * 2 + 12];
-    int nu = 0;
-#if RADAR_ROUND
-    for (int k = 1; k <= 4; k++) {
-        int x, y;
-        ring_label_at(u, k, &x, &y);
-        used[nu++] = (box_t){ x - 1, y - 1, 24, 8 };
-    }
-    used[nu++] = (box_t){ SCX - 78, SCY + 20, 156, 62 };  // the card or the note under home
-    used[nu++] = (box_t){ SCX - 42, SCY - PR + 11, 84, 12 };   // OpenStreetMap's name
-#else
-    if (square_look(u)) {                               // the flat square: its corners and edges
-        for (int k = 0; k < SQ_BOXES; k++) used[nu++] = sq_box(u, k);
-    } else {
-        const int edge = scope_edge(u);
-        for (int k = 1; k <= 4; k++) {
-            int x, y;
-            ring_label_at(u, k, &x, &y);
-            used[nu++] = (box_t){ x - 1, y - 1, 24, 8 };
-        }
-        used[nu++] = (box_t){ 0, 0, 92, u->opt.clock ? CLOCK_Y + 8 : 30 };   // the corner texts
-        int nw = font_width(&FONT_SMALL, home_name(u));   // the town's name, as far as corners() lets it run
-        if (nw > view_cx(u) - 40) nw = view_cx(u) - 40;
-        if (10 + nw > 92) used[nu++] = (box_t){ 0, 0, 10 + nw, 17 };
-        if (panel_shown(u)) used[nu++] = (box_t){ PX - 82, 0, 82, 34 };
-        else used[nu++] = (box_t){ look_x(u) - 8, 0, GFX_W - look_x(u) + 8, 34 };   // the look and the three dots
-        used[nu++] = (box_t){ 0, GFX_H - 24, 150, 24 };
-        used[nu++] = (box_t){ edge - 66, GFX_H - 31, 66, 31 };
-        used[nu++] = (box_t){ view_cx(u) - 42, SCY + PR - 18, 84, 12 };
-#if RADAR_HAS_TOUCH
-        used[nu++] = (box_t){ GEAR_X(u) - 2, GEAR_Y - 2, GEAR_W + 4, GEAR_W + 4 };
-#endif
-        note_box_t nb;                                  // without the panel the note is under the town's name
-        if (!panel_shown(u) && update_note_box(u, &nb)) used[nu++] = (box_t){ nb.x, nb.y, nb.w, nb.h };
-    }
-#endif
-    if (u->cfg.look != LOOK_RADAR) {
-        const int s = (int)(plane_size() * 8.0f);       // the pin on home: a label under it can't be read
-        used[nu++] = (box_t){ view_cx(u) - s, SCY - s * 5 / 2, s * 2, s * 5 / 2 + 2 };
-    }
+    box_t *const used = scope_used;
+    int nu = scope_boxes(u, used);
     for (int k = 0; k < u->n_order; k++) {
         const spot_t *sp = &u->spot[u->order[k]];
         if (sp->vis == 1) used[nu++] = (box_t){ sp->x - 6, sp->y - 6, 12, 12 };
@@ -794,12 +935,13 @@ void scope_frame(ui_t *u)
         const plane_t *p = &s->p[i];
         spot_t *sp = &u->spot[i];
         if (sp->vis != 1) continue;
-        int w = font_width(&FONT_SMALL, plane_name(p));
+        int w = font_width(LABEL_F, plane_name(p));
         if (w > LABEL_W) w = LABEL_W;
-        int wa = data_line(u, NULL, 0, 0, p, 0);
+        int wa = data_line(u, NULL, 0, 0, p, NULL);
         if (wa > w) w = wa;
         w += 5;
-        const int cand[6][2] = { { 8, -9 }, { -8 - w, -9 }, { 5, -LABEL_H - 5 }, { 5, 6 }, { -5 - w, -LABEL_H - 5 }, { -5 - w, 6 } };
+        const int mid = HUD_BIG ? -13 : -9;
+        const int cand[6][2] = { { 8, mid }, { -8 - w, mid }, { 5, -LABEL_H - 5 }, { 5, 6 }, { -5 - w, -LABEL_H - 5 }, { -5 - w, 6 } };
         for (int t = 0; t < 6; t++) {
             box_t r = { sp->x + cand[t][0], sp->y + cand[t][1], w, LABEL_H };
             if (r.x < 3 || r.x + r.w > (square_look(u) ? view_right(u) : scope_edge(u)) - 5 || r.y < 3 || r.y + r.h > GFX_H - 3) continue;
@@ -820,7 +962,7 @@ void scope_frame(ui_t *u)
             }
             if (clash) continue;
             sp->lx = (int16_t)r.x; sp->ly = (int16_t)r.y; sp->lw = (int16_t)r.w;
-            if (nu < (int)(sizeof used / sizeof used[0])) used[nu++] = r;
+            if (nu < SCOPE_USED) used[nu++] = r;
             placed++;
             break;
         }
@@ -829,13 +971,21 @@ void scope_frame(ui_t *u)
 
 int scope_pick(const ui_t *u, int x, int y)
 {
-    int best = -1, bd = 18 * 18;
+    const int reach = HUD_BIG ? 22 : 18;               // the 3.5"'s planes stand bigger
+    int best = -1, bd = reach * reach;
     for (int i = 0; i < u->snap.n; i++) {
         const spot_t *sp = &u->spot[i];
         if (!sp->vis) continue;
         int dx = sp->x - x, dy = sp->y - y, d = dx * dx + dy * dy;
         if (d < bd) { bd = d; best = i; }
     }
+#if UI_DESK
+    if (best < 0)                                      // its label: the name a finger goes for, as big as the plane
+        for (int i = 0; i < u->snap.n; i++) {
+            const spot_t *sp = &u->spot[i];
+            if (sp->vis == 1 && sp->lw && x >= sp->lx - 2 && x < sp->lx + sp->lw + 2 && y >= sp->ly - 2 && y < sp->ly + LABEL_H + 2) return i;
+        }
+#endif
     return best;
 }
 
@@ -853,11 +1003,11 @@ static void compass(ui_t *u, canvas_t *cv)
         if (!gfx_touches(cv, ly - 14, ly + 8)) continue;   // not in this strip: no letters looked up for nothing
         if (d % 90 == 0) {                             // the smooth font: the pixel one doubled reads N as an arch
             const char *L = d == 0 ? "N" : d == 90 ? "E" : d == 180 ? "S" : "W";
-            const font_t *f = d == 0 ? &FONT_MEDIUM : &FONT_SMALL;
+            const font_t *f = d == 0 || HUD_BIG ? &FONT_MEDIUM : &FONT_SMALL;
             font_text(cv, f, lx - font_width(f, L) / 2, ly - FONT_ASCENT(f) + (d == 0 ? 5 : 4), L, d == 0 ? C_FOCUS : C_PRIM, 255);
         } else if (u->cfg.look == LOOK_RADAR) {        // the maps have their grid instead
             snprintf(buf, sizeof buf, "%d", d);
-            micro_text(cv, lx - micro_width(buf, 1) / 2, ly - 2, buf, C_PRIM, 200, 1);
+            hud_text(cv, lx - hud_width(buf) / 2, ly - 2, buf, C_PRIM, 200);
         }
     }
     if (LAYER_TOP) return;   // the mark for the top stays put: the background's
@@ -867,7 +1017,7 @@ static void compass(ui_t *u, canvas_t *cv)
 
 /* SET's CARDS (issue #20): a card under writing over the map solid, as since 0.16.2, or the map seen through it
  * as up to 0.16.1, at the alpha that card had then (clear) */
-static int card_a(const ui_t *u, int clear) { return u->opt.cards ? clear : 255; }
+int card_a(const ui_t *u, int clear) { return u->opt.cards ? clear : 255; }
 
 static void ring_numbers(ui_t *u, canvas_t *cv)
 {
@@ -877,16 +1027,16 @@ static void ring_numbers(ui_t *u, canvas_t *cv)
     for (int k = u->cfg.look == LOOK_RADAR ? 1 : 4; k <= 4; k++) {   // the maps: only the ring, the grid tells the rest
         int x, y;
         ring_label_at(u, k, &x, &y);
-        if (!gfx_touches(cv, y - 2, y + 7)) continue;
+        if (!gfx_touches(cv, y - 4, y + 8)) continue;
         ring_value(range * (float)k / 4.0f, buf, sizeof buf);
         if (on_map && !u->opt.cards) {                 // a solid card, as every name on the map has: no map through the digits. CLEAR: none, as up to 0.16.1
-            gfx_fill(cv, x - 2, y - 2, micro_width(buf, 1) + 4, 9, classic ? RGB(242, 239, 233) : C_BG0, 255);
+            gfx_fill(cv, x - 2, y - (HUD_BIG ? 4 : 2), hud_width(buf) + 4, HUD_BIG ? 12 : 9, classic ? RGB(242, 239, 233) : C_BG0, 255);
         }
-        micro_text(cv, x, y, buf, k == 4 ? C_PRIM : C_DIM, 220, 1);
+        hud_text(cv, x, y, buf, k == 4 ? C_PRIM : C_DIM, 220);
     }
 }
 
-#define INK RGB(16, 20, 30)            /* outlines on the classic map's light ground */
+#define INK CL_EDGE                    /* outlines on the classic map's light ground */
 
 /* the middle of the radar: a small ring under the planes. no pin here: the scope's own rings and
  * cross say where home is, and a pin turns it from a radar into a map */
@@ -917,7 +1067,7 @@ static void home(ui_t *u, canvas_t *cv)
 /* --- the flat looks: meridians and parallels, a round number of degrees or minutes apart --- */
 
 // the part of a line inside the circle round the scope's middle (cx, SCY), 0 if none
-static int clip_circle(float cx, float *ax, float *ay, float *bx, float *by, float r)
+int clip_circle(float cx, float *ax, float *ay, float *bx, float *by, float r)
 {
     float x0 = *ax - cx, y0 = *ay - SCY, dx = *bx - *ax, dy = *by - *ay;
     float a = dx * dx + dy * dy, b = 2 * (x0 * dx + y0 * dy), c = x0 * x0 + y0 * y0 - r * r;
@@ -986,7 +1136,7 @@ static int grid_step(const ui_t *u)
 {
     static const int STEP[] = { 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200 };
     const int nsteps = (int)(sizeof STEP / sizeof STEP[0]);
-    const float k = k_px(u), cl = cosf(u->cfg.lat * D2R);
+    const float k = k_px(u), cl = cosf(mid_lat(u) * D2R);
     for (int i = 0; i < nsteps; i++)
         if (STEP[i] / 60.0f * 111.32f * cl * k >= PR * 0.42f) return STEP[i];
     return STEP[nsteps - 1];
@@ -1141,16 +1291,15 @@ static uint32_t sq_dim(const ui_t *u) { return u->cfg.look == LOOK_CLASSIC ? CL_
 static void grid_frame(ui_t *u)
 {
     s_ngrid = 0;
-    const fr_cfg_t *c = &u->cfg;
     if (u->view != VIEW_MAIN || !square_look(u)) return;
-    const float k = k_px(u), sd = grid_step(u) / 60.0f;
+    const float k = k_px(u), sd = grid_step(u) / 60.0f, lat0 = mid_lat(u), lon0 = mid_lon(u);   // the ships' own point, or home
     const int cx = view_cx(u);
     // parallels: straight across, named at the left edge
-    const float top = c->lat + SCY / k / 110.574f, bottom = c->lat - (GFX_H - SCY) / k / 110.574f;
+    const float top = lat0 + SCY / k / 110.574f, bottom = lat0 - (GFX_H - SCY) / k / 110.574f;
     for (long n = (long)ceilf(bottom / sd); n * sd <= top; n++) {
         gline_t *g = grid_add(-1);
         if (!g) return;
-        float la = n * sd, y = SCY - (la - c->lat) * 110.574f * k;
+        float la = n * sd, y = SCY - (la - lat0) * 110.574f * k;
         g->ya = g->yb = (int16_t)lroundf(y);
         fmt_deg(la, 1, g->t, sizeof g->t);
         int w = font_width(&FONT_SMALL, g->t), ly = g->ya - 5;
@@ -1164,19 +1313,19 @@ static void grid_frame(ui_t *u)
     const box_t tl = sq_box(u, 0), tr = sq_box(u, 1);
     const int try_y[3] = { 3, tl.y + tl.h + 2, tr.y + tr.h + 2 };   // at the top edge, or under a corner
     const float half = GFX_W * 0.5f / k, dlo = (half + 1.0f) / (111.32f * cosf(fmaxf(fabsf(top), fabsf(bottom)) * D2R));
-    for (long n = (long)ceilf((c->lon - dlo) / sd); n * sd <= c->lon + dlo; n++) {
+    for (long n = (long)ceilf((lon0 - dlo) / sd); n * sd <= lon0 + dlo; n++) {
         gline_t *g = grid_add(0);
         if (!g) return;
         float lo = n * sd, px = 0, py = 0;
         for (int s = 0; s <= 6; s++) {
-            float la = top + (bottom - top) * s / 6.0f, y = SCY - (la - c->lat) * 110.574f * k;
-            float x = cx + (lo - c->lon) * 111.32f * cosf((c->lat + la) * 0.5f * D2R) * k;
+            float la = top + (bottom - top) * s / 6.0f, y = SCY - (la - lat0) * 110.574f * k;
+            float x = cx + (lo - lon0) * 111.32f * cosf((lat0 + la) * 0.5f * D2R) * k;
             if (s) piece_add(g, px, py, x, y);
             px = x;
             py = y;
         }
         fmt_deg(lo, 0, g->t, sizeof g->t);
-        float x = cx + (lo - c->lon) * 111.32f * cosf((c->lat + top) * 0.5f * D2R) * k;
+        float x = cx + (lo - lon0) * 111.32f * cosf((lat0 + top) * 0.5f * D2R) * k;
         int w = font_width(&FONT_SMALL, g->t), lx = (int)lroundf(x) - w / 2;
         for (int t = 0; t < 3; t++) {
             if (!sq_free(u, lx - 2, try_y[t], w + 4, 11)) continue;
@@ -1212,7 +1361,7 @@ static void sq_scale(ui_t *u, canvas_t *cv, int right, int y)
  * weather's) in the corner of its panel or where that was (w: the 2.8"'s are narrower there) */
 void panel_dots(ui_t *u, canvas_t *cv, int x, int y, int w)
 {
-    const int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_DOTS, in = panel_shown(u);
+    const int pressed = ui_pressing(u) && u->t_hit == HIT_DOTS, in = panel_shown(u);
     uint32_t dot;
     if (u->cfg.look == LOOK_CLASSIC) {
         map_button(cv, x, y, w, LOOK_H, NULL, pressed ? 2 : in);
@@ -1226,6 +1375,38 @@ void panel_dots(ui_t *u, canvas_t *cv, int x, int y, int w)
     for (int i = 0; i < 3; i++) gfx_disc(cv, x + w / 2.0f, y + 4.5f + i * 5.5f, 1.6f, dot, 255);
 }
 
+#if UI_DESK
+/* the desk boards' panel is a drawer: its tab in the middle of the right edge, under the edge as if it went on
+ * past it, or on the drawer's edge while it is out. lit while out, as the three dots were. the dots are small,
+ * the finger's room is a wide band down the edge, from under the way home's corner to over the radar's gear:
+ * no need to hit them. out, the band is the drawer's edge, not into its rows */
+int drawer_hit(const ui_t *u, int x, int y)
+{
+    if (u->view != VIEW_MAIN || desk_covering(u) || y < DESK_HOME_ZY || y >= GEAR_Y(u) - 8) return 0;
+    return panel_shown(u) ? x >= drawer_x(u) - 12 && x < TX : x >= GFX_W - DRAWER_FAT;   // out: a finger wider than its tab
+}
+
+void drawer_tab(ui_t *u, canvas_t *cv)
+{
+    if (!gfx_touches(cv, DRAWER_Y - 1, DRAWER_Y + DRAWER_H + 2)) return;
+    const int in = panel_shown(u), pressed = ui_pressing(u) && u->t_hit == HIT_DOTS;
+    const int x = drawer_x(u), y = DRAWER_Y, w = DRAWER_W + (in ? 0 : 8), h = DRAWER_H;   // in: on past the screen's edge
+    uint32_t dot;
+    int dy = 0;
+    if (u->cfg.look == LOOK_CLASSIC) {
+        map_button(cv, x, y, w, h, NULL, pressed ? 2 : in);
+        dot = in && !pressed ? CL_BLUE : CL_INK;
+        dy = pressed;                                  // the dots sink with the button
+    } else {
+        if (in) chamfer_box(cv, x, y, w, h, C_BG0, 255, C_BG0, 0);   // out: the drawer's line not through it
+        desk_box(cv, (float)x, (float)y, (float)w, (float)h, pressed ? 2 : in);
+        dot = pressed || in ? C_FOCUS : C_PRIM;
+    }
+    const float cx = x + DRAWER_W / 2.0f + 0.5f, cy = y + h / 2.0f + dy, s = GFX_H >= 320 ? 7.0f : 6.0f;
+    for (int i = -1; i <= 1; i++) gfx_disc(cv, cx, cy + i * s, GFX_H >= 320 ? 1.9f : 1.6f, dot, 255);
+}
+#endif
+
 static void sq_chrome(ui_t *u, canvas_t *cv)
 {
     char buf[48];
@@ -1235,6 +1416,10 @@ static void sq_chrome(ui_t *u, canvas_t *cv)
         int bad;
         // top left: where home is, and how the sky is
         const char *where = home_name(u);
+#if UI_DESK
+        if (u->sea_on) sea_status(u, buf, sizeof buf, &bad);
+        else
+#endif
         sky_status(u, buf, sizeof buf, &bad);
         const box_t tl = sq_box(u, 0);
         int w = font_width(&FONT_SMALL, where), ws = micro_width(buf, 1);
@@ -1243,19 +1428,26 @@ static void sq_chrome(ui_t *u, canvas_t *cv)
         sq_card(u, cv, 2, 2, w, 24);
         font_text_clip(cv, &FONT_SMALL, 7, 4, where, ink, 255, w - 8);
         micro_text(cv, 7, 17, buf, bad ? (classic ? CL_ALARM : C_ALARM) : dim, 230, 1);
-        // top right: the look, the three dots, and under them north and how to zoom
-        look_button(u, cv, LOOK_NAME[u->cfg.look < LOOKS ? u->cfg.look : 0], classic);
-        panel_dots(u, cv, right - 6 - DOTS_W, LOOK_Y, DOTS_W);
+        // top right: the look, the three dots, and under them north and how to zoom. the desk boards: their way
+        // home in the corner (ui_desk.c desk_tab), north under it
+        if (!UI_DESK) {
+            look_button(u, cv, LOOK_NAME[u->cfg.look < LOOKS ? u->cfg.look : 0], classic);
+            panel_dots(u, cv, right - 6 - DOTS_W, LOOK_Y, DOTS_W);
+        }
         int nx = right - 9 - micro_width("NORTH UP", 1) - 9;
-        sq_card(u, cv, nx - 4, LOOK_Y + LOOK_H + 4, right - 9 - nx + 6, RADAR_HAS_TOUCH ? 16 : 9);
-        float ty = LOOK_Y + LOOK_H + 11.0f;
+        sq_card(u, cv, nx - 4, UNDER_TR, right - 9 - nx + 6, RADAR_HAS_TOUCH ? 16 : 9);
+        float ty = UNDER_TR + 7.0f;
         gfx_tri(cv, nx + 0.5f, ty, nx + 6.5f, ty, nx + 3.5f, ty - 6.0f, ink, 240);
-        micro_text(cv, nx + 9, LOOK_Y + LOOK_H + 6, "NORTH UP", ink, 235, 1);
-        if (RADAR_HAS_TOUCH) micro_text(cv, right - 9 - micro_width("DRAG: ZOOM", 1), LOOK_Y + LOOK_H + 13, "DRAG: ZOOM", dim, 220, 1);
+        micro_text(cv, nx + 9, UNDER_TR + 2, "NORTH UP", ink, 235, 1);
+        if (RADAR_HAS_TOUCH) micro_text(cv, right - 9 - micro_width("DRAG: ZOOM", 1), UNDER_TR + 9, "DRAG: ZOOM", dim, 220, 1);
     }
     if (gfx_touches(cv, GFX_H - 40, GFX_H)) {
-        // bottom left: the height legend. on paper each dot has a dark edge: the light colours vanish otherwise
+        // bottom left: the height legend, the ships' kinds. on paper each dot has a dark edge: the light colours vanish otherwise
+#if UI_DESK
+        const char *const *L = u->sea_on ? sea_legend() : height_legend(u);
+#else
         const char *const *L = height_legend(u);
+#endif
         const uint32_t C[4] = { C_DIM, C_LOW, C_PRIM, C_FOCUS };
         int x = 9;
         sq_card(u, cv, 2, GFX_H - 21, sq_box(u, 2).w - 4, 19);
@@ -1265,7 +1457,7 @@ static void sq_chrome(ui_t *u, canvas_t *cv)
             micro_text(cv, x + 7, GFX_H - 10, L[i], dim, 220, 1);
             x += 9 + micro_width(L[i], 1) + 4;
         }
-        micro_text(cv, 9, GFX_H - 17, "HEIGHT", classic ? CL_INK : C_QUIET, 220, 1);
+        micro_text(cv, 9, GFX_H - 17, SEA_ON(u) ? "SHIPS" : "HEIGHT", classic ? CL_INK : C_QUIET, 220, 1);
         // bottom right: the scale, and whose map it is (its licence asks for that)
         const char *osm = "\xC2\xA9 OpenStreetMap";
         const box_t br = sq_box(u, 3);
@@ -1403,7 +1595,7 @@ static void planes(ui_t *u, canvas_t *cv)
                 gfx_arc(cv, sp->x, sp->y, 12.0f, rot + a4 * 90.0f - 20.0f, rot + a4 * 90.0f + 20.0f, 1.4f, C_FOCUS, 230);
         }
     }
-    // labels on top of every plane: a dark card, a bar of the plane's colour, a line to it
+    // labels on top of every plane: a card in the plane's colour (label_card), a line to it
     for (int i = 0; i < s->n; i++) {
         const plane_t *p = &s->p[i];
         const spot_t *sp = &u->spot[i];
@@ -1412,14 +1604,13 @@ static void planes(ui_t *u, canvas_t *cv)
         if (!gfx_touches(cv, ta - 2, tb + 2)) continue;  // the card and its line to the plane
         uint32_t col = spot_colour(u, p, sp);
         int picked = p->icao == u->sel;
-        gfx_fill(cv, sp->lx, sp->ly, sp->lw, LABEL_H, C_BG0, card_a(u, 150));   // solid: the map showed through the letters
-        gfx_vline(cv, sp->lx, sp->ly, sp->ly + LABEL_H - 1, col, 230);
-        font_text_clip(cv, &FONT_SMALL, sp->lx + 3, sp->ly, plane_name(p), picked ? C_FOCUS : gfx_mix(col, C_FOCUS, 90), 255, LABEL_W);
-        data_line(u, cv, sp->lx + 3, sp->ly + 11, p, col);
+        const label_ink_t ink = label_card(u, cv, sp->lx, sp->ly, sp->lw, col, picked);
+        font_text_clip(cv, LABEL_F, sp->lx + 3, sp->ly, plane_name(p), ink.name, 255, LABEL_W);
+        data_line(u, cv, sp->lx + 3, sp->ly + LABEL_DY, p, &ink);
         float nx = clampf((float)sp->x, (float)sp->lx, (float)(sp->lx + sp->lw - 1));
         float ny = clampf((float)sp->y, (float)sp->ly, (float)(sp->ly + LABEL_H - 1));
         float dx = nx - sp->x, dy = ny - sp->y, l = sqrtf(dx * dx + dy * dy);
-        if (l > 7.0f) gfx_line(cv, sp->x + dx / l * 5.5f, sp->y + dy / l * 5.5f, nx, ny, 1.0f, col, 120);
+        if (l > 7.0f) gfx_line(cv, sp->x + dx / l * 5.5f, sp->y + dy / l * 5.5f, nx, ny, 1.0f, ink.line, ink.line_a);
     }
 }
 
@@ -1439,17 +1630,17 @@ static void gesture(ui_t *u, canvas_t *cv)
         gfx_ring(cv, cx, SCY, r, 1.3f, C_FOCUS, 170);
         char d[16];
         fmt_dist(u, range_km(&u->cfg) * r / PR, d, sizeof d);
-        int w = micro_width(d, 1);
+        int w = hud_width(d);
         int x = u->t_x - w / 2, y = u->t_y - 26;
-        gfx_fill(cv, x - 3, y - 2, w + 6, 9, C_BG0, card_a(u, 190));
-        micro_text(cv, x, y, d, C_FOCUS, 255, 1);
+        gfx_fill(cv, x - 3, y - (HUD_BIG ? 4 : 2), w + 6, HUD_BIG ? 12 : 9, C_BG0, card_a(u, 190));
+        hud_text(cv, x, y, d, C_FOCUS, 255);
     }
 }
 
-// home as the screen says it: two decimals (a kilometre), N S E W instead of signs
-static void home_coords(const ui_t *u, char *buf, int sz)
+// home as the screen says it: two decimals (a kilometre), N S E W instead of signs. SHIPS' own point while it shows
+void home_coords(const ui_t *u, char *buf, int sz)
 {
-    float la = u->cfg.lat, lo = u->cfg.lon;
+    float la = mid_lat(u), lo = mid_lon(u);
     snprintf(buf, (size_t)sz, "%.2f%c %.2f%c", (double)fabsf(la), la < 0 ? 'S' : 'N', (double)fabsf(lo), lo < 0 ? 'W' : 'E');
 }
 
@@ -1531,7 +1722,7 @@ static void demo_card(ui_t *u, canvas_t *cv)
     if (ww > d.w - 12) ww = d.w - 12;
     font_text_clip(cv, &FONT_SMALL, cx - ww / 2, d.y + 10 + 5 * d.sc, why, demo_why_col(u), 245, d.w - 12);
 #if UI_WIFI_PAGE
-    const int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_WIFI;
+    const int pressed = ui_pressing(u) && u->t_hit == HIT_WIFI;
     if (classic) map_button(cv, d.bx, d.by, d.bw, d.bh, "SET UP WIFI", pressed ? 2 : 0);
     else button(cv, d.bx, d.by, d.bw, d.bh, "SET UP WIFI", pressed ? 2 : 1);
 #else
@@ -1545,78 +1736,152 @@ static void demo_card(ui_t *u, canvas_t *cv)
 
 /* --- around the scope and the panel next to it --- */
 
-static void bracket(canvas_t *cv, float x, float y, float sx, float sy)
+void bracket(canvas_t *cv, float x, float y, float sx, float sy)
 {
+#if UI_DESK
+    // the desk's corners: a hot line round the cut, the cut glowing, as its tiles' are
+    const float k = HUD_BIG ? 4.0f / 3.0f : 1.0f, a = 20 * k, c = 6 * k;
+    const uint32_t hot = gfx_mix(C_PRIM, RGB(255, 255, 255), 150);
+    gfx_line(cv, x, y + sy * a, x, y + sy * c, 1.5f * k, hot, 255);
+    gfx_line(cv, x, y + sy * c, x + sx * c, y, 1.5f * k, hot, 255);
+    gfx_line(cv, x + sx * c, y, x + sx * a, y, 1.5f * k, hot, 255);
+    const float gy = y + sy * c / 2;
+    if (gfx_touches(cv, (int)(gy - 7 * k), (int)(gy + 7 * k))) gfx_glow(cv, x + sx * c / 2, gy, 6 * k, C_PRIM, 110);
+#else
     gfx_line(cv, x, y + sy * 20, x, y + sy * 6, 1.2f, C_PRIM, 170);
     gfx_line(cv, x, y + sy * 6, x + sx * 6, y, 1.2f, C_PRIM, 170);
     gfx_line(cv, x + sx * 6, y, x + sx * 20, y, 1.2f, C_PRIM, 170);
+#endif
+}
+
+#if UI_DESK
+/* how far a row of the corners, y0 to y1, may run before it meets the scope's rim and what glows on it: a left
+ * corner's words up to the x back, a right one's from it. a row over or under the scope runs on. with the panel
+ * out the scope fills the view from side to side and its corners are small: the 3.5"'s smooth words fit none */
+static int rim_left(const ui_t *u, int y0, int y1)
+{
+    const float R = SR + 3.0f, dy = y1 < SCY ? (float)(SCY - y1) : y0 > SCY ? (float)(y0 - SCY) : 0.0f;
+    return dy >= R ? GFX_W : view_cx(u) - (int)ceilf(sqrtf(R * R - dy * dy)) - 2;
+}
+
+static int rim_right(const ui_t *u, int y0, int y1)
+{
+    const float R = SR + 3.0f, dy = y1 < SCY ? (float)(SCY - y1) : y0 > SCY ? (float)(y0 - SCY) : 0.0f;
+    return dy >= R ? 0 : view_cx(u) + (int)ceilf(sqrtf(R * R - dy * dy)) + 2;
+}
+#else
+static inline int rim_left(const ui_t *u, int y0, int y1) { (void)u; (void)y0; (void)y1; return GFX_W; }
+static inline int rim_right(const ui_t *u, int y0, int y1) { (void)u; (void)y0; (void)y1; return 0; }
+#endif
+
+#define HUD_TOP(y) ((y) - (HUD_BIG ? 3 : 0))          /* a row of hud_text at y: its top and bottom */
+#define HUD_BOT(y) ((y) + (HUD_BIG ? 8 : 5))
+
+/* a corner's words between x0 and x1, against x1 if right: in the HUD's letters where they fit, in the pixel font
+ * where only it fits, else not at all: never over the rim. 1: they went */
+static int corner_text(canvas_t *cv, int x0, int x1, int y, const char *s, uint32_t c, int a, int right)
+{
+    int w = hud_width(s);
+    if (w <= x1 - x0) { hud_text(cv, right ? x1 - w : x0, y, s, c, a); return 1; }
+    w = micro_width(s, 1);
+    if (w > x1 - x0) return 0;
+    micro_text(cv, right ? x1 - w : x0, y, s, c, a, 1);
+    return 1;
 }
 
 static void corners(ui_t *u, canvas_t *cv)
 {
     char buf[48];
-    const int edge = scope_edge(u), cx = view_cx(u), panel = panel_shown(u);
+    const int cx = view_cx(u), panel = panel_shown(u);
     const int right = view_right(u) - 4;               // the brackets: off the panel, or as far in as on the left
     bracket(cv, 3, 3, 1, 1);
-    if (panel) bracket(cv, (float)right, 3, -1, 1);    // without the panel the three dots are in that corner
+    if (panel) bracket(cv, (float)right, 3, -1, 1);    // without the panel the three dots (the desk boards: the way home) are in that corner
     bracket(cv, 3, GFX_H - 4, 1, -1);
-    bracket(cv, (float)right, GFX_H - 4, -1, -1);
+    if (!UI_DESK || panel || SEA_ON(u)) bracket(cv, (float)right, GFX_H - 4, -1, -1);   // the desk boards without the panel: the gear has that corner
     gfx_hatch(cv, cx - 31, 3, 62, 4, C_QUIET, 120);
     gfx_hatch(cv, cx - 31, GFX_H - 7, 62, 4, C_QUIET, 120);
-    if (gfx_touches(cv, 0, 30)) {
+    if (gfx_touches(cv, 0, UI_DESK ? (NORTH_Y > STATUS_Y ? NORTH_Y : STATUS_Y) + (HUD_BIG ? 9 : 6) : 30)) {
         int bad;
-        // where home is, in the smooth font: a town's name may have letters the pixel font hasn't
-        font_text_clip(cv, &FONT_SMALL, 9, 6, home_name(u), C_FOCUS, 255, cx - 40);
+        // where home is, in the smooth font: a town's name may have letters the pixel font hasn't. a corner too
+        // small for the big letters takes the small ones, and the name cut at the rim
+        const int room = rim_left(u, TITLE_Y, TITLE_Y + 12) - HUD_L;
+        const font_t *tf = HUD_BIG && font_width(TITLE_F, home_name(u)) > room ? &FONT_SMALL : TITLE_F;
+        font_text_clip(cv, tf, HUD_L, TITLE_Y, home_name(u), C_FOCUS, 255, room < cx - 31 - HUD_L ? room : cx - 31 - HUD_L);
+#if UI_DESK
+        if (u->sea_on) sea_status(u, buf, sizeof buf, &bad);
+        else
+#endif
         sky_status(u, buf, sizeof buf, &bad);
-        micro_text(cv, 9, 18, buf, bad ? C_ALARM : C_DIM, 230, 1);
-        // the look: a tap on its right half goes to the next one, on its left half to the one before
-        look_button(u, cv, LOOK_NAME[u->cfg.look < LOOKS ? u->cfg.look : 0], 0);
+        const int sx1 = rim_left(u, HUD_TOP(STATUS_Y), HUD_BOT(STATUS_Y));
+        const char *last = strrchr(buf, ' ');          // too long for its corner: its last word, the sky's age
+        if (bad && !strncmp(buf, "OPEN WATERS ", 12)) last = buf + 11;   // the ships' NO ANSWER whole
+        if (!corner_text(cv, HUD_L, sx1, STATUS_Y, buf, bad ? C_ALARM : C_DIM, 230, 0) && last)
+            corner_text(cv, HUD_L, sx1, STATUS_Y, last + 1, bad ? C_ALARM : C_DIM, 230, 0);
+        // the look: a tap on its right half goes to the next one, on its left half to the one before. the desk
+        // boards have none: the desk's tiles are the looks
+        if (!UI_DESK) look_button(u, cv, LOOK_NAME[u->cfg.look < LOOKS ? u->cfg.look : 0], 0);
         const char *up = u->cfg.up ? buf : "NORTH UP";
         if (u->cfg.up) snprintf(buf, sizeof buf, "UP %03d*", u->cfg.up);
-        micro_text(cv, edge - 9 - micro_width(up, 1), LOOK_Y + LOOK_H + 4, up, u->cfg.up ? C_FOCUS : C_QUIET, 235, 1);
+        const int uy = NORTH_Y;
+        corner_text(cv, rim_right(u, HUD_TOP(uy), HUD_BOT(uy)), HUD_R(u), uy, up, u->cfg.up ? C_FOCUS : C_QUIET, 235, 1);
     }
-    if (gfx_touches(cv, CLOCK_Y, CLOCK_Y + 6) && clock_text(u, buf, sizeof buf))
-        micro_text(cv, 9, CLOCK_Y, buf, C_DIM, 230, 1);
+    if (gfx_touches(cv, CLOCK_Y - 3, CLOCK_Y + 8) && clock_text(u, buf, sizeof buf))
+        corner_text(cv, HUD_L, rim_left(u, HUD_TOP(CLOCK_Y), HUD_BOT(CLOCK_Y)), CLOCK_Y, buf, C_DIM, 230, 0);
 #if RADAR_HAS_TOUCH
-    if (gfx_touches(cv, GEAR_Y, GEAR_Y + GEAR_W)) {       // the radar's options: a cog in a button
-        const int gx = GEAR_X(u);
-        const float gcx = gx + GEAR_W / 2.0f, gcy = GEAR_Y + GEAR_W / 2.0f, r = GEAR_W * 0.2f;
-        button(cv, gx, GEAR_Y, GEAR_W, GEAR_W, "", u->t_down && !u->t_moved && u->t_hit == HIT_GEAR ? 2 : 0);
-        for (int i = 0; i < 8; i++) {
-            float a = (float)i * 45.0f * D2R;
-            gfx_line(cv, gcx + r * sinf(a), gcy - r * cosf(a), gcx + r * 1.65f * sinf(a), gcy - r * 1.65f * cosf(a), 2.0f, C_FOCUS, 245);
-        }
-        gfx_ring(cv, gcx, gcy, r, 1.8f, C_FOCUS, 245);
-    }
+    if (GEAR_SHOWN(u) && (!UI_DESK || !panel)) gear_button(u, cv);   // the desk boards with the panel out: in its row of buttons
 #endif
-    if (gfx_touches(cv, GFX_H - 31, GFX_H)) {             // the height legend, and how the fingers work the scope
+    if (gfx_touches(cv, GFX_H - (!UI_DESK ? 31 : HUD_BIG ? 76 : 52), GFX_H)) {   // the height legend, and how the fingers work the scope
+#if UI_DESK
+        const char *const *L = u->sea_on ? sea_legend() : height_legend(u);   // the ships: what kind, by colour
+#else
         const char *const *L = height_legend(u);
+#endif
+        const char *cap = SEA_ON(u) ? "TYPE" : "HEIGHT";
         const uint32_t C[4] = { C_DIM, C_LOW, C_PRIM, C_FOCUS };
-        int x = 9;
+        const int y0 = LEGEND_Y;                       // the lowest line; the others HUD_ROW over it
+        int x = HUD_L, end = 0;
         for (int i = 0; i < 4; i++) {
-            gfx_disc(cv, (float)x + 2, GFX_H - 7.5f, 2.2f, C[i], 255);
-            micro_text(cv, x + 7, GFX_H - 10, L[i], C_DIM, 220, 1);
-            x += 9 + micro_width(L[i], 1) + 4;
+            end = x + (HUD_BIG ? 9 : 7) + hud_width(L[i]);   // where the last one's word ends
+            x += (HUD_BIG ? 15 : 9) + hud_width(L[i]) + (HUD_BIG ? 6 : 4);
         }
-        micro_text(cv, 9, GFX_H - 17, "HEIGHT", C_QUIET, 220, 1);
+        const int hy = y0 - HUD_ROW;                   // the legend whole or not at all: beside the panel its rows say it
+        if (end <= rim_left(u, HUD_TOP(y0), HUD_BOT(y0)) && HUD_L + hud_width(cap) <= rim_left(u, HUD_TOP(hy), HUD_BOT(hy))) {
+            x = HUD_L;
+            for (int i = 0; i < 4; i++) {
+                gfx_disc(cv, (float)x + 2, y0 + 2.5f, HUD_BIG ? 2.8f : 2.2f, C[i], 255);
+                hud_text(cv, x + (HUD_BIG ? 9 : 7), y0, L[i], C_DIM, 220);
+                x += (HUD_BIG ? 15 : 9) + hud_width(L[i]) + (HUD_BIG ? 6 : 4);
+            }
+            hud_text(cv, HUD_L, hy, cap, C_QUIET, 220);
+        }
         char d[16];
         fmt_dist(u, range_km(&u->cfg), d, sizeof d);
-        micro_text(cv, edge - 9 - micro_width(d, 1), GFX_H - 10, d, C_PRIM, 240, 1);
-        if (RADAR_HAS_TOUCH) {
-            micro_text(cv, edge - 9 - micro_width("DRAG: ZOOM", 1), GFX_H - 17, "DRAG: ZOOM", C_QUIET, 200, 1);
-            micro_text(cv, edge - 9 - micro_width("RIM: TURN", 1), GFX_H - 24, "RIM: TURN", C_QUIET, 200, 1);
+        const int yr = UI_DESK && !panel && GEAR_SHOWN(u) ? GEAR_Y(u) - (HUD_BIG ? 16 : 11) : y0;   // the range: over the gear in its corner, or the lowest line
+        corner_text(cv, rim_right(u, HUD_TOP(yr), HUD_BOT(yr)), HUD_R(u), yr, d, C_PRIM, 240, 1);
+        if (RADAR_HAS_TOUCH) {                         // how the fingers work it: both lines in their corner or neither
+            const int y1 = yr - HUD_ROW, y2 = yr - 2 * HUD_ROW;
+            const int x1 = rim_right(u, HUD_TOP(y1), HUD_BOT(y1)), x2 = rim_right(u, HUD_TOP(y2), HUD_BOT(y2));
+            if (HUD_R(u) - hud_width("DRAG: ZOOM") >= x1 && HUD_R(u) - hud_width("RIM: TURN") >= x2) {
+                hud_text(cv, HUD_R(u) - hud_width("DRAG: ZOOM"), y1, "DRAG: ZOOM", C_QUIET, 200);
+                hud_text(cv, HUD_R(u) - hud_width("RIM: TURN"), y2, "RIM: TURN", C_QUIET, 200);
+            }
         }
     }
 }
-
 /* --- the panel ---
  * its letters go with its width (PANEL_WIDE, ui_int.h), its rows with the height: a wide panel on the
  * 4.3"'s 272 rows takes them shorter, so all a plane says still fits */
-#define WIDE_ROW (GFX_H >= 320 ? 20 : 17)      /* a row of the nearest planes */
-#define WIDE_PROW (GFX_H >= 320 ? 19 : 17)     /* a row of what the picked plane says */
 
-/* the title's right end: the radar has its three dots in the panel's corner */
-static int title_end(const ui_t *u) { return !square_look(u) && RADAR_HAS_TOUCH ? RDOTS_X - 4 : TX2; }
+/* the title's right end: the radar has its three dots in the panel's corner, the desk boards their way home */
+static int title_end(const ui_t *u)
+{
+#if UI_DESK
+    (void)u;
+    return DESK_HOME_X - 4;
+#else
+    return !square_look(u) && RADAR_HAS_TOUCH ? RDOTS_X - 4 : TX2;
+#endif
+}
 
 static int title_width(const char *s) { return PANEL_WIDE ? font_width(&FONT_SMALL, s) : micro_width(s, 1); }
 
@@ -1626,7 +1891,7 @@ static void title_text(canvas_t *cv, int x, const char *s, uint32_t c)
     else micro_text(cv, x, 7, s, c, 240, 1);
 }
 
-static void panel_title(const ui_t *u, canvas_t *cv, const char *title, const char *right)
+void panel_title(const ui_t *u, canvas_t *cv, const char *title, const char *right)
 {
     if (!gfx_touches(cv, 4, 16)) return;
     const int end = title_end(u);
@@ -1652,7 +1917,7 @@ static void buttons(ui_t *u, canvas_t *cv, const char *a, const char *b, const c
 #if RADAR_HAS_TOUCH
     const char *L[3] = { a, b, c };
     for (int i = 0; i < 3; i++) {
-        int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_BTN + i;
+        int pressed = ui_pressing(u) && u->t_hit == HIT_BTN + i;
         button(cv, btn_x(i), BTN_Y, BTN_W, BTN_H, L[i], pressed ? 2 : i == lit);
     }
 #else
@@ -1671,16 +1936,18 @@ static void buttons(ui_t *u, canvas_t *cv, const char *a, const char *b, const c
 #endif
 }
 
-/* the nearest planes. a wide panel: a row of the bigger letters, with each one's height (and its
- * type, where there is room for it) between its name and how far it is, under a line that says which
- * column is what */
-#define NEAR_Y0 (PANEL_WIDE ? 89 : 72)
-#define NEAR_H  (PANEL_WIDE ? WIDE_ROW : 15)
-#define NEAR_N  (PANEL_WIDE ? (BTN_Y - 4 - NEAR_Y0) / NEAR_H : 6 + (GFX_H - 240) / NEAR_H)   /* a taller screen lists more */
-#define NEAR_TYPE (TX2 - TX >= 200)            /* the type fits in too */
-#define NEAR_DIST_R TX2                         /* the columns' right edges */
-#define NEAR_ALT_R  (TX2 - 36)
-#define NEAR_TYPE_X (TX2 - 102)
+#if UI_DESK
+/* the desk boards' panel with no plane picked: LIST, as wide as the three. no SET: the desk's bar has the settings.
+ * on the radar the gear beside it, in the screen's corner as without the panel */
+void list_set_buttons(ui_t *u, canvas_t *cv)
+{
+    if (!gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;
+    const int gear = u->view == VIEW_MAIN && !square_look(u) && u->cfg.look != LOOK_WEATHER;
+    const int x = TX - 3, x1 = gear ? GEAR_X(u) - 3 : TX - 3 + 2 * BTN2_W + 3;
+    button(cv, x, BTN_Y, x1 - x, BTN_H, "LIST", ui_pressing(u) && u->t_hit == HIT_BTN + 1 ? 2 : 0);
+    if (gear) gear_button(u, cv);
+}
+#endif
 
 /* the smooth letters (font_text) find every glyph even in a strip they are not in, so each line here
  * is drawn only in the strips it is in: the 3.5" draws 40 a frame */
@@ -1690,7 +1957,7 @@ static void panel_overview(ui_t *u, canvas_t *cv)
     char d[16];
     const int wide = PANEL_WIDE;
     if (!ui_update(u) || square_look(u)) panel_title(u, cv, RADAR_NAME, 0);   // a newer version: over the radar the note is the title (main_draw)
-    if (gfx_touches(cv, 19, 45)) {                     // how many, in what range
+    if (gfx_touches(cv, 19, 47)) {                     // how many, in what range
         int n = 0;
         for (int i = 0; i < u->snap.n; i++) n += u->spot[i].vis == 1;
         snprintf(buf, sizeof buf, "%d", n);
@@ -1702,12 +1969,13 @@ static void panel_overview(ui_t *u, canvas_t *cv)
             font_text(cv, &FONT_SMALL, TX + w + 6, 21, "AIRCRAFT", C_PRIM, 245);
             font_text(cv, &FONT_SMALL, TX + w + 6, 33, buf, C_DIM, 240);
         } else {
-            micro_text(cv, TX + w + 4, 22, "AIRCRAFT", C_PRIM, 240, 1);
-            micro_text(cv, TX + w + 4, 30, buf, C_DIM, 230, 1);
+            const int wy = UI_DESK ? 27 : 22;          // the desk's way home is over the panel's corner: under it, down the digits
+            micro_text(cv, TX + w + 4, wy, "AIRCRAFT", C_PRIM, 240, 1);
+            micro_text(cv, TX + w + 4, wy + 8, buf, C_DIM, 230, 1);
         }
     }
     // the town is in the corner: its country and the point here
-    const int cy = wide ? 48 : 38, py = wide ? 64 : 50;
+    const int cy = wide ? 48 : UI_DESK ? 41 : 38, py = wide ? 64 : UI_DESK ? 52 : 50;
     if (u->cfg.country[0] && gfx_touches(cv, cy, cy + (wide ? 14 : 10)))
         font_text_clip(cv, wide ? &FONT_MEDIUM : &FONT_SMALL, TX, cy, u->cfg.country, C_DIM, 235, TX2 - TX);
     if (gfx_touches(cv, py, py + (wide ? 10 : 6))) {
@@ -1716,15 +1984,15 @@ static void panel_overview(ui_t *u, canvas_t *cv)
         else micro_text(cv, TX, py, buf, C_QUIET, 230, 1);
     }
     const int hy = wide ? 79 : 60;                     // NEAREST, and on a wide panel what each column is
-    if (gfx_touches(cv, hy, hy + 7)) {
-        micro_text(cv, TX, hy, "NEAREST", C_QUIET, 230, 1);
+    if (gfx_touches(cv, hy - 3, hy + 9)) {
+        hud_text(cv, TX, hy, "NEAREST", C_QUIET, 230);
         if (wide) {
             const char *du = unit_name(u->cfg.dist_unit);
-            if (NEAR_TYPE) micro_text(cv, NEAR_TYPE_X, hy, "TYPE", C_QUIET, 230, 1);
-            micro_text(cv, NEAR_ALT_R - micro_width("HEIGHT", 1), hy, "HEIGHT", C_QUIET, 230, 1);
-            micro_text(cv, NEAR_DIST_R - micro_width(du, 1), hy, du, C_QUIET, 230, 1);
+            if (NEAR_TYPE) hud_text(cv, NEAR_TYPE_X, hy, "TYPE", C_QUIET, 230);
+            hud_text(cv, NEAR_ALT_R - hud_width("HEIGHT"), hy, "HEIGHT", C_QUIET, 230);
+            hud_text(cv, NEAR_DIST_R - hud_width(du), hy, du, C_QUIET, 230);
         }
-        gfx_hline(cv, TX, TX2, hy + 7, C_QUIET, 110);
+        gfx_hline(cv, TX, TX2, hy + (HUD_BIG ? 9 : 7), C_QUIET, 110);
     }
     const int name_w = !wide ? 44 : (NEAR_TYPE ? NEAR_TYPE_X : NEAR_ALT_R - 34) - 6 - (TX + 10);
     const int ny = (NEAR_H - 14) / 2;                  // a wide row: the name in it, the small letters on its line
@@ -1732,7 +2000,7 @@ static void panel_overview(ui_t *u, canvas_t *cv)
         const plane_t *p = &u->snap.p[u->order[k]];
         int y = NEAR_Y0 + k * NEAR_H;
         if (!gfx_touches(cv, y - 1, y + NEAR_H - 2)) continue;
-        int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_ROW + k;
+        int pressed = ui_pressing(u) && u->t_hit == HIT_ROW + k;
         if (pressed) gfx_fill(cv, TX - 2, y - 1, TX2 - TX + 4, NEAR_H - 1, C_PRIM, 60);
         fmt_dist(u, p->dist, d, sizeof d);
         char *sp = strchr(d, ' ');
@@ -1755,15 +2023,15 @@ static void panel_overview(ui_t *u, canvas_t *cv)
         if (wide) font_text(cv, &FONT_SMALL, TX, NEAR_Y0 + 4, s, C_DIM, 240);
         else micro_text(cv, TX, NEAR_Y0 + 4, s, C_DIM, 230, 1);
     }
+#if UI_DESK
+    list_set_buttons(u, cv);                           // the colours are SET's and the desk owl's
+#else
     buttons(u, cv, "HUE", "LIST", "SET", -1);
+#endif
 }
 
-/* the picked plane's rows: on a wide panel the bigger letters */
-#define PROW_H    (PANEL_WIDE ? WIDE_PROW : 13)
-#define PROW_KEY  (PANEL_WIDE ? 36 : 20)
-
 // a row: what it is, quiet, and its value. most wanted first: what finds no room stays out
-static int panel_row(canvas_t *cv, int y, const char *key, const char *value, uint32_t c)
+int panel_row(canvas_t *cv, int y, const char *key, const char *value, uint32_t c)
 {
     if (y + PROW_H > BTN_Y) return y;
     if (gfx_touches(cv, y, y + PROW_H)) {
@@ -1777,7 +2045,7 @@ static int panel_row(canvas_t *cv, int y, const char *key, const char *value, ui
 
 /* s in out, cut after its last whole word that is w pixels wide in f or less, no dash or comma left hanging:
  * SWISS INTERNATIONAL AIR LINES on the 2.8" is SWISS. one word too wide stays whole for font_text_clip */
-static void fit_words(const font_t *f, const char *s, int w, char *out, int sz)
+void fit_words(const font_t *f, const char *s, int w, char *out, int sz)
 {
     snprintf(out, (size_t)sz, "%s", s);
     char *sp;
@@ -1884,7 +2152,7 @@ static void round_card(ui_t *u, canvas_t *cv, const plane_t *p)
     uint32_t col = alt_colour(u, p);
     int x = SCX - CARD_W / 2, y = CARD_Y;
     if (!gfx_touches(cv, y, y + CARD_H)) return;
-    int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_PANEL;
+    int pressed = ui_pressing(u) && u->t_hit == HIT_PANEL;
     chamfer_box(cv, x, y, CARD_W, CARD_H, pressed ? C_PRIM : C_BG0, pressed ? 120 : 215, col, 220);
     font_text_clip(cv, &FONT_MEDIUM, x + 6, y + 2, p->flight[0] ? p->flight : "NO CALLSIGN", C_FOCUS, 255, 84);
     int sos = p->squawk == 7500 || p->squawk == 7600 || p->squawk == 7700;
@@ -1913,7 +2181,7 @@ static void round_menu(ui_t *u, canvas_t *cv)
     const char *L[MENU_N] = { "HUE", LOOK_NAME[u->cfg.look < LOOKS ? u->cfg.look : 0], "LIST", "SET" };
     if (!gfx_touches(cv, MENU_Y, MENU_Y + MENU_H)) return;
     for (int i = 0; i < MENU_N; i++) {
-        int pressed = u->t_down && !u->t_moved && u->t_hit == menu_hit(i);
+        int pressed = ui_pressing(u) && u->t_hit == menu_hit(i);
         if (u->cfg.look == LOOK_CLASSIC) map_button(cv, menu_x(i), MENU_Y, MENU_W, MENU_H, L[i], pressed ? 2 : 0);   // paper on paper
         else button(cv, menu_x(i), MENU_Y, MENU_W, MENU_H, L[i], pressed ? 2 : 0);
     }
@@ -1990,21 +2258,21 @@ static void alert_text(const ui_t *u, char *t, int sz)
     else snprintf(t, (size_t)sz, "%s", alert_word(&u->alert, k));
 }
 
-#define ALERT_H 13
-#define ALERT_SIGN 12                                  /* the sign and the gap after it */
+#define ALERT_H (HUD_BIG ? 17 : 13)
+#define ALERT_SIGN (HUD_BIG ? 15 : 12)                 /* the sign and the gap after it */
 
 int alert_box(const ui_t *u, note_box_t *b)
 {
     if (u->view != VIEW_MAIN || wx_alert_worst(&u->alert) < 0) return 0;
     char t[24];
     alert_text(u, t, sizeof t);
-    const int w = 4 + ALERT_SIGN + micro_width(t, 1) + 6;
+    const int w = 4 + ALERT_SIGN + hud_width(t) + 6;
 #if RADAR_ROUND
     if (u->sel || menu_up(u) || demo_shown(u)) return 0;
     *b = (note_box_t){ SCX - w / 2, SCY + 28, w, ALERT_H };
 #else
     if (u->cfg.look == LOOK_WEATHER) return 0;
-    *b = (note_box_t){ 2, square_look(u) ? 28 : u->opt.clock ? CLOCK_Y + 9 : 27, w, ALERT_H };
+    *b = (note_box_t){ square_look(u) || !UI_DESK ? 2 : HUD_L - 4, square_look(u) ? (HUD_BIG ? 36 : 28) : u->opt.clock ? CLOCK_Y + (HUD_BIG ? 12 : 9) : NUDGE + (HUD_BIG ? 36 : 27), w, ALERT_H };
 #endif
     return 1;
 }
@@ -2016,18 +2284,18 @@ void alert_chip(ui_t *u, canvas_t *cv)
     char t[24];
     alert_text(u, t, sizeof t);
     const int lv = u->alert.level[wx_alert_worst(&u->alert)], classic = u->cfg.look == LOOK_CLASSIC;
-    const int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_ALERT;
+    const int pressed = ui_pressing(u) && u->t_hit == HIT_ALERT;
     const float br = 0.5f + 0.5f * sinf((float)(u->now % 6284u) * 0.002f);   // it breathes, never blinks
     const uint32_t c = classic && lv >= WXA_RED ? CL_ALARM : alert_colour(lv);
     if (classic) paper_card(cv, b.x, b.y, b.w, b.h);  // on the light map: paper, the sign in its colour
     else chamfer_box(cv, b.x, b.y, b.w, b.h, pressed ? c : C_BG0, pressed ? 120 : 215, c, (int)(150.0f + 105.0f * br));
     // the sign: a triangle with a mark cut out of it
-    const float sx = (float)b.x + 4.0f + 5.0f, sy = (float)b.y + b.h * 0.5f;
-    gfx_tri(cv, sx, sy - 5.0f, sx + 5.5f, sy + 4.5f, sx - 5.5f, sy + 4.5f, c, classic ? 255 : (int)(180.0f + 75.0f * br));
+    const float s = HUD_BIG ? 1.3f : 1.0f, sx = (float)b.x + 4.0f + 5.0f * s, sy = (float)b.y + b.h * 0.5f;
+    gfx_tri(cv, sx, sy - 5.0f * s, sx + 5.5f * s, sy + 4.5f * s, sx - 5.5f * s, sy + 4.5f * s, c, classic ? 255 : (int)(180.0f + 75.0f * br));
     const uint32_t cut = classic ? CL_PAPER : C_BG0;
     gfx_line(cv, sx, sy - 1.8f, sx, sy + 1.0f, 1.3f, cut, 255);
     gfx_dot(cv, sx, sy + 2.8f, cut, 255);
-    micro_text(cv, b.x + 4 + ALERT_SIGN, b.y + (b.h - MICRO_H) / 2 + 1, t, classic ? CL_INK : c, 250, 1);
+    hud_text(cv, b.x + 4 + ALERT_SIGN, b.y + (b.h - MICRO_H) / 2 + 1, t, classic ? CL_INK : c, 250);
 }
 
 /* the site has a newer version: a small note, a tap on it opens ABOUT. over the radar it is the
@@ -2047,10 +2315,10 @@ int update_note_box(const ui_t *u, note_box_t *b)
     note_box_t ab;
     const int under = alert_box(u, &ab) ? ab.y + ab.h + 2 : 0;
     if (!square_look(u) && panel_shown(u)) {
-        if (u->sel) return 0;
+        if (u->sel || SEA_SEL(u)) return 0;
         *b = (note_box_t){ TX - 3, 3, title_end(u) - TX + 6, 14 };
     } else if (!square_look(u)) {                      // under the town's name and the clock, if it is on
-        *b = (note_box_t){ 2, under ? under : u->opt.clock ? CLOCK_Y + 9 : 27, w, 13 };
+        *b = (note_box_t){ UI_DESK ? HUD_L - 4 : 2, under ? under : u->opt.clock ? CLOCK_Y + (HUD_BIG ? 12 : 9) : NUDGE + (HUD_BIG ? 36 : 27), w, 13 };
     } else {
         *b = (note_box_t){ 2, under ? under : 28, w, 13 };
     }
@@ -2065,7 +2333,7 @@ void update_note(ui_t *u, canvas_t *cv)
     char t[24];
     update_text(u, t, sizeof t, 0);
     if (micro_width(t, 1) > b.w - 6) update_text(u, t, sizeof t, 1);   // the 2.8"'s panel title, next to the dots
-    const int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_NEWS;
+    const int pressed = ui_pressing(u) && u->t_hit == HIT_NEWS;
     const int tx = b.x + (b.w - micro_width(t, 1)) / 2, ty = b.y + (b.h - MICRO_H) / 2 + 1;   // in the middle
     if (u->cfg.look == LOOK_CLASSIC) {                 // on the light map: paper, dark ink
         paper_card(cv, b.x, b.y, b.w, b.h);
@@ -2122,7 +2390,17 @@ void main_draw(ui_t *u, canvas_t *cv)
         grid_draw(u, cv);
         ui_lap(u, cv, 1);
         ui_lap(u, cv, 2);
+#if UI_DESK
+        if (u->sea_on) {                               // the map's button: the ships, the planes faint under them
+            ghost_planes(u, cv);
+            sea_draw(u, cv);
+        } else {
+            sea_ghosts(u, cv);                         // SHIPS round home: the ships faint under the planes
+            planes(u, cv);
+        }
+#else
         if (!LAYER_BG) planes(u, cv);
+#endif
         home(u, cv);
         gesture(u, cv);
         ui_lap(u, cv, 3);
@@ -2133,9 +2411,16 @@ void main_draw(ui_t *u, canvas_t *cv)
         if (panel_shown(u)) {                          // slid in over the map: darker, so it reads on any ground
             chamfer_box(cv, PX, 2, PW, GFX_H - 4, C_PANEL, 225, C_QUIET, 220);
             const plane_t *p = sel_plane(u);
+#if UI_DESK
+            if (u->sea_on) sea_panel(u, cv);
+            else
+#endif
             if (p) panel_plane(u, cv, p);
             else panel_overview(u, cv);
         }
+#if UI_DESK
+        drawer_tab(u, cv);
+#endif
         ui_lap(u, cv, 4);
         return;
     }
@@ -2148,7 +2433,17 @@ void main_draw(ui_t *u, canvas_t *cv)
         ring_numbers(u, cv);
         ui_lap(u, cv, 2);
         if (u->cfg.look == LOOK_RADAR) home_ring(u, cv);
+#if UI_DESK
+        if (u->sea_on) {                               // the desk's SHIPS: the ships in place of the planes, and round
+            ghost_planes(u, cv);                       // home the planes faint under them
+            sea_draw(u, cv);
+        } else {
+            sea_ghosts(u, cv);                         // and the other way round
+            planes(u, cv);
+        }
+#else
         if (!LAYER_BG) planes(u, cv);
+#endif
         if (u->cfg.look != LOOK_RADAR) home(u, cv);    // the round glass: its maps keep the pin
         attribution(u, cv);
         gesture(u, cv);
@@ -2170,11 +2465,17 @@ void main_draw(ui_t *u, canvas_t *cv)
     alert_chip(u, cv);
     if (panel_shown(u)) {
         chamfer_box(cv, PX, 2, PW, GFX_H - 4, C_PANEL, 120, C_QUIET, 200);
+#if UI_DESK
+        if (u->sea_on) sea_panel(u, cv);
+        else
+#endif
         if (p) panel_plane(u, cv, p);
         else panel_overview(u, cv);
     }
     update_note(u, cv);                                // a newer version: the panel's title, or a card under the town's name
-#if RADAR_HAS_TOUCH
+#if UI_DESK
+    drawer_tab(u, cv);
+#elif RADAR_HAS_TOUCH
     if (gfx_touches(cv, LOOK_Y, LOOK_Y + LOOK_H)) panel_dots(u, cv, RDOTS_X, LOOK_Y, RDOTS_W);
 #endif
 #endif
@@ -2286,7 +2587,13 @@ void boot_banner(ui_t *u, canvas_t *cv)
         gfx_fill(cv, cx - w / 2 - 4, SCY + 14, w + 8, 18, C_BG0, (int)(200 * (1.0f - f * f)));
         micro_text(cv, cx - w / 2, SCY + 18, RADAR_NAME, C_FOCUS, (int)(255 * (1.0f - f * f)), 2);
     }
-    if (!ui_screen_name || u->started || u->now >= UI_SCREEN_PICK_MS || u->view != VIEW_MAIN) return;
+    boot_card(u, cv, cx);
+}
+
+/* its card, alone over the desk, which the desk boards start on: BOOT picks another screen these seconds */
+void boot_card(const ui_t *u, canvas_t *cv, int cx)
+{
+    if (!ui_screen_name || u->started || u->now >= UI_SCREEN_PICK_MS || (u->view != VIEW_MAIN && u->view != VIEW_DESK)) return;
     const int bw = 156, bh = 32, bx = cx - bw / 2, by = SCY + 40;
     if (!gfx_touches(cv, by, by + bh)) return;
     chamfer_box(cv, bx, by, bw, bh, C_BG0, 220, C_FOCUS, 230);
@@ -2315,20 +2622,16 @@ int main_hit(const ui_t *u, int x, int y)
     const int lx = look_x(u), ly = LOOK_Y + LOOK_H + 12;
     if (u->cfg.look == LOOK_WEATHER) {   // the three dots, the look's button, the panel's three; the dial or the graph turns its page
         const int panel = panel_shown(u);
-#if RADAR_HAS_TOUCH
+#if RADAR_HAS_TOUCH && !UI_DESK                        // the desk boards: no dots, no look button (the drawer's tab: hit_at)
         if (y < (panel ? LOOK_Y + LOOK_H + 2 : ly) && x >= RDOTS_X - 4) return HIT_DOTS;
 #endif
-        if (y < ly && x >= lx - 12 && x < (panel ? PX - 2 : RDOTS_X - 4)) return look_hit(u, x);
+        if (!UI_DESK && y < ly && x >= lx - 12 && x < (panel ? PX - 2 : RDOTS_X - 4)) return look_hit(u, x);
         if (!panel || x < PX - 2) return HIT_WXPAGE;
-        if (y >= BTN_Y - 2) {
-            int b = (x - btn_x(0)) / (BTN_W + 3);
-            return b >= 0 && b < 3 ? HIT_BTN + b : HIT_NONE;
-        }
-        return HIT_NONE;
+        return y >= BTN_Y - 2 ? (UI_DESK ? HIT_BTN + 1 : btn_hit(x, 0)) : HIT_NONE;   // the desk boards: LIST alone
     }
     const int sx = x - view_cx(u), sy = y - SCY;
     const int on_scope = !square_look(u) && sx * sx + sy * sy <= (SR + 6) * (SR + 6);
-#if RADAR_HAS_TOUCH
+#if RADAR_HAS_TOUCH && !UI_DESK
     /* the radar's three dots, in the screen's corner: before the note, whose margin reaches them. over the
      * panel only the dots themselves: under them the panel is its own (a tap there picks the next plane) */
     if (!square_look(u) && y < (panel_shown(u) ? LOOK_Y + LOOK_H + 2 : ly) && x >= RDOTS_X - 4) return HIT_DOTS;
@@ -2350,20 +2653,20 @@ int main_hit(const ui_t *u, int x, int y)
     }
 #endif
     if (square_look(u)) {
-        if (y < ly && x >= lx + LOOK_W + 2 && x < view_right(u)) return HIT_DOTS;
-        if (y < ly && x >= lx - 10 && x < lx + LOOK_W + 2) return look_hit(u, x);
+        if (!UI_DESK && y < ly && x >= lx + LOOK_W + 2 && x < view_right(u)) return HIT_DOTS;
+        if (!UI_DESK && y < ly && x >= lx - 10 && x < lx + LOOK_W + 2) return look_hit(u, x);
         if (!panel_shown(u) || x < PX - 2) return HIT_SCOPE;   // the square map: all of it but the panel
-    } else if (y < ly && x >= lx - 12 && x < (panel_shown(u) ? PX - 2 : RDOTS_X - 4)) {
+    } else if (!UI_DESK && y < ly && x >= lx - 12 && x < (panel_shown(u) ? PX - 2 : RDOTS_X - 4)) {
         return look_hit(u, x);
     }
 #if RADAR_HAS_TOUCH
-    if (!square_look(u) && in_box(x, y, GEAR_X(u) - 8, GEAR_Y - 8, GEAR_W + 16, GEAR_W + 16)) return HIT_GEAR;
+    if (!square_look(u) && GEAR_SHOWN(u) && in_box(x, y, GEAR_X(u) - 8, GEAR_Y(u) - 8, GEAR_W + 16, GEAR_H(u) + 16)) return HIT_GEAR;
 #endif
     if (x < PX - 2 || !panel_shown(u)) return on_scope ? HIT_SCOPE : HIT_NONE;   // the scope: beside the panel, or anywhere without it
-    if (y >= BTN_Y - 2) {
-        int b = (x - btn_x(0)) / (BTN_W + 3);
-        return b >= 0 && b < 3 ? HIT_BTN + b : HIT_NONE;
-    }
+#if UI_DESK
+    if (SEA_ON(u)) return sea_hit(u, x, y);           // the ships' panel: their rows, NEXT and X
+#endif
+    if (y >= BTN_Y - 2) return UI_DESK && !u->sel ? HIT_BTN + 1 : btn_hit(x, 0);   // picked: its three; else the desk boards' LIST
     if (!u->sel && y >= NEAR_Y0 && y < NEAR_Y0 + NEAR_N * NEAR_H) {
         int k = (y - NEAR_Y0) / NEAR_H;
         return k < u->n_order ? HIT_ROW + k : HIT_NONE;

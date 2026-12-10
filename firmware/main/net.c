@@ -1,9 +1,11 @@
 #include "net.h"
+#include "air_radio.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include "esp_crt_bundle.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
@@ -14,8 +16,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "mbedtls/platform.h"
 
 static const char *TAG = "net";
+/* only where mbedTLS's memory is the chip's own: the boards that keep it in the PSRAM have no such hole, and need the chip's */
+#define TLS_HOLD (UI_DESK && !CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC)
+#if TLS_HOLD
+static void tls_memory(void);                         // the record's memory held through an answer, below
+#endif
 static volatile int s_up, s_why;
 static char s_ip[16];
 static int s_started, s_have_ssid;
@@ -121,6 +129,12 @@ static volatile int       s_retry_reason;
 static void retry(void *arg)
 {
     (void)arg;
+#if UI_DESK
+    if (air_radio_away()) {                            // WIFI SCAN listens on another channel just now: after that
+        esp_timer_start_once(s_retry, 200000);
+        return;
+    }
+#endif
     if (xSemaphoreTake(s_lock, 0) != pdTRUE) return;
     if (s_have_ssid && s_scan != SCAN_RUNNING && !s_up) {
         if (s_retry_reason != WIFI_REASON_ASSOC_LEAVE) next_network();   // that one is the board's own doing
@@ -156,6 +170,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
         const wifi_event_sta_scan_done_t *e = data;
+#if UI_DESK
+        if (air_radio_back(e && e->status == 0)) return;   // WIFI SCAN's, not the WiFi page's
+#endif
         scan_collect(e && e->status == 0);
         if (s_have_ssid && !s_up) esp_wifi_connect(); // back to joining
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -190,6 +207,9 @@ void net_scan_poll(uint32_t now)
     }
     if (now - s_scan_try < 300u) return;
     s_scan_try = now;
+#if UI_DESK
+    if (air_radio_away()) return;                     // WIFI SCAN's last visit is not over: one scan at a time
+#endif
     if (!s_up) esp_wifi_disconnect();                 // a join in the way: stop it, it comes back after
     wifi_scan_config_t sc = { .show_hidden = false };
     esp_err_t e = esp_wifi_scan_start(&sc, false);
@@ -200,6 +220,8 @@ void net_scan_poll(uint32_t now)
         if (s_have_ssid && !s_up) esp_wifi_connect();
     }
 }
+
+int net_scanning(void) { return s_scan == SCAN_RUNNING; }
 
 int net_scan_get(ap_t *out, int *n)
 {
@@ -224,6 +246,9 @@ void net_start(const nets_t *l)
 #endif
     s_lock = xSemaphoreCreateMutex();
     s_nets = *l;
+#if TLS_HOLD
+    tls_memory();
+#endif
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
@@ -235,11 +260,15 @@ void net_start(const nets_t *l)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     apply(0);
     ESP_ERROR_CHECK(esp_wifi_start());
-#if RADAR_OVERLAY
+#if RADAR_OVERLAY || RADAR_DISPLAY == DISPLAY_TAB5_1280x720
     /* the Waveshare 7/7B (chipguyhere): no modem sleep. their antenna sits behind a 7" panel and its
      * backlight, the signal is weak (-77 to -85 dBm seen), and a radio that sleeps between beacons there
-     * missed DNS answers and lost the network. the boards run from a wall supply */
-    esp_wifi_set_ps(WIFI_PS_NONE);
+     * missed DNS answers and lost the network. the boards run from a wall supply.
+     * the Tab5 too since 0.18 (issue #23): one joined, had its address and never had a DNS answer, every
+     * lookup given up after 7 s. its radio is the C6 over ESP-Hosted, which may refuse the call: said in the log */
+    const esp_err_t ps = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (ps != ESP_OK) ESP_LOGW(TAG, "the radio's sleep stays on: %s", esp_err_to_name(ps));
+    else ESP_LOGI(TAG, "the radio does not sleep");
 #endif
     ESP_LOGI(TAG, "WiFi started, network \"%s\", %d kept", s_name, s_nets.count);
 }
@@ -319,7 +348,7 @@ static esp_err_t on_http(esp_http_client_event_t *e)
 
 void net_get_stats(uint32_t *reused, uint32_t *fresh) { *reused = s_reused; *fresh = s_fresh; s_reused = s_fresh = 0; }
 
-int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
+static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
 {
     *status = 0;
     if (!s_up) {
@@ -382,9 +411,52 @@ int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, in
     return -1;
 }
 #else
+#if TLS_HOLD
+/* the memory TLS reads a record into, up to 16.7 KB in one piece, held from an answer's first big record to its end.
+ * mbedTLS gives it back after every record and asks for it again: on the map, with 42 KB free, the WiFi's own buffers
+ * had landed in the hole by then, and one ships' answer in four broke off in the middle (the 2.8", 2026-12-10). the
+ * fetch task asks one server at a time, so one is enough. only that task is given it: the WiFi uses mbedTLS too */
+#define REC_MIN   8192u                                /* the first one this big takes it */
+#define REC_SMALL 1024u                                /* and once it is held the smaller ones are read into it too */
+#define REC_BYTES 16752u
+static uint8_t *s_rec;                                // NULL: none held
+static uint8_t  s_rec_used;                           // in mbedTLS's hands now
+static TaskHandle_t s_rec_task;                       // who reads an answer now, NULL: nobody
+
+static void *tls_calloc(size_t n, size_t size)
+{
+    const size_t want = n * size;
+    if (s_rec_task && s_rec_task == xTaskGetCurrentTaskHandle() && want >= (s_rec ? REC_SMALL : REC_MIN) &&
+        want <= REC_BYTES && !s_rec_used) {
+        if (!s_rec) s_rec = heap_caps_malloc(REC_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (s_rec) {
+            s_rec_used = 1;
+            return memset(s_rec, 0, want);
+        }
+    }
+    return heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);   // as IDF's own (esp_mem.c)
+}
+
+static void tls_free(void *p)
+{
+    if (p && p == s_rec) s_rec_used = 0;
+    else heap_caps_free(p);
+}
+
+static void tls_memory(void) { mbedtls_platform_set_calloc_free(tls_calloc, tls_free); }
+
+static void rec_hold(int on)
+{
+    s_rec_task = on ? xTaskGetCurrentTaskHandle() : NULL;
+    if (on || s_rec_used) return;                     // still used after the connection's end: never, but not freed then
+    heap_caps_free(s_rec);
+    s_rec = NULL;
+}
+#endif
+
 /* the other boards: a connection for each request, as before. one kept open would hold TLS's
  * memory between requests, and the boards without PSRAM have none to spare for it */
-int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
+static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
 {
     static char buf[1024];                            // one piece; the fetch task is the only caller
     *status = 0;
@@ -407,6 +479,9 @@ int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, in
         esp_http_client_set_header(h, "Accept-Version", "v1");
     }
     int len = -1;
+#if TLS_HOLD
+    rec_hold(1);
+#endif
     if (esp_http_client_open(h, 0) == ESP_OK) {
         esp_http_client_fetch_headers(h);
         *status = esp_http_client_get_status_code(h);
@@ -420,9 +495,95 @@ int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, in
     }
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
+#if TLS_HOLD
+    rec_hold(0);
+#endif
     return len;
 }
 #endif
+
+/* --- each server: when it was last asked and how it answered, for the desktop's lines (ui.h nsrc_t). and the
+ * bytes since power on: the answers' bodies that came, the questions as written (their lines and headers, near
+ * enough; TLS's own bytes are not counted). written here on the fetch task, read by the screen's --- */
+static nsrc_t   s_src[NSRCS];
+static uint32_t s_bytes_in, s_bytes_out;
+
+static uint32_t ms_now(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+static int src_of(const char *url)
+{
+    if (strstr(url, "adsb.lol/")) return NSRC_LOL;
+    if (strstr(url, "adsb.fi/")) return NSRC_FI;
+    if (strstr(url, "open-meteo.com/")) return NSRC_METEO;
+    if (strstr(url, "openwaters.io/")) return NSRC_SEA;
+    if (strstr(url, "/version.json")) return NSRC_SITE;
+    return -1;
+}
+
+uint32_t net_note_ask(int src, int bytes)
+{
+    const uint32_t t = ms_now() ? ms_now() : 1u;
+    if (src >= 0 && src < NSRCS) s_src[src].asked = t;
+    s_bytes_out += (uint32_t)bytes;
+    return t;
+}
+
+void net_note_answer(int src, int status, int bytes, uint32_t asked)
+{
+    s_bytes_in += bytes > 0 ? (uint32_t)bytes : 0u;
+    if (src < 0 || src >= NSRCS) return;
+    const uint32_t t = ms_now() ? ms_now() : 1u, ms = t - asked;
+    s_src[src].http = (int16_t)status;
+    s_src[src].ms = (uint16_t)(ms > 65535u ? 65535u : ms);
+    s_src[src].at = t;                                 // last: the screen sees the answer by this
+}
+
+void net_sources(nsrc_t *src, uint32_t *in, uint32_t *out)
+{
+    memcpy(src, s_src, sizeof s_src);
+    *in = s_bytes_in;
+    *out = s_bytes_out;
+}
+
+int net_rssi(void)
+{
+    static int8_t r;
+    static uint32_t at;
+    if (!s_up) return 0;
+    if (!at || ms_now() - at > 2000u) {                // asked of the driver every 2 s, not every frame
+        wifi_ap_record_t ap;
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) r = ap.rssi;
+        at = ms_now() ? ms_now() : 1u;
+    }
+    return r;
+}
+
+int net_bssid(uint8_t *out)
+{
+    wifi_ap_record_t ap;
+    memset(out, 0, 6);
+    if (!s_up || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return 0;
+    memcpy(out, ap.bssid, 6);
+    return 1;
+}
+
+int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
+{
+    if (!s_up) return get_raw(url, bearer, sink, ctx, status);
+    const int src = src_of(url);
+    // GET, the path, Host, User-Agent, Accept, the key's two lines when there is one
+    const int out = (int)strlen(url) + (int)strlen(NET_USER_AGENT) + 80 + (bearer && bearer[0] ? (int)strlen(bearer) + 48 : 0);
+    const uint32_t asked = net_note_ask(src, out);
+#if UI_DESK
+    air_radio_asking(1);                               // WIFI SCAN on the screen: its radio longer at home meanwhile
+#endif
+    const int r = get_raw(url, bearer, sink, ctx, status);
+#if UI_DESK
+    air_radio_asking(0);
+#endif
+    net_note_answer(src, *status, r, asked);
+    return r;
+}
 
 int net_post_json(const char *url, const char *body, int *status)
 {
@@ -442,6 +603,7 @@ int net_post_json(const char *url, const char *body, int *status)
     esp_http_client_set_header(h, "Content-Type", "application/json");
     const int len = (int)strlen(body);
     int r = -1;
+    net_note_ask(-1, (int)strlen(url) + (int)strlen(NET_USER_AGENT) + 100 + len);   // counted in OUT, no line of its own
     if (esp_http_client_open(h, len) == ESP_OK && esp_http_client_write(h, body, len) == len) {
         esp_http_client_fetch_headers(h);
         *status = esp_http_client_get_status_code(h);

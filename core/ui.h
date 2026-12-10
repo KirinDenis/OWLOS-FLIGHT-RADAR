@@ -12,9 +12,14 @@
 #include "watch.h"
 #include "light.h"
 #include "weather.h"
+#include "sea.h"
+#include "air.h"
 
-enum { VIEW_MAIN, VIEW_LIST, VIEW_SETUP, VIEW_CAL, VIEW_WIFI, VIEW_KEYS, VIEW_ABOUT };   /* WIFI: the networks, KEYS: the password */
-enum { KB_PASS, KB_HOME, KB_WATCH };               /* what the keyboard types */
+enum { VIEW_MAIN, VIEW_LIST, VIEW_SETUP, VIEW_CAL, VIEW_WIFI, VIEW_KEYS, VIEW_ABOUT,   /* WIFI: the networks, KEYS: the password */
+       VIEW_DESK,                /* the OWLOS desktop, the apps round the board (ui_desk.c) */
+       VIEW_SKY,                 /* the desk's SKY: the sky over home now (ui_dome.c) */
+       VIEW_AIR };               /* the desk's WIFI SCAN: the networks round the board and how busy the air is (ui_air.c) */
+enum { KB_PASS, KB_HOME, KB_WATCH, KB_SHIPS };     /* what the keyboard types. KB_SHIPS: SHIPS' own point */
 #define UI_THEMES 5
 
 enum { SRC_FREE, SRC_FR24 };                       /* where the planes come from */
@@ -64,7 +69,14 @@ typedef struct {
 } fr_cfg_t;
 
 #define FR_CFG_VERSION 4
+/* where a new board looks till it gets a home: New York's harbour, 5 km round it. ships and planes at any hour, and the 24
+ * ships a board keeps fill the map there. it was Trencin up to 0.17, which has no sea */
+#define FIRST_LAT   40.67f
+#define FIRST_LON   (-74.05f)
+#define FIRST_RANGE 5.0f
 void fr_cfg_defaults(fr_cfg_t *c);
+/* c has another home than was: the first one's 5 km are the harbour's, a home of the person's own starts at 50 */
+void fr_cfg_moved(const fr_cfg_t *was, fr_cfg_t *c);
 
 /* the radar look's options, all off until someone turns them on: the gear under the scope, the
  * site. kept by themselves like the LED's, so an older firmware flashed back finds fr_cfg_t as it left it */
@@ -104,11 +116,25 @@ typedef struct {
 } ap_t;
 
 #define UI_APS 16
+enum { AIRP_BUSY, AIRP_WAVES, AIRP_LIST, AIR_PAGES };   /* WIFI SCAN's pages, BUSY the first it opens on */
 enum { SCAN_NONE, SCAN_RUNNING, SCAN_DONE, SCAN_FAILED };
 enum { WHY_NONE, WHY_NOT_FOUND, WHY_PASSWORD };      /* why the network that is set is not up */
 
+/* the desktop's lines to the data (ui_desk.c): each server the board asks, how its last question went. the
+ * firmware's net.c keeps them, by the host asked */
+enum { NSRC_LOL, NSRC_FI, NSRC_METEO, NSRC_OSM, NSRC_SITE, NSRC_SEA, NSRCS };   /* SEA: Open Waters, the ships */
+typedef struct {
+    int16_t  http;         /* the last answer's HTTP status, 0: none came */
+    uint16_t ms;           /* how long it took */
+    uint32_t asked;        /* our ms clock when the last question went, 0: never */
+    uint32_t at;           /* and when its answer came (or did not), 0: never */
+} nsrc_t;
+
 /* how the network is doing, for the status line and the setup page */
 typedef struct {
+    nsrc_t   src[NSRCS];   /* the desktop's lines */
+    uint32_t bytes_in, bytes_out;   /* the answers' bodies and the questions, since power on */
+    int8_t   rssi;         /* dBm of the network it is on, 0: not known */
     uint8_t  configured;   /* a WiFi network is set, from the site or the WiFi page */
     uint8_t  wifi;         /* connected */
     uint8_t  has_key;      /* an FR24 key is stored */
@@ -149,6 +175,8 @@ typedef struct {
     uint8_t names;         /* ui_t.names changed: keep it */
     uint8_t turns;         /* ui_t.turn_wx or turn_look changed: keep them */
     uint8_t screen_alarm;  /* ui_t.screen_alarm changed: keep it */
+    uint8_t ships;         /* SET's SHIPS AT: ui_t.home_text is where, as for home. "": round home again */
+    uint8_t dome_up;       /* SKY's dome turned: keep ui_t.dome_up */
 } ui_cmd_t;
 
 #define TRAIL_GAP INT16_MIN       /* a trail point off the scope: the trail breaks there */
@@ -163,6 +191,19 @@ typedef struct {
     int16_t ty0, ty1;      /* only draws the pieces in it. ty0..ty1 the rows it covers */
     int16_t tx8[TRAIL_N], ty8[TRAIL_N];
 } spot_t;
+
+/* the OWLOS desktop (ui_desk.c): the board in the middle, its apps on a ring that is home's horizon, the
+ * servers each one lives on at the edges. the square touch boards that draw the whole frame by strips; the
+ * others keep the radar as their first screen */
+#define UI_DESK (RADAR_HAS_TOUCH && !RADAR_ROUND && !RADAR_EPAPER && !RADAR_WEB && !RADAR_OVERLAY && !GFX_SCALED)
+
+/* a ship on the scope this frame (ui_sea.c), the desk boards' SHIPS */
+typedef struct {
+    int16_t x, y;          /* where it is drawn now */
+    int16_t vx, vy;        /* the end of its speed line: the same as x, y none */
+    int16_t lx, ly, lw;    /* its label, lw = 0: none */
+    uint8_t vis;           /* 1 inside the scope, 0 not drawn */
+} sea_spot_t;
 
 typedef struct {
     uint32_t now, boot;    /* boot: when ui_init ran */
@@ -181,6 +222,8 @@ typedef struct {
     /* touch */
     int      t_down, t_x0, t_y0, t_x, t_y, t_moved, t_long, t_ns, t_hit, t_reps, t_rpt, t_scroll0;
     uint32_t t_since, t_rep;
+    int      t_far;        /* readings in a row the finger was past the slop: a drag starts at the second */
+    uint32_t t_flash;      /* the desk boards: a tap too quick for any frame to show it pressed shows t_hit after, till then */
     int      t_turn;       /* the finger turns the map (1, on the rim) or zooms it (2, inside) */
     uint8_t  t_panel;      /* 1 + whether the panel was shown when that began: the scope stays put under the finger, 0 none */
     float    t_a0, t_r0, t_up0, t_range0;
@@ -225,6 +268,32 @@ typedef struct {
     uint32_t kb_typed;         /* when the last letter came: it shows a moment before it turns to a dot */
     const map_t *map;      /* the ground under the scope, NULL: none */
     const weather_t *wx;   /* the forecast for the WEATHER look, NULL: none yet */
+#if UI_DESK
+    /* the desk's SHIPS (ui_sea.c): the radar's scope with the ships round home on it in place of the planes */
+    const sea_t *sea;      /* the ships, NULL: none yet. the firmware hands them over like wx */
+    uint8_t  sea_on;       /* the scope shows the ships */
+    uint32_t sea_sel;      /* the picked ship's MMSI, 0 none */
+    uint16_t dome_sel;     /* the desk's SKY: the picked one, 1 + AST_*, or a star, 1 + AST_N + its number in STAR. 0 none */
+    int16_t  dome_up;      /* and the compass direction at the top of its dome, 0..359, 0 north: a finger on the dome
+                              turns it. the firmware keeps it */
+    uint8_t  dome_page;    /* and its panel: 0 what is up now, 1 the sun's day, 2 the moon's */
+    const air_t *air;      /* the desk's WIFI SCAN: what the radio has heard, NULL while it is not on the screen */
+    uint16_t air_sel;      /* the picked network, its air_net_t.id. 0 none */
+    uint8_t  air_page;     /* AIRP_* */
+    uint8_t  air_find;     /* the picked one is looked for: how loud it is, big, all over the page */
+    uint8_t  air_ch;       /* WAVES: the channel a finger asked about, 0 none */
+    int      air_scroll;   /* LIST: this many pixels down */
+    uint8_t  map_light;    /* the desk's MAP light (the CLASSIC look) or dark (the MAP look): the last of the two shown,
+                              what the MAP tile opens. the firmware keeps it */
+    uint8_t  map_ships;    /* and what stands on it: 0 the planes, the ships faint under them, 1 the ships, the planes under
+                              (sea_on on the map's look). its button turns it, the MAP tile opens it. the firmware keeps it */
+    sea_spot_t sea_spot[SEA_MAX];  /* on RADAR and MAP the same, for the ships standing faint under the planes */
+    uint8_t  sea_order[SEA_MAX];   /* nearest first, the ships before the buoys */
+    int      sea_n;
+    sea_at_t sea_at;       /* where SHIPS looks: home, or its own point. the firmware keeps it */
+    int16_t  ghost_x[SKY_MAX], ghost_y[SKY_MAX];   /* SHIPS round home: each plane standing faint under the ships,
+                                                      ghost_x INT16_MIN: not on the scope */
+#endif
     uint8_t  wx_page;      /* the WEATHER look's page shown, WXP_*: the dial each time the look comes */
     uint8_t  alerts;      /* the weather's warnings shown on every look, 1 << WXA_* (weather.h): SET's DATA tab,
                               all of them at first. the firmware keeps it */
@@ -254,6 +323,22 @@ typedef struct {
     uint8_t  pend_kind, pend_key, pend_page, pend_look;
     float    pend_range;
     uint32_t pend_at;
+    /* the OWLOS desktop (ui_desk.c): what moves on it, each for something that happened */
+    struct {
+        uint32_t shown;            /* when it came up: the first sweep of the beam from here. 0: not yet */
+        uint32_t trans_at;         /* an app opening, its tile still to be shown pressed, or the desk just back: since. 0 none */
+        int8_t   trans_app;        /* the app, -1 the desk just back */
+        uint8_t  ret;              /* a page opened from the desk goes back to it, not to the radar */
+        uint8_t  card;             /* a card over it: 0 none, else DESK_CARD_* (ui_desk.c) */
+        uint8_t  card_i;           /* which plane, source */
+        uint32_t card_icao;
+        uint32_t asked[NSRCS], at[NSRCS];   /* the last seen, to see a question go and an answer come */
+        struct { uint8_t line; int8_t dir; uint32_t t0; } pulse[8];   /* a dash along a line: out 1, back -1, failed 0. t0 0: free */
+        uint32_t lit_app[6], lit_hub, lit_planes;   /* when it last got something: it glows a moment */
+        float    ex, ey;           /* the owl's eyes, where they look now */
+        float    etx, ety;         /* and where they turn to, till look_until */
+        uint32_t look_until, blink_at;
+    } desk;
 } ui_t;
 
 /* a deadline in the 32-bit milliseconds still ahead. 0 is none: ui_frame lets a passed one go at once,

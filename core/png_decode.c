@@ -303,12 +303,20 @@ static int inflate(st_t *s)
 
 int png_decode(png_read_fn rd, void *rctx, png_head_fn head, png_row_fn row, void *ctx)
 {
+    return png_decode_with(rd, rctx, head, row, ctx, NULL, 0);
+}
+
+int png_decode_with(png_read_fn rd, void *rctx, png_head_fn head, png_row_fn row, void *ctx, void *spare, size_t spare_len)
+{
     static const uint8_t SIG[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
     static const int8_t BPP[7] = { 1, 0, 3, 1, 2, 0, 4 };
     st_t *s = calloc(1, sizeof *s);
     if (!s) return PNG_NO_MEMORY;
     int res = PNG_BAD;
-    for (unsigned i = 0; i < WIN_PIECES; i++)
+    unsigned lent = spare ? (unsigned)(spare_len / WIN_PIECE) : 0;   // the first pieces lent, the rest the heap's
+    if (lent > WIN_PIECES) lent = WIN_PIECES;
+    for (unsigned i = 0; i < lent; i++) s->win[i] = (uint8_t *)spare + i * WIN_PIECE;
+    for (unsigned i = lent; i < WIN_PIECES; i++)
         if (!(s->win[i] = malloc(WIN_PIECE))) { res = PNG_NO_MEMORY; goto done; }
     s->rd = rd;
     s->rctx = rctx;
@@ -359,7 +367,7 @@ int png_decode(png_read_fn rd, void *rctx, png_head_fn head, png_row_fn row, voi
         }
     }
 done:
-    for (unsigned i = 0; i < WIN_PIECES; i++) free(s->win[i]);
+    for (unsigned i = lent; i < WIN_PIECES; i++) free(s->win[i]);
     free(s->rows[0]);
     free(s);
     return res;

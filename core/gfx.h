@@ -171,6 +171,26 @@ void gfx_hatch(canvas_t *cv, int x, int y, int w, int h, uint32_t c, int a);
 
 /* --- anti-aliased, float coords at pixel centres --- */
 void gfx_line(canvas_t *cv, float x0, float y0, float x1, float y1, float w, uint32_t c, int a);
+/* a piece of a polyline: gfx_line with its ends cut square and the far one open. the pieces of a line drawn faint
+ * meet edge to edge, where round ends would overlap and leave a bead at every joint */
+void gfx_seg(canvas_t *cv, float x0, float y0, float x1, float y1, float w, uint32_t c, int a);
+/* a glowing line is drawn as several, the widest faintest, the thinnest brighter and in a hotter colour. one by one,
+ * every pixel round it is walked once a pass. a halo is what they leave on a pixel at each distance from the line's
+ * middle, the passes laid one over another as they would have been: worked out once, then the line is walked once.
+ * np passes, widest first, each its width (as gfx_line's w) and alpha (0..255); from pass hot on, in the hot colour,
+ * laid over the rest */
+#define GFX_HALO_N      384            /* 1/16 px steps out from the line's middle: 24 px */
+#define GFX_HALO_PASSES 6
+typedef struct {
+    int n, nc, nh;                     /* steps out to where nothing is left: of either, of the colour, of the hot */
+    uint8_t c[GFX_HALO_N], h[GFX_HALO_N];   /* the colour's alpha and the hot colour's laid over it, at each step */
+} gfx_halo_t;
+void gfx_halo(gfx_halo_t *H, int np, const float *w, const int *a, int hot);
+/* a piece of a line in its halo. round: its ends round, as gfx_line; 0: cut square, the far one open, as gfx_seg.
+ * part: 1 the colour, 2 the hot colour, 3 both (a polyline's pieces: each whole in turn, as passes per piece were) */
+void gfx_seg_halo(canvas_t *cv, float x0, float y0, float x1, float y1, const gfx_halo_t *H, uint32_t c, uint32_t hot,
+                  int round, int part);
+void gfx_ring_halo(canvas_t *cv, float cx, float cy, float r, const gfx_halo_t *H, uint32_t c, uint32_t hot);
 void gfx_ring(canvas_t *cv, float cx, float cy, float r, float w, uint32_t c, int a);
 void gfx_disc(canvas_t *cv, float cx, float cy, float r, uint32_t c, int a);
 void gfx_glow(canvas_t *cv, float cx, float cy, float r, uint32_t c, int a);   /* additive */

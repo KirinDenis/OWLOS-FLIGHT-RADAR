@@ -56,7 +56,7 @@ void wifi_draw(ui_t *u, canvas_t *cv)
             int y = net_y(u, k);
             if (!gfx_touches(&lc, y, y + NET_H)) continue;
             const ap_t *a = &u->net.aps[k];
-            int pressed = u->t_down && !u->t_moved && u->t_hit == HIT_NET + k;
+            int pressed = ui_pressing(u) && u->t_hit == HIT_NET + k;
             int now = u->net.configured && !strcmp(a->ssid, u->net.ssid);   // the one that is set
             if (pressed) gfx_fill(&lc, PG_L + 4, y, PG_R - PG_L - 8, NET_H - 2, C_PRIM, 70);
             gfx_hline(&lc, PG_L + 6, PG_R - 7, y + NET_H - 1, C_QUIET, 70);
@@ -117,6 +117,16 @@ void home_open(ui_t *u)
     u->kb_typed = 0;
 }
 
+#if UI_DESK
+/* and for SHIPS' own point (sea_at_t), found the same way: a home far from the sea watches a port. HOME under the
+ * keys takes it back round home */
+void ships_open(ui_t *u)
+{
+    home_open(u);
+    u->kb_mode = KB_SHIPS;
+}
+#endif
+
 /* and for the watch list: what is on it now, to change. letters come out as capitals, the way
  * callsigns and registrations are written */
 void watch_open(ui_t *u)
@@ -145,7 +155,7 @@ static const char KEYS[3][4][11] = {
 // what the keys type into: the password, the home or the watch list
 static char *typed(ui_t *u, int *cap)
 {
-    if (u->kb_mode == KB_HOME) { *cap = (int)sizeof u->home_text; return u->home_text; }
+    if (u->kb_mode == KB_HOME || u->kb_mode == KB_SHIPS) { *cap = (int)sizeof u->home_text; return u->home_text; }
     if (u->kb_mode == KB_WATCH) { *cap = (int)sizeof u->watch_text; return u->watch_text; }
     *cap = (int)sizeof u->wifi_pass;
     return u->wifi_pass;
@@ -168,7 +178,7 @@ static void key_span(const ui_t *u, int cell, int *a, int *b)
 
 int keys_hit(const ui_t *u, int x, int y)
 {
-    int b = bar_hit(x, y, u->kb_mode == KB_PASS ? 3 : 2);
+    int b = bar_hit(x, y, u->kb_mode == KB_PASS || u->kb_mode == KB_SHIPS ? 3 : 2);
     if (b >= 0) return HIT_BAR + b;
     if (y < KB_Y0 || y >= KB_Y0 + 4 * KB_RH) return HIT_NONE;
     int col = x / KB_CW, row = (y - KB_Y0) / KB_RH;
@@ -201,6 +211,7 @@ static void field(ui_t *u, canvas_t *cv)
     const int x = 6, w = GFX_W - 12, y = FIELD_Y, h = FIELD_H;
     if (!gfx_touches(cv, y - 12, y + h)) return;
     const char *above = u->kb_mode == KB_HOME ? "a town, a postcode, or lat lon: 48.9 18.1" :
+                        u->kb_mode == KB_SHIPS ? "a port, a town, or lat lon. HOME: round home" :
                         u->kb_mode == KB_WATCH ? "callsigns, registrations, hex: EZY12AB, G-EUPT" : u->wifi_ssid;
     font_text_clip(cv, &FONT_SMALL, x + 2, y - 12, above, C_DIM, 235, w - 4);
     chamfer_box(cv, x, y, w, h, C_BG0, 200, C_PRIM, 220);
@@ -244,15 +255,18 @@ void keys_draw(ui_t *u, canvas_t *cv)
             key_span(u, cell, &a, &b);
             if (a != cell) continue;                   // drawn with the first cell of its run
             int c = key_code(u, cell), x = a % 10 * KB_CW + 2, w = (b - a + 1) * KB_CW - 4;
-            int pressed = u->t_down && !u->t_moved && u->t_hit >= HIT_KEY + a && u->t_hit <= HIT_KEY + b;
+            int pressed = ui_pressing(u) && u->t_hit >= HIT_KEY + a && u->t_hit <= HIT_KEY + b;
             int lit = c == K_SHIFT && u->kb_page == 1;
             const char *name = key_name(u, c);
+#if UI_DESK
+            desk_key(cv, (float)x, (float)(y + 2), (float)w, (float)(KB_RH - 4), pressed ? 2 : name ? lit : 0);
+#else
+            button(cv, x, y + 2, w, KB_RH - 4, NULL, pressed ? 2 : name ? lit : 0);
+#endif
             if (name) {
-                button(cv, x, y + 2, w, KB_RH - 4, NULL, pressed ? 2 : lit);
-                micro_text(cv, x + (w - micro_width(name, 1)) / 2, y + KB_RH / 2 - 2, name, pressed || lit ? C_FOCUS : C_PRIM, 240, 1);
+                hud_text(cv, x + (w - hud_width(name)) / 2, y + KB_RH / 2 - 2, name, pressed || lit ? C_FOCUS : C_PRIM, 240);
             } else {
                 char one[2] = { (char)c, 0 };
-                button(cv, x, y + 2, w, KB_RH - 4, NULL, pressed ? 2 : 0);
                 font_text(cv, &FONT_MEDIUM, x + (w - font_width(&FONT_MEDIUM, one)) / 2, y + (KB_RH - FONT_LINE_H(&FONT_MEDIUM)) / 2,
                           one, pressed ? C_FOCUS : C_PRIM, 255);
             }
@@ -261,6 +275,11 @@ void keys_draw(ui_t *u, canvas_t *cv)
     if (u->kb_mode == KB_HOME) {
         static const char *const H[2] = { "CANCEL", "FIND" };
         bar(u, cv, H, 2, u->home_text[0] ? 1 : -1);
+        return;
+    }
+    if (u->kb_mode == KB_SHIPS) {
+        static const char *const S[3] = { "HOME", "CANCEL", "FIND" };
+        bar(u, cv, S, 3, u->home_text[0] ? 2 : -1);
         return;
     }
     if (u->kb_mode == KB_WATCH) {
@@ -272,9 +291,19 @@ void keys_draw(ui_t *u, canvas_t *cv)
     bar(u, cv, L, 3, u->wifi_pass[0] ? 2 : -1);
 }
 
-// the two keys under the keyboard for the home and the watch list. 1: it was one of them
+// the keys under the keyboard for the home, SHIPS' point and the watch list. 1: it was one of them
 static int text_bar(ui_t *u, int hit, ui_cmd_t *cmd)
 {
+    if (u->kb_mode == KB_SHIPS) {                      // HOME, CANCEL, FIND
+        if (hit == HIT_BAR + 1) { u->view = VIEW_SETUP; return 1; }
+        if (hit == HIT_BAR + 0) u->home_text[0] = 0;   // "": round home again
+        else if (hit != HIT_BAR + 2) return 0;
+        else if (!u->home_text[0]) { toast(u, "TYPE A PORT, OR LAT LON"); return 1; }
+        cmd->ships = 1;
+        u->view = VIEW_SETUP;
+        toast(u, u->home_text[0] ? "LOOKING FOR IT" : "SHIPS ROUND HOME");
+        return 1;
+    }
     if (hit == HIT_BAR + 0) { u->view = VIEW_SETUP; return 1; }
     if (hit != HIT_BAR + 1) return 0;
     if (u->kb_mode == KB_WATCH) {                      // empty is fine: nothing watched

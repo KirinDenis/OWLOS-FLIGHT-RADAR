@@ -26,7 +26,7 @@ on a PC and in a web page.
 
 **Contents:** [What it does](#what-it-does) · [The boards](#the-boards) · [Flash it](#flash-it) ·
 [Stable or beta](#stable-or-beta) · [WiFi and home](#wifi-and-home) · [Where to tap](#where-to-tap):
-[the radar](#the-radar), [a plane picked](#a-plane-picked), [the map](#the-map), [the weather](#the-weather),
+[the desktop](#the-desktop), [SHIPS](#ships), [SKY](#sky), [WIFI SCAN](#wifi-scan), [the radar](#the-radar), [a plane picked](#a-plane-picked), [the map](#the-map), [the weather](#the-weather),
 [weather warnings](#weather-warnings), [LIST](#list), [SET](#set), [the demo](#no-wifi-yet-the-demo),
 [the networks](#the-networks), [the password](#the-password), [home](#home), [watch](#watch),
 [the LED](#the-led), [ABOUT and a new version](#about-and-a-new-version),
@@ -48,13 +48,16 @@ on a PC and in a web page.
 - Real distances and bearings round your home. Drag the rim to turn the map the way the screen stands,
   drag inside to zoom from 2 to 250 km (or nautical miles, or miles).
 - The nearest planes in a panel, every flight in a list, the picked one with all it is known about it.
+- In the 0.18 beta the flat touch boards open on a desktop with six apps: the radar, the map and the weather,
+  and three new ones: the ships round home, the stars and planets over it, and the WiFi networks the board hears.
 - Five colour themes, the colour of a plane always says its height.
 - Next to an airport the planes parked and taxiing there can be hidden: SET, ON GROUND.
 - A watch list of up to 8 planes: the board picks one when it comes in range, and says when one takes
   off or lands anywhere in the world.
 - The RGB LED on the back of the 2.8", 3.2" and 3.5" CYD lights for what happens: an emergency squawk round
   home, a watched plane coming, taking off or landing, no data. Each one on or off. The look's button on the
-  screen lights in the same colour, so it is seen from the front, and on the boards with no LED too.
+  screen lights in the same colour (with the desktop the house, or the owl), so it is seen from the front, and on
+  the boards with no LED too.
 - Without WiFi it flies a made-up demo sky and says DEMO in big letters. The WiFi and the home are set
   on the touch screen itself, or from the site over the USB cable.
 - It knows its version and finds out by itself when the site has a newer one: a small note on the
@@ -195,7 +198,8 @@ may still go wrong. A board on the stable never hears of a beta by itself. You p
 - The board remembers five networks, the last one set first, and joins whichever it finds: at home, at a
   second home, on a phone's hotspot. A sixth takes the oldest one's place. The site shows them, each with
   **FORGET**.
-- Till it gets a home the board sits in Trenčín, Slovakia. The plane network only hears the home rounded
+- Till it gets a home a new board looks at New York's harbour, 5 km round it: ships and planes at any hour. Up to
+  0.17 it was Trenčín, Slovakia. The plane network only hears the home rounded
   to about a kilometre: enough to say where to look, not where you live. A town or a postcode typed on
   the board goes to OpenStreetMap's Nominatim to be found, and the board asks Nominatim once for the
   country of each home, with the same rounded point.
@@ -214,6 +218,63 @@ may still go wrong. A board on the stable never hears of a beta by itself. You p
 
 The pictures are the 3.5" board. The 2.8" one has the same screens a little smaller, its panel in
 smaller letters and its list of the nearest planes without their heights.
+
+### The desktop
+
+![The desktop with arrows to an app, the owl and the gear](shots/guide/desk.png)
+
+New in the 0.18 beta, on the flat touch boards: the 2.8", 3.2" and 3.5" CYD, the ES3C28P, the FNK0104N, the CrowPanel
+Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2. The other boards, and these on the stable version,
+start on the radar.
+
+- **Six apps** stand round the owl: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. **Tap one** and it opens over the
+  whole screen. **The house**, top right, brings the desktop back, **the gear** opens SET.
+- Each tile says who the app asks and how that goes. A line from the owl to the tile shows a question go out and its
+  answer come back. ON DEMAND is an app that asks only while it is open.
+- The golden spiral is how long the board has been up. The sun and the moon stand on the owl's ring where they are in
+  the sky. **Tap** the owl, the spiral, the sun or the moon for its card; the owl's has the colours too.
+- In an app **the three dots at the edge** slide the panel in and out.
+- MAP has two buttons beside the house: one turns the dark map into the light one and back, the other shows the ships
+  in place of the planes. The board keeps both.
+- Where the pictures below show the look's button and HUE, LIST and SET, these boards have the desktop and the panel's
+  own buttons instead.
+
+### SHIPS
+
+- The ships round home on the radar's scope, from Open Waters' AIS, every 30 seconds while they are on the screen. They
+  hear home rounded to about a kilometre, as the plane networks do. **Tap a ship** for its card: its kind, speed and
+  course, where it goes, how big it is, whose receivers heard it.
+- A home far from the sea: SET, DATA, **SHIPS AT** takes a port, a town or a point. HOME under its keys takes it back.
+- A ship without AIS, or far from a receiver on the shore, is not there. Not for navigation.
+
+### SKY
+
+- The sky over home now, worked out on the board: the sun, the moon in its phase, the five bright planets, the 525
+  brightest stars and the constellations. The middle is straight up, the rim the horizon.
+- **Drag the dome** to turn it: put the way you face at the bottom, and it is the sky you see.
+- **Tap a star or a planet** for its card: how high, which way, when it sets or rises.
+- **NOW** lists what is up, **SUN** has the day and **MOON** the month. The times are home's own.
+
+### WIFI SCAN
+
+![WIFI SCAN's BUSY page with arrows to the channels and the pages](shots/guide/scan.png)
+
+- The 2.4 GHz networks round the board, heard by its own radio. It listens only while the app is open, sends nothing to
+  them, and no name it hears leaves the board. It is for seeing which channel is free and where a router is, nothing
+  else: it reads what every router says of itself aloud, never what people send.
+- **BUSY**: how much of the time each channel is taken, the rounds before behind. Solid is what the board hears, pale
+  what the routers say of their own channel. The panel names the quietest of channels 1, 6 and 11.
+- **WAVES**: each network on its channel, one behind another, as high as it is loud. Tap a wave, or a channel's number.
+- **LIST**: all of them, with the channel, the lock and how many devices are on each, where the router says it.
+- Amber is a network with no lock or an old one. Your own is red, or the colour of the map's pin in AMBER, CRIMSON and
+  SYNTH.
+
+![FIND with arrows to the spiral and the network](shots/guide/find.png)
+
+- **A network picked** has a card: its last minute round a dial, a petal a second, the hand at now.
+- **FIND** is for walking up to it. The columns are the last minute, the big one now, and they wind in to the network, a
+  light that grows as you come closer. It does not know the way: turn and walk, and see if it says WARMER. How far it is
+  is a rough guess from how loud it is.
 
 ### The radar
 
@@ -444,7 +505,7 @@ smaller letters and its list of the nearest planes without their heights.
   it, the test runs again on the other pin.
 - **ON SCREEN**: what lights the LED lights the screen too, in the same colour. The look's button at the
   top right fills with it and blinks with it, its name in dark letters; the round glass lights its rim
-  instead. On by itself, so the CYDs whose LED is on the back say it at the front. A blink shorter than
+  instead. With the desktop the house at the top right fills with it in every app, and on the desktop the owl's rim. On by itself, so the CYDs whose LED is on the back say it at the front. A blink shorter than
   0.4 s is 0.4 s on the screen, as the big screens draw a few times a second. A touch puts out both.
 - The boards with no LED have the same rows on an **ALARM** tab (on the round glass under DATA), the screen
   alone, with no BRIGHTNESS, TEST or RED ON. The e-paper screens have none: paper cannot blink.
@@ -470,7 +531,8 @@ smaller letters and its list of the nearest planes without their heights.
 
 - It is sold with three different screens. It starts as the USB-C one (v2), the one most boards have.
   Wrong colours or a mirrored picture: press **BOOT** in the first seconds after power on. It goes v2,
-  v1 (micro USB), v3 (ST7789) and keeps the one you stop at.
+  v1 (micro USB), v3 (ST7789) and keeps the one you stop at. The picture is the 0.18 beta; the stable shows the
+  same card over the radar.
 - The ES3C28P has the same three and starts as v2 too. The NM-CYD-C5 has two: RGB first, then BGR, for
   red and blue swapped, and so has the 3.2" CYD. The CrowPanel Advance and the ZLX-ESP32-2 have the same two, BGR first. The 5" boards have them too,
   RGB first.
@@ -539,7 +601,7 @@ The firmware is ESP-IDF 5.5. The screen code in `core/` is plain C, the same fil
 and a PC preview.
 
 - `firmware/BUILD.BAT <screen> [COMx]` builds one screen's firmware (and flashes it to COMx). Screens:
-  `ili9341` (2.8" CYD, the default), `st7796` (3.5" CYD), `esp2432s032` (3.2" CYD), `gc9a01` (round), `ili9486` (RPi LCD),
+  `ili9341` (2.8" CYD, the default), `st7796` (3.5" CYD), `esp2432s032` (3.2" CYD), `gc9a01` (round), `2424s012c` (round, ESP32-2424S012C), `ili9486` (RPi LCD),
   `es3c28p`, `nmcydc5`, `zlx2`, `fnk0104n`, `crowadv28`, `crowadv50`, `crow50`, `jc8048w550`, `tab5`, `esp4827s043`, `crow70`,
   `wave7`, `wave7b`, `jc8012`, `epd400` (4.2" e-paper), `epd792` (5.79" e-paper, not run on one yet and not on
   the site). Each screen has its own build folder and sdkconfig.
@@ -619,7 +681,7 @@ What is where:
 - `skills/`: what we learned building it, in the Agent Skills format, and `AGENTS.md` for an AI agent.
 - `decomposition/`: ideas of the skills cut out into small projects that build on their own.
 
-Pull requests are welcome. They go to the next version's branch (now `0.17`), not to `main`: see
+Pull requests are welcome. They go to the next version's branch (now `0.18`), not to `main`: see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## The site's console
@@ -634,7 +696,8 @@ the way a shell works on files, and a line typed there acts on the live board at
   range, vectors, clock, block, conflict, flip, backlight, night, alerts, names, temp, pressure, wind, rain,
   wxpage, wx_for, look_for, led_screen. As many at once as you like: `set look=radar theme=amber backlight=25 --all`,
   `set wx_for=1 look_for=3`.
-- `home PLACE` moves a board's home to a town, a postcode or a point: `home Leuven`.
+- `home PLACE` moves a board's home to a town, a postcode or a point: `home Leuven`. `ships PLACE` says where SHIPS
+  looks on a board with the desktop, `ships home` takes it back round home.
 - `wifi` lists the networks a board keeps, `wifi add NETWORK` asks for the password, `wifi forget NETWORK`.
 - `screen V2` (or V1, V3, RGB, BGR) says which screen a board was sold with.
 - `log` shows what the board said, `log on` as it says it, `--all` every board's.
@@ -664,7 +727,8 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   (the map's names on the dark looks), `wx_for` and `look_for` (the weather and the look taking turns, in
   minutes), `led_screen` (1 the LED's events light the screen too; not on e-paper), the weather's
   units `temp_unit`, `pressure_unit`, `wind_unit`, `rain_unit` and `cc`, home's country by its two letters (`""` not known
-  yet), `backlight` and `night` where the light turns down, `bl_pwm` on the Waveshare 7, and `screen` on the 2.8" boards.
+  yet), where SHIPS looks on the boards with the desktop, `ships_home` 1 or `ships_lat`, `ships_lon`, `ships_place` and
+  `ships_country`, `backlight` and `night` where the light turns down, `bl_pwm` on the Waveshare 7, and `screen` on the 2.8" boards.
   Never the password, never the key.
 - `OWLOS SET {...}` with any of `ssid`, `pass`, `key`, `lat`, `lon`, `place`, `country`, `src` (`free` or
   `fr24`), `up` (degrees), `flip`, `theme` (0 to 4), `look` (0 radar, 1 map, 2 classic, 3 weather), `wxpage`
@@ -682,7 +746,8 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   by itself, minutes: 0 off, 1, 2, 3, 5 or 10), `look_for` (the look between, minutes: 1, 2, 3, 5, 10, 15, 30
   or 60), `led_screen` (1 on, 0 off), the weather's units, each 0
   home's country's own: `temp_unit` (1 C, 2 F), `pressure_unit` (1 hPa,
-  2 mmHg, 3 inHg), `wind_unit` (1 km/h, 2 m/s, 3 mph, 4 knots), `rain_unit` (1 mm, 2 inches),
+  2 mmHg, 3 inHg), `wind_unit` (1 km/h, 2 m/s, 3 mph, 4 knots), `rain_unit` (1 mm, 2 inches), `ships_home` (1: SHIPS
+  looks round home) or `ships_lat` and `ships_lon` with `ships_place` and `ships_country` (round that point),
   `backlight` (0 100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 2%), `night` (0 off, else a step as `backlight`), `bl_pwm` (the
   Waveshare 7 with the backlight mod only: 1 it dims by PWM on GPIO 6, 0 off),
   `screen` (0 v1, 1 v2, 2 v3; on the 3.2" CYD, the NM-CYD-C5, the ZLX-ESP32-2, the CrowPanel Advance and the 5" boards 0 RGB, 1 BGR).
@@ -697,11 +762,17 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   `esp_lcd_panel_dpi_bb` (Espressif's, changed by chipguyhere) in `chipguy_jc8012`.
 - Planes: [adsb.lol](https://adsb.lol/) (ODbL) and [adsb.fi](https://adsb.fi/), or
   [Flightradar24](https://fr24api.flightradar24.com/) with your own key.
+- Ships: [Open Waters AIS](https://openwaters.io/ais), free for a person's own use. Contains information from the Open
+  Waters AIS volunteer database, available under the Open Database License (ODbL) 1.0, and from AISHub, AISStream,
+  BarentsWatch, the Norwegian Coastal Administration (Kystverket) and Digitraffic. SHIPS names Open Waters in its panel
+  and a ship's card the receivers that heard it.
 - The map and the town names: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 - The stars' places, magnitudes and colours: the [HYG database](https://codeberg.org/astronexus/hyg) 4.4 by
   David Nash ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the bright ones only, their places
   turned to 2030. The tables made from it, `core/stars.c` and `core/stars.h`, are under CC BY-SA 4.0 too. The
   constellations' figures are drawn for this project.
+- The desktop's icons of MAP, SHIPS and WIFI SCAN (`core/desk_icons.c`): cut from a picture the project's author made
+  with [Grok](https://grok.com/). The others are drawn by the code.
 - The airlines' names: [OpenFlights](https://openflights.org/data.php) airline database (ODbL 1.0). The
   table made from it, `core/airlines.c`, is under the ODbL too.
 - The weather and the air: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). The WEATHER look names it

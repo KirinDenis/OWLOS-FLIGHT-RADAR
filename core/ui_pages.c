@@ -182,6 +182,7 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "NO DATA",     "no WiFi or no answer: amber",  K_BTN, T_LED },
     { "WEATHER",     "a weather warning: yellow",    K_BTN, T_LED },
     { "ON SCREEN",   RADAR_ROUND ? "the rim lights in its colour" :
+                     UI_DESK ? "the house lights too, or the owl" :
                      RADAR_HAS_LED ? "the look's button lights too" : "the look's button lights in its colour", K_BTN,
                      UI_SCREEN_ALARM ? T_LED : -1 },
     { "BRIGHTNESS",  "low for the night",            K_BTN, RADAR_HAS_LED ? T_LED : -1 },

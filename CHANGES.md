@@ -9,16 +9,15 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.18 (beta)
 
-The Tab5's WiFi kept awake.
+A desktop of six apps on the flat touch boards: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board.
 
 - The flat touch boards open on a desktop. Six apps stand on tiles round the owl, each with the server it
   asks and how that server is doing: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. A line from the owl to
   each tile shows every question go out and every answer come back, the golden spiral measures how long
   the board has been up, and the sun and the moon stand on the owl's compass. A tap opens an app on the
-  whole screen, the house in the top right corner brings the desktop back, the gear opens SET. WIFI
-  SCAN is not built yet. Run on the 2.8" and the 3.5" CYD here. The other flat touch boards (the
-  3.2" CYD, ES3C28P, FNK0104N, CrowPanel Advance 2.8", ESP32-4827S043, NM-CYD-C5, ZLX-ESP32-2) are
-  built with it, not run on one here.
+  whole screen, the house in the top right corner brings the desktop back, the gear opens SET. Run on
+  the 2.8" and the 3.5" CYD here. The other flat touch boards (the 3.2" CYD, ES3C28P, FNK0104N,
+  CrowPanel Advance 2.8", ESP32-4827S043, NM-CYD-C5, ZLX-ESP32-2) are built with it, not run on one here.
 
 - SHIPS: the ships round home on the radar's scope, from Open Waters' AIS (open data, no key, named on
   the screen). They are asked only while SHIPS is open, every 30 seconds, and a tap on one shows its
@@ -44,7 +43,8 @@ The Tab5's WiFi kept awake.
   is, how long till sunset, the dark or sunrise, the moon's phase and what is up now; a tap on a body
   or its row shows how high it stands, which way, when it sets or rises and how far it is. The places
   agree with JPL Horizons to a few minutes of arc, the risings and settings with a scan of the sky
-  minute by minute to half a minute. Run on the 2.8" and the 3.5" CYD here.
+  minute by minute to half a minute; far north and south a moonrise or a moonset is missing on a day or
+  two a year. Run on the 2.8" and the 3.5" CYD here.
 
 - SKY has the stars: the 525 brightest of the whole sky, to magnitude 4, about half of them up at any
   time, each as big as it is bright and in its own colour, and the figures of 74 constellations between
@@ -54,7 +54,7 @@ The Tab5's WiFi kept awake.
   name, how high it stands, which way, when it sets or rises and how bright it is, and NOW lists the
   brightest stars that can be seen under the planets. Worked out on the board, no server asked: the
   places agree with the US Naval Observatory's almanac to a twentieth of a degree. The places and
-  magnitudes are from the HYG database (CC BY-SA 4.0), the figures are our own. Run on the 3.5" CYD here.
+  magnitudes are from the HYG database (CC BY-SA 4.0), the figures are our own. Run on the 2.8" and the 3.5" CYD here.
 
 - SKY's dome turns under a finger, so the way you face can stand at the bottom; the board keeps it
   turned, and let go within a few degrees of north it is north up again. Three buttons under the panel:
@@ -65,6 +65,45 @@ The Tab5's WiFi kept awake.
   and the moon drawn as it is now. The times are in home's own clock once the forecast has told it,
   in UTC till then. A new console line for tests, OWLOS DRAG x0 y0 x1 y1, draws a finger across the
   screen as OWLOS TAP taps it. Run on the 2.8" and the 3.5" CYD here.
+
+- WIFI SCAN: the 2.4 GHz air round the board, from its own radio. It only listens while the app is open,
+  sends nothing to the networks it hears, and no name it hears leaves the board. The board stays on its
+  own WiFi meanwhile: it goes to one channel for an eighth of a second, comes back, and goes to the
+  next, all 13 in about three seconds, and the planes keep coming, an answer a second or so slower.
+  It opens on BUSY, a column a channel, how much of the time it is taken, with the rounds before standing
+  in rows behind: solid is what the board hears itself, pale what the routers there say of their own
+  channel. WAVES stands every network on its channel, one behind another, as high as it is loud and as
+  wide as the channels it takes; a tap on a wave picks its network, a tap on a channel's number shows who
+  is on it. LIST has them all, with the channel, the lock, the WiFi's number and how many devices are on
+  it where the router says. The panel names the quietest of channels 1, 6 and 11 and where your own
+  network is. Networks with no lock or an old one (WEP, WPA) are amber, your own has the
+  colour of the map's pin. A picked network's card has its last minute round a dial,
+  a petal a second, with a hand at now. FIND is for walking up to it: the last minute is a golden spiral
+  of columns, now the nearest, that winds in to the network itself, a light with its name over it that
+  grows as you come closer, with how loud it is in big figures and warmer or colder. How far it is is a rough guess from
+  how loud it is. Run on the 2.8" and the 3.5" CYD here.
+
+- On the boards with the desktop the grid behind the screen stops at the side panel, so its lines no
+  longer run through the words. WEATHER, with words all round its dial, has none.
+
+- The labels of the planes and the ships on CLASSIC, the light map, are paper as everything else there: a white card,
+  with a bar and the name in the colour of the height or of the ship's kind, deep enough to read. The picked one's card is
+  that colour. They were black cards.
+
+- A new board looks at New York's harbour till it gets a home, 5 km round it, where there are ships and planes at any
+  hour. It was Trenčín, Slovakia, which has no sea. The first home set on it starts at 50 km, as before. A board keeps the
+  home it has; one that never had a home nor any setting changed moves to New York.
+
+- The pin on home is red on the maps, on every board, in the themes ARCTIC and PHOSPHOR. It was magenta.
+
+- SET's ON SCREEN on the boards with the desktop: what lights the LED lights the house at the top right in
+  every app, and on the desktop the owl's rim. They have no look's button.
+
+- The moon is drawn as it is seen south of the equator too, a growing one lit on the left: on WEATHER, on
+  every board, as on the desktop and in SKY.
+
+- A watched plane that comes in range while WEATHER is up is no longer picked behind it. The weather's LIST
+  button was that plane's WATCH then, and a tap on it took the plane off the list.
 
 - MAP on the desktop is dark or light: a button beside the house turns the dark map into CLASSIC, the
   light one, and back. The board keeps which, so the MAP tile opens the one left up even after RADAR or
@@ -85,7 +124,7 @@ The Tab5's WiFi kept awake.
   of buffers while the ships came. The table of the radar's beam is now kept only while the radar is shown,
   the ships are asked for only as far as the map shows, and the classic ESP32 boards check a server's
   certificate as before but no longer keep it while the answer is read. Over a round of all the apps the
-  least free memory on the 3.5" CYD was under 1 KB and is now 10 KB. Run on the 3.5" CYD here.
+  least free memory on the 3.5" CYD was under 1 KB and is now 10 KB. Run on the 2.8" and the 3.5" CYD here.
 
 - The map's PNG reader borrows the planes reader's buffer while it reads a tile, idle just then: a tile
   needs 27 KB of the heap instead of 37 KB on the boards without PSRAM.

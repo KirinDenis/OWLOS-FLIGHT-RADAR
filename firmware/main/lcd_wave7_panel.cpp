@@ -104,9 +104,10 @@ static int64_t  s_pins_at;
 
 static uint8_t w7_pins(void)
 {
-    const uint8_t io = s_board.exioReadAll();
+    uint8_t io = s_board.exioReadAll();
     uint8_t want = KEPT;
     if (s_bl_last > 0) want |= 1 << W7B::EXIO_LCD_BL;         // the backlight's enable, while it is lit
+    if ((io & want) != want) io = s_board.exioReadAll();       // a read that failed is 0 too: only twice is it so
     if ((io & want) == want) return io;
     const int64_t now = esp_timer_get_time();
     if (s_pins_lost && now - s_pins_at < 5000000) return io;  // started over not long ago: not again yet

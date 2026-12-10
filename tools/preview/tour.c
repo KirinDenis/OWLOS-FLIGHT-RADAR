@@ -19,7 +19,7 @@
 #include "png.inc"
 #include "ground.inc"
 
-#define HOME_LAT 48.8945f              // Trencin, the board's home till the site sends one
+#define HOME_LAT 48.8945f              // Trencin: the film's home
 #define HOME_LON 18.0444f
 #define FPS      25
 #define FRAME_MS (1000 / FPS)
@@ -557,6 +557,11 @@ int main(int argc, char **argv)
     if (!film) { printf("could not start %s\n", argv[1]); return 1; }
 
     ui_init(&ui, 0);
+    ui.cfg.lat = HOME_LAT;                             // a new board's own is New York's harbour (ui.h FIRST_LAT)
+    ui.cfg.lon = HOME_LON;
+    ui.cfg.range = 50;
+    snprintf(ui.cfg.place, sizeof ui.cfg.place, "Trenčín");
+    snprintf(ui.cfg.country, sizeof ui.cfg.country, "Slovakia");
     sky_init(&sky, HOME_LAT, HOME_LON);
     demo_init(&demo, range_km(&ui.cfg), 82);
     ui.net.configured = ui.net.wifi = 1;               // a board with its settings, on the WiFi

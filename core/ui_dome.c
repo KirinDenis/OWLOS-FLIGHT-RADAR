@@ -200,7 +200,12 @@ static void stars_turn(double lst)
 /* a way from here on the chart, as project does it: no tangent, the same stereographic dome */
 static void chart(const float *v, float c, float s, float *x, float *y)
 {
-    const float f = dome_r() / fmaxf(1.0f + v[2], 0.1f);   // far under the horizon: no further than ~4.5 radii out
+    if (v[2] < -0.9f) {                                // nearly under our feet: out of the way. not by the sum, which held
+        *x = DOME_CX + 5.0f * dome_r();                // back near 0 brought a figure there inside the dome, drawn huge
+        *y = DOME_CY;
+        return;
+    }
+    const float f = dome_r() / (1.0f + v[2]);          // 4.4 radii out at the most
     *x = DOME_CX - (v[0] * c - v[1] * s) * f;
     *y = DOME_CY - (v[1] * c + v[0] * s) * f;
 }
@@ -674,19 +679,23 @@ static void label(canvas_t *cv, lbox_t *used, int *nu, float x, float y, float r
     hud_text(cv, b.x0, b.y0, s, C_PRIM, a);
 }
 
+// on the dome: the sun while its upper edge is, the others by their middle
+static int body_up(int i) { return D->alt[i] >= (i == AST_SUN ? -1.0f : 0.0f); }
+
 static void dome_bodies(ui_t *u, canvas_t *cv)
 {
     const float k = dk(), R = dome_r();
     lbox_t used[AST_N + 2];
     int nu = 0;
+    const float ph = cosf((float)D->up * D2R) < 0 ? 1.0f - D->phase : D->phase;   // lit toward the sun: with south at the top on the left
     // under the horizon the sun and the moon wait on its rim, dim: where they will come up, where the dusk glows from
     for (int i = AST_SUN; i <= AST_MOON; i++) {
-        if (D->alt[i] >= 0 || (i == AST_SUN && D->alt[i] < DARK_H)) continue;
+        if (body_up(i) || (i == AST_SUN && D->alt[i] < DARK_H)) continue;
         const float a = (D->az[i] - (float)D->up) * D2R, rr = R + 4.0f * k, x = DOME_CX - sinf(a) * rr, y = DOME_CY - cosf(a) * rr;
         if (i == AST_SUN) gfx_ring(cv, x, y, 2.2f * k, 1.2f, body_colour(i), 170);
-        else moon_pic(cv, x, y, 2.4f * k, D->phase, 150);
+        else moon_pic(cv, x, y, 2.4f * k, ph, 150);
     }
-    if (D->alt[AST_SUN] >= -1.0f) {                     // the sun: its own glow over the sky's
+    if (body_up(AST_SUN)) {                            // the sun: its own glow over the sky's
         const float lowish = clampf(1.0f - D->alt[AST_SUN] / 20.0f, 0.3f, 1);   // high up it is white on the blue
         gfx_glow(cv, D->x[AST_SUN], D->y[AST_SUN], 12 * k, RGB(255, 225, 150), (int)(130 * lowish));
         gfx_disc(cv, D->x[AST_SUN], D->y[AST_SUN], body_r(AST_SUN), body_colour(AST_SUN), 255);
@@ -697,7 +706,7 @@ static void dome_bodies(ui_t *u, canvas_t *cv)
         if (a > 0.75f) gfx_glow(cv, D->x[i], D->y[i], r * 3.0f, body_colour(i), (int)(60 * a));
         gfx_disc(cv, D->x[i], D->y[i], r, body_colour(i), (int)(255 * a));
     }
-    if (D->alt[AST_MOON] >= 0) moon_pic(cv, D->x[AST_MOON], D->y[AST_MOON], body_r(AST_MOON), D->phase, 255);
+    if (D->alt[AST_MOON] >= 0) moon_pic(cv, D->x[AST_MOON], D->y[AST_MOON], body_r(AST_MOON), ph, 255);
     const int star = u->dome_sel > AST_N ? u->dome_sel - 1 - AST_N : -1;
     if (star >= 0) {                                   // the picked one: a ring round it
         const float x = (float)D->sx[star] * 0.125f, y = (float)D->sy[star] * 0.125f, dx = x - DOME_CX, dy = y - DOME_CY;
@@ -709,7 +718,7 @@ static void dome_bodies(ui_t *u, canvas_t *cv)
         }
     } else if (u->dome_sel) {
         const int i = u->dome_sel - 1;
-        if (D->alt[i] >= 0) gfx_ring(cv, D->x[i], D->y[i], body_r(i) + 5 * k, 1.3f * k, C_FOCUS, 240);
+        if (body_up(i)) gfx_ring(cv, D->x[i], D->y[i], body_r(i) + 5 * k, 1.3f * k, C_FOCUS, 240);
     }
     // the names last, over everything: the moon's and the planets', the sun's needs none
     for (int i = AST_MOON; i < AST_N; i++) {
@@ -781,7 +790,7 @@ static const char *moon_words(void)
 static int up_order(int *ord)
 {
     int n = 0;
-    for (int i = 0; i < AST_N; i++) if (D->alt[i] >= 0) ord[n++] = i;
+    for (int i = 0; i < AST_N; i++) if (body_up(i)) ord[n++] = i;
     for (int a = 1; a < n; a++)
         for (int b = a; b > 0 && D->alt[ord[b]] > D->alt[ord[b - 1]]; b--) { const int t = ord[b]; ord[b] = ord[b - 1]; ord[b - 1] = t; }
     for (int k = 0; k < STAR_NAMES && n < UP_ROWS && n < UP_MAX; k++) {
@@ -815,7 +824,7 @@ static void dome_overview(ui_t *u, canvas_t *cv)
     panel_title(u, cv, "SKY", D->utc ? buf : NULL);
     if (!D->utc) {
         small_line(cv, 22, "NO CLOCK YET", C_DIM);
-        small_line(cv, 36, "THE SKY COMES WITH THE TIME", C_QUIET);
+        small_line(cv, 36, wide ? "THE SKY COMES WITH THE TIME" : "IT NEEDS THE TIME", C_QUIET);
         return;
     }
     if (gfx_touches(cv, 18, 34)) font_text(cv, &FONT_MEDIUM, TX, wide ? 19 : 20, daypart(), C_FOCUS, 255);
@@ -844,7 +853,7 @@ static void dome_overview(ui_t *u, canvas_t *cv)
         id_altaz(i, &alt, &az);
         if (i >= AST_N) star_title(i - AST_N, name, sizeof name);
         else snprintf(name, sizeof name, "%s", astro_name(i));
-        if (i == AST_MOON) moon_pic(cv, TX + 3.0f, my, wide ? 3.6f : 3.0f, D->phase, 255);
+        if (i == AST_MOON) moon_pic(cv, TX + 3.0f, my, wide ? 3.6f : 3.0f, moon_side(u, D->phase), 255);
         else if (i >= AST_N) gfx_disc(cv, TX + 3.0f, my, wide ? 1.8f : 1.4f, star_colour(i - AST_N), 255);
         else gfx_disc(cv, TX + 3.0f, my, wide ? 3.0f : 2.4f, body_colour(i), 255);
         if (wide) snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(alt));
@@ -979,7 +988,7 @@ static void dome_moon(ui_t *u, canvas_t *cv)
     y = phase_row(cv, y, "NEW", D->new_t);
     // the moon as it is, big, in the room under the rows
     const float room = (float)(BTN_Y - y), r = fminf(fminf(room / 2.0f - 8.0f, (TX2 - TX) / 2.0f - 6.0f), wide ? 34.0f : 26.0f);
-    if (r >= 8.0f) moon_pic(cv, (TX + TX2) / 2.0f, (float)y + room / 2.0f, r, D->phase, 255);
+    if (r >= 8.0f) moon_pic(cv, (TX + TX2) / 2.0f, (float)y + room / 2.0f, r, moon_side(u, D->phase), 255);
 }
 
 // NOW, SUN, MOON: the panel's pages, the one shown lit
@@ -1074,7 +1083,11 @@ static void dome_corners(const ui_t *u, canvas_t *cv)
 
 void dome_draw(ui_t *u, canvas_t *cv)
 {
-    if (!D) return;
+    if (!D) {                                          // its memory was not to be had just now: asked again each frame
+        panel_title(u, cv, "SKY", NULL);
+        small_line(cv, 22, "WAITING FOR MEMORY", C_DIM);
+        return;
+    }
     dome_fill(cv);
     if (D->utc) {
         dome_lines(cv);
@@ -1124,7 +1137,7 @@ static int pick_at(int x, int y)
     int best = -1;
     float bd = (float)(REACH * REACH);
     for (int i = 0; i < AST_N; i++) {
-        if (D->alt[i] < 0) continue;
+        if (!body_up(i)) continue;
         const float dx = D->x[i] - x, dy = D->y[i] - y, d = dx * dx + dy * dy;
         if (d < bd) { bd = d; best = i; }
     }

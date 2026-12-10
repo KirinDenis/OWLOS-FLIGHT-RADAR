@@ -378,7 +378,7 @@ static struct {
     int bars, stale, blink, sleepy;
     int press;                       /* 1 + the tile drawn pressed, 0 none */
     int sky;                         /* the time is known: the sun and the moon */
-    float sun_el, sun_az, moon_el, moon_az, moon_ph;
+    float sun_el, sun_az, moon_el, moon_az, moon_ph, moon_seen;
     float live_sp, live_el;          /* the time up, as far along the spiral and round the ellipse, in their pieces */
     float range;
     int np;
@@ -387,11 +387,11 @@ static struct {
     char said[NAPPS][20], sum[28], sum_short[20];
     uint32_t sum_c;
     uint32_t ramp[128];              /* the drawn pictures' light, 0..127, in this theme */
-    char up[16], in[12], out[12], clock[8];
+    char up[16], in[12], out[12], clock[16];
 } F;
 
 static float glow_after(float s) { if (s < 0 || s >= 1.2f) return 0; const float q = 1.0f - s / 1.2f; return q * q; }
-static float since_s(uint32_t at) { return at ? (float)(int32_t)(F.now - at) / 1000.0f : 99.0f; }
+static float since_s(uint32_t at) { return at ? (float)(F.now - at) / 1000.0f : 99.0f; }
 static float breathe(void) { return 0.5f + 0.5f * sinf(F.ts * 2.0f); }
 // a grain's light now, each at its own pace, a breath of some 3 to 10 s: between a third of it and all
 static float twinkle(uint8_t pace, uint8_t ph)
@@ -407,7 +407,7 @@ static int src_state(const ui_t *u, int s, uint32_t now)
     const nsrc_t *q = &u->net.src[SRC[s].net];
     const int demand = !SRC[s].every;                  // the map's tiles, the ships: a minute after the last, ON DEMAND
     const uint32_t keep = demand ? 60000u : SRC[s].every <= 5000u ? 30000u : 0u;   // 0: once asked, always
-    if (!q->asked || (keep && now - q->asked > keep)) return demand ? ST_IDLE : ST_STANDBY;
+    if (!q->asked || (keep && (int32_t)(now - q->asked) > (int32_t)keep)) return demand ? ST_IDLE : ST_STANDBY;   // signed: asked since the frame began
     if (!q->at) return ST_OK;                          // asked, nothing back yet
     if (q->http == 200) return q->ms >= 2000 ? ST_SLOW : ST_OK;
     return q->http == 429 ? ST_SLOW : ST_FAIL;
@@ -512,6 +512,8 @@ void desk_frame(ui_t *u)
     const uint32_t now = u->now;
     F.now = now;
     if (!u->desk.shown && u->view == VIEW_DESK) u->desk.shown = now + 300u ? now + 300u : 1u;
+    if (u->desk.shown && (int32_t)(now - u->desk.shown) > 60000)   // it opened long ago: held there, or after 24.9 days the
+        u->desk.shown = now - 60000u ? now - 60000u : 1u;          // difference turns negative and nothing is lit
     F.t = u->desk.shown ? (float)(int32_t)(now - u->desk.shown) / 1000.0f : -1.0f;
     F.ts = (float)(now % 3600000u) / 1000.0f;
     if (u->desk.ret == 2 && u->view == VIEW_MAIN) {   // SET opened from the desk: its BACK comes here, not to the radar
@@ -583,6 +585,7 @@ void desk_frame(ui_t *u)
         sun_place(u->cfg.lat, u->cfg.lon, u->net.utc, &F.sun_el, &F.sun_az);
         moon_place(u->cfg.lat, u->cfg.lon, u->net.utc, &F.moon_el, &F.moon_az);
         F.moon_ph = moon_phase(u->net.utc);
+        F.moon_seen = moon_side(u, F.moon_ph);
     }
 
     // the planes the RADAR tile's scope shows: where the last answer put them
@@ -616,7 +619,7 @@ void desk_frame(ui_t *u)
         const int got = (st == ST_OK || st == ST_SLOW) && q && q->at && q->http == 200;
         if (i == A_SKY) {
             if (F.sky) snprintf(F.said[i], sizeof F.said[i], "MOON %d%%", (int)lroundf((1.0f - cosf(F.moon_ph * 2.0f * PI_F)) * 50.0f));
-            else snprintf(F.said[i], sizeof F.said[i], "NO CLOCK YET");
+            else snprintf(F.said[i], sizeof F.said[i], "NO CLOCK");
         } else if (i == A_SCAN) snprintf(F.said[i], sizeof F.said[i], "OFF TILL OPENED");
         else if (got && i == A_RADAR) snprintf(F.said[i], sizeof F.said[i], "%d PLANES", F.np);
         else if (got && i == A_SHIPS) snprintf(F.said[i], sizeof F.said[i], "%d SHIPS", sea_count(u));
@@ -645,7 +648,7 @@ void desk_frame(ui_t *u)
     if (u->net.utc) {
         const int32_t loc = (int32_t)(u->net.utc % 86400u) + (u->wx ? u->wx->utc_min * 60 : 0);
         const uint32_t s = (uint32_t)((loc % 86400 + 86400) % 86400);
-        snprintf(F.clock, sizeof F.clock, "%02u:%02u", (unsigned)(s / 3600u), (unsigned)(s / 60u % 60u));
+        snprintf(F.clock, sizeof F.clock, u->wx ? "%02u:%02u" : "%02u:%02u UTC", (unsigned)(s / 3600u), (unsigned)(s / 60u % 60u));   // as SKY's
     } else {
         snprintf(F.clock, sizeof F.clock, "--:--");
     }
@@ -1069,7 +1072,7 @@ static void pic_weather(canvas_t *cv, int kind, float cx, float cy, float s, flo
             glow_edges(cv, P, 2, 0, 0.8f, BRAND, a, FR, 4);
         }
     } else {
-        moon_pic(cv, bx, by, sr * 1.15f, F.moon_ph, A);
+        moon_pic(cv, bx, by, sr * 1.15f, F.moon_seen, A);
     }
     if (clear) return;
     const float drift = t ? sinf(t * 2 * PI_F / 24) * r * 0.1f : 0.0f;
@@ -1349,7 +1352,7 @@ static void d_hub(const ui_t *u, canvas_t *cv)
             float sx, sy, mx, my;
             onring(F.moon_az, &mx, &my);
             const int ma = F.moon_el > 0 ? V : V * 80 / 255;
-            moon_pic(cv, mx, my, SUN_R * 1.35f * k, F.moon_ph, ma);
+            moon_pic(cv, mx, my, SUN_R * 1.35f * k, F.moon_seen, ma);
             gfx_ring(cv, mx, my, SUN_R * 1.35f * k, 1.0f, RGB(238, 242, 250), ma / 2);   // its rim: a new moon is still there
             onring(F.sun_az, &sx, &sy);
             sun_pic(cv, sx, sy, SUN_R * k, F.ts, F.sun_el > -1.0f ? V : V * 70 / 255);
@@ -1365,6 +1368,8 @@ static void d_hub(const ui_t *u, canvas_t *cv)
         } else {
             gfx_ring(cv, x, y, R, 1.6f * k, C_PRIM, (int)((float)V * (0.35f + (float)F.bars * 0.16f)));
         }
+        uint32_t fill, ink;
+        if (alarm_colours(u, 0, &fill, &ink)) gfx_ring(cv, x, y, R, 4.5f * k, fill, V);   // SET's ON SCREEN: an app's way home lights, here the owl's rim
         d_owl(u, cv, x, y, R, V);
     }
     // its name under it, and in a word how its servers are
@@ -1644,21 +1649,9 @@ void desk_draw(ui_t *u, canvas_t *cv)
     d_card(u, cv);
 }
 
-/* --- an app not built yet: its picture, big, and the way home --- */
-void soon_draw(ui_t *u, canvas_t *cv)
-{
-    if (!L.ready) return;
-    const float k = L.k, s = (GFX_W < GFX_H ? GFX_W : GFX_H) * 0.3f, cx = GFX_W / 2.0f, cy = GFX_H / 2.0f - 10 * k;
-    const int app = u->desk.soon < NAPPS ? u->desk.soon : A_SKY;
-    canvas_t in;
-    if (gfx_sub(cv, (int)(cy - s), (int)(cy + s), &in)) pic(u, &in, app, cx, cy, s, 255);
-    text_at(cv, &FONT_MEDIUM, cx, cy + s / 2 + 18 * k, APP[app].name, C_PRIM, 255, 0);
-    text_at(cv, &FONT_SMALL, cx, cy + s / 2 + 32 * k, "NOT BUILT YET", BRAND, 255, 0);
-}
-
 /* --- the way home: a button top right on an app's screen, where a window's close is, the same on every one, drawn
  * as the window's other buttons are (the drawer's tab, the panel's): on the light map the paper's --- */
-static int tab_shown(const ui_t *u) { return u->view == VIEW_MAIN || u->view == VIEW_SOON || u->view == VIEW_SKY; }
+static int tab_shown(const ui_t *u) { return u->view == VIEW_MAIN || u->view == VIEW_SKY || u->view == VIEW_AIR; }
 
 void desk_tab(ui_t *u, canvas_t *cv)
 {
@@ -1666,9 +1659,12 @@ void desk_tab(ui_t *u, canvas_t *cv)
     const int x = DESK_HOME_X, y = DESK_HOME_Y, w = DESK_HOME_W, h = DESK_HOME_H;
     if (!gfx_touches(cv, y - 1, y + h + 3)) return;
     const int pressed = u->t_down && desk_tab_hit(u, u->t_x0, u->t_y0);
-    uint32_t c;
+    const int paper = u->view == VIEW_MAIN && u->cfg.look == LOOK_CLASSIC;
+    uint32_t c, fill;
     int dy = 0;
-    if (u->view == VIEW_MAIN && u->cfg.look == LOOK_CLASSIC) {
+    if (!pressed && alarm_colours(u, paper, &fill, &c)) {   // SET's ON SCREEN: the other boards light the look's button
+        alarm_face(cv, x, y, w, h, "", paper, fill, c);
+    } else if (paper) {
         map_button(cv, x, y, w, h, NULL, pressed ? 2 : 0);
         c = pressed ? CL_BLUE : CL_INK;
         dy = pressed;                                  // the house sinks with the button
@@ -1781,6 +1777,8 @@ void desk_home(ui_t *u)
     u->sea_on = 0;                                     // the firmware stops asking for the ships every 30 s
     u->sea_sel = 0;
     u->dome_sel = 0;
+    u->air_sel = 0;
+    u->air_find = 0;
     u->menu_until = 0;
     u->desk.ret = 0;
     u->desk.card = 0;
@@ -1840,7 +1838,7 @@ void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
         }
         else if (i == A_SHIPS) ui_open_sea(u, cmd);
         else if (i == A_SKY) { u->view = VIEW_SKY; u->dome_sel = 0; }
-        else { u->view = VIEW_SOON; u->desk.soon = (uint8_t)i; }
+        else { u->view = VIEW_AIR; u->air_sel = 0; u->air_find = u->air_ch = 0; u->air_scroll = 0; }   // WIFI SCAN
         return;
     }
     if (h == H_GEAR) {                                 // SET, and its BACK comes back here

@@ -93,11 +93,12 @@
         const l = this.text.slice(0, i).trim();
         this.text = this.text.slice(i + 1);
         if (l === 'OWLOS HELLO') {
-          this.line(`OWLOS READY flight-radar 0.8 ${this.b.build} ${this.b.mac}`);
+          this.line(`OWLOS READY flight-radar ${this.b.version ?? '0.8'} ${this.b.build} ${this.b.mac}`);
         } else if (l === 'OWLOS GET') {
           this.line(`OWLOS CFG ${JSON.stringify({
             ssid: 'test-net', nets: ['test-net'], lat: 50.9, lon: 4.48, place: 'Testville Sčín', country: 'XX', up: 0, theme: this.b.theme, look: 0, map: 1, ground: 1, range: 50, dist_unit: 0,
-            alt_unit: 0, labels: 1, vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, version: '0.8', screen: this.b.screen ?? 1, flip: this.b.flip ?? 0,
+            alt_unit: 0, labels: 1, vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, version: this.b.version ?? '0.8', screen: this.b.screen ?? 1, flip: this.b.flip ?? 0,
+            ...this.b.cfg,                             // a test's own: fakePorts[1].b.cfg = { ships_home: 1 }
           })}`);
         } else if (l === 'OWLOS SKIP') {
           this.line('OWLOS ALIGN 0');
@@ -125,6 +126,9 @@
           }
           if (set.flip !== undefined) {
             this.b.flip = set.flip;
+          }
+          if (set.ships_home || set.ships_lat !== undefined) {   // round home, or a point: the board says one or the other
+            this.b.cfg = set;
           }
           this.line('OWLOS OK');
         }

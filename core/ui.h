@@ -13,10 +13,12 @@
 #include "light.h"
 #include "weather.h"
 #include "sea.h"
+#include "air.h"
 
 enum { VIEW_MAIN, VIEW_LIST, VIEW_SETUP, VIEW_CAL, VIEW_WIFI, VIEW_KEYS, VIEW_ABOUT,   /* WIFI: the networks, KEYS: the password */
-       VIEW_DESK, VIEW_SOON,     /* DESK: the OWLOS desktop, the apps round the board (ui_desk.c); SOON: an app not built yet */
-       VIEW_SKY };               /* the desk's SKY: the sky over home now (ui_dome.c) */
+       VIEW_DESK,                /* the OWLOS desktop, the apps round the board (ui_desk.c) */
+       VIEW_SKY,                 /* the desk's SKY: the sky over home now (ui_dome.c) */
+       VIEW_AIR };               /* the desk's WIFI SCAN: the networks round the board and how busy the air is (ui_air.c) */
 enum { KB_PASS, KB_HOME, KB_WATCH, KB_SHIPS };     /* what the keyboard types. KB_SHIPS: SHIPS' own point */
 #define UI_THEMES 5
 
@@ -67,7 +69,14 @@ typedef struct {
 } fr_cfg_t;
 
 #define FR_CFG_VERSION 4
+/* where a new board looks till it gets a home: New York's harbour, 5 km round it. ships and planes at any hour, and the 24
+ * ships a board keeps fill the map there. it was Trencin up to 0.17, which has no sea */
+#define FIRST_LAT   40.67f
+#define FIRST_LON   (-74.05f)
+#define FIRST_RANGE 5.0f
 void fr_cfg_defaults(fr_cfg_t *c);
+/* c has another home than was: the first one's 5 km are the harbour's, a home of the person's own starts at 50 */
+void fr_cfg_moved(const fr_cfg_t *was, fr_cfg_t *c);
 
 /* the radar look's options, all off until someone turns them on: the gear under the scope, the
  * site. kept by themselves like the LED's, so an older firmware flashed back finds fr_cfg_t as it left it */
@@ -107,6 +116,7 @@ typedef struct {
 } ap_t;
 
 #define UI_APS 16
+enum { AIRP_BUSY, AIRP_WAVES, AIRP_LIST, AIR_PAGES };   /* WIFI SCAN's pages, BUSY the first it opens on */
 enum { SCAN_NONE, SCAN_RUNNING, SCAN_DONE, SCAN_FAILED };
 enum { WHY_NONE, WHY_NOT_FOUND, WHY_PASSWORD };      /* why the network that is set is not up */
 
@@ -213,8 +223,7 @@ typedef struct {
     int      t_down, t_x0, t_y0, t_x, t_y, t_moved, t_long, t_ns, t_hit, t_reps, t_rpt, t_scroll0;
     uint32_t t_since, t_rep;
     int      t_far;        /* readings in a row the finger was past the slop: a drag starts at the second */
-    int      t_flash_hit;  /* the desk boards: a tap too quick for any frame to show it pressed shows it after */
-    uint32_t t_flash;      /* ... till then */
+    uint32_t t_flash;      /* the desk boards: a tap too quick for any frame to show it pressed shows t_hit after, till then */
     int      t_turn;       /* the finger turns the map (1, on the rim) or zooms it (2, inside) */
     uint8_t  t_panel;      /* 1 + whether the panel was shown when that began: the scope stays put under the finger, 0 none */
     float    t_a0, t_r0, t_up0, t_range0;
@@ -268,6 +277,12 @@ typedef struct {
     int16_t  dome_up;      /* and the compass direction at the top of its dome, 0..359, 0 north: a finger on the dome
                               turns it. the firmware keeps it */
     uint8_t  dome_page;    /* and its panel: 0 what is up now, 1 the sun's day, 2 the moon's */
+    const air_t *air;      /* the desk's WIFI SCAN: what the radio has heard, NULL while it is not on the screen */
+    uint16_t air_sel;      /* the picked network, its air_net_t.id. 0 none */
+    uint8_t  air_page;     /* AIRP_* */
+    uint8_t  air_find;     /* the picked one is looked for: how loud it is, big, all over the page */
+    uint8_t  air_ch;       /* WAVES: the channel a finger asked about, 0 none */
+    int      air_scroll;   /* LIST: this many pixels down */
     uint8_t  map_light;    /* the desk's MAP light (the CLASSIC look) or dark (the MAP look): the last of the two shown,
                               what the MAP tile opens. the firmware keeps it */
     uint8_t  map_ships;    /* and what stands on it: 0 the planes, the ships faint under them, 1 the ships, the planes under
@@ -314,7 +329,6 @@ typedef struct {
         uint32_t trans_at;         /* an app opening, its tile still to be shown pressed, or the desk just back: since. 0 none */
         int8_t   trans_app;        /* the app, -1 the desk just back */
         uint8_t  ret;              /* a page opened from the desk goes back to it, not to the radar */
-        uint8_t  soon;             /* VIEW_SOON's app */
         uint8_t  card;             /* a card over it: 0 none, else DESK_CARD_* (ui_desk.c) */
         uint8_t  card_i;           /* which plane, source */
         uint32_t card_icao;

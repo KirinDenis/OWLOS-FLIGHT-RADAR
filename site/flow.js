@@ -185,7 +185,7 @@ class Screen {
     this.canvas.width = this.w;
     this.canvas.height = this.h;
     this.pen = this.canvas.getContext('2d');
-    this.apply({ range: 50, ...this.first });
+    this.apply({ range: 5, ...this.first });           // New York's harbour, as a new board opens (core/ui.h FIRST_RANGE)
     started -= 60000;                                  // a new sky is empty till its next answer: that is now
   }
 
@@ -196,7 +196,7 @@ class Screen {
   apply(change) {
     const m = this.m;
     const c = { ...this.cfg(), ...change };
-    const at = this.home ?? { lat: 50.9, lon: 4.48, place: 'DEMO SKY', country: '' };
+    const at = this.home ?? { lat: 40.67, lon: -74.05, place: 'DEMO SKY', country: '' };   // core/ui.h FIRST_LAT
     const place = m.stringToNewUTF8(at.place || 'HOME');
     const country = m.stringToNewUTF8(at.country || '');
     m._twin_cfg(at.lat, at.lon, place, country, c.range, c.up, c.theme, c.look, c.map, c.ground, c.dist_unit, c.alt_unit, c.labels);
@@ -1833,8 +1833,11 @@ function fillBoard(u) {
   // people took the screen here for a picture of one: over it, in words that can't be missed, that it is
   // the board's own, now, and that a touch here reaches the board
   // the e-paper has keys, not a touch: its picture here does not take one (web/twin.c)
-  const reach = u && BOARDS[u.build].keys ? 'Its keys are on the board, SETTINGS here changes it too' : 'Touch it here and the board moves too';
-  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>your board's own screen, right now</span></p><small>${reach}</small></div>`
+  // a board with the desktop (0.18 on) may show another app: the radar here has no desktop, SHIPS, SKY or WIFI SCAN
+  const apps = hasShips(u);
+  const reach = u && BOARDS[u.build].keys ? 'Its keys are on the board, SETTINGS here changes it too'
+    : apps ? 'The desktop, SHIPS, SKY and WIFI SCAN are on the board only' : 'Touch it here and the board moves too';
+  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>${apps ? 'your board\'s radar, with its own planes' : 'your board\'s own screen, right now'}</span></p><small>${reach}</small></div>`
     : '<div class="onair demo"><p><b>DEMO</b><span>a radar in this page, no board on it</span></p></div>';
   w.body.innerHTML = `<div class="bw"><div class="main">${onair}<div class="gl glass"></div>
     <div class="zoom"><button class="zo" aria-label="smaller">-</button><span class="zw"></span><button class="zi" aria-label="bigger">+</button>

@@ -333,7 +333,7 @@ void sea_draw(ui_t *u, canvas_t *cv)
                 gfx_arc(cv, sp->x, sp->y, 12.0f, rot + a4 * 90.0f - 20.0f, rot + a4 * 90.0f + 20.0f, 1.4f, C_FOCUS, 230);
         }
     }
-    // labels on top of every ship: a dark card, a bar of its colour, a line to it
+    // labels on top of every ship: a card in its colour (label_card), a line to it
     for (int k = 0; k < u->sea_n; k++) {
         const int i = u->sea_order[k];
         const vessel_t *v = &s->v[i];
@@ -343,15 +343,14 @@ void sea_draw(ui_t *u, canvas_t *cv)
         if (!gfx_touches(cv, ta - 2, tb + 2)) continue;
         const uint32_t col = sea_colour(v);
         char nb[12], l2[24];
-        gfx_fill(cv, sp->lx, sp->ly, sp->lw, LABEL_H, C_BG0, card_a(u, 150));
-        gfx_vline(cv, sp->lx, sp->ly, sp->ly + LABEL_H - 1, col, 230);
-        font_text_clip(cv, LABEL_F, sp->lx + 3, sp->ly, sea_name(v, nb, sizeof nb), v->mmsi == u->sea_sel ? C_FOCUS : gfx_mix(col, C_FOCUS, 90), 255, LABEL_W);
+        const label_ink_t ink = label_card(u, cv, sp->lx, sp->ly, sp->lw, col, v->mmsi == u->sea_sel);
+        font_text_clip(cv, LABEL_F, sp->lx + 3, sp->ly, sea_name(v, nb, sizeof nb), ink.name, 255, LABEL_W);
         sea_line(v, l2, sizeof l2);
-        hud_text(cv, sp->lx + 3, sp->ly + LABEL_DY, l2, C_DIM, 230);
+        hud_text(cv, sp->lx + 3, sp->ly + LABEL_DY, l2, ink.dim, 230);
         const float nx = clampf((float)sp->x, (float)sp->lx, (float)(sp->lx + sp->lw - 1));
         const float ny = clampf((float)sp->y, (float)sp->ly, (float)(sp->ly + LABEL_H - 1));
         const float dx = nx - sp->x, dy = ny - sp->y, l = sqrtf(dx * dx + dy * dy);
-        if (l > 7.0f) gfx_line(cv, sp->x + dx / l * 5.5f, sp->y + dy / l * 5.5f, nx, ny, 1.0f, col, 120);
+        if (l > 7.0f) gfx_line(cv, sp->x + dx / l * 5.5f, sp->y + dy / l * 5.5f, nx, ny, 1.0f, ink.line, ink.line_a);
     }
 }
 
@@ -425,7 +424,7 @@ static void sea_overview(ui_t *u, canvas_t *cv)
 {
     char buf[32], d[16];
     const int wide = PANEL_WIDE, ns = u->sea ? sea_ships(u) : 0;
-    if (!ui_update(u)) panel_title(u, cv, "SHIPS", NULL);   // a newer version: its note is the title (main_draw)
+    if (!ui_update(u) || square_look(u)) panel_title(u, cv, "SHIPS", NULL);   // a newer version: over the radar its note is the title (main_draw)
     if (gfx_touches(cv, 19, 47)) {                     // how many, in what range
         snprintf(buf, sizeof buf, "%d", sea_count(u));
         font_text(cv, &FONT_LARGE, TX - 1, 19, buf, C_FOCUS, 255);
@@ -516,7 +515,8 @@ static void sea_card(ui_t *u, canvas_t *cv, const vessel_t *v)
         font_text_clip(cv, wide ? &FONT_MEDIUM : &FONT_SMALL, TX, wide ? 36 : 34, buf, C_DIM, 235, PW - 10);
         if (dest) {
             snprintf(buf, sizeof buf, "> %s", v->dest);
-            micro_text(cv, TX, y0 - 13, buf, C_PRIM, 240, 2);
+            const int big = micro_width(buf, 2) <= PW - 10;   // the longest is 20 letters
+            micro_text(cv, TX, y0 - (big ? 13 : 11), buf, C_PRIM, 240, big ? 2 : 1);
         }
         // under way its speed, big; else what it is doing instead, as its crew set it: MOORED, AT ANCHOR. a buoy neither
         if (v->kind != SEAK_ATON) {

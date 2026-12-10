@@ -793,7 +793,7 @@ static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
     seg(&T->hand[1], hx0, hy0, hx1, hy1, 1.7f, C_FOCUS, 240);
     at_deg(W.now_deg, W_MID, &T->now_x, &T->now_y);
     T->now_sun = T->el[(int)W.now_deg % 360] > -1;
-    T->phase = moon_phase(u->net.utc ? u->net.utc : w->at);
+    T->phase = moon_side(u, moon_phase(u->net.utc ? u->net.utc : w->at));
     // every three hours: the wind there as an arrow on the loop, the temperature's number outside it in its colour
     T->n_pt = 0;
     for (int i = 0; i < WX_HOURS; i += 3) {
@@ -2296,8 +2296,8 @@ void weather_frame(ui_t *u)
     if (shown && shown != W.shown) W.opened = u->now ? u->now : 1;
     W.shown = shown;
 #if !RADAR_OVERLAY
-    if (u->cfg.look != LOOK_WEATHER) {
-        weather_close();                               // another look: the tables back to the heap
+    if (u->cfg.look != LOOK_WEATHER || u->view == VIEW_DESK || u->view == VIEW_SKY || u->view == VIEW_AIR) {
+        weather_close();                               // another look or another app: the tables back to the heap
     } else if (u->view == VIEW_MAIN) {
         const uint32_t t0 = ui_clock_us ? ui_clock_us() : 0;
         prepare(u);

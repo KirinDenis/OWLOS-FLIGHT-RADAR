@@ -48,9 +48,14 @@ cl /nologo /O2 /W3 /utf-8 /std:c11 /D_CRT_SECURE_NO_WARNINGS /DRADAR_DISPLAY=%NU
    /Fobuild\%DISP%\ /Febuild\%DISP%\preview.exe ^
    preview.c ..\..\core\sky.c ..\..\core\sea.c ..\..\core\demo.c ..\..\core\gfx.c ..\..\core\font.c ^
    ..\..\core\ui.c ..\..\core\ui_scope.c ..\..\core\ui_pages.c ..\..\core\ui_wifi.c ..\..\core\ui_about.c ..\..\core\ui_desk.c ..\..\core\ui_sea.c ..\..\core\desk_icons.c ^
-   ..\..\core\ui_dome.c ..\..\core\astro.c ..\..\core\stars.c ..\..\core\ui_weather.c ..\..\core\wx_alert.c ..\..\core\sun.c ^
+   ..\..\core\ui_dome.c ..\..\core\astro.c ..\..\core\stars.c ..\..\core\air.c ..\..\core\ui_air.c ..\..\core\ui_weather.c ..\..\core\wx_alert.c ..\..\core\sun.c ^
    ..\..\core\qr_site.c ..\..\core\map.c ..\..\core\png_decode.c ..\..\core\watch.c ..\..\core\light.c ^
    ..\..\core\airlines.c ..\..\core\paper.c ..\..\core\ui_paper.c %FONTS%
 if errorlevel 1 exit /b 1
 if not exist %OUT% mkdir %OUT%
 build\%DISP%\preview.exe %OUT%
+if errorlevel 1 exit /b 1
+rem the boards with the desktop: its own pictures too, d00 and on
+if "%NUM%"=="1" build\%DISP%\preview.exe %OUT% desk
+if "%NUM%"=="2" build\%DISP%\preview.exe %OUT% desk
+if "%NUM%"=="13" build\%DISP%\preview.exe %OUT% desk

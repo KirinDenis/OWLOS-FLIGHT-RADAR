@@ -148,7 +148,8 @@ Numbers seen on the boards:
 Boards with PSRAM:
 
 - On the ESP32-C5 (NM-CYD-C5) the screen's strips and the WiFi left about 35 KB of internal RAM on the first real board, and
-  the screen did not start. TLS and the WiFi's buffers went to PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`,
+  the screen did not start (an allocator of your own for mbedTLS, `mbedtls_platform_set_calloc_free`, undoes this
+  unless it asks for the same memory: do not install it on such a board). TLS and the WiFi's buffers went to PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`,
   `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y`), and `CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=6` (in that mode the WiFi keeps its
   send buffers for good, 16 of 1.6 KB unless told). [measured: the screen then worked]
 - Then every TLS read failed with `esp-aes: Failed to allocate memory`, after the certificate was validated. The hardware

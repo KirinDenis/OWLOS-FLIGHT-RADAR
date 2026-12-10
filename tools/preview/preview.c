@@ -26,7 +26,7 @@ static uint32_t t_ms;
 static const char *g_dir;
 static char    json[32768];
 
-#define HOME_LAT 48.8945f              // Trencin, the board's home till the site sends one
+#define HOME_LAT 48.8945f              // Trencin: the shots' home, the tiles beside this file are its own
 #define HOME_LON 18.0444f
 
 // the sky moves on: an answer every 5 s, like the firmware asks
@@ -245,6 +245,92 @@ static void sail(void)
     if (sea_read_end(&rd) < 0) printf("ships: parse failed\n");
 }
 
+/* the air for WIFI SCAN: made-up networks, their beacons and some traffic through the real reader (air.c), a channel
+ * after another as the board goes round them */
+static air_t air;
+typedef struct {
+    const char *ssid;
+    uint8_t ch, sec, gen;
+    int8_t  side;                                    // 1, -1: 40 MHz wide
+    int8_t  dbm;
+    int16_t devices;                                 // -1: it does not say
+    uint8_t load, talk;                              // percent: what it says of its channel, the air its own traffic takes
+} made_net_t;
+static const made_net_t MADE_AIR[] = {
+    { "Blue Heron",       6, AIR_WPA3, 6,  0, -48, 7, 24, 9 }, { "Maple 12",        1, AIR_WPA2, 4,  0, -57, -1, 0, 4 },
+    { "Cafe Guest",      11, AIR_OPEN, 4,  0, -63, 12, 46, 16 }, { "STUDIO B",       11, AIR_WPA2, 6,  0, -66, 3, 51, 12 },
+    { "Upstairs",         1, AIR_WPA2, 4,  1, -71, 2, 13, 3 },  { "old-printer",     9, AIR_WEP,  3,  0, -74, -1, 0, 1 },
+    { "",                 6, AIR_WPA2, 4,  0, -76, 0, 20, 1 },  { "Harbour View",    3, AIR_WPA2, 7,  0, -78, 5, 17, 2 },
+    { "Kite",            13, AIR_WPA2, 4, -1, -80, -1, 0, 2 },  { "The Reading Room, fourth floor", 11, AIR_WPA2, 4, 0, -82, 1, 60, 3 },
+    { "garage",           4, AIR_WPA,  3,  0, -84, -1, 0, 1 },  { "Bakery",         12, AIR_WPA3, 6,  0, -86, 4, 30, 2 },
+    { "Lantern",          6, AIR_WPA2, 4,  0, -87, -1, 0, 0 },  { "Pine Street",     8, AIR_WPA2, 4,  0, -89, 2, 11, 1 },
+    { "north gate",       2, AIR_WPA2, 4,  0, -90, -1, 0, 0 },  { "Window Seat",    11, AIR_WPA2, 6,  0, -91, 1, 48, 1 },
+};
+#define MADE_N ((int)(sizeof MADE_AIR / sizeof MADE_AIR[0]))
+
+static int made_beacon(const made_net_t *m, int i, uint8_t *p)
+{
+    static const uint8_t WPA1[] = { 221, 6, 0x00, 0x50, 0xF2, 1, 1, 0 }, HE[] = { 255, 1, 35 }, EHT[] = { 255, 1, 108 };
+    int n = 36;
+    const int l = (int)strlen(m->ssid);
+    memset(p, 0, 36);
+    p[0] = 0x80;
+    memset(p + 4, 0xFF, 6);
+    p[10] = p[16] = 0x02;                            // an address of nobody's: the locally given ones
+    p[15] = p[21] = (uint8_t)(i + 1);
+    p[34] = m->sec ? 0x11 : 0x01;
+    p[n++] = 0; p[n++] = (uint8_t)l;
+    memcpy(p + n, m->ssid, (size_t)l); n += l;
+    p[n++] = 3; p[n++] = 1; p[n++] = m->ch;
+    if (m->devices >= 0) { p[n++] = 11; p[n++] = 5; p[n++] = (uint8_t)m->devices; p[n++] = 0; p[n++] = (uint8_t)(m->load * 255 / 100); p[n++] = 0; p[n++] = 0; }
+    if (m->gen >= 4) { p[n++] = 45; p[n++] = 0; p[n++] = 61; p[n++] = 2; p[n++] = m->ch; p[n++] = (uint8_t)(m->side > 0 ? 1 : m->side < 0 ? 3 : 0); }
+    if (m->sec >= AIR_WPA2) {
+        const uint8_t r[] = { 48, 18, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, (uint8_t)(m->sec == AIR_WPA3 ? 8 : 2) };
+        memcpy(p + n, r, sizeof r); n += (int)sizeof r;
+    }
+    if (m->sec == AIR_WPA) { memcpy(p + n, WPA1, sizeof WPA1); n += (int)sizeof WPA1; }
+    if (m->gen >= 6) { memcpy(p + n, HE, sizeof HE); n += (int)sizeof HE; }
+    if (m->gen >= 7) { memcpy(p + n, EHT, sizeof EHT); n += (int)sizeof EHT; }
+    return n;
+}
+
+static uint32_t air_rnd = 7;
+static int air_chance(int n) { air_rnd = air_rnd * 1103515245u + 12345u; return (int)((air_rnd >> 16) % (uint32_t)n); }
+
+// rounds of the 13 channels, 200 ms a channel. nearer: the first one comes this many dB closer in each round
+static void air_listen(int rounds, float nearer)
+{
+    static air_visit_t v;
+    static float by;
+    uint8_t p[400];
+    if (!ui.air) { air_begin(&air, t_ms); by = 0; }
+    ui.air = &air;
+    air.mine[0] = 0x02;
+    air.mine[5] = 2;                                 // the board is on Maple 12
+    for (int r = 0; r < rounds; r++, by += nearer)
+        for (int ch = 1; ch <= AIR_CH; ch++) {
+            uint32_t at = t_ms * 1000u;
+            air_visit_begin(&v, ch);
+            for (int i = 0; i < MADE_N; i++) {
+                const made_net_t *m = &MADE_AIR[i];
+                const int far = abs(ch - m->ch), dbm = m->dbm + (i ? 0 : (int)by) - 12 * far + air_chance(5) - 2;
+                if (far > 2 || dbm < -95 || !air_chance(12)) continue;
+                const int n = made_beacon(m, i, p);
+                air_frame(&v, p, n, dbm, at += 2500u, air_time(n + 4, 0, 0, 0, 0, 0, 0), 1);
+                if (far) continue;
+                memset(p, 0, 24);
+                p[0] = 0x88; p[1] = 2; p[10] = 0x02; p[15] = (uint8_t)(i + 1);   // its traffic, 1 ms a frame
+                for (int k = m->talk * (60 + air_chance(80)) / 100; k > 0; k--) air_frame(&v, p, 1500, dbm, at += 1200u, 1000u, 1);
+            }
+            v.ms = AIR_LISTEN_MS;
+            v.last = ch == AIR_CH;
+            t_ms += 200u;
+            air_take(&air, &v, t_ms);
+            air_tick(&air, t_ms);
+            ui_frame(&ui, t_ms);
+        }
+}
+
 /* where a tile stands on the golden desk (ui_desk.c layout): its middle */
 static void tile_at(int left, int row, int *x, int *y)
 {
@@ -266,6 +352,11 @@ static void desk_shots(void)
     tile_at(0, 0, &wx, &wy);                         // WEATHER
     tile_at(1, 1, &mx, &my);                         // MAP
     tile_at(0, 2, &sx, &sy);                         // SHIPS
+    t_ms = 300u;
+    render();
+    t_ms = 3500u;                                    // just switched on, nothing asked yet: BOOT picks another screen
+    shot("d00a-which-screen");
+    ui.desk.shown = 0;
     ui.net.demo = 0;
     ui.net.configured = ui.net.wifi = 1;
     ui.net.rssi = -61;
@@ -509,6 +600,59 @@ static void desk_shots(void)
         desk_tap(GFX_W - 10, 10);                    // home
         t_ms += 800u;
     }
+    {   // WIFI SCAN: the first moment, BUSY, WAVES, a channel, a network, FIND walking to it, LIST
+        int kx, ky;
+        const int by = BTN_Y + BTN_H / 2, b0 = TX - 3 + BTN_W / 2, b1 = b0 + BTN_W + 3, b2 = b1 + BTN_W + 3;
+        tile_at(1, 2, &kx, &ky);
+        desk_tap(kx, ky);
+        shot("d50-wifi-opened");
+        air_listen(1, 0);
+        shot("d51-wifi-first-round");
+        air_listen(20, 0);
+        shot("d52-wifi-busy");
+        desk_tap(b1, by);
+        air_listen(2, 0);
+        shot("d57-wifi-waves");
+        desk_tap(PX - 34, GFX_H - 20);               // a channel's number
+        air_listen(1, 0);
+        printf("  the channel under the finger: %d\n", ui.air_ch);
+        shot("d53-wifi-channel");
+        desk_tap(PX - 34, GFX_H - 20);
+        desk_tap(PX * 465 / 1000, GFX_H * 235 / 1000);   // the loudest one's wave
+        air_listen(1, 0);
+        printf("  the wave under the finger: %s\n", air_find(&air, ui.air_sel) ? air_find(&air, ui.air_sel)->ssid : "none");
+        shot("d54-wifi-picked");
+        desk_tap(b0, by);                            // FIND: off, closer to it, off again
+        air_listen(9, -3.4f);
+        air_listen(9, 3.6f);
+        shot("d55-wifi-find-warmer");
+        air_listen(6, -2.5f);
+        shot("d56-wifi-find-colder");
+        desk_tap(b2, by);                            // X
+        desk_tap(b2, by);                            // LIST
+        air_listen(1, 0);
+        shot("d58-wifi-list");
+        drag(60, GFX_H - 40, 60, 40);
+        shot("d59-wifi-list-down");
+        desk_tap(60, GFX_H / 2);
+        air_listen(1, 0);
+        shot("d60-wifi-list-picked");
+        desk_tap(b2, by);
+        desk_tap(b0, by);
+        for (int t = 1; t < 5; t++) {
+            char n[32];
+            ui_set_theme(&ui, t);
+            ui.air_page = (uint8_t)(t & 1);
+            snprintf(n, sizeof n, "d6%d-wifi-theme-%d", t, t);
+            shot(n);
+        }
+        ui_set_theme(&ui, 0);
+        ui.air_page = AIRP_BUSY;
+        desk_tap(GFX_W - 10, 10);                    // home
+        ui.air = NULL;
+        t_ms += 800u;
+        render();
+    }
     {   // SET's DATA: SHIPS AT under HOME, round home. CHANGE: the keyboard, a port typed
         const int tabs = 4 + (UI_EVENTS ? 1 : 0);
         desk_tap(GFX_W - 10, 10);                    // the desk's gear
@@ -530,6 +674,38 @@ static void desk_shots(void)
         press_bar(tabs, tabs + 1);                   // BACK
         t_ms += 800u;
     }
+    {   // the desk with every server well, for the guide
+        t_ms += 6000u;
+        stormy_day(&w, ui.net.utc);
+        ui.wx = &w;                                  // home's clock
+        render();
+        answer(NSRC_METEO, 200, 640, 9000u);
+        answer(NSRC_LOL, 200, 310, 9000u);
+        render();
+        t_ms += 1500u;
+        render();
+        ui.toast_until = 0;                          // the forecast's warning said its word over the owl
+        shot("d70-desk-well");
+    }
+    {   // SET's ON SCREEN: the owl's rim, then the way home on the dark and the light map
+        memset(&ui.alert, 0, sizeof ui.alert);
+        ui.alarm = LIGHT_SOS + 1;
+        shot("d71-alarm-desk");
+        ui.alarm = LIGHT_RANGE + 1;
+        desk_tap(rx, ry);
+        t_ms += 2500u;
+        fly(3);
+        shot("d72-alarm-radar");
+        ui.alarm = LIGHT_NEAR + 1;
+        ui.cfg.look = LOOK_CLASSIC;
+        shot("d73-alarm-light-map");
+        ui.alarm = 0;
+        // the site has a newer version: its note under how the sky is, the drawer shut
+        ui.cfg.look = LOOK_RADAR;
+        snprintf(ui.newest, sizeof ui.newest, "9.99");
+        shot("d74-new-version-radar");
+        ui.newest[0] = 0;
+    }
 }
 #endif
 
@@ -539,6 +715,11 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);                // what it said reaches the screen even if it falls
     crc_init();
     ui_init(&ui, 0);
+    ui.cfg.lat = HOME_LAT;                             // a new board's own is New York's harbour (ui.h FIRST_LAT)
+    ui.cfg.lon = HOME_LON;
+    ui.cfg.range = 50;
+    snprintf(ui.cfg.place, sizeof ui.cfg.place, "Trenčín");
+    snprintf(ui.cfg.country, sizeof ui.cfg.country, "Slovakia");
 #if UI_DESK
     const int desk = argc > 2 && !strcmp(argv[2], "desk");
     if (!desk) ui.view = VIEW_MAIN;                  // the radar's script starts on the radar

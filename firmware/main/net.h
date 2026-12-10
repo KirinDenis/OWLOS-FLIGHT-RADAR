@@ -19,7 +19,9 @@ uint32_t net_utc(void);                      // seconds since 1970, 0: not known
  * it going when the driver lets it, get copies the list and says SCAN_* */
 void net_scan_request(uint32_t now);
 void net_scan_poll(uint32_t now);
+int  net_scanning(void);                   /* the WiFi page's look round is not over */
 int  net_scan_get(ap_t *out, int *n);
+int  net_bssid(uint8_t *out);                    // the access point it is on, 6 bytes. 0: on none
 /* GET url, the body goes to sink piece by piece as it arrives (only for status 200).
  * bearer = Authorization token or NULL. returns the bytes read, -1 if no connection or no
  * answer; *status = the HTTP status */

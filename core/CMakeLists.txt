@@ -11,7 +11,7 @@ if(RADAR_DISPLAY EQUAL 5 OR RADAR_DISPLAY EQUAL 6)
     list(APPEND FONTS "font_paper_s.c" "font_paper_m.c" "font_paper_l.c" "font_paper_xl.c" "font_paper_xxl.c")   # the weather's clock and big digits
 endif()
 idf_component_register(SRCS "sky.c" "sea.c" "demo.c" "gfx.c" "font.c" "ui.c" "ui_scope.c" "ui_pages.c" "ui_wifi.c" "paper.c" "ui_paper.c"
-                            "ui_about.c" "ui_desk.c" "ui_sea.c" "ui_dome.c" "astro.c" "stars.c" "desk_icons.c" "ui_weather.c" "wx_parse.c" "wx_alert.c" "qr_site.c" "map.c" "png_decode.c" "watch.c" "light.c" "sun.c" "airlines.c"
+                            "ui_about.c" "ui_desk.c" "ui_sea.c" "ui_dome.c" "astro.c" "stars.c" "air.c" "ui_air.c" "desk_icons.c" "ui_weather.c" "wx_parse.c" "wx_alert.c" "qr_site.c" "map.c" "png_decode.c" "watch.c" "light.c" "sun.c" "airlines.c"
                             ${FONTS}
                        INCLUDE_DIRS ".")
 # -fno-finite-math-only: fast-math alone lets GCC take isnan() as 0 and isfinite() as 1, and a null in an

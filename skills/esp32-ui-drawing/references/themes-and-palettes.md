@@ -82,8 +82,9 @@ Same field, same meaning, in all five themes.
 
 - low: ARCTIC 255, 184, 72. PHOSPHOR 255, 200, 70. AMBER 110, 215, 255. CRIMSON 255, 205, 90. SYNTH 255, 190, 80.
 - alarm: ARCTIC 255, 80, 88. PHOSPHOR 255, 90, 80. AMBER 255, 70, 150. CRIMSON 255, 255, 255. SYNTH 255, 90, 130.
-- home: magenta 255, 60, 220 in ARCTIC and PHOSPHOR, lime 130, 255, 60 in AMBER and SYNTH, cyan 60, 235, 255 in
-  CRIMSON. A colour nothing else in that theme has, so it differs from theme to theme: red and pink are `alarm`
+- home: red 255, 84, 64 in ARCTIC and PHOSPHOR, lime 130, 255, 60 in AMBER and SYNTH, cyan 60, 235, 255 in
+  CRIMSON. Till 0.18 it was magenta 255, 60, 220 in the first two: the maintainer wants no purple. On the desktop the
+  board's own network in WIFI SCAN has it too. A colour nothing else in that theme has, so it differs from theme to theme: red and pink are `alarm`
   somewhere. With a dark edge on every ground (P in all five themes; the reason was a person's photo, M).
 
 Height says the colour, the same way in every theme:

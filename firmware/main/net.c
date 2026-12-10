@@ -1,4 +1,5 @@
 #include "net.h"
+#include "air_radio.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -18,7 +19,9 @@
 #include "mbedtls/platform.h"
 
 static const char *TAG = "net";
-#if UI_DESK
+/* only where mbedTLS's memory is the chip's own: the boards that keep it in the PSRAM have no such hole, and need the chip's */
+#define TLS_HOLD (UI_DESK && !CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC)
+#if TLS_HOLD
 static void tls_memory(void);                         // the record's memory held through an answer, below
 #endif
 static volatile int s_up, s_why;
@@ -126,6 +129,12 @@ static volatile int       s_retry_reason;
 static void retry(void *arg)
 {
     (void)arg;
+#if UI_DESK
+    if (air_radio_away()) {                            // WIFI SCAN listens on another channel just now: after that
+        esp_timer_start_once(s_retry, 200000);
+        return;
+    }
+#endif
     if (xSemaphoreTake(s_lock, 0) != pdTRUE) return;
     if (s_have_ssid && s_scan != SCAN_RUNNING && !s_up) {
         if (s_retry_reason != WIFI_REASON_ASSOC_LEAVE) next_network();   // that one is the board's own doing
@@ -161,6 +170,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
         const wifi_event_sta_scan_done_t *e = data;
+#if UI_DESK
+        if (air_radio_back(e && e->status == 0)) return;   // WIFI SCAN's, not the WiFi page's
+#endif
         scan_collect(e && e->status == 0);
         if (s_have_ssid && !s_up) esp_wifi_connect(); // back to joining
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -195,6 +207,9 @@ void net_scan_poll(uint32_t now)
     }
     if (now - s_scan_try < 300u) return;
     s_scan_try = now;
+#if UI_DESK
+    if (air_radio_away()) return;                     // WIFI SCAN's last visit is not over: one scan at a time
+#endif
     if (!s_up) esp_wifi_disconnect();                 // a join in the way: stop it, it comes back after
     wifi_scan_config_t sc = { .show_hidden = false };
     esp_err_t e = esp_wifi_scan_start(&sc, false);
@@ -205,6 +220,8 @@ void net_scan_poll(uint32_t now)
         if (s_have_ssid && !s_up) esp_wifi_connect();
     }
 }
+
+int net_scanning(void) { return s_scan == SCAN_RUNNING; }
 
 int net_scan_get(ap_t *out, int *n)
 {
@@ -229,7 +246,7 @@ void net_start(const nets_t *l)
 #endif
     s_lock = xSemaphoreCreateMutex();
     s_nets = *l;
-#if UI_DESK
+#if TLS_HOLD
     tls_memory();
 #endif
     ESP_ERROR_CHECK(esp_netif_init());
@@ -394,7 +411,7 @@ static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *
     return -1;
 }
 #else
-#if UI_DESK
+#if TLS_HOLD
 /* the memory TLS reads a record into, up to 16.7 KB in one piece, held from an answer's first big record to its end.
  * mbedTLS gives it back after every record and asks for it again: on the map, with 42 KB free, the WiFi's own buffers
  * had landed in the hole by then, and one ships' answer in four broke off in the middle (the 2.8", 2026-12-10). the
@@ -462,7 +479,7 @@ static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *
         esp_http_client_set_header(h, "Accept-Version", "v1");
     }
     int len = -1;
-#if UI_DESK
+#if TLS_HOLD
     rec_hold(1);
 #endif
     if (esp_http_client_open(h, 0) == ESP_OK) {
@@ -478,7 +495,7 @@ static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *
     }
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
-#if UI_DESK
+#if TLS_HOLD
     rec_hold(0);
 #endif
     return len;
@@ -541,6 +558,15 @@ int net_rssi(void)
     return r;
 }
 
+int net_bssid(uint8_t *out)
+{
+    wifi_ap_record_t ap;
+    memset(out, 0, 6);
+    if (!s_up || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return 0;
+    memcpy(out, ap.bssid, 6);
+    return 1;
+}
+
 int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
 {
     if (!s_up) return get_raw(url, bearer, sink, ctx, status);
@@ -548,7 +574,13 @@ int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, in
     // GET, the path, Host, User-Agent, Accept, the key's two lines when there is one
     const int out = (int)strlen(url) + (int)strlen(NET_USER_AGENT) + 80 + (bearer && bearer[0] ? (int)strlen(bearer) + 48 : 0);
     const uint32_t asked = net_note_ask(src, out);
+#if UI_DESK
+    air_radio_asking(1);                               // WIFI SCAN on the screen: its radio longer at home meanwhile
+#endif
     const int r = get_raw(url, bearer, sink, ctx, status);
+#if UI_DESK
+    air_radio_asking(0);
+#endif
     net_note_answer(src, *status, r, asked);
     return r;
 }

@@ -174,10 +174,10 @@ static inline int square_look(const ui_t *u) { return !RADAR_ROUND && u->cfg.loo
 static inline int view_up(const ui_t *u) { return square_look(u) ? 0 : u->cfg.up; }   /* what is at the top */
 /* the desk's SHIPS (ui_sea.c): the ships on the radar's scope in place of the planes, or on the map (map_ships) */
 #if UI_DESK
-#define SEA_ON(u) ((u)->sea_on)
+#define SEA_ON(u) ((u)->sea_on && (u)->cfg.look != LOOK_WEATHER)   /* the looks take turns: the weather for its minutes, then the ships again */
 #define SEA_SEL(u) ((u)->sea_sel)
 /* SHIPS at a point of its own (sea_at_t): the scope's middle is there, its map, its lines and its name. else home */
-#define SEA_AWAY(u) ((u)->sea_on && (u)->sea_at.own)
+#define SEA_AWAY(u) (SEA_ON(u) && (u)->sea_at.own)
 #else
 #define SEA_ON(u) 0
 #define SEA_SEL(u) 0u
@@ -254,6 +254,7 @@ void look_button(const ui_t *u, canvas_t *cv, const char *name, int paper);
 int  look_hit(const ui_t *u, int x);
 /* what an alarm (ui_t.alarm) lights now, a face and its letters, the look's button and the round glass's rim. 0: none */
 int  alarm_colours(const ui_t *u, int paper, uint32_t *fill, uint32_t *ink);
+void alarm_face(canvas_t *cv, int x, int y, int w, int h, const char *label, int paper, uint32_t fill, uint32_t ink);
 /* the classic look: things on the light map are light, rounded, inked dark */
 #define CL_PAPER RGB(250, 250, 247)
 #define CL_RIM   RGB(176, 181, 190)
@@ -264,11 +265,15 @@ int  alarm_colours(const ui_t *u, int paper, uint32_t *fill, uint32_t *ink);
 #define CL_ALARM RGB(196, 36, 44)
 void round_box(canvas_t *cv, int x, int y, int w, int h, int r, uint32_t c, int a);
 void paper_card(canvas_t *cv, int x, int y, int w, int h);
+/* a plane's or a ship's label: its card, and the inks on it: the name, the second line, where the autopilot takes it, up or
+ * down, and the line to the mark */
+typedef struct { uint32_t name, dim, more, arrow, line; int line_a; } label_ink_t;
+label_ink_t label_card(const ui_t *u, canvas_t *cv, int x, int y, int w, uint32_t col, int picked);
 void map_button(canvas_t *cv, int x, int y, int w, int h, const char *label, int state);
 void bar(ui_t *u, canvas_t *cv, const char *const *labels, int n, int lit);
 int  bar_hit(int x, int y, int n);
 void page_header(canvas_t *cv, const char *title, const char *right, uint32_t col);
-void draw_background(canvas_t *cv, int grid);     /* grid 0: just the gradient, for pages of text */
+void draw_background(canvas_t *cv, int grid_to);  /* its grid up to this pixel of the glass. 0: just the gradient, for pages of text */
 void toast(ui_t *u, const char *s);
 int  in_box(int x, int y, int bx, int by, int bw, int bh);
 const plane_t *sel_plane(const ui_t *u);
@@ -297,6 +302,7 @@ int  scope_init(void);                               /* its tables, 0 = no memor
 static inline int menu_x(int i) { return SCX - (MENU_N * MENU_W + (MENU_N - 1) * 4) / 2 + i * (MENU_W + 4); }
 #endif
 void boot_banner(ui_t *u, canvas_t *cv);            /* the first seconds: the name, and which screen */
+void boot_card(const ui_t *u, canvas_t *cv, int cx); /* which screen alone, its middle at cx */
 void scope_frame(ui_t *u);
 void main_draw(ui_t *u, canvas_t *cv);
 
@@ -367,6 +373,13 @@ void dome_draw(ui_t *u, canvas_t *cv);
 int  dome_hit(const ui_t *u, int x, int y);
 int  dome_turns(int x, int y);                      /* a finger put down here turns the dome */
 void dome_act(ui_t *u, int hit, int x, int y);
+/* the desk's WIFI SCAN (ui_air.c): the air round the board, a picture and a panel */
+void bracket(canvas_t *cv, float x, float y, float sx, float sy);   /* a view's corner (ui_scope.c), sx, sy: the way its arms go */
+void air_page_frame(ui_t *u);                       /* once a frame: shown, the picture laid out; else let go */
+void air_page_draw(ui_t *u, canvas_t *cv);
+int  air_page_hit(const ui_t *u, int x, int y);
+void air_page_act(ui_t *u, int hit, int x, int y);
+int  air_list_max(const ui_t *u);                   /* how far its LIST scrolls */
 #endif
 int  range_can_step(const ui_t *u, int dir);          /* the dial's short list (ui.c) goes on nearer (-1) or further (1) */
 #if RADAR_EPAPER
@@ -486,6 +499,7 @@ extern int CAL_PT[CAL_POINTS][2];
  * weather's clock in seconds, 0 a picture that stands still */
 void sun_pic(canvas_t *cv, float cx, float cy, float r, float t, int a);
 void moon_pic(canvas_t *cv, float cx, float cy, float r, float phase, int a);
+static inline float moon_side(const ui_t *u, float phase) { return u->cfg.lat < 0 ? 1.0f - phase : phase; }   /* south of the equator a growing moon is lit on the left */
 void wx_pic(canvas_t *cv, int kind, int night, float cx, float cy, float s, float t, int a);
 float moon_phase(uint32_t utc);                      /* 0 new, 0.5 full */
 
@@ -532,7 +546,6 @@ int  desk_map_left(const ui_t *u);                   /* where they start: a labe
 void desk_map_style(ui_t *u, ui_cmd_t *cmd);         /* a tap: the map light if dark, dark if light */
 void desk_map_ships(ui_t *u, ui_cmd_t *cmd);         /* a tap: the ships on it if the planes, the planes if the ships */
 void desk_home(ui_t *u);                             /* back to the desk */
-void soon_draw(ui_t *u, canvas_t *cv);               /* an app not built yet */
 /* the windows speak as the desk does: a button the desk's dark glass in a glowing frame, its two cut corners (top
  * left, bottom right) burning as the tiles' do. state 0 up, 1 lit, 2 pressed. the gear the desk's, a hole through it
  * in the colour under it */

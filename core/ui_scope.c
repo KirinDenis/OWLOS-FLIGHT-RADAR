@@ -562,30 +562,30 @@ static int plane_lost(const ui_t *u, const plane_t *p);
  * it, the way a real data block goes: FL280, up or down, >350 where the autopilot is taking it, 45 for
  * 450 knots. on every look with planes: up to 0.16 the maps showed the height alone, and an owner took
  * the options for lost there (issue #14). LOST PLANES stays the radar's. cv NULL: only how wide it comes out */
-static int data_line(const ui_t *u, canvas_t *cv, int x, int y, const plane_t *p, uint32_t col)
+static int data_line(const ui_t *u, canvas_t *cv, int x, int y, const plane_t *p, const label_ink_t *ink)
 {
     char t[12], s[16];
     fmt_label(u, p, t, sizeof t);
-    if (cv) hud_text(cv, x, y, t, C_DIM, 230);
+    if (cv) hud_text(cv, x, y, t, ink->dim, 230);
     int w = hud_width(t);
     if (p->ground) return w;
     if (u->opt.block && abs(p->vrate) >= 200) {        // climbing or coming down
         if (cv) {
             float ax = (float)(x + w + 3), ay = (float)(y + 2);
-            if (p->vrate > 0) gfx_tri(cv, ax - 3, ay + 3, ax + 3, ay + 3, ax, ay - 3, col, 240);
-            else gfx_tri(cv, ax - 3, ay - 3, ax + 3, ay - 3, ax, ay + 3, col, 240);
+            if (p->vrate > 0) gfx_tri(cv, ax - 3, ay + 3, ax + 3, ay + 3, ax, ay - 3, ink->arrow, 240);
+            else gfx_tri(cv, ax - 3, ay - 3, ax + 3, ay - 3, ax, ay + 3, ink->arrow, 240);
         }
         w += 7;
     }
     if (u->opt.autopilot && p->sel_fl && p->has_alt && abs(p->sel_fl * 100 - (int)p->alt) >= 200) {
         fmt_height(u, p->sel_fl * 100, t, sizeof t);   // not there yet: where it is going
         snprintf(s, sizeof s, ">%s", t[0] == 'F' ? t + 2 : t);
-        if (cv) hud_text(cv, x + w + 1, y, s, C_PRIM, 235);
+        if (cv) hud_text(cv, x + w + 1, y, s, ink->more, 235);
         w += 1 + hud_width(s);
     }
     if (u->opt.block && p->has_spd) {
         snprintf(s, sizeof s, "%d", (int)lroundf(p->gs / 10.0f));
-        if (cv) hud_text(cv, x + w + 4, y, s, C_DIM, 230);
+        if (cv) hud_text(cv, x + w + 4, y, s, ink->dim, 230);
         w += 4 + hud_width(s);
     }
     if (plane_lost(u, p)) {
@@ -832,7 +832,7 @@ void scope_frame(ui_t *u)
     tick_lines(u->cfg.up);                             // the disc's ticks and the compass letters stand on them
     grid_frame(u);
 #if UI_DESK
-    if (u->sea_on) {                                   // the desk's SHIPS, or the map's: the planes not listed, the ships instead
+    if (SEA_ON(u)) {                                   // the desk's SHIPS, or the map's: the planes not listed, the ships instead
         for (int i = 0; i < u->snap.n; i++) { u->spot[i].vis = 0; u->spot[i].lw = 0; }
         u->n_order = 0;
         ghost_frame(u);
@@ -937,7 +937,7 @@ void scope_frame(ui_t *u)
         if (sp->vis != 1) continue;
         int w = font_width(LABEL_F, plane_name(p));
         if (w > LABEL_W) w = LABEL_W;
-        int wa = data_line(u, NULL, 0, 0, p, 0);
+        int wa = data_line(u, NULL, 0, 0, p, NULL);
         if (wa > w) w = wa;
         w += 5;
         const int mid = HUD_BIG ? -13 : -9;
@@ -1136,7 +1136,7 @@ static int grid_step(const ui_t *u)
 {
     static const int STEP[] = { 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200 };
     const int nsteps = (int)(sizeof STEP / sizeof STEP[0]);
-    const float k = k_px(u), cl = cosf(u->cfg.lat * D2R);
+    const float k = k_px(u), cl = cosf(mid_lat(u) * D2R);
     for (int i = 0; i < nsteps; i++)
         if (STEP[i] / 60.0f * 111.32f * cl * k >= PR * 0.42f) return STEP[i];
     return STEP[nsteps - 1];
@@ -1291,16 +1291,15 @@ static uint32_t sq_dim(const ui_t *u) { return u->cfg.look == LOOK_CLASSIC ? CL_
 static void grid_frame(ui_t *u)
 {
     s_ngrid = 0;
-    const fr_cfg_t *c = &u->cfg;
     if (u->view != VIEW_MAIN || !square_look(u)) return;
-    const float k = k_px(u), sd = grid_step(u) / 60.0f;
+    const float k = k_px(u), sd = grid_step(u) / 60.0f, lat0 = mid_lat(u), lon0 = mid_lon(u);   // the ships' own point, or home
     const int cx = view_cx(u);
     // parallels: straight across, named at the left edge
-    const float top = c->lat + SCY / k / 110.574f, bottom = c->lat - (GFX_H - SCY) / k / 110.574f;
+    const float top = lat0 + SCY / k / 110.574f, bottom = lat0 - (GFX_H - SCY) / k / 110.574f;
     for (long n = (long)ceilf(bottom / sd); n * sd <= top; n++) {
         gline_t *g = grid_add(-1);
         if (!g) return;
-        float la = n * sd, y = SCY - (la - c->lat) * 110.574f * k;
+        float la = n * sd, y = SCY - (la - lat0) * 110.574f * k;
         g->ya = g->yb = (int16_t)lroundf(y);
         fmt_deg(la, 1, g->t, sizeof g->t);
         int w = font_width(&FONT_SMALL, g->t), ly = g->ya - 5;
@@ -1314,19 +1313,19 @@ static void grid_frame(ui_t *u)
     const box_t tl = sq_box(u, 0), tr = sq_box(u, 1);
     const int try_y[3] = { 3, tl.y + tl.h + 2, tr.y + tr.h + 2 };   // at the top edge, or under a corner
     const float half = GFX_W * 0.5f / k, dlo = (half + 1.0f) / (111.32f * cosf(fmaxf(fabsf(top), fabsf(bottom)) * D2R));
-    for (long n = (long)ceilf((c->lon - dlo) / sd); n * sd <= c->lon + dlo; n++) {
+    for (long n = (long)ceilf((lon0 - dlo) / sd); n * sd <= lon0 + dlo; n++) {
         gline_t *g = grid_add(0);
         if (!g) return;
         float lo = n * sd, px = 0, py = 0;
         for (int s = 0; s <= 6; s++) {
-            float la = top + (bottom - top) * s / 6.0f, y = SCY - (la - c->lat) * 110.574f * k;
-            float x = cx + (lo - c->lon) * 111.32f * cosf((c->lat + la) * 0.5f * D2R) * k;
+            float la = top + (bottom - top) * s / 6.0f, y = SCY - (la - lat0) * 110.574f * k;
+            float x = cx + (lo - lon0) * 111.32f * cosf((lat0 + la) * 0.5f * D2R) * k;
             if (s) piece_add(g, px, py, x, y);
             px = x;
             py = y;
         }
         fmt_deg(lo, 0, g->t, sizeof g->t);
-        float x = cx + (lo - c->lon) * 111.32f * cosf((c->lat + top) * 0.5f * D2R) * k;
+        float x = cx + (lo - lon0) * 111.32f * cosf((lat0 + top) * 0.5f * D2R) * k;
         int w = font_width(&FONT_SMALL, g->t), lx = (int)lroundf(x) - w / 2;
         for (int t = 0; t < 3; t++) {
             if (!sq_free(u, lx - 2, try_y[t], w + 4, 11)) continue;
@@ -1596,7 +1595,7 @@ static void planes(ui_t *u, canvas_t *cv)
                 gfx_arc(cv, sp->x, sp->y, 12.0f, rot + a4 * 90.0f - 20.0f, rot + a4 * 90.0f + 20.0f, 1.4f, C_FOCUS, 230);
         }
     }
-    // labels on top of every plane: a dark card, a bar of the plane's colour, a line to it
+    // labels on top of every plane: a card in the plane's colour (label_card), a line to it
     for (int i = 0; i < s->n; i++) {
         const plane_t *p = &s->p[i];
         const spot_t *sp = &u->spot[i];
@@ -1605,14 +1604,13 @@ static void planes(ui_t *u, canvas_t *cv)
         if (!gfx_touches(cv, ta - 2, tb + 2)) continue;  // the card and its line to the plane
         uint32_t col = spot_colour(u, p, sp);
         int picked = p->icao == u->sel;
-        gfx_fill(cv, sp->lx, sp->ly, sp->lw, LABEL_H, C_BG0, card_a(u, 150));   // solid: the map showed through the letters
-        gfx_vline(cv, sp->lx, sp->ly, sp->ly + LABEL_H - 1, col, 230);
-        font_text_clip(cv, LABEL_F, sp->lx + 3, sp->ly, plane_name(p), picked ? C_FOCUS : gfx_mix(col, C_FOCUS, 90), 255, LABEL_W);
-        data_line(u, cv, sp->lx + 3, sp->ly + LABEL_DY, p, col);
+        const label_ink_t ink = label_card(u, cv, sp->lx, sp->ly, sp->lw, col, picked);
+        font_text_clip(cv, LABEL_F, sp->lx + 3, sp->ly, plane_name(p), ink.name, 255, LABEL_W);
+        data_line(u, cv, sp->lx + 3, sp->ly + LABEL_DY, p, &ink);
         float nx = clampf((float)sp->x, (float)sp->lx, (float)(sp->lx + sp->lw - 1));
         float ny = clampf((float)sp->y, (float)sp->ly, (float)(sp->ly + LABEL_H - 1));
         float dx = nx - sp->x, dy = ny - sp->y, l = sqrtf(dx * dx + dy * dy);
-        if (l > 7.0f) gfx_line(cv, sp->x + dx / l * 5.5f, sp->y + dy / l * 5.5f, nx, ny, 1.0f, col, 120);
+        if (l > 7.0f) gfx_line(cv, sp->x + dx / l * 5.5f, sp->y + dy / l * 5.5f, nx, ny, 1.0f, ink.line, ink.line_a);
     }
 }
 
@@ -1738,7 +1736,7 @@ static void demo_card(ui_t *u, canvas_t *cv)
 
 /* --- around the scope and the panel next to it --- */
 
-static void bracket(canvas_t *cv, float x, float y, float sx, float sy)
+void bracket(canvas_t *cv, float x, float y, float sx, float sy)
 {
 #if UI_DESK
     // the desk's corners: a hot line round the cut, the cut glowing, as its tiles' are
@@ -1816,6 +1814,7 @@ static void corners(ui_t *u, canvas_t *cv)
         sky_status(u, buf, sizeof buf, &bad);
         const int sx1 = rim_left(u, HUD_TOP(STATUS_Y), HUD_BOT(STATUS_Y));
         const char *last = strrchr(buf, ' ');          // too long for its corner: its last word, the sky's age
+        if (bad && !strncmp(buf, "OPEN WATERS ", 12)) last = buf + 11;   // the ships' NO ANSWER whole
         if (!corner_text(cv, HUD_L, sx1, STATUS_Y, buf, bad ? C_ALARM : C_DIM, 230, 0) && last)
             corner_text(cv, HUD_L, sx1, STATUS_Y, last + 1, bad ? C_ALARM : C_DIM, 230, 0);
         // the look: a tap on its right half goes to the next one, on its left half to the one before. the desk
@@ -2316,10 +2315,10 @@ int update_note_box(const ui_t *u, note_box_t *b)
     note_box_t ab;
     const int under = alert_box(u, &ab) ? ab.y + ab.h + 2 : 0;
     if (!square_look(u) && panel_shown(u)) {
-        if (u->sel) return 0;
+        if (u->sel || SEA_SEL(u)) return 0;
         *b = (note_box_t){ TX - 3, 3, title_end(u) - TX + 6, 14 };
     } else if (!square_look(u)) {                      // under the town's name and the clock, if it is on
-        *b = (note_box_t){ UI_DESK ? HUD_L - 4 : 2, under ? under : u->opt.clock ? CLOCK_Y + 9 : NUDGE + 27, w, 13 };
+        *b = (note_box_t){ UI_DESK ? HUD_L - 4 : 2, under ? under : u->opt.clock ? CLOCK_Y + (HUD_BIG ? 12 : 9) : NUDGE + (HUD_BIG ? 36 : 27), w, 13 };
     } else {
         *b = (note_box_t){ 2, under ? under : 28, w, 13 };
     }
@@ -2588,7 +2587,13 @@ void boot_banner(ui_t *u, canvas_t *cv)
         gfx_fill(cv, cx - w / 2 - 4, SCY + 14, w + 8, 18, C_BG0, (int)(200 * (1.0f - f * f)));
         micro_text(cv, cx - w / 2, SCY + 18, RADAR_NAME, C_FOCUS, (int)(255 * (1.0f - f * f)), 2);
     }
-    if (!ui_screen_name || u->started || u->now >= UI_SCREEN_PICK_MS || u->view != VIEW_MAIN) return;
+    boot_card(u, cv, cx);
+}
+
+/* its card, alone over the desk, which the desk boards start on: BOOT picks another screen these seconds */
+void boot_card(const ui_t *u, canvas_t *cv, int cx)
+{
+    if (!ui_screen_name || u->started || u->now >= UI_SCREEN_PICK_MS || (u->view != VIEW_MAIN && u->view != VIEW_DESK)) return;
     const int bw = 156, bh = 32, bx = cx - bw / 2, by = SCY + 40;
     if (!gfx_touches(cv, by, by + bh)) return;
     chamfer_box(cv, bx, by, bw, bh, C_BG0, 220, C_FOCUS, 230);
@@ -2659,7 +2664,7 @@ int main_hit(const ui_t *u, int x, int y)
 #endif
     if (x < PX - 2 || !panel_shown(u)) return on_scope ? HIT_SCOPE : HIT_NONE;   // the scope: beside the panel, or anywhere without it
 #if UI_DESK
-    if (u->sea_on) return sea_hit(u, x, y);           // the ships' panel: their rows, NEXT and X
+    if (SEA_ON(u)) return sea_hit(u, x, y);           // the ships' panel: their rows, NEXT and X
 #endif
     if (y >= BTN_Y - 2) return UI_DESK && !u->sel ? HIT_BTN + 1 : btn_hit(x, 0);   // picked: its three; else the desk boards' LIST
     if (!u->sel && y >= NEAR_Y0 && y < NEAR_Y0 + NEAR_N * NEAR_H) {

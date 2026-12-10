@@ -182,8 +182,11 @@ int32_t astro_cross(int which, uint32_t utc, float lat, float lon, float h0, int
         astro_body(which, d0 + dt, &b);
         double hh = h0;
         if (which == AST_MOON) hh = 0.7275 * asin(1.0 / b.dist) / RAD - 0.5667;   // its parallax, then the air and its edge
-        const double c = (sin(hh * RAD) - sin(lat * RAD) * sin(b.dec * RAD)) / (cos(lat * RAD) * cos(b.dec * RAD));
-        if (c > 1.0 || c < -1.0) return 0;
+        double c = (sin(hh * RAD) - sin(lat * RAD) * sin(b.dec * RAD)) / (cos(lat * RAD) * cos(b.dec * RAD));
+        if (c > 1.0 || c < -1.0) {                     // too far north or south for it to cross, where it is now: far
+            if (it == 3) return 0;                     // north the moon may some hours on, so it is asked again there
+            c = c > 0 ? 1.0 : -1.0;
+        }
         const double H0 = acos(c) / RAD;
         const double target = up ? 360.0 - H0 : H0;    // up: east of the meridian, H0 before it
         double dH = fmod(target - fmod(astro_lst(d0 + dt, lon) - b.ra, 360.0) + 720.0, 360.0);

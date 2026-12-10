@@ -23,6 +23,7 @@
 #include "busy.h"
 volatile uint32_t g_busy;                              // TEMP (busy.h): here, as every build sets the bits
 #include "net.h"
+#include "air_radio.h"
 #include "map.h"
 #include "qr_site.h"
 #include "sky.h"
@@ -461,8 +462,10 @@ static void home_set(float lat, float lon, const char *place, const char *countr
     fr_cfg_t c;
     lock();
     if (s_cfg.lat != lat || s_cfg.lon != lon) s_home_cc[0] = 0;   // another home: its country, geocode() asks
+    const fr_cfg_t was = s_cfg;
     s_cfg.lat = lat;
     s_cfg.lon = lon;
+    fr_cfg_moved(&was, &s_cfg);
     snprintf(s_cfg.place, sizeof s_cfg.place, "%s", place);
     snprintf(s_cfg.country, sizeof s_cfg.country, "%s", country);
     sky_home(&s_sky, lat, lon);
@@ -1509,8 +1512,10 @@ static int set_cfg(const char *j, fr_cfg_t *c, int has_key)
     double v;
     char src[8];
     int home = 0;
+    const fr_cfg_t was = *c;
     if (json_num(j, "lat", &v)) { c->lat = (float)v; home = 1; }
     if (json_num(j, "lon", &v)) { c->lon = (float)v; home = 1; }
+    fr_cfg_moved(&was, c);                                  // before "range" below: one the SET names stays
     const int named = json_str(j, "place", c->place, sizeof c->place);
     const int land = json_str(j, "country", c->country, sizeof c->country);
     if (home && !named) c->place[0] = 0;                    // a new home without a name: the board asks OSM for it
@@ -3130,6 +3135,51 @@ static int paper_due(uint32_t now, int pressed)
 }
 #endif
 
+#if UI_DESK
+/* the desk's WIFI SCAN: while it is on the screen the radio goes round the channels (air_radio.c), and what it heard
+ * is put together here, on the screen's own task, between two frames. left: the memory back. the log has numbers only,
+ * no network's name */
+static air_t *s_air;
+
+static void air_step(uint32_t now)
+{
+    static uint32_t mine_at, said;
+    const int on = s_ui.view == VIEW_AIR;
+    if (on && !s_air) {
+        s_air = heap_caps_malloc(sizeof *s_air, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (s_air) air_begin(s_air, now);
+        mine_at = now - 2000u;
+        said = now;
+    }
+    air_radio_run(on && s_air);
+    if (!on && s_air) {
+        free(s_air);
+        s_air = NULL;
+    }
+    s_ui.air = s_air;
+    if (!s_air) return;
+    if (now - mine_at >= 2000u) {
+        mine_at = now;
+        net_bssid(s_air->mine);
+    }
+    const air_visit_t *v;
+    while ((v = air_radio_next()) != NULL) {
+        air_take(s_air, v, now);
+        air_radio_taken();
+    }
+    air_tick(s_air, now);
+    const air_net_t *sel = air_find(s_air, s_ui.air_sel);
+    air_radio_stay(sel ? sel->ch : 0, s_ui.air_find);
+    if (now - said >= 10000u) {
+        said = now;
+        char b[96];
+        int n = 0;
+        for (int c = 1; c <= AIR_CH; c++) n += snprintf(b + n, sizeof b - (size_t)n, " %d", (int)(s_air->busy[c] * 100.0f + 0.5f));
+        ESP_LOGI(TAG, "air: %u rounds, %d networks, %u frames, busy%s", (unsigned)s_air->rounds, s_air->nets, (unsigned)s_air->frames, b);
+    }
+}
+#endif
+
 static void ui_task(void *arg)
 {
     (void)arg;
@@ -3406,7 +3456,7 @@ static void ui_task(void *arg)
         }
         /* before the fetch task is woken: SHIPS on the screen, or RADAR and MAP with SHIPS round home, the ships
          * under the planes. where home has none, their tables go between the seldom questions */
-        s_sea_shown = s_ui.sea_on && s_ui.view == VIEW_MAIN;
+        s_sea_shown = s_ui.sea_on && s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER;
         s_sea_on = s_sea_shown || (s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER && !s_ui.sea_at.own);
         if (s_sea_shown || (s_sea_on && !s_sea_none)) s_sea_seen = now;
         {   // SHIPS opened at a point of its own, or left: the map goes there, or back home, at once and not a round on
@@ -3420,7 +3470,7 @@ static void ui_task(void *arg)
         {   /* a map on the screen or not: the fetch task lets it go or makes it. before that task is woken, as the ships:
              * told after the frame, it found no map wanted, asked for the planes and the ships first, and the map of
              * an app just opened came up to 11 s on (2026-12-10) */
-            const int none = s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_SOON ||
+            const int none = s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR ||
                              (s_ui.view == VIEW_MAIN && s_ui.cfg.look == LOOK_WEATHER);
             if (none && !s_map_off) s_map_off = now ? now : 1u;
             else if (!none && s_map_off) {
@@ -3470,7 +3520,11 @@ static void ui_task(void *arg)
             unlock();
         }
         if (s_watch_pick) {                            // a watched one came in range: picked, unless one is
-            if (!s_ui.sel) s_ui.sel = s_watch_pick;
+            int planes = s_ui.cfg.look != LOOK_WEATHER;   // on the weather LIST became its WATCH: a tap took it off the list
+#if UI_DESK
+            planes = planes && !s_ui.sea_on;           // and over the ships their panel came out by itself
+#endif
+            if (planes && !s_ui.sel) s_ui.sel = s_watch_pick;
             s_watch_pick = 0;
         }
         net_scan_poll(now);
@@ -3672,6 +3726,9 @@ static void ui_task(void *arg)
         led_red(red);                                  // SET's RED ON row or the site moved it
         led_set(rgb);
 
+#if UI_DESK
+        const int8_t rssi = (int8_t)net_rssi();        // the desktop's; asks the driver, so before the lock
+#endif
         lock();
         memcpy(&s_ui.snap, &s_sky, sizeof s_sky);
         net_t *n = &s_ui.net;
@@ -3686,7 +3743,9 @@ static void ui_task(void *arg)
         n->fetched = s_fetched;
         n->utc = net_utc();
         net_sources(n->src, &n->bytes_in, &n->bytes_out);   // the desktop's lines, and what came and went
-        n->rssi = (int8_t)net_rssi();
+#if UI_DESK
+        n->rssi = rssi;
+#endif
         s_ui.watch = s_watch;                          // SET says what the watched planes do
         memcpy(s_ui.newest, s_newest, sizeof s_ui.newest);   // and ABOUT what the site has
         memcpy(s_ui.home_cc, s_home_cc, sizeof s_ui.home_cc);   // the weather's units, AUTO: home's country's own
@@ -3741,6 +3800,9 @@ static void ui_task(void *arg)
 #if RADAR_OVERLAY
         frame_layered(now);
 #else
+#if UI_DESK
+        air_step(now);
+#endif
         ui_frame(&s_ui, now);
         int hold = 0;                                  // paper: a new screen waits for its map, the old one stays
 #if DISP_EPD

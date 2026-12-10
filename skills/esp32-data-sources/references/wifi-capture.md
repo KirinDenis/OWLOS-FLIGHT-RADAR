@@ -162,6 +162,31 @@ OWLOS-FLIGHT-RADAR's WiFi page is not passive, it is the driver's scan (`firmwar
 - The reason code of a disconnect says what to show: AUTH_FAIL or a handshake timeout means the password, the rest means not
   found. The event task waits 2 s before trying again, the router gets a breath.
 
+## 7. Listening while the board stays on its network
+
+OWLOS-FLIGHT-RADAR's WIFI SCAN (`firmware/main/air_radio.c`, the model in `core/air.c`). The board is joined and asks
+servers all the while, so `esp_wifi_set_channel` is not for it. What works on the classic ESP32 [measured, 3.5" CYD, IDF 5.5]:
+
+- Promiscuous mode on with the station joined, and the hop is the driver's own scan of ONE channel: passive, 120 ms. Every
+  frame of that channel comes to the promiscuous callback during the scan. The scan's list is thrown away
+  (`esp_wifi_clear_ap_list`), WIFI_EVENT_SCAN_DONE ends the visit. One such scan takes 121 ms.
+- 80 ms at home between two visits: 13 channels in 2.5 s, 13 to 21 networks heard, no disconnect in seven minutes.
+- With 80 ms at home while a server answers, some answers took 15 to 18 s and some never came. 260 ms at home during a request:
+  an answer takes 3.5 s instead of 2.2 s, a round 3.2 s.
+- Only frames whose `rx_ctrl.channel` is the visit's count: the callback also gets the home channel's.
+- A reconnect must not cut a visit, and the WiFi page's own scan must be told from this one: both ask a flag.
+- One scan at a time: no visit starts while the page's scan runs, and no page's scan while a visit does. IDF says a second
+  scan ends the first with a SCAN_DONE of its own, and then each event is taken for the other's. [found by reading]
+- Memory while it is open: 6 KB the model, 4 KB three visits, 3 KB the picture. A visit is filled in the callback and handed over
+  whole, so there is no queue of frames.
+
+How busy a channel is: the time of each frame (its length by its rate, plus its preamble) and the header's duration field after
+it, the spans laid over one another and not added twice. That hears only what this radio can decode: 1 to 10 percent where the
+routers said 10 to 35. Many routers say it themselves, the BSS Load tag: id 11, devices on it (2 bytes), channel use (1 byte, of
+255). Show both, and say which is which. Some send 0 always: not a figure.
+
+More tags: 45 is 802.11n (WiFi 4), 61 byte 1 bits 0 and 1 the 40 MHz side (1 up, 3 down), 255 with 35 is WiFi 6, with 108 WiFi 7.
+
 ## Traps
 
 - Levels too low, the map nonsense: frames from neighbouring channels counted. Only the AP's own channel. [design rule]

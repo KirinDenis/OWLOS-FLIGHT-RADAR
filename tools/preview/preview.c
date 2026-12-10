@@ -226,7 +226,12 @@ static void answer(int s, int http, int ms, uint32_t bytes)
     ui.net.bytes_in += bytes;
 }
 
-static void desk_tap(int x, int y) { tap(x, y); }
+/* a tap on the desk boards: an app opens after a frame with its tile pressed */
+static void desk_tap(int x, int y)
+{
+    tap(x, y);
+    if (desk_covering(&ui)) render();
+}
 
 /* the ships: the made-up fleet (sea.c) through the real reader in pieces, as the board gets Open Waters' answer */
 static sea_t sea;
@@ -309,10 +314,9 @@ static void desk_shots(void)
     desk_tap((int)hx, (int)(hy - (GFX_H - roundf(18.0f * k)) / 2.0f + 4 * k));   // the gold at the top of the ellipse: what it is
     shot("d06-gold-card");
     desk_tap(10, GFX_H / 2);
-    desk_tap(rx, ry);                                // RADAR
-    t_ms += 200u;
-    shot("d07-opening-radar");
-    t_ms += 600u;
+    tap(rx, ry);                                     // RADAR: its tile pressed, a frame, as a button
+    shot("d07-radar-pressed");
+    t_ms += 800u;
     fly(5);
     shot("d08-radar-with-home");
     desk_tap(GFX_W - 20, GFX_H / 2 + 40);            // the edge's band, well off the drawer's dots: out
@@ -323,7 +327,7 @@ static void desk_shots(void)
     shot("d08c-radar-drawer-in");
     desk_tap(GFX_W - 30, 34);                        // the corner, off the way home's button: home
     t_ms += 200u;
-    shot("d09-home-sweep");
+    shot("d09-home");
     t_ms += 600u;
     desk_tap(wx, wy);                                // WEATHER
     t_ms += 800u;
@@ -339,15 +343,47 @@ static void desk_shots(void)
     desk_tap(GFX_W - 4, GFX_H / 2);
     t_ms += 200u;
     shot("d11b-map-drawer-out");
+    desk_tap(view_right(&ui) - 4 - DESK_HOME_W / 2, DESK_HOME_Y + DESK_HOME_H / 2);   // LIGHT, beside the drawer: CLASSIC
+    t_ms += 200u;
+    shot("d11d-classic-drawer-out");
+    printf("map's button: look %d, light %d\n", ui.cfg.look, ui.map_light);
     desk_tap(GFX_W - 10, 10);
     t_ms += 800u;
-    ui.cfg.look = LOOK_CLASSIC;                      // SET's LOOK: the map in its own colours, the MAP tile opens it
+    desk_tap(rx, ry);                                // the radar between: the MAP tile still opens the light map
+    t_ms += 800u;
+    desk_tap(GFX_W - 10, 10);
+    t_ms += 800u;
     desk_tap(mx, my);
     t_ms += 800u;
     shot("d11c-classic-with-home");
-    desk_tap(GFX_W - 4, GFX_H / 2);
+    printf("MAP after RADAR: look %d, light %d\n", ui.cfg.look, ui.map_light);
+    // the map's other button: the ships on it, the planes faint under them, light and dark
+    const int by = DESK_HOME_Y + DESK_HOME_H / 2, hw = DESK_HOME_W / 2;
+    ui.sea = &sea;
+    t_ms += 3000u;
+    desk_tap(desk_map_left(&ui) + hw, by);
+    sail();
+    t_ms += 3000u;
+    shot("d11f-light-ships");
+    desk_tap(GFX_W - 4, GFX_H / 2);                  // the drawer: the nearest ships
     t_ms += 200u;
-    shot("d11d-classic-drawer-out");
+    shot("d11g-light-ships-drawer");
+    desk_tap(TX + 20, NEAR_Y0 + NEAR_H / 2);         // the nearest: its card
+    t_ms += 200u;
+    shot("d11h-light-ship-picked");
+    desk_tap(GFX_W - 10, 10);
+    t_ms += 800u;
+    desk_tap(mx, my);                                // the tile opens it as it was left: the ships
+    t_ms += 3000u;
+    printf("MAP again: look %d, ships %d, on %d\n", ui.cfg.look, ui.map_ships, ui.sea_on);
+    desk_tap(desk_map_left(&ui) + DESK_HOME_W + 4 + hw, by);   // DARK
+    t_ms += 3000u;
+    shot("d11i-dark-ships");
+    desk_tap(desk_map_left(&ui) + DESK_HOME_W + 4 + hw, by);   // LIGHT again
+    desk_tap(desk_map_left(&ui) + hw, by);           // and the planes
+    t_ms += 3000u;
+    printf("the planes back: look %d, ships %d, on %d\n", ui.cfg.look, ui.map_ships, ui.sea_on);
+    shot("d11j-light-planes-again");
     desk_tap(GFX_W - 10, 10);
     t_ms += 800u;
     desk_tap(sx, sy);                                // SHIPS: the radar's scope, the ships on it
@@ -436,6 +472,14 @@ static void desk_shots(void)
         t_ms += 200u;
         shot("d31-sky-picked");
         desk_tap(TX - 3 + BTN2_W + 3 + 20, BTN_Y + BTN_H / 2);   // X
+        desk_tap(TX + 20, DOME_LIST_Y0 + DOME_LIST_H * 4 + DOME_LIST_H / 2);   // a star in the list: its constellation lights
+        t_ms += 200u;
+        shot("d31b-sky-star");
+        desk_tap(TX - 3 + BTN2_W + 3 + 20, BTN_Y + BTN_H / 2);
+        desk_tap(SCX - SR / 8, SCY - SR / 12);       // and one under a finger, near the zenith
+        t_ms += 200u;
+        shot("d31c-sky-star-tapped");
+        desk_tap(TX - 3 + BTN2_W + 3 + 20, BTN_Y + BTN_H / 2);
         t_ms += 200u;
         ui.net.utc = 1796743200u;                    // 2026-12-08 15:20 UTC: dusk
         shot("d32-sky-dusk");
@@ -443,6 +487,25 @@ static void desk_shots(void)
         shot("d33-sky-day");
         ui.net.utc = 1798059600u;                    // 2026-12-23 21:00 UTC: the moon full
         shot("d34-sky-full-moon");
+        drag(SCX, SCY - SR * 4 / 5, SCX + SR * 4 / 5, SCY);   // a finger a quarter round, clockwise: east to the top
+        t_ms += 300u;
+        printf("  the dome turned by a finger: up %d\n", ui.dome_up);
+        shot("d35-sky-turned");
+        ui.dome_up = 0;
+        ui.net.utc = 1796839200u;                    // 2026-12-09 18:00 UTC again: the panel's SUN, MOON, NOW
+        w.at = ui.net.utc;                           // a fresh forecast: the times in home's clock
+        ui.wx = &w;
+        desk_tap(TX - 3 + 1 * (BTN_W + 3) + BTN_W / 2, BTN_Y + BTN_H / 2);
+        t_ms += 6000u;                               // the forecast's warning said and gone
+        shot("d36-sky-sun");
+        desk_tap(TX - 3 + 2 * (BTN_W + 3) + BTN_W / 2, BTN_Y + BTN_H / 2);
+        t_ms += 200u;
+        shot("d37-sky-moon");
+        ui.net.utc = 1797451200u;                    // 2026-12-16 20:00 UTC: the first quarter, in UTC (the forecast old)
+        shot("d38-sky-moon-quarter");
+        ui.net.utc = 1796839200u;
+        desk_tap(TX - 3 + BTN_W / 2, BTN_Y + BTN_H / 2);
+        t_ms += 200u;
         desk_tap(GFX_W - 10, 10);                    // home
         t_ms += 800u;
     }

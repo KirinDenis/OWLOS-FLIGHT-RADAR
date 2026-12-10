@@ -1171,13 +1171,8 @@ static void hud_item(canvas_t *cv, const item_t *it, int x, int y, int right, co
     if (it->sn) scale_bar(cv, right ? x - bw : x, vy + vh + 2, bw, it->sn, it->slv, it->sc);
 }
 
-#if RADAR_EPAPER || WX_HUD
-static const char *const WDAY_FULL[7] = { "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" };
-static const char *const MONTH[12] = { "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
-                                       "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER" };
-
-// the calendar's day from the days since 1970 (H. Hinnant's civil_from_days, sky.c has the other way)
-static void civil_date(int64_t days, int *y, int *m, int *d)
+// the calendar's day from the days since 1970 (H. Hinnant's civil_from_days, sky.c has the other way). SKY's too
+void civil_date(int64_t days, int *y, int *m, int *d)
 {
     days += 719468;
     const int64_t era = (days >= 0 ? days : days - 146096) / 146097;
@@ -1189,6 +1184,11 @@ static void civil_date(int64_t days, int *y, int *m, int *d)
     *m = (int)(mp < 10 ? mp + 3 : mp - 9);
     *y = (int)(yoe + era * 400 + (*m <= 2));
 }
+
+#if RADAR_EPAPER || WX_HUD
+static const char *const WDAY_FULL[7] = { "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" };
+static const char *const MONTH[12] = { "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
+                                       "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER" };
 #endif
 
 #if WX_HUD

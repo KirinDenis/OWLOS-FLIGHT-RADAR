@@ -133,6 +133,8 @@ static void map_free(map_t *m)
     m->w = m->h = 0;
 }
 
+void map_release(map_t *m) { map_free(m); }
+
 int map_alloc(map_t *m, int w, int h, int disc)
 {
     if (m->band[0] && m->w == w && m->h == h) {

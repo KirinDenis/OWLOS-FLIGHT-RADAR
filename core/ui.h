@@ -166,6 +166,7 @@ typedef struct {
     uint8_t turns;         /* ui_t.turn_wx or turn_look changed: keep them */
     uint8_t screen_alarm;  /* ui_t.screen_alarm changed: keep it */
     uint8_t ships;         /* SET's SHIPS AT: ui_t.home_text is where, as for home. "": round home again */
+    uint8_t dome_up;       /* SKY's dome turned: keep ui_t.dome_up */
 } ui_cmd_t;
 
 #define TRAIL_GAP INT16_MIN       /* a trail point off the scope: the trail breaks there */
@@ -263,7 +264,14 @@ typedef struct {
     const sea_t *sea;      /* the ships, NULL: none yet. the firmware hands them over like wx */
     uint8_t  sea_on;       /* the scope shows the ships */
     uint32_t sea_sel;      /* the picked ship's MMSI, 0 none */
-    uint8_t  dome_sel;     /* the desk's SKY: the picked body, 1 + AST_*, 0 none */
+    uint16_t dome_sel;     /* the desk's SKY: the picked one, 1 + AST_*, or a star, 1 + AST_N + its number in STAR. 0 none */
+    int16_t  dome_up;      /* and the compass direction at the top of its dome, 0..359, 0 north: a finger on the dome
+                              turns it. the firmware keeps it */
+    uint8_t  dome_page;    /* and its panel: 0 what is up now, 1 the sun's day, 2 the moon's */
+    uint8_t  map_light;    /* the desk's MAP light (the CLASSIC look) or dark (the MAP look): the last of the two shown,
+                              what the MAP tile opens. the firmware keeps it */
+    uint8_t  map_ships;    /* and what stands on it: 0 the planes, the ships faint under them, 1 the ships, the planes under
+                              (sea_on on the map's look). its button turns it, the MAP tile opens it. the firmware keeps it */
     sea_spot_t sea_spot[SEA_MAX];  /* on RADAR and MAP the same, for the ships standing faint under the planes */
     uint8_t  sea_order[SEA_MAX];   /* nearest first, the ships before the buoys */
     int      sea_n;
@@ -303,8 +311,8 @@ typedef struct {
     /* the OWLOS desktop (ui_desk.c): what moves on it, each for something that happened */
     struct {
         uint32_t shown;            /* when it came up: the first sweep of the beam from here. 0: not yet */
-        uint32_t trans_at;         /* an app opening under the beam round its icon, or the desk coming back: since. 0 none */
-        int8_t   trans_app;        /* the app, -1 the desk coming back over one */
+        uint32_t trans_at;         /* an app opening, its tile still to be shown pressed, or the desk just back: since. 0 none */
+        int8_t   trans_app;        /* the app, -1 the desk just back */
         uint8_t  ret;              /* a page opened from the desk goes back to it, not to the radar */
         uint8_t  soon;             /* VIEW_SOON's app */
         uint8_t  card;             /* a card over it: 0 none, else DESK_CARD_* (ui_desk.c) */

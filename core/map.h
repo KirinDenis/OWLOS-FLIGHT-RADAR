@@ -86,6 +86,7 @@ void map_plan(map_plan_t *p, float lat, float lon, float kpx, int w, int h, int 
 int  map_url(const tile_id_t *t, char *buf, int cap);    /* the tile's address on tile.openstreetmap.org */
 
 int  map_alloc(map_t *m, int w, int h, int disc);        /* 0 = no memory, then it holds none */
+void map_release(map_t *m);                             /* its texels back to the heap: not ready, holds none */
 void map_begin(map_t *m);                               /* not ready, every texel M_NONE */
 /* read tile k of the plan into the texels: png_decode's PNG_OK, PNG_BAD or PNG_NO_MEMORY. a texel
  * that covers more than one pixel of the tile keeps the kind that would be lost: the road, not the

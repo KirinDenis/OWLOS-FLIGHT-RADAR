@@ -4,6 +4,7 @@
 #include <time.h>
 #include "esp_crt_bundle.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
@@ -14,8 +15,12 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "mbedtls/platform.h"
 
 static const char *TAG = "net";
+#if UI_DESK
+static void tls_memory(void);                         // the record's memory held through an answer, below
+#endif
 static volatile int s_up, s_why;
 static char s_ip[16];
 static int s_started, s_have_ssid;
@@ -224,6 +229,9 @@ void net_start(const nets_t *l)
 #endif
     s_lock = xSemaphoreCreateMutex();
     s_nets = *l;
+#if UI_DESK
+    tls_memory();
+#endif
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
@@ -386,6 +394,49 @@ static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *
     return -1;
 }
 #else
+#if UI_DESK
+/* the memory TLS reads a record into, up to 16.7 KB in one piece, held from an answer's first big record to its end.
+ * mbedTLS gives it back after every record and asks for it again: on the map, with 42 KB free, the WiFi's own buffers
+ * had landed in the hole by then, and one ships' answer in four broke off in the middle (the 2.8", 2026-12-10). the
+ * fetch task asks one server at a time, so one is enough. only that task is given it: the WiFi uses mbedTLS too */
+#define REC_MIN   8192u                                /* the first one this big takes it */
+#define REC_SMALL 1024u                                /* and once it is held the smaller ones are read into it too */
+#define REC_BYTES 16752u
+static uint8_t *s_rec;                                // NULL: none held
+static uint8_t  s_rec_used;                           // in mbedTLS's hands now
+static TaskHandle_t s_rec_task;                       // who reads an answer now, NULL: nobody
+
+static void *tls_calloc(size_t n, size_t size)
+{
+    const size_t want = n * size;
+    if (s_rec_task && s_rec_task == xTaskGetCurrentTaskHandle() && want >= (s_rec ? REC_SMALL : REC_MIN) &&
+        want <= REC_BYTES && !s_rec_used) {
+        if (!s_rec) s_rec = heap_caps_malloc(REC_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (s_rec) {
+            s_rec_used = 1;
+            return memset(s_rec, 0, want);
+        }
+    }
+    return heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);   // as IDF's own (esp_mem.c)
+}
+
+static void tls_free(void *p)
+{
+    if (p && p == s_rec) s_rec_used = 0;
+    else heap_caps_free(p);
+}
+
+static void tls_memory(void) { mbedtls_platform_set_calloc_free(tls_calloc, tls_free); }
+
+static void rec_hold(int on)
+{
+    s_rec_task = on ? xTaskGetCurrentTaskHandle() : NULL;
+    if (on || s_rec_used) return;                     // still used after the connection's end: never, but not freed then
+    heap_caps_free(s_rec);
+    s_rec = NULL;
+}
+#endif
+
 /* the other boards: a connection for each request, as before. one kept open would hold TLS's
  * memory between requests, and the boards without PSRAM have none to spare for it */
 static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
@@ -411,6 +462,9 @@ static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *
         esp_http_client_set_header(h, "Accept-Version", "v1");
     }
     int len = -1;
+#if UI_DESK
+    rec_hold(1);
+#endif
     if (esp_http_client_open(h, 0) == ESP_OK) {
         esp_http_client_fetch_headers(h);
         *status = esp_http_client_get_status_code(h);
@@ -424,6 +478,9 @@ static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *
     }
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
+#if UI_DESK
+    rec_hold(0);
+#endif
     return len;
 }
 #endif

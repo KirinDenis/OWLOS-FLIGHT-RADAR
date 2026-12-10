@@ -595,6 +595,9 @@ and a PC preview.
   `TOUR.BAT` films the how-to tour, `GIF.BAT` makes the GIF above from it (both with ffmpeg).
 - `tools/Guide/GUIDE.BAT` (.NET 8) puts the arrows on the shots: `shots/guide/`, from `notes.txt`.
 - `tools/FontBake` bakes the fonts in `core/font_*.c`.
+- `tools/StarBake` (.NET 8) bakes `core/stars.c` and `core/stars.h`, the stars and the constellations of the
+  desktop's SKY, from the HYG database's `hyg_v44.csv` (CC BY-SA 4.0): `dotnet run -- hyg_v44.csv ../../core`. The figures
+  and the names are lists in the tool. `dotnet run -- hyg_v44.csv check` tries its sums on a worked example.
 - `tools/WorldBake` (.NET 8) bakes `site/world.js`, the countries of the map of boards, from Natural Earth's
   1:110m countries (public domain): `dotnet run -- ne_110m_admin_0_countries.geojson site`. Natural Earth's
   default file draws Crimea as Russia's: the tool gives it back to Ukraine and stops if a test point of
@@ -695,6 +698,10 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
 - Planes: [adsb.lol](https://adsb.lol/) (ODbL) and [adsb.fi](https://adsb.fi/), or
   [Flightradar24](https://fr24api.flightradar24.com/) with your own key.
 - The map and the town names: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
+- The stars' places, magnitudes and colours: the [HYG database](https://codeberg.org/astronexus/hyg) 4.4 by
+  David Nash ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the bright ones only, their places
+  turned to 2030. The tables made from it, `core/stars.c` and `core/stars.h`, are under CC BY-SA 4.0 too. The
+  constellations' figures are drawn for this project.
 - The airlines' names: [OpenFlights](https://openflights.org/data.php) airline database (ODbL 1.0). The
   table made from it, `core/airlines.c`, is under the ODbL too.
 - The weather and the air: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). The WEATHER look names it

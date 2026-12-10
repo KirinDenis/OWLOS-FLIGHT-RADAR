@@ -108,16 +108,8 @@ static uint8_t s_trail_lut[2][257], s_echo_lut[2][257];
 
 static float cover(float r, float R, float w) { return clampf(w * 0.5f + 0.5f - fabsf(r - R), 0, 1); }
 
-int scope_init(void)
+static int phi_make(void)
 {
-    for (int i = 0; i <= 256; i++) {
-        const int f = 256 - i, trail = 80 * f * f >> 16, echo = 146 * f * f >> 16;
-        s_trail_lut[0][i] = (uint8_t)trail;                    // by distance behind the beam: no divide a pixel
-        s_echo_lut[0][i] = (uint8_t)(110 + echo > 255 ? 255 : 110 + echo);   // the ground: lit by the beam, then fading.
-                                                                // right behind it 256, which a byte held as 0: no ground there
-        s_trail_lut[1][i] = (uint8_t)(trail * SWEEP_DIM_K >> 8);
-        s_echo_lut[1][i] = (uint8_t)(110 + (echo * SWEEP_DIM_K >> 8));   // 110: the ground off the trail, the same
-    }
     if (!s_phi8) s_phi8 = malloc(G_RQ * (G_RQ + 1) / 2);
     if (!s_phi8) return 0;
     int at = 0;
@@ -128,6 +120,34 @@ int scope_init(void)
             s_phi8[at++] = (uint8_t)(a + 0.5f > 255.0f ? 255.0f : a + 0.5f);
         }
     }
+    return 1;
+}
+
+#if UI_DESK
+/* the angles are the radar's disc's alone, 12 KB on the 3.5" and 6 on the 2.8": let go under the desk, SKY, WEATHER and
+ * the flat map, which has the least memory of them all, and made again when a disc is shown. before the strips */
+static void phi_frame(const ui_t *u)
+{
+    if (u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR) {
+        if (!s_phi8) phi_make();                       // no memory: the scope without its disc, tried the next frame
+    } else if (s_phi8 && (u->view == VIEW_MAIN || u->view == VIEW_DESK || u->view == VIEW_SKY)) {
+        free(s_phi8);
+        s_phi8 = NULL;
+    }
+}
+#endif
+
+int scope_init(void)
+{
+    for (int i = 0; i <= 256; i++) {
+        const int f = 256 - i, trail = 80 * f * f >> 16, echo = 146 * f * f >> 16;
+        s_trail_lut[0][i] = (uint8_t)trail;                    // by distance behind the beam: no divide a pixel
+        s_echo_lut[0][i] = (uint8_t)(110 + echo > 255 ? 255 : 110 + echo);   // the ground: lit by the beam, then fading.
+                                                                // right behind it 256, which a byte held as 0: no ground there
+        s_trail_lut[1][i] = (uint8_t)(trail * SWEEP_DIM_K >> 8);
+        s_echo_lut[1][i] = (uint8_t)(110 + (echo * SWEEP_DIM_K >> 8));   // 110: the ground off the trail, the same
+    }
+    if (!phi_make()) return 0;
     for (int i = 0; i < G_RQ * 16; i++) {
         float r = (float)i / 16.0f, a = 0, d = 0;
         const float in = GFX_PL(10.0f);
@@ -388,6 +408,9 @@ static ALWAYS_INLINE void disc_pass(ui_t *u, canvas_t *cv, const int radar, cons
 
 CORE_HOT static void disc(ui_t *u, canvas_t *cv)
 {
+#if UI_DESK
+    if (!s_phi8) return;                               // no memory for its angles just now (phi_frame)
+#endif
     const map_t *m = ground(u);
     const int look = u->cfg.look;
 #if RADAR_OVERLAY
@@ -483,7 +506,14 @@ static box_t sq_box(const ui_t *u, int k)
     const int r = view_right(u), lx = look_x(u);
     switch (k) {
     case 0:  return (box_t){ 0, 0, 98, 30 };
-    case 1:  return (box_t){ lx - 4, 0, r - lx + 4, UNDER_TR + 18 };   // the desk boards: their way home there
+#if UI_DESK
+    case 1: {                                          // their way home there, and the map's two buttons left of it
+        const int bx = desk_map_left(u) < lx ? desk_map_left(u) : lx;
+        return (box_t){ bx - 4, 0, r - bx + 4, UNDER_TR + 18 };
+    }
+#else
+    case 1:  return (box_t){ lx - 4, 0, r - lx + 4, UNDER_TR + 18 };
+#endif
     case 2:  return (box_t){ 0, GFX_H - 24, 156, 24 };
     default: return (box_t){ r - 100, GFX_H - 36, 100, 36 };
     }
@@ -771,8 +801,8 @@ static void ghost_frame(ui_t *u)
         u->ghost_x[i] = INT16_MIN;
         if (SEA_AWAY(u) || !in_band(u, p)) continue;
         plane_now(s, p, u->now, &x, &y);
-        if (x * x + y * y > range * range) continue;
         to_screen(u, x, y, &sx, &sy);
+        if (square_look(u) ? !on_square(u, sx, sy) : x * x + y * y > range * range) continue;
         u->ghost_x[i] = (int16_t)lroundf(sx);
         u->ghost_y[i] = (int16_t)lroundf(sy);
     }
@@ -782,10 +812,11 @@ static void ghost_planes(ui_t *u, canvas_t *cv)
 {
     const sky_t *s = &u->snap;
     const float size = plane_size() * 0.85f;
+    const uint32_t c = ghost_col(u);
     for (int i = 0; i < s->n; i++) {
         const int x = u->ghost_x[i], y = u->ghost_y[i];
         if (x == INT16_MIN || !gfx_touches(cv, y - 12, y + 12)) continue;
-        silhouette(cv, s->p[i].kind, (float)x, (float)y, screen_ang(u, plane_track(s, &s->p[i], u->now)), size, C_DIM, 120);
+        silhouette(cv, s->p[i].kind, (float)x, (float)y, screen_ang(u, plane_track(s, &s->p[i], u->now)), size, c, 120);
     }
 }
 #endif
@@ -795,10 +826,13 @@ static void ghost_planes(ui_t *u, canvas_t *cv)
 void scope_frame(ui_t *u)
 {
     const int radar = u->cfg.look == LOOK_RADAR;
+#if UI_DESK
+    phi_frame(u);
+#endif
     tick_lines(u->cfg.up);                             // the disc's ticks and the compass letters stand on them
     grid_frame(u);
 #if UI_DESK
-    if (u->sea_on) {                                   // the desk's SHIPS: the planes neither drawn nor listed, the ships instead
+    if (u->sea_on) {                                   // the desk's SHIPS, or the map's: the planes not listed, the ships instead
         for (int i = 0; i < u->snap.n; i++) { u->spot[i].vis = 0; u->spot[i].lw = 0; }
         u->n_order = 0;
         ghost_frame(u);
@@ -839,7 +873,7 @@ void scope_frame(ui_t *u)
         float d = sqrtf(x * x + y * y);
         sp->lw = 0;
         if (square_look(u)) {                          // the flat square: on it, or a dart at its edge
-            int on = sx >= 4 && sx < view_right(u) - 4 && sy >= 4 && sy < GFX_H - 4;
+            int on = on_square(u, sx, sy);
             sp->vis = on ? 1 : d <= range * 2.4f ? 2 : 0;
             if (sp->vis == 2) {
                 sx = clampf(sx, 5, (float)(view_right(u) - 6));
@@ -1002,7 +1036,7 @@ static void ring_numbers(ui_t *u, canvas_t *cv)
     }
 }
 
-#define INK RGB(16, 20, 30)            /* outlines on the classic map's light ground */
+#define INK CL_EDGE                    /* outlines on the classic map's light ground */
 
 /* the middle of the radar: a small ring under the planes. no pin here: the scope's own rings and
  * cross say where home is, and a pin turns it from a radar into a map */
@@ -1383,6 +1417,10 @@ static void sq_chrome(ui_t *u, canvas_t *cv)
         int bad;
         // top left: where home is, and how the sky is
         const char *where = home_name(u);
+#if UI_DESK
+        if (u->sea_on) sea_status(u, buf, sizeof buf, &bad);
+        else
+#endif
         sky_status(u, buf, sizeof buf, &bad);
         const box_t tl = sq_box(u, 0);
         int w = font_width(&FONT_SMALL, where), ws = micro_width(buf, 1);
@@ -1405,8 +1443,12 @@ static void sq_chrome(ui_t *u, canvas_t *cv)
         if (RADAR_HAS_TOUCH) micro_text(cv, right - 9 - micro_width("DRAG: ZOOM", 1), UNDER_TR + 9, "DRAG: ZOOM", dim, 220, 1);
     }
     if (gfx_touches(cv, GFX_H - 40, GFX_H)) {
-        // bottom left: the height legend. on paper each dot has a dark edge: the light colours vanish otherwise
+        // bottom left: the height legend, the ships' kinds. on paper each dot has a dark edge: the light colours vanish otherwise
+#if UI_DESK
+        const char *const *L = u->sea_on ? sea_legend() : height_legend(u);
+#else
         const char *const *L = height_legend(u);
+#endif
         const uint32_t C[4] = { C_DIM, C_LOW, C_PRIM, C_FOCUS };
         int x = 9;
         sq_card(u, cv, 2, GFX_H - 21, sq_box(u, 2).w - 4, 19);
@@ -1416,7 +1458,7 @@ static void sq_chrome(ui_t *u, canvas_t *cv)
             micro_text(cv, x + 7, GFX_H - 10, L[i], dim, 220, 1);
             x += 9 + micro_width(L[i], 1) + 4;
         }
-        micro_text(cv, 9, GFX_H - 17, "HEIGHT", classic ? CL_INK : C_QUIET, 220, 1);
+        micro_text(cv, 9, GFX_H - 17, SEA_ON(u) ? "SHIPS" : "HEIGHT", classic ? CL_INK : C_QUIET, 220, 1);
         // bottom right: the scale, and whose map it is (its licence asks for that)
         const char *osm = "\xC2\xA9 OpenStreetMap";
         const box_t br = sq_box(u, 3);
@@ -2350,9 +2392,16 @@ void main_draw(ui_t *u, canvas_t *cv)
         ui_lap(u, cv, 1);
         ui_lap(u, cv, 2);
 #if UI_DESK
-        sea_ghosts(u, cv);                             // SHIPS round home: the ships faint under the planes
-#endif
+        if (u->sea_on) {                               // the map's button: the ships, the planes faint under them
+            ghost_planes(u, cv);
+            sea_draw(u, cv);
+        } else {
+            sea_ghosts(u, cv);                         // SHIPS round home: the ships faint under the planes
+            planes(u, cv);
+        }
+#else
         if (!LAYER_BG) planes(u, cv);
+#endif
         home(u, cv);
         gesture(u, cv);
         ui_lap(u, cv, 3);
@@ -2363,6 +2412,10 @@ void main_draw(ui_t *u, canvas_t *cv)
         if (panel_shown(u)) {                          // slid in over the map: darker, so it reads on any ground
             chamfer_box(cv, PX, 2, PW, GFX_H - 4, C_PANEL, 225, C_QUIET, 220);
             const plane_t *p = sel_plane(u);
+#if UI_DESK
+            if (u->sea_on) sea_panel(u, cv);
+            else
+#endif
             if (p) panel_plane(u, cv, p);
             else panel_overview(u, cv);
         }

@@ -476,6 +476,12 @@ int ui_init(ui_t *u, uint32_t now)
 
 void ui_set_cfg(ui_t *u, const fr_cfg_t *c)
 {
+#if UI_DESK
+    if (u->view == VIEW_MAIN && u->cfg.look != c->look) {   // another look from the site: as its tile opens it
+        u->sea_on = (c->look == LOOK_MAP || c->look == LOOK_CLASSIC) && u->map_ships;
+        u->sea_sel = 0;
+    }
+#endif
     u->cfg = *c;
     ui_set_theme(u, c->theme);
 }
@@ -550,6 +556,10 @@ void ui_frame(ui_t *u, uint32_t now)
 {
     fling_step(u, now);
     if (RADAR_EPAPER && u->cfg.look == LOOK_MAP) u->cfg.look = LOOK_CLASSIC;   // paper has no flat map, CLASSIC is its map
+#if UI_DESK
+    // the map dark or light, however it came (its button, the site, the looks taking turns): the MAP tile opens it
+    if (u->cfg.look == LOOK_MAP || u->cfg.look == LOOK_CLASSIC) u->map_light = u->cfg.look == LOOK_CLASSIC;
+#endif
     u->now = now;
     if (!u->started && now >= UI_SCREEN_PICK_MS) u->started = 1;   // once: the clock's wrap never opens it again
     /* a forecast past WX_STALE_S is none: its hour 0 was taken as now, so with the WiFi or the server gone for hours
@@ -686,7 +696,10 @@ static void cal_touch(ui_t *u, int down, int rx, int ry, uint32_t now, ui_cmd_t 
 
 static int hit_at(const ui_t *u, int x, int y)
 {
+    if (desk_covering(u)) return HIT_NONE;             // the app is not on the screen yet: a double tap's second is no tap on it
     if (desk_tab_hit(u, x, y)) return HIT_DESK_HOME;
+    const int map_btn = desk_map_hit(u, x, y);
+    if (map_btn != HIT_NONE) return map_btn;
     if (drawer_hit(u, x, y)) return HIT_DOTS;          // the drawer's tab: over what is under it
     switch (u->view) {
 #if UI_DESK
@@ -980,6 +993,8 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
     if (longp) return;
 #if UI_DESK
     if (hit == HIT_DESK_HOME) { desk_home(u); return; }
+    if (hit == HIT_MAP_STYLE) { desk_map_style(u, cmd); return; }
+    if (hit == HIT_MAP_SHIPS) { desk_map_ships(u, cmd); return; }
     if (u->view == VIEW_DESK) { if (hit >= HIT_DESK && hit < HIT_DESK_HOME) desk_act(u, hit, cmd); return; }
     if (u->view == VIEW_SKY) { dome_act(u, hit, x, y); return; }
 #endif
@@ -1043,7 +1058,12 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
         if (hit == HIT_DOTS) {
             if (square_look(u)) {                      // the square map's panel: in, or out again
                 u->panel_open ^= 1;
-                if (!u->panel_open) u->sel = 0;
+                if (!u->panel_open) {
+                    u->sel = 0;
+#if UI_DESK
+                    u->sea_sel = 0;
+#endif
+                }
             } else {                                   // the radar's and the weather's: what is shown goes, what is away comes
                 const uint8_t was = u->bare;
                 if (panel_shown(u)) {                  // kept, or there for the picked plane: away, and the plane let go
@@ -1162,6 +1182,13 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
                 u->t_up0 = (float)u->cfg.up;
                 u->t_range0 = u->cfg.range;
             }
+#if UI_DESK
+            if (u->view == VIEW_SKY && u->t_hit == HIT_SCOPE && dome_turns(u->t_x0, u->t_y0)) {
+                u->t_turn = 3;                         // SKY's dome: a finger anywhere on it but its middle turns it
+                u->t_a0 = atan2f((float)(u->t_x0 - SCX), (float)(SCY - u->t_y0)) / D2R;
+                u->t_up0 = (float)u->dome_up;
+            }
+#endif
         }
         /* how far a finger on a tap wanders. past it two readings in a row and it drags: one alone was the reading
          * as the finger lifts (the pressure going, it jumps), and a plane tapped on the scope zoomed the scope
@@ -1173,7 +1200,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             if (u->t_far >= 2) {
                 u->t_moved = 1;
                 if (u->t_turn) {
-                    float dx = (float)(x - view_cx(u)), dy = (float)(SCY - y);
+                    float dx = (float)(x - (u->t_turn == 3 ? SCX : view_cx(u))), dy = (float)(SCY - y);
                     u->t_a0 = atan2f(dx, dy) / D2R;
                     u->t_r0 = fmaxf(sqrtf(dx * dx + dy * dy), 8.0f);
                 }
@@ -1184,10 +1211,15 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
         if (u->t_ns >= 3 && abs(x - u->t_x0) + abs(y - u->t_y0) > slop) u->t_moved = 1;
 #endif
         if (u->t_moved && u->t_turn) {
-            float dx = (float)(x - view_cx(u)), dy = (float)(SCY - y);
+            float dx = (float)(x - (u->t_turn == 3 ? SCX : view_cx(u))), dy = (float)(SCY - y);
             if (u->t_turn == 1) {
                 float da = atan2f(dx, dy) / D2R - u->t_a0;   // the finger went round this far
                 u->cfg.up = (int16_t)((int)lroundf(wrap360(u->t_up0 - da)) % 360);
+#if UI_DESK
+            } else if (u->t_turn == 3) {               // the dome: east is on its left, so the way at its top goes on
+                const float da = atan2f(dx, dy) / D2R - u->t_a0;   // as the finger goes round, not back as on the map
+                u->dome_up = (int16_t)((int)lroundf(wrap360(u->t_up0 + da)) % 360);
+#endif
             } else {
                 float r = sqrtf(dx * dx + dy * dy);
                 if (r < 8.0f) r = 8.0f;
@@ -1237,6 +1269,11 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
         } else if (u->t_moved && u->t_turn == 1) {
             if (u->cfg.up <= 4 || u->cfg.up >= 356) { u->cfg.up = 0; toast(u, "NORTH UP"); }   // close is north
             cmd->cfg = 1;
+#if UI_DESK
+        } else if (u->t_moved && u->t_turn == 3) {
+            if (u->dome_up <= 4 || u->dome_up >= 356) { u->dome_up = 0; toast(u, "NORTH UP"); }
+            cmd->dome_up = 1;
+#endif
         } else if (u->t_moved && u->t_turn == 2) {
             u->cfg.range = range_snap(u->cfg.range);
             say_range(u);
@@ -1403,7 +1440,7 @@ void ui_strip(ui_t *u, canvas_t *cv)
 #endif
     ui_lap(u, cv, -1);
 #if UI_DESK
-    const int desk = u->view == VIEW_DESK || desk_covering(u);   // an app opening: the desk under the beam a moment more
+    const int desk = u->view == VIEW_DESK || desk_covering(u);   // an app opening: the desk a frame more, its tile pressed
 #else
     const int desk = 0;
 #endif
@@ -1429,8 +1466,9 @@ void ui_strip(ui_t *u, canvas_t *cv)
     }
 #if UI_DESK
     if (!desk) desk_tab(u, cv);                        // the way home, on an app's screen
+    if (!desk) desk_map_buttons(u, cv);                // and on the map its DARK and LIGHT, its planes and ships
 #endif
-    if (ui_until(u->toast_until, u->now)) {
+    if (ui_until(u->toast_until, u->now) && !desk_covering(u)) {   // an app opening says its name on its own screen
         int w = font_width(&FONT_MEDIUM, u->toast) + 20;
         int ty = u->view == VIEW_CAL ? GFX_H / 2 + 52 : GFX_H / 2 - 16;
         chamfer_box(cv, (GFX_W - w) / 2, ty, w, 26, C_BG0, 225, C_FOCUS, 230);

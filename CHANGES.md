@@ -32,9 +32,8 @@ The Tab5's WiFi kept awake.
   While SHIPS looks round home the two share one scope: on SHIPS the planes stand faint under the ships,
   and on RADAR and MAP the ships stand faint under the planes, asked every 30 seconds while those are
   open. Round a home with no ships near it they are asked every 10 minutes. A board short of memory for
-  that second question does not ask it: on the CYDs that is MAP, whose map fills the screen. An answer
-  cut short is not taken for the whole: the ships before stay, said to be old. Run on the 2.8" and the
-  3.5" CYD here.
+  that second question does not ask it. An answer cut short is not taken for the whole: the ships before
+  stay, said to be old. Run on the 2.8" and the 3.5" CYD here.
 
 - SKY: the sky over home now, worked out on the board from its clock and home alone, no server asked.
   A round chart with the zenith in the middle and the horizon its rim, north up and east on the left as
@@ -46,6 +45,47 @@ The Tab5's WiFi kept awake.
   or its row shows how high it stands, which way, when it sets or rises and how far it is. The places
   agree with JPL Horizons to a few minutes of arc, the risings and settings with a scan of the sky
   minute by minute to half a minute. Run on the 2.8" and the 3.5" CYD here.
+
+- SKY has the stars: the 525 brightest of the whole sky, to magnitude 4, about half of them up at any
+  time, each as big as it is bright and in its own colour, and the figures of 74 constellations between
+  them. They come out as the sky darkens, the bright ones first, and a bright moon takes the faint ones
+  away; by day the brightest stay, paler, where they stand behind the blue. The best known
+  constellations have their names on the dome. A tap on a star lights its constellation and shows its
+  name, how high it stands, which way, when it sets or rises and how bright it is, and NOW lists the
+  brightest stars that can be seen under the planets. Worked out on the board, no server asked: the
+  places agree with the US Naval Observatory's almanac to a twentieth of a degree. The places and
+  magnitudes are from the HYG database (CC BY-SA 4.0), the figures are our own. Run on the 3.5" CYD here.
+
+- SKY's dome turns under a finger, so the way you face can stand at the bottom; the board keeps it
+  turned, and let go within a few degrees of north it is north up again. Three buttons under the panel:
+  NOW, what is up now as before; SUN, the day's sunrise and sunset, how long the day is and how much
+  longer or shorter than the day before, noon and how high the sun stands then, dawn, dusk and full
+  dark, and a strip of the day from midnight to midnight in the sky's colours with now marked on it;
+  MOON, its phase, how much of it is lit, its age, its rising and setting, the next full and new moons,
+  and the moon drawn as it is now. The times are in home's own clock once the forecast has told it,
+  in UTC till then. A new console line for tests, OWLOS DRAG x0 y0 x1 y1, draws a finger across the
+  screen as OWLOS TAP taps it. Run on the 2.8" and the 3.5" CYD here.
+
+- MAP on the desktop is dark or light: a button beside the house turns the dark map into CLASSIC, the
+  light one, and back. The board keeps which, so the MAP tile opens the one left up even after RADAR or
+  WEATHER was open between; CLASSIC chosen on the site counts the same. Before, CLASSIC came up only
+  when it had been the last look, and once RADAR was open it was gone from the board. Run on the 2.8"
+  and the 3.5" CYD here.
+
+- MAP shows the planes or the ships: a second button, left of the dark and light one, turns one into the
+  other. With the ships on it the planes stand faint under them, the panel lists the ships and a tap on
+  one shows its card, as in SHIPS; the button shows what a tap brings, a ship or a plane. The board
+  keeps the choice, and the MAP tile opens it. On the light map the ships have a dark edge, and whichever
+  stands faint is dark there: it was too pale to see. Run on the 2.8" and the 3.5" CYD here.
+
+- The desktop, SKY and WEATHER let the map go while it is not on the screen, and RADAR, MAP and SHIPS
+  make it again from the kept tiles as they open, in two to four seconds, a little longer right after
+  power on. The map is most of the memory a board without PSRAM has, and held under the desktop it left a
+  request too little: on the 3.5" CYD six planes requests in four minutes failed, and the WiFi ran out
+  of buffers while the ships came. The table of the radar's beam is now kept only while the radar is shown,
+  the ships are asked for only as far as the map shows, and the classic ESP32 boards check a server's
+  certificate as before but no longer keep it while the answer is read. Over a round of all the apps the
+  least free memory on the 3.5" CYD was under 1 KB and is now 10 KB. Run on the 3.5" CYD here.
 
 - The map's PNG reader borrows the planes reader's buffer while it reads a tile, idle just then: a tile
   needs 27 KB of the heap instead of 37 KB on the boards without PSRAM.

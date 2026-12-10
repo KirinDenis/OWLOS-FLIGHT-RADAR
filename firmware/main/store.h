@@ -62,6 +62,13 @@ void store_save_screen_alarm(int on);
 /* where the desk's SHIPS looks (core/sea.h sea_at_t): round home till set. kept by itself */
 void store_load_sea_at(sea_at_t *a);
 void store_save_sea_at(const sea_at_t *a);
+/* the desk's SKY: the compass direction at the top of its dome, 0..359, 0 north. kept by itself */
+int  store_load_dome_up(void);
+void store_save_dome_up(int up);
+int  store_load_map_light(void);   /* the desk's MAP light (1) or dark (0); -1: never kept, the look says */
+void store_save_map_light(int light);
+int  store_load_map_ships(void);   /* and what stands on it: the planes (0, never kept too) or the ships (1) */
+void store_save_map_ships(int ships);
 /* how long this run has lasted, s, saved once a minute: the next start says how long the run
  * before it was, whatever ended it (a reset by the USB line or a power cut too) */
 uint32_t store_load_ran(void);

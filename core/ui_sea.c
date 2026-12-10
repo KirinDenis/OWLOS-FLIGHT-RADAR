@@ -1,5 +1,5 @@
 /* ui_sea - the desk's SHIPS: the radar's scope with the ships round home on it in place of the planes, and the
- * panel's list and card for them. the scope itself, its map, rings, beam, gestures and drawer are the radar's
+ * panel's list and card for them. the same on the flat map, dark or light, by the map's own button (map_ships). the scope itself, its map, rings, beam, gestures and drawer are the radar's
  * (ui_scope.c, which calls in here where it would draw or list a plane); the ships come from sea.h, asked of
  * Open Waters AIS by the firmware while they are on the screen */
 #include "ui_int.h"
@@ -123,13 +123,13 @@ void sea_frame(ui_t *u)
         sp->lw = 0;
         sp->x = sp->vx = (int16_t)lroundf(sx);
         sp->y = sp->vy = (int16_t)lroundf(sy);
-        sp->vis = sqrtf(x * x + y * y) <= range;       // inside the ring; out past it not shown
+        sp->vis = square_look(u) ? on_square(u, sx, sy) : sqrtf(x * x + y * y) <= range;   // on the map, or inside the ring
         if (!sp->vis) continue;
         if (vessel_moving(v) && (v->has & SEA_COG)) {  // its speed line: six minutes on along its course, to scale
             const float a = screen_ang(u, v->cog10 * 0.1f) * D2R;
             const float len = v->sog10 * 0.1f * SEA_VECTOR_PX;
             float ax = sx, ay = sy, bx = sx + len * sinf(a), by = sy - len * cosf(a);
-            if (len >= 3.0f && clip_circle((float)view_cx(u), &ax, &ay, &bx, &by, (float)PR)) {
+            if (len >= 3.0f && (square_look(u) || clip_circle((float)view_cx(u), &ax, &ay, &bx, &by, (float)PR))) {
                 sp->vx = (int16_t)lroundf(bx);
                 sp->vy = (int16_t)lroundf(by);
             }
@@ -281,8 +281,27 @@ static void mark(ui_t *u, canvas_t *cv, const vessel_t *v, const sea_spot_t *sp,
     }
 }
 
+/* on the light map, under its mark: the same shape larger and dark, as the planes have there */
+static void mark_edge(ui_t *u, canvas_t *cv, const vessel_t *v, const sea_spot_t *sp)
+{
+    const float s = sea_size(), x = sp->x, y = sp->y, hd = vessel_head(v);
+    if (v->kind == SEAK_ATON || v->kind == SEAK_SAR || hd < 0.0f) {
+        gfx_disc(cv, x, y, (v->kind == SEAK_SAR ? 6.5f : 4.6f) * s, CL_EDGE, 200);
+        return;
+    }
+    const float a = screen_ang(u, hd) * D2R, kpm = k_px(u) / 1000.0f;
+    if ((v->has & SEA_DIM) && v->len * kpm >= 11.0f * s * SEA_HULL_K) {
+        hull(cv, v, x, y, a, kpm, CL_EDGE, 255);       // its plan, and dark lines wider than its own
+        hull(cv, v, x, y, a, kpm, CL_EDGE, 255);
+        return;
+    }
+    const float fx = sinf(a), fy = -cosf(a), rx = cosf(a), ry = sinf(a), L = 9.5f * s, T = 6.2f * s, W = 5.4f * s;
+    gfx_tri(cv, x + fx * L, y + fy * L, x - fx * T + rx * W, y - fy * T + ry * W, x - fx * T - rx * W, y - fy * T - ry * W, CL_EDGE, 200);
+}
+
 void sea_draw(ui_t *u, canvas_t *cv)
 {
+    const int classic = u->cfg.look == LOOK_CLASSIC;
     const sea_t *s = u->sea;
     if (!s || !gfx_touches(cv, SCY - RQ - 20, SCY + RQ + 20)) return;
     for (int q = u->sea_n - 1; q >= 0; q--) {          // farthest first, the nearest on top
@@ -302,9 +321,11 @@ void sea_draw(ui_t *u, canvas_t *cv)
             gfx_line(cv, (float)view_cx(u), SCY, sp->x, sp->y, 1.0f, C_FOCUS, 60);   // home to it
             gfx_glow(cv, sp->x, sp->y, 16.0f, C_FOCUS, 100);
         }
-        if (line) gfx_line(cv, sp->x, sp->y, sp->vx, sp->vy, 1.0f, picked ? C_FOCUS : col, picked ? 170 : 130);
+        if (line) gfx_line(cv, sp->x, sp->y, sp->vx, sp->vy, classic ? 1.4f : 1.0f, classic ? gfx_mix(col, CL_EDGE, 150) : picked ? C_FOCUS : col,
+                           classic ? 220 : picked ? 170 : 130);
         if (!gfx_touches(cv, sp->y - 26, sp->y + 26)) continue;
-        if (v->kind != SEAK_ATON) gfx_glow(cv, sp->x, sp->y, 8.0f * sea_size(), col, 90);
+        if (classic) mark_edge(u, cv, v, sp);          // light ground: light does not show
+        else if (v->kind != SEAK_ATON) gfx_glow(cv, sp->x, sp->y, 8.0f * sea_size(), col, 90);
         mark(u, cv, v, sp, col);
         if (picked) {                                  // four arcs turning round it, once in 3 s: the planes' own
             const float rot = (float)(u->now % 3000u) * (360.0f / 3000.0f);
@@ -359,8 +380,7 @@ void sea_ghost_frame(ui_t *u)
         sp->lw = 0;
         sp->x = sp->vx = (int16_t)lroundf(sx);
         sp->y = sp->vy = (int16_t)lroundf(sy);
-        if (square_look(u)) sp->vis = sx >= 4 && sx < view_right(u) - 4 && sy >= 4 && sy < GFX_H - 4;   // the flat map: on it
-        else sp->vis = sqrtf(x * x + y * y) <= range;
+        sp->vis = square_look(u) ? on_square(u, sx, sy) : sqrtf(x * x + y * y) <= range;
         sp->vis = sp->vis && v->kind != SEAK_ATON;
     }
 }
@@ -369,23 +389,24 @@ void sea_ghosts(ui_t *u, canvas_t *cv)
 {
     const sea_t *s = sea_under(u);
     const float z = sea_size() * 0.85f;
+    const uint32_t c = ghost_col(u);
     for (int i = 0; s && i < s->n; i++) {
         const vessel_t *v = &s->v[i];
         const sea_spot_t *sp = &u->sea_spot[i];
         if (!sp->vis || !gfx_touches(cv, sp->y - 10, sp->y + 10)) continue;
         const float x = sp->x, y = sp->y, hd = vessel_head(v);
         if (hd < 0.0f) {                               // neither its heading nor a course: a ring
-            gfx_ring(cv, x, y, 2.6f * z, 1.0f, C_DIM, 120);
+            gfx_ring(cv, x, y, 2.6f * z, 1.0f, c, 120);
             continue;
         }
         const float a = screen_ang(u, hd) * D2R, fx = sinf(a), fy = -cosf(a), rx = cosf(a), ry = sinf(a);
         const float ax = x + fx * 6.5f * z, ay = y + fy * 6.5f * z;   // the ship's own mark, smaller and faint
         const float bx = x - fx * 4.5f * z + rx * 3.4f * z, by = y - fy * 4.5f * z + ry * 3.4f * z;
         const float cx = x - fx * 4.5f * z - rx * 3.4f * z, cy = y - fy * 4.5f * z - ry * 3.4f * z;
-        if (vessel_moving(v)) gfx_tri(cv, ax, ay, bx, by, cx, cy, C_DIM, 90);
-        gfx_line(cv, ax, ay, bx, by, 1.0f, C_DIM, 130);
-        gfx_line(cv, bx, by, cx, cy, 1.0f, C_DIM, 130);
-        gfx_line(cv, cx, cy, ax, ay, 1.0f, C_DIM, 130);
+        if (vessel_moving(v)) gfx_tri(cv, ax, ay, bx, by, cx, cy, c, 90);
+        gfx_line(cv, ax, ay, bx, by, 1.0f, c, 130);
+        gfx_line(cv, bx, by, cx, cy, 1.0f, c, 130);
+        gfx_line(cv, cx, cy, ax, ay, 1.0f, c, 130);
     }
 }
 

@@ -95,8 +95,8 @@ typedef struct {
     int      objn, too_long;
 } sea_reader_t;
 
-/* the box round (lat, lon) reaching km each way, as Open Waters takes it */
-void sea_url(char *url, int cap, float lat, float lon, float km);
+/* the box round (lat, lon) reaching km_e east and west and km_n north and south, as Open Waters takes it */
+void sea_url(char *url, int cap, float lat, float lon, float km_e, float km_n);
 void sea_read_begin(sea_reader_t *r, sea_t *s, float lat, float lon, uint32_t now, uint32_t utc);
 void sea_read(sea_reader_t *r, const char *data, int len);
 int  sea_read_end(sea_reader_t *r);                 /* ships kept, -1: the answer had no list, or it was cut */

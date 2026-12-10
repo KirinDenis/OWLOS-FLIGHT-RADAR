@@ -172,7 +172,7 @@ int ui_look_before(int look);                        /* and EXIT's, the one befo
  * it. the round glass keeps its disc in every look */
 static inline int square_look(const ui_t *u) { return !RADAR_ROUND && u->cfg.look != LOOK_RADAR && u->cfg.look != LOOK_WEATHER; }
 static inline int view_up(const ui_t *u) { return square_look(u) ? 0 : u->cfg.up; }   /* what is at the top */
-/* the desk's SHIPS (ui_sea.c): the ships on the radar's scope in place of the planes */
+/* the desk's SHIPS (ui_sea.c): the ships on the radar's scope in place of the planes, or on the map (map_ships) */
 #if UI_DESK
 #define SEA_ON(u) ((u)->sea_on)
 #define SEA_SEL(u) ((u)->sea_sel)
@@ -225,10 +225,12 @@ static inline int panel_shown(const ui_t *u)
 {
     if (u->t_panel) return u->t_panel - 1;          /* a finger turns or zooms: nothing moves under it till it lifts */
     if (u->cfg.look == LOOK_WEATHER) return !RADAR_ROUND && !u->bare;
-    return square_look(u) ? !RADAR_EPAPER && (u->panel_open || u->sel) : RADAR_ROUND || !u->bare || u->sel || SEA_SEL(u);
+    return square_look(u) ? !RADAR_EPAPER && (u->panel_open || u->sel || SEA_SEL(u)) : RADAR_ROUND || !u->bare || u->sel || SEA_SEL(u);
 }
 static inline int view_cx(const ui_t *u) { return !panel_shown(u) ? GFX_W / 2 : SCX; }
 static inline int view_right(const ui_t *u) { return !panel_shown(u) ? GFX_W : PX - 2; }
+/* a point of the screen on the flat map, a few pixels in from its edges and the panel's */
+static inline int on_square(const ui_t *u, float sx, float sy) { return sx >= 4 && sx < view_right(u) - 4 && sy >= 4 && sy < GFX_H - 4; }
 /* the scope's middle on the glass: G_SCX beside the panel, else moved by the layout's pixels in the
  * glass's, rounded (GFX_Z alone floors, 3/4 of a pixel off on the 5"). the disc and the grid behind it */
 static inline int scope_glass_cx(const ui_t *u) { return G_SCX + (GFX_Z(2 * (view_cx(u) - SCX)) + 1) / 2; }
@@ -256,6 +258,7 @@ int  alarm_colours(const ui_t *u, int paper, uint32_t *fill, uint32_t *ink);
 #define CL_PAPER RGB(250, 250, 247)
 #define CL_RIM   RGB(176, 181, 190)
 #define CL_INK   RGB(38, 44, 60)
+#define CL_EDGE  RGB(16, 20, 30)      /* round what stands on it, a plane or a ship: their light colours vanish otherwise */
 #define CL_DIM   RGB(92, 99, 116)
 #define CL_BLUE  RGB(32, 88, 186)
 #define CL_ALARM RGB(196, 36, 44)
@@ -352,13 +355,17 @@ int  sea_count(const ui_t *u);                      /* the ships in the scope's 
 /* RADAR and MAP with SHIPS round home: the ships faint under the planes, and on SHIPS the planes under the ships */
 void sea_ghost_frame(ui_t *u);                      /* once a frame, for scope_frame: where the ships stand */
 void sea_ghosts(ui_t *u, canvas_t *cv);             /* under the planes */
+/* the faint layer, the ships under the planes or the planes under the ships: dark on the light map, dim is light there */
+static inline uint32_t ghost_col(const ui_t *u) { return u->cfg.look == LOOK_CLASSIC ? CL_INK : C_DIM; }
 void ships_open(ui_t *u);                           /* SET's SHIPS AT: the keyboard, for SHIPS' own point */
 /* the desk's SKY (ui_dome.c): a page of its own, the sky over home as a round chart, and a panel */
 #define DOME_LIST_Y0 (PANEL_WIDE ? 78 : 67)          /* its panel's list of what is up now: the first row, a row */
 #define DOME_LIST_H  (PANEL_WIDE ? WIDE_ROW : 15)
+void civil_date(int64_t days, int *y, int *m, int *d);   /* the calendar's day from the days since 1970 */
 void dome_frame(ui_t *u);                           /* once a frame: shown, the sky worked out now and then; else let go */
 void dome_draw(ui_t *u, canvas_t *cv);
 int  dome_hit(const ui_t *u, int x, int y);
+int  dome_turns(int x, int y);                      /* a finger put down here turns the dome */
 void dome_act(ui_t *u, int hit, int x, int y);
 #endif
 int  range_can_step(const ui_t *u, int dir);          /* the dial's short list (ui.c) goes on nearer (-1) or further (1) */
@@ -485,6 +492,8 @@ float moon_phase(uint32_t utc);                      /* 0 new, 0.5 full */
 /* the OWLOS desktop (ui_desk.c): UI_DESK, the boards it is on, is in ui.h */
 #define HIT_DESK      400                            /* + the desktop's own (ui_desk.c), under HIT_DESK_HOME */
 #define HIT_DESK_HOME 499                            /* the way home, on an app's screen */
+#define HIT_MAP_STYLE 498                            /* the map's DARK and LIGHT, beside the way home */
+#define HIT_MAP_SHIPS 497                            /* the map's planes and ships, left of it */
 #if UI_DESK
 /* an app's window on the desk boards: the way home a button in the top right corner, where a window's close is,
  * over the panel's corner when it is out; no look button, the desk's tiles are the looks; the panel a drawer, only
@@ -509,14 +518,20 @@ int  drawer_hit(const ui_t *u, int x, int y);        /* 1: the tab is there and 
 void list_set_buttons(ui_t *u, canvas_t *cv);        /* the panel's two buttons, LIST and SET (ui_scope.c) */
 void ui_open_look(ui_t *u, ui_cmd_t *cmd, int look); /* the radar's screen in that look (ui.c) */
 void ui_open_sea(ui_t *u, ui_cmd_t *cmd);           /* the radar's scope with the ships round home on it (ui.c) */
-int  desk_covering(const ui_t *u);                   /* an app opening: the desk is still drawn, the beam going round */
+int  desk_covering(const ui_t *u);                   /* an app opening: the desk is drawn once more, its tile pressed */
 void desk_frame(ui_t *u);                            /* once a frame, before the strips */
 void desk_draw(ui_t *u, canvas_t *cv);               /* a strip: reads what desk_frame worked out */
 int  desk_hit(const ui_t *u, int x, int y);
 void desk_act(ui_t *u, int hit, ui_cmd_t *cmd);
 void desk_tab(ui_t *u, canvas_t *cv);                /* the way home, over an app's screen */
 int  desk_tab_hit(const ui_t *u, int x, int y);      /* 1: the tab is there and under x, y */
-void desk_home(ui_t *u);                             /* back to the desk under the beam */
+/* the map's two buttons, left of the way home: its DARK and LIGHT, and left of that its planes and ships */
+void desk_map_buttons(ui_t *u, canvas_t *cv);
+int  desk_map_hit(const ui_t *u, int x, int y);      /* HIT_MAP_STYLE, HIT_MAP_SHIPS, HIT_NONE: neither there or under x, y */
+int  desk_map_left(const ui_t *u);                   /* where they start: a label keeps off them */
+void desk_map_style(ui_t *u, ui_cmd_t *cmd);         /* a tap: the map light if dark, dark if light */
+void desk_map_ships(ui_t *u, ui_cmd_t *cmd);         /* a tap: the ships on it if the planes, the planes if the ships */
+void desk_home(ui_t *u);                             /* back to the desk */
 void soon_draw(ui_t *u, canvas_t *cv);               /* an app not built yet */
 /* the windows speak as the desk does: a button the desk's dark glass in a glowing frame, its two cut corners (top
  * left, bottom right) burning as the tiles' do. state 0 up, 1 lit, 2 pressed. the gear the desk's, a hole through it
@@ -531,6 +546,7 @@ uint32_t desk_glass(int state);                      /* the glass of a box in th
 static inline int desk_covering(const ui_t *u) { (void)u; return 0; }
 static inline void desk_frame(ui_t *u) { (void)u; }
 static inline int  desk_tab_hit(const ui_t *u, int x, int y) { (void)u; (void)x; (void)y; return 0; }
+static inline int  desk_map_hit(const ui_t *u, int x, int y) { (void)u; (void)x; (void)y; return HIT_NONE; }
 static inline int  drawer_hit(const ui_t *u, int x, int y) { (void)u; (void)x; (void)y; return 0; }
 #define HUD_BIG 0
 #endif

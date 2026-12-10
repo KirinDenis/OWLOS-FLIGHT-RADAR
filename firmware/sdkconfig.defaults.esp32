@@ -4,3 +4,6 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 # that do not fit in IRAM are read from it. the 3.5" radar went 124 -> 99 ms a frame with it
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+# no PSRAM: the server's certificate is checked in the handshake as before, but not kept after it, while the answer
+# is read. a connection held 13 KB, and on the desk's MAP the answers had 43 KB for everything
+# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set

@@ -7,11 +7,11 @@
 
 #define D2R_F 0.017453293f
 
-void sea_url(char *url, int cap, float lat, float lon, float km)
+void sea_url(char *url, int cap, float lat, float lon, float km_e, float km_n)
 {
-    float dlat = km / 110.574f;
+    float dlat = km_n / 110.574f;
     const float c = cosf(lat * D2R_F);
-    float dlon = km / (111.320f * (c > 0.05f ? c : 0.05f));
+    float dlon = km_e / (111.320f * (c > 0.05f ? c : 0.05f));
     const float area = 4.0f * dlat * dlon;             // square degrees: Open Waters takes 100 without a token
     if (area > 90.0f) {
         const float f = sqrtf(90.0f / area);

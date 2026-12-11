@@ -26,6 +26,9 @@ static void tls_memory(void);                         // the record's memory hel
 #endif
 static volatile int s_up, s_why;
 static char s_ip[16];
+/* no answer from any server while joined (deaf_note, below): since when, and how many asked meanwhile */
+static volatile uint32_t s_heard_at;
+static volatile int      s_unheard;
 static int s_started, s_have_ssid;
 
 /* the networks it remembers and the one it tries now. the event task goes round them, the site
@@ -180,6 +183,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         snprintf(s_ip, sizeof s_ip, IPSTR, IP2STR(&e->ip_info.ip));
         s_up = 1;
         s_why = WHY_NONE;
+        s_heard_at = (uint32_t)(esp_timer_get_time() / 1000) | 1u;   // a join starts the count afresh (deaf_note)
+        s_unheard = 0;
         ESP_LOGI(TAG, "WiFi up, %s, network \"%s\"", s_ip, s_name);
     }
 }
@@ -528,8 +533,44 @@ uint32_t net_note_ask(int src, int bytes)
     return t;
 }
 
+/* a network that lets the board in and then answers nothing: joined, an address, and every name asked of its DNS
+ * fails (getaddrinfo 202), every connection times out. a Tab5 had 154 planes for 20 s and then this for good, its
+ * WiFi through the C6 beside it (issue #23); the WiFi said it was up, so nothing joined again. now after
+ * DEAF_MS with no answer from any server, three asked at least, the board leaves the network and the retry joins
+ * it again in 2 s (on_event, reason 8: the same network), and asks the router for its address and DNS again. the next time no sooner
+ * than twice the wait before, up to half an hour: a network whose way out is down is not left every two minutes.
+ * an answer of any status is an answer. net_get and the tiles say each one here */
+#define DEAF_MS     120000u
+#define DEAF_MAX_MS (30u * 60u * 1000u)
+static uint32_t s_deaf_wait = DEAF_MS;
+
+static void deaf_note(int status)
+{
+    const uint32_t t = ms_now() | 1u;
+    if (status > 0) {
+        s_heard_at = t;
+        s_unheard = 0;
+        s_deaf_wait = DEAF_MS;
+        return;
+    }
+    if (!s_up) return;                                 // not joined: the retry is at it already
+    if (!s_heard_at) s_heard_at = t;
+    s_unheard++;
+    if (s_unheard < 3 || t - s_heard_at < s_deaf_wait || s_scan == SCAN_RUNNING) return;
+#if UI_DESK
+    if (air_radio_away()) return;                      // WIFI SCAN on another channel just now: the next one
+#endif
+    ESP_LOGW(TAG, "no answer from any server for %u s, %d asked, the WiFi up: leaving the network and joining it "
+                  "again", (unsigned)((t - s_heard_at) / 1000u), s_unheard);
+    s_heard_at = t;
+    s_unheard = 0;
+    s_deaf_wait = s_deaf_wait * 2u < DEAF_MAX_MS ? s_deaf_wait * 2u : DEAF_MAX_MS;
+    esp_wifi_disconnect();
+}
+
 void net_note_answer(int src, int status, int bytes, uint32_t asked)
 {
+    deaf_note(status);
     s_bytes_in += bytes > 0 ? (uint32_t)bytes : 0u;
     if (src < 0 || src >= NSRCS) return;
     const uint32_t t = ms_now() ? ms_now() : 1u, ms = t - asked;

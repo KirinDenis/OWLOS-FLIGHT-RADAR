@@ -132,8 +132,8 @@ extern "C" void w7_backlight(int percent)
         return;
     }
     /* brighter or dimmer only: the PWM alone, as the enable line is on already. the library writes the
-     * enable too, the whole output byte every time, and a change fades in ten steps: half the writes to
-     * the chip that lost its lines in the middle of them */
+     * enable too, the whole output byte every time: half the writes to the chip that lost its lines in the
+     * middle of them. main.c does not fade the 7B: one write a change */
     if (percent > 0 && was > 0) {
         s_board.setBacklightBrightness((uint8_t)(percent > 100 ? 100 : percent));
     } else {

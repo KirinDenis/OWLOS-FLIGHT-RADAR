@@ -3904,12 +3904,15 @@ static void ui_task(void *arg)
             if (dark != was) ESP_LOGI(TAG, "the sun at home: %s", dark ? "down, the night's light" : "up, the day's light");
         }
         /* the light: up from dark at the start, then to SET's BACKLIGHT, or NIGHT while the sun is down
-         * if that is dimmer, when either changes, 10% a frame. where it does not turn down, full as before */
+         * if that is dimmer, when either changes, 10% a frame. where it does not turn down, full as before.
+         * the 7B at once: each step is a write to the light's chip, which acknowledged every one of a fade and
+         * still left some undone, the light late or never at the new level (issue #21, its owner's log) */
         int light_to = ui_backlight_pct(s_ui.backlight);
         if (dark && s_ui.night && ui_backlight_pct(s_ui.night) < light_to) light_to = ui_backlight_pct(s_ui.night);
         if (!RADAR_HAS_DIM) light_to = 100;
         if (light != light_to) {
-            if (light < light_to) light = light + 10 < light_to ? light + 10 : light_to;
+            if (RADAR_DISPLAY == DISPLAY_WAVE7B_1024x600) light = light_to;
+            else if (light < light_to) light = light + 10 < light_to ? light + 10 : light_to;
             else light = light - 10 > light_to ? light - 10 : light_to;
             disp_backlight(light);
             if (light == light_to) ESP_LOGI(TAG, "the screen's light: %d%%", light);   // once a change, when it is there

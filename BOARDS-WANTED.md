@@ -358,6 +358,18 @@ on the site; none of the built ones here has been run on that board yet unless i
   Wi-Fi configuration and live aircraft data all working. Around 28-29 fps reported during operation.
 - Port and hardware testing by johntheweegie.
 
+## Wireless-Tag WT32S3-28S PRO (ZX2D80CE02S-V10, sold as AITRIP 2.8" ESP32-S3): asked 2026-12-11 (issue #26), not built
+
+- Asked in issue #26, with the pins from the maker's datasheet.
+- ESP32-S3-WROOM-1-N8R2 (8 MB flash, 2 MB quad PSRAM), ST7789 240x320 IPS on an 8-bit 8080 parallel bus,
+  FT6336U (the FT5x06 family) capacitive touch on I2C at 0x38.
+- Screen: D0 to D7 on 16, 40, 15, 7, 41, 42, 2, 1; WR 17, DC 18, no RD, CS tied low on the board, reset 3
+  (the touch's reset too), backlight 47 (high = lit).
+- Touch: SDA 8, SCL 9, INT 48, its reset the screen's on 3.
+- What it needs: the firmware has no parallel (i80) screen yet, esp_lcd has the bus. The touch chip is
+  the ES3C28P's. One reset for both: the screen starts first, the touch is asked after.
+- Missing: a second source for the pins, and someone with one to test a build.
+
 ## Others on sale, nobody asked yet
 
 Looked up 2026-11-03 to see what else people build things like this on. Pins are in the board JSONs

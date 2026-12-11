@@ -153,6 +153,14 @@ A desktop of six apps on the flat touch boards and the 4.2" e-paper: ships, the 
   when it looked a name up, so no map, planes or weather came. Its radio is a second chip, an ESP32-C6,
   and the log now says whether it took the setting. Not run on a Tab5 here.
 
+- When no server has answered for two minutes while the WiFi says it is up, the board leaves the
+  network and joins it again, asking the router for its address and DNS once more. The next time it
+  waits twice as long, up to half an hour, so a network whose way out is down is not left every two
+  minutes. An owner's Tab5 on the 0.18 beta had planes for 20 seconds, then every name lookup failed
+  and it never joined again (issue #23). Every board has it. Tried here on a 2.8" CYD whose every name
+  lookup was made to fail: it left the network, was back on it in 6 seconds, waited twice as long the
+  second time, and had planes as soon as the names answered again. Not run on a Tab5 here.
+
 - A build for the 1.28" round ESP32-2424S012C (`2424s012c`): ESP32-C3, GC9A01 240x240 IPS, the CST816's
   capacitive touch, its light on a PWM pin. Written and run on the board by johntheweegie (pull request
   #24, issue #22): the picture, the touch and its alignment, the WiFi and the planes work there.
@@ -165,6 +173,10 @@ A desktop of six apps on the flat touch boards and the 4.2" e-paper: ships, the 
   light and every 10 seconds, and when they are lost it sets them again and starts the panel and the
   touch over; the log counts how often. A change of the light also writes that chip half as often.
   Not run on a 7B here.
+
+- On the Waveshare 7B a new BACKLIGHT is set at once, in one write, not faded in 10% steps (issue #21).
+  The owner's log on the beta: the chip answered every step of a fade and still left some undone, so the
+  light came late or stayed where it was. Not run on a 7B here.
 
 ## 0.17
 

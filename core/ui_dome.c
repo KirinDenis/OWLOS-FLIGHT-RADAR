@@ -519,31 +519,43 @@ static uint32_t body_colour(int i)
     }
 }
 
-// the dome itself, pixel by pixel: the sky's colour from the zenith out, the sun's glow, the moon's. the desk boards
-// are never scaled (UI_DESK), so a layout pixel is a pixel of the glass
+// the dome itself, pixel by pixel: the sky's colour from the zenith out, the sun's glow, the moon's. in the glass's
+// pixels: on the 5" and 7" boards the middles, the reaches and the tables' steps are scaled to them first
 static void dome_fill(canvas_t *cv)
 {
     const float R = dome_r();
+#if GFX_SCALED
+    const float s = GFX_SCALE_F, ss = s * s, Rg = R * s;
+    const int cx = (int)lroundf(GFX_PX((float)(int)DOME_CX)), cy = (int)lroundf(GFX_PX((float)(int)DOME_CY)), R2 = (int)(Rg * Rg);
+    const int gsx = (int)lroundf(GFX_PX((float)D->gsx)), gsy = (int)lroundf(GFX_PX((float)D->gsy));
+    const int gmx = (int)lroundf(GFX_PX((float)D->gmx)), gmy = (int)lroundf(GFX_PX((float)D->gmy));
+    const uint32_t gscale = (uint32_t)(65536.0f * (GRAD_N - 1) / (Rg * Rg));
+    const uint32_t slim = (uint32_t)((float)D->slim * ss), sscale = (uint32_t)((float)D->sscale / ss);
+    const uint32_t mlim = (uint32_t)((float)D->mlim * ss), mscale = (uint32_t)((float)D->mscale / ss);
+#else
     const int cx = (int)DOME_CX, cy = (int)DOME_CY, R2 = (int)(R * R);
+    const int gsx = D->gsx, gsy = D->gsy, gmx = D->gmx, gmy = D->gmy;
+    const uint32_t gscale = D->gscale, slim = D->slim, sscale = D->sscale, mlim = D->mlim, mscale = D->mscale;
+#endif
     for (int r = 0; r < cv->h; r++) {
         const int y = cv->y0 + r, dy = y - cy;
         if (dy * dy >= R2) continue;
         const int hw = (int)sqrtf((float)(R2 - dy * dy));
         uint32_t *row = gfx_row(cv, y);
-        const int sdy = y - D->gsy, mdy = y - D->gmy;
+        const int sdy = y - gsy, mdy = y - gmy;
         const uint32_t sdy2 = (uint32_t)(sdy * sdy), mdy2 = (uint32_t)(mdy * mdy);
         const int x0 = cx - hw < 0 ? 0 : cx - hw, x1 = cx + hw >= GFX_PW ? GFX_PW - 1 : cx + hw;
         for (int x = x0; x <= x1; x++) {
             const int dx = x - cx;
-            uint32_t i = ((uint32_t)(dx * dx + dy * dy) * D->gscale) >> 16;
+            uint32_t i = ((uint32_t)(dx * dx + dy * dy) * gscale) >> 16;
             uint32_t c = D->grad[i < GRAD_N ? i : GRAD_N - 1];
-            const int sdx = x - D->gsx;
+            const int sdx = x - gsx;
             const uint32_t s2 = (uint32_t)(sdx * sdx) + sdy2;
-            if (s2 < D->slim) c = gfx_add(c, D->sglow[(s2 * D->sscale) >> 16]);
+            if (s2 < slim) c = gfx_add(c, D->sglow[(s2 * sscale) >> 16]);
             if (D->moon_glow) {
-                const int mdx = x - D->gmx;
+                const int mdx = x - gmx;
                 const uint32_t m2 = (uint32_t)(mdx * mdx) + mdy2;
-                if (m2 < D->mlim) c = gfx_add(c, D->mglow[(m2 * D->mscale) >> 16]);
+                if (m2 < mlim) c = gfx_add(c, D->mglow[(m2 * mscale) >> 16]);
             }
             row[x] = c;
         }
@@ -619,7 +631,7 @@ static void star_title(int s, char *buf, int sz)
 // a line of a figure: its ends short of the stars, so they stand free, and cut at the horizon
 static void figure_line(canvas_t *cv, int a, int b, uint32_t c, int al)
 {
-    const int s0 = cv->y0 * 8 - 16, s1 = (cv->y0 + cv->h) * 8 + 16;
+    const int s0 = gfx_lrow0(cv) * 8 - 16, s1 = (gfx_lrow1(cv) + 1) * 8 + 16;   // the layout's rows, 1/8 px
     if ((D->sy[a] < s0 && D->sy[b] < s0) || (D->sy[a] > s1 && D->sy[b] > s1)) return;
     const float R = dome_r();
     float x0 = (float)D->sx[a] * 0.125f - DOME_CX, y0 = (float)D->sy[a] * 0.125f - DOME_CY;
@@ -647,7 +659,7 @@ static void dome_stars(ui_t *u, canvas_t *cv)
     for (int i = 0; i < CONS; i++)
         for (int l = CON[i].line0; l < CON[i].line0 + CON[i].lines; l++)
             figure_line(cv, STAR_LINE[l][0], STAR_LINE[l][1], i == lit ? C_FOCUS : ink, i == lit ? 240 : D->line_a);
-    const int s0 = cv->y0 * 8 - 64, s1 = (cv->y0 + cv->h) * 8 + 64;
+    const int s0 = gfx_lrow0(cv) * 8 - 64, s1 = (gfx_lrow1(cv) + 1) * 8 + 64;
     for (int i = 0; i < STARS; i++) {
         if (!D->sa[i] || D->sy[i] < s0 || D->sy[i] > s1) continue;
         const float x = (float)D->sx[i] * 0.125f, y = (float)D->sy[i] * 0.125f, r = star_r(i);
@@ -992,10 +1004,12 @@ static void dome_moon(ui_t *u, canvas_t *cv)
 }
 
 // NOW, SUN, MOON: the panel's pages, the one shown lit
+static const char *const PAGE_NAME[3] = { "NOW", "SUN", "MOON" };
+
 static void page_buttons(ui_t *u, canvas_t *cv)
 {
-    static const char *const L[3] = { "NOW", "SUN", "MOON" };
-    if (!gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;
+    const char *const *L = PAGE_NAME;
+    if (RADAR_EPAPER || !gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;   // paper: the keys' strip says them
     for (int i = 0; i < 3; i++)
         button(cv, TX - 3 + i * (BTN_W + 3), BTN_Y, BTN_W, BTN_H, L[i],
                ui_pressing(u) && u->t_hit == HIT_BTN + i ? 2 : u->dome_page == i ? 1 : 0);
@@ -1003,7 +1017,7 @@ static void page_buttons(ui_t *u, canvas_t *cv)
 
 static void dome_buttons(ui_t *u, canvas_t *cv)
 {
-    if (!gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;
+    if (RADAR_EPAPER || !gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;
     button(cv, TX - 3, BTN_Y, BTN2_W, BTN_H, "NEXT", ui_pressing(u) && u->t_hit == HIT_BTN + 1 ? 2 : 0);
     button(cv, TX - 3 + BTN2_W + 3, BTN_Y, BTN2_W, BTN_H, "X", ui_pressing(u) && u->t_hit == HIT_BTN + 2 ? 2 : 0);
 }
@@ -1078,7 +1092,7 @@ static void dome_corners(const ui_t *u, canvas_t *cv)
     char buf[16];
     if (u->dome_up) snprintf(buf, sizeof buf, HUD_BIG ? "UP %03d\xC2\xB0" : "UP %03d*", u->dome_up);   // the pixel font's * is a degree
     corner_words(cv, CORNER_TOP, u->dome_up ? buf : "NORTH UP", u->dome_up ? C_FOCUS : C_QUIET, 235);
-    corner_words(cv, CORNER_BOT, "DRAG: TURN", C_QUIET, 200);
+    if (!RADAR_EPAPER) corner_words(cv, CORNER_BOT, "DRAG: TURN", C_QUIET, 200);   // paper: no finger
 }
 
 void dome_draw(ui_t *u, canvas_t *cv)
@@ -1179,5 +1193,46 @@ void dome_act(ui_t *u, int hit, int x, int y)
     }
     if (hit == HIT_BTN + 2) u->dome_sel = 0;
 }
+
+#if RADAR_EPAPER
+/* paper (ui.c ui_key): the dial turns the panel's pages, a press picks the highest up; on its card the dial goes up
+ * and down the list, EXIT lets it go. 0: not its key */
+int dome_key(ui_t *u, int key)
+{
+    if (!D || !D->utc) return 0;
+    int ord[UP_MAX];
+    const int n = up_order(ord);
+    if (u->dome_sel) {
+        if (key == KEY_BACK) {
+            u->dome_sel = 0;
+            return 1;
+        }
+        if ((key != KEY_UP && key != KEY_DOWN) || !n) return 0;
+        int at = 0;
+        for (int k = 0; k < n; k++) if (ord[k] == u->dome_sel - 1) at = k;
+        u->dome_sel = (uint16_t)(ord[(at + (key == KEY_UP ? n - 1 : 1)) % n] + 1);
+        return 1;
+    }
+    if (key == KEY_UP || key == KEY_DOWN) {
+        u->dome_page = (uint8_t)((u->dome_page + (key == KEY_UP ? 2 : 1)) % 3);
+        return 1;
+    }
+    if (key == KEY_OK && n) {
+        u->dome_sel = (uint16_t)(ord[0] + 1);
+        return 1;
+    }
+    return 0;
+}
+
+// what the dial says on the keys' strip (ui_paper.c), NULL: nothing
+const char *dome_key_word(const ui_t *u, int key)
+{
+    if (!D || !D->utc) return NULL;
+    if (u->dome_sel) return key == KEY_UP ? "BEFORE" : key == KEY_DOWN ? "NEXT" : NULL;
+    if (key == KEY_UP) return PAGE_NAME[(u->dome_page + 2) % 3];
+    if (key == KEY_DOWN) return PAGE_NAME[(u->dome_page + 1) % 3];
+    return key == KEY_OK ? "PICK" : NULL;
+}
+#endif
 
 #endif

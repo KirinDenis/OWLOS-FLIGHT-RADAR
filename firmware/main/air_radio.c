@@ -6,7 +6,7 @@
  * as ever, only slower */
 #include "air_radio.h"
 
-#if UI_DESK
+#if UI_DESK && RADAR_AIR_LISTEN
 #include <string.h>
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -174,4 +174,14 @@ void air_radio_run(int on)
         ESP_LOGI(TAG, "not listening, %u lost, heap %u", (unsigned)s_lost, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     }
 }
+#elif UI_DESK
+/* the P4 boards (config.h RADAR_AIR_LISTEN): their WiFi is a C6 beside the P4, reached through ESP-Hosted, which
+ * passes no listening on. WIFI SCAN says so, and the radio is never taken off its network */
+void air_radio_run(int on) { (void)on; }
+void air_radio_stay(int ch, int much) { (void)ch; (void)much; }
+const air_visit_t *air_radio_next(void) { return NULL; }
+void air_radio_taken(void) {}
+int  air_radio_away(void) { return 0; }
+void air_radio_asking(int on) { (void)on; }
+int  air_radio_back(int ok) { (void)ok; return 0; }
 #endif

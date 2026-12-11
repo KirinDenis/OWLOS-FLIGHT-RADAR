@@ -2338,6 +2338,11 @@ static uint32_t band_sum(const uint32_t *p, size_t n)
 /* has anything a page shows changed since it was last drawn? the clock is cut to the cursor's blink */
 static int page_changed(void)
 {
+#if UI_DESK
+    /* the desk, SKY and WIFI SCAN live by the clock (a dash on its way, the stars twinkling, the columns rising):
+     * drawn again each look, and only the bands that came out different are sent */
+    if (s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR) return 1;
+#endif
     for (int i = 0; i < 2; i++)
         if (!s_sig[i] && !(s_sig[i] = heap_caps_calloc(1, sizeof(ui_t), MALLOC_CAP_SPIRAM))) return 1;
     ui_t *n = s_sig[1];
@@ -3797,12 +3802,12 @@ static void ui_task(void *arg)
         }
 #endif
         int64_t t0 = esp_timer_get_time();
+#if UI_DESK
+        air_step(now);                                 // WIFI SCAN's heard frames put together, before the frame shows them
+#endif
 #if RADAR_OVERLAY
         frame_layered(now);
 #else
-#if UI_DESK
-        air_step(now);
-#endif
         ui_frame(&s_ui, now);
         int hold = 0;                                  // paper: a new screen waits for its map, the old one stays
 #if DISP_EPD
@@ -3810,8 +3815,8 @@ static void ui_task(void *arg)
             paper_new_sheet = 0;
             disp_full_next();
         }
-        hold = paper_hold;
-        if (hold) paper_due(now, 1);                   // looked at again in a quarter of a second
+        hold = paper_hold || paper_still;              // a page printed whole only: nothing between its prints
+        if (paper_hold) paper_due(now, 1);             // looked at again in a quarter of a second
 #endif
 #if DISP_HELPER
         uint32_t waited = 0;                           // this frame's, for where the halves' strips are cut

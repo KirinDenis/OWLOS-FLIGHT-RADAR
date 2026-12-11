@@ -49,8 +49,8 @@ pull request: it goes back into the skills.
 5. Keep the settings compatible. `OWLOS GET` and `OWLOS SET` over USB, and the settings stored on the board,
    must still work for older and newer versions. A new field gets a default. A changed stored block gets a new
    version number and the old one is still read (as `SCOPE_OPT_VERSION` in `core/ui.h`).
-6. Mind the memory. The classic ESP32 boards have no PSRAM. The round ESP32-C3 has 2 MB of flash and its app
-   has little room left. Measure the heap and the frame time on the board before and after.
+6. Mind the memory. The classic ESP32 boards have no PSRAM. The round ESP32-C3 has 2 MB of flash: its app has 1.5 MB
+   (the map tiles gave it 192 KB in 0.18) and the desktop is not in it yet. Measure the heap and the frame time on the board before and after.
 7. Secrets stay in the board. The WiFi password and the Flightradar24 key are never printed, logged or
    committed. No home point, town, network name or LAN address in code, shots, logs or text.
 8. Public text (README, CHANGES, the site) is plain English: no emoji, no tables, no long dashes. A board that

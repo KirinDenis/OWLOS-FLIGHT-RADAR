@@ -3,6 +3,9 @@
  * (ui_scope.c, which calls in here where it would draw or list a plane); the ships come from sea.h, asked of
  * Open Waters AIS by the firmware while they are on the screen */
 #include "ui_int.h"
+#if RADAR_EPAPER
+#include "paper.h"
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +17,7 @@
                                          * the whole scope at 2 km */
 #define SEA_HULL_K   1.2f         /* a hull longer on the screen than its mark by this is drawn as it is, to scale */
 #define SEA_REACH    (HUD_BIG ? 22 : 18)   /* how near a finger has to come to a ship to pick it */
+#define SEA_PAPER_LW 104                    /* paper: a label's name at most, its bold letters */
 
 static float sea_size(void) { return (float)GFX_H / 240.0f; }
 
@@ -36,7 +40,7 @@ const char *const *sea_legend(void)
     return L;
 }
 
-static const char *sea_name(const vessel_t *v, char *buf, int sz)
+const char *sea_name(const vessel_t *v, char *buf, int sz)
 {
     if (v->name[0]) return v->name;
     snprintf(buf, (size_t)sz, "%09u", (unsigned)v->mmsi);   // no name said yet: its radio's number
@@ -44,7 +48,7 @@ static const char *sea_name(const vessel_t *v, char *buf, int sz)
 }
 
 /* a label's second line: how fast it goes, or that it does not and why */
-static void sea_line(const vessel_t *v, char *buf, int sz)
+void sea_line(const vessel_t *v, char *buf, int sz)
 {
     const char *nav = sea_nav_name(v);
     if (v->kind == SEAK_ATON) snprintf(buf, (size_t)sz, "%s", sea_type_name(v));
@@ -70,7 +74,7 @@ int sea_count(const ui_t *u)
 }
 
 // the ships listed: the first of the order, before the buoys
-static int sea_ships(const ui_t *u)
+int sea_ships(const ui_t *u)
 {
     int n = 0;
     while (n < u->sea_n && u->sea->v[u->sea_order[n]].kind != SEAK_ATON) n++;
@@ -168,16 +172,25 @@ void sea_frame(ui_t *u)
         if (i != sel && (u->cfg.labels || s->v[i].kind == SEAK_ATON)) continue;
         sea_spot_t *sp = &u->sea_spot[i];
         char nb[12], l2[24];
+#if RADAR_EPAPER                                       /* paper: the name alone, in its bold letters (sea_paper) */
+        int w = font_width(&FONT_PAPER_S, sea_name(&s->v[i], nb, sizeof nb));
+        if (w > SEA_PAPER_LW) w = SEA_PAPER_LW;
+        (void)l2;
+#else
         int w = font_width(LABEL_F, sea_name(&s->v[i], nb, sizeof nb));
         if (w > LABEL_W) w = LABEL_W;
         sea_line(&s->v[i], l2, sizeof l2);
         if (hud_width(l2) > w) w = hud_width(l2);
+#endif
         w += 5;
         const int mid = HUD_BIG ? -13 : -9;
         const int cand[6][2] = { { 8, mid }, { -8 - w, mid }, { 5, -LABEL_H - 5 }, { 5, 6 }, { -5 - w, -LABEL_H - 5 }, { -5 - w, 6 } };
         for (int t = 0; t < 6; t++) {
             const box_t r = { sp->x + cand[t][0], sp->y + cand[t][1], w, LABEL_H };
             if (r.x < 3 || r.x + r.w > view_right(u) - 5 || r.y < 3 || r.y + r.h > GFX_H - 3) continue;
+#if RADAR_EPAPER
+            if (r.x + r.w > paper_free_x(u, r.y, r.y + r.h) - 8) continue;   // the radar's column is the list's
+#endif
             int clash = 0;
             for (int q = 0; q < nu && !clash; q++) {
                 const box_t *o = &used[q];
@@ -273,7 +286,7 @@ static void mark(ui_t *u, canvas_t *cv, const vessel_t *v, const sea_spot_t *sp,
     const float bx = x - fx * T + rx * W, by = y - fy * T + ry * W;
     const float cx = x - fx * T - rx * W, cy = y - fy * T - ry * W;
     if (vessel_moving(v)) {
-        gfx_tri(cv, ax, ay, bx, by, cx, cy, gfx_mix(col, C_FOCUS, 60), 255);
+        gfx_tri(cv, ax, ay, bx, by, cx, cy, RADAR_EPAPER ? col : gfx_mix(col, C_FOCUS, 60), 255);   // paper: its ink alone
     } else {
         gfx_line(cv, ax, ay, bx, by, 1.2f, col, 235);
         gfx_line(cv, bx, by, cx, cy, 1.2f, col, 235);
@@ -353,6 +366,57 @@ void sea_draw(ui_t *u, canvas_t *cv)
         if (l > 7.0f) gfx_line(cv, sp->x + dx / l * 5.5f, sp->y + dy / l * 5.5f, nx, ny, 1.0f, ink.line, ink.line_a);
     }
 }
+
+#if RADAR_EPAPER
+/* paper's SHIPS (ui_paper.c, the radar printed): the marks black on a white ground of their own, as the planes are
+ * there, filled under way and an outline standing still; the picked one in a ring. no colour for what a ship carries:
+ * the column says it in words. a label the name alone, a white card */
+void sea_paper(ui_t *u, canvas_t *cv)
+{
+    const sea_t *s = sea_here(u);
+    if (!s) return;
+    const float k = sea_size();
+    for (int q = u->sea_n - 1; q >= 0; q--) {          // farthest first, the nearest on top
+        const int i = u->sea_order[q];
+        const vessel_t *v = &s->v[i];
+        const sea_spot_t *sp = &u->sea_spot[i];
+        const int ya = (sp->vy < sp->y ? sp->vy : sp->y) - 16, yb = (sp->vy > sp->y ? sp->vy : sp->y) + 16;
+        if (!sp->vis || !gfx_touches(cv, ya, yb)) continue;
+        if (sp->vx != sp->x || sp->vy != sp->y) gfx_line(cv, sp->x, sp->y, sp->vx, sp->vy, 1.2f, P_BLACK, 255);
+        gfx_disc(cv, sp->x, sp->y, 7.5f * k, P_WHITE, 255);
+        mark(u, cv, v, sp, P_BLACK);
+        if (v->mmsi == u->sea_sel) gfx_ring(cv, sp->x, sp->y, 11.0f * k, 2.0f, P_BLACK, 255);
+    }
+    for (int q = 0; q < u->sea_n; q++) {
+        const int i = u->sea_order[q];
+        const vessel_t *v = &s->v[i];
+        const sea_spot_t *sp = &u->sea_spot[i];
+        if (!sp->lw) continue;
+        const int ta = sp->ly < sp->y ? sp->ly : sp->y, tb = sp->ly + LABEL_H > sp->y ? sp->ly + LABEL_H : sp->y;
+        if (!gfx_touches(cv, ta - 2, tb + 2)) continue;
+        const int inv = v->mmsi == u->sea_sel;
+        const uint32_t bg = inv ? P_BLACK : P_WHITE, fg = inv ? P_WHITE : P_BLACK;
+        const float nx = clampf((float)sp->x, (float)sp->lx, (float)(sp->lx + sp->lw - 1));
+        const float ny = clampf((float)sp->y, (float)sp->ly, (float)(sp->ly + LABEL_H - 1));
+        const float dx = nx - sp->x, dy = ny - sp->y, l = sqrtf(dx * dx + dy * dy);
+        if (l > 9.0f) gfx_line(cv, sp->x + dx / l * 7.0f, sp->y + dy / l * 7.0f, nx, ny, 1.0f, P_BLACK, 255);
+        gfx_fill(cv, sp->lx, sp->ly, sp->lw, LABEL_H, bg, 255);
+        char nb[12];
+        font_text_clip(cv, &FONT_PAPER_S, sp->lx + 3, sp->ly + (LABEL_H - FONT_LINE_H(&FONT_PAPER_S)) / 2, sea_name(v, nb, sizeof nb), fg, 255, sp->lw - 5);
+    }
+}
+
+static void sea_select(ui_t *u, int i);
+
+/* the keys: a press the nearest ship, then the next, after the last none, as the planes go (ui.c step_plane) */
+void sea_step(ui_t *u)
+{
+    const int ns = u->sea ? sea_ships(u) : 0;
+    int at = -1;
+    for (int k = 0; k < ns; k++) if (u->sea->v[u->sea_order[k]].mmsi == u->sea_sel) at = k;
+    sea_select(u, at + 1 < ns ? u->sea_order[at + 1] : -1);
+}
+#endif
 
 /* --- RADAR and MAP, SHIPS looking round home: the ships faint under the planes. a mark each in one quiet colour, as
  * the radar's own colours there say how high a plane flies: no names, no buoys, nothing a finger picks --- */

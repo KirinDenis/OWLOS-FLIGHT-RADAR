@@ -9,7 +9,7 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.18 (beta)
 
-A desktop of six apps on the flat touch boards: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board.
+A desktop of six apps on the flat touch boards and the 4.2" e-paper: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board.
 
 - The flat touch boards open on a desktop. Six apps stand on tiles round the owl, each with the server it
   asks and how that server is doing: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. A line from the owl to
@@ -18,6 +18,25 @@ A desktop of six apps on the flat touch boards: ships, the stars and a WiFi scan
   whole screen, the house in the top right corner brings the desktop back, the gear opens SET. Run on
   the 2.8" and the 3.5" CYD here. The other flat touch boards (the 3.2" CYD, ES3C28P, FNK0104N,
   CrowPanel Advance 2.8", ESP32-4827S043, NM-CYD-C5, ZLX-ESP32-2) are built with it, not run on one here.
+
+- The desktop on the 5", 7" and 10.1" boards too: the CrowPanel Advance 5.0, the CrowPanel 5" and 7", the
+  Guition JC8048W550 and JC8012P4A1C, the M5Stack Tab5 and the Waveshare 7 and 7B. The same desktop and
+  apps as on the 3.5", drawn half as big again or more, the radar's sweep still on the moving layer. New:
+  not run on one here yet. On the Tab5 and the JC8012P4A1C WIFI SCAN says it cannot listen: their WiFi is
+  an ESP32-C6 beside the P4, reached through ESP-Hosted, which does not pass listening on.
+
+- The desktop on the 4.2" e-paper too, printed for paper: the six apps on cards round the owl, black on
+  white, each with its server and how it is doing. The dial goes from card to card and the strip at the
+  right edge names the cards before and after it, a press opens one, MENU shows ABOUT. In an app MENU and
+  EXIT go back to the desktop; EXIT first lets a picked plane, ship, star or network go. MAP is the printed
+  CLASSIC map. SHIPS prints the ships black on the radar, their list beside it, the dial pressed picks the
+  nearest and then the next. SKY and WIFI SCAN are their colour pages printed in greys: the dial turns
+  their pages, a press picks the highest star or the loudest network, and as a partial refresh cannot print
+  greys they are printed whole, SKY every five minutes and WIFI SCAN every half minute, and after a key.
+  New: not run on one here yet.
+
+- The round 1.28" CrowPanel keeps 448 KB of map tiles in its flash, was 640: its app has 1.5 MB now, was
+  1.31, for what 0.18 adds. Tiles it kept before are found again where they were.
 
 - SHIPS: the ships round home on the radar's scope, from Open Waters' AIS (open data, no key, named on
   the screen). They are asked only while SHIPS is open, every 30 seconds, and a tap on one shows its

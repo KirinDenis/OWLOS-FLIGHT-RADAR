@@ -912,7 +912,9 @@ static void set_look(ui_t *u, ui_cmd_t *cmd, int look)
     if (!RADAR_EPAPER) toast(u, LOOK_NAME[u->cfg.look]);   // paper: its third of the strip said it before
 }
 
+#if !UI_DESK                                           /* the desk boards: MENU goes to the desk */
 static void next_look(ui_t *u, ui_cmd_t *cmd) { set_look(u, cmd, ui_look_after(u->cfg.look)); }
+#endif
 
 #if UI_DESK
 void ui_open_look(ui_t *u, ui_cmd_t *cmd, int look)
@@ -1406,11 +1408,21 @@ void ui_key_wait(ui_t *u, int key)
 
 int ui_key_pend(ui_t *u, int key, uint32_t now, ui_cmd_t *cmd)
 {
+#if UI_DESK && RADAR_EPAPER
+    /* the desk: the dial goes from card to card at once, nothing to gather. only two cards change, black and white:
+     * printed on top, no whole print */
+    if (u->view == VIEW_DESK && (key == KEY_UP || key == KEY_DOWN)) {
+        if (u->pend_kind) ui_pend_take(u, cmd);
+        u->desk.focus = (uint8_t)desk_paper_step(u, key == KEY_UP ? -1 : 1);
+        u->key_at = 0;
+        return 1;
+    }
+#endif
     if (u->view != VIEW_MAIN) return 0;
     const int wx = u->cfg.look == LOOK_WEATHER;
     int kind = PEND_NONE;
     if (key == KEY_UP || key == KEY_DOWN) kind = wx ? PEND_PAGE : PEND_RANGE;
-    else if (key == KEY_MENU || (key == KEY_BACK && !sel_plane(u))) kind = PEND_LOOK;
+    else if (!UI_DESK && (key == KEY_MENU || (key == KEY_BACK && !sel_plane(u)))) kind = PEND_LOOK;   // the desk: they go to it
     if (kind == PEND_NONE) return 0;
     if (u->pend_kind && (u->pend_kind != kind || (kind == PEND_LOOK && u->pend_key != key))) ui_pend_take(u, cmd);
     if (u->pend_kind != kind) {                        // gathering starts from what is shown
@@ -1452,6 +1464,25 @@ int ui_pend_take(ui_t *u, ui_cmd_t *cmd)
 void ui_key(ui_t *u, int key, ui_cmd_t *cmd)
 {
     u->key_at = 0;                                     // the press is taken: its third back to grey
+#if UI_DESK && RADAR_EPAPER
+    if (u->view == VIEW_DESK) {                        // the desk: a press opens the dial's card, MENU shows the version
+        if (key == KEY_OK) desk_open(u, cmd, u->desk.focus);
+        else if (key == KEY_UP || key == KEY_DOWN) u->desk.focus = (uint8_t)desk_paper_step(u, key == KEY_UP ? -1 : 1);
+        else if (key == KEY_MENU || key == KEY_MENU_LONG) u->view = VIEW_ABOUT;
+        return;
+    }
+    if (u->view == VIEW_SKY && dome_key(u, key)) return;   // their pages on the dial, a press picks, EXIT lets go
+    if (u->view == VIEW_AIR && air_key(u, key)) return;
+    if (u->view != VIEW_MAIN) {                        // ABOUT, SKY, WIFI SCAN, a page the site opened: back to the desk
+        if (key == KEY_BACK || key == KEY_MENU) desk_home(u);
+        return;
+    }
+    if (SEA_ON(u) && (key == KEY_OK || key == KEY_OK_LONG || (key == KEY_BACK && u->sea_sel))) {   // SHIPS: a press the
+        if (key == KEY_OK) sea_step(u);                // nearest ship, then the next; EXIT lets it go. no watch list
+        else if (key == KEY_BACK) u->sea_sel = 0;
+        return;
+    }
+#endif
     if (u->view != VIEW_MAIN) {                        // ABOUT, or a page the site opened: back to the radar
         if (key == KEY_BACK || key == KEY_MENU) u->view = VIEW_MAIN;
         return;
@@ -1478,12 +1509,22 @@ void ui_key(ui_t *u, int key, ui_cmd_t *cmd)
         }
         break;
     case KEY_MENU:
+#if UI_DESK
+        desk_home(u);                                  // the desk, as the house in the colour screens' corner
+#else
         next_look(u, cmd);
+#endif
         break;
     case KEY_MENU_LONG:
         u->view = VIEW_ABOUT;                          // the version, and the QR code to the site that sets it up
         break;
     case KEY_BACK:
+#if UI_DESK
+        if (!sel_plane(u)) {                           // nothing to let go: back to the desk
+            desk_home(u);
+            break;
+        }
+#endif
         u->sel = 0;
         break;
     default:
@@ -1544,6 +1585,9 @@ void ui_strip(ui_t *u, canvas_t *cv)
     }
 #if UI_DESK
     if (u->view == VIEW_DESK) boot_card(u, cv, GFX_W / 2);
+#if RADAR_EPAPER
+    if (u->view == VIEW_SKY || u->view == VIEW_AIR) paper_keys(u, cv);   // the keys' strip beside them, as on the paper's own
+#endif
     if (!desk) desk_tab(u, cv);                        // the way home, on an app's screen
     if (!desk) desk_map_buttons(u, cv);                // and on the map its DARK and LIGHT, its planes and ships
 #endif

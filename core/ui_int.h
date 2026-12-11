@@ -59,7 +59,12 @@ extern const theme_t *TH;
 #define SR       (GFX_H / 2 - 12) /* the rim: ticks go in from it */
 #define SCX      (SR + 6)
 #define PX       (2 * SCX)    /* panel */
+#if RADAR_EPAPER && UI_DESK
+/* the 4.2" e-paper with the desk: SKY's and WIFI SCAN's colour pages, printed in greys, stop short of the keys' strip */
+#define PW       (GFX_W - PX - 1 - PAPER_KEYS_W)
+#else
 #define PW       (GFX_W - PX - 1)
+#endif
 #endif
 #define SCY      (GFX_H / 2)
 #define RL       (SR - 12)    /* the compass letters and numbers, in the band between rim and ring */
@@ -358,6 +363,14 @@ void sea_status(const ui_t *u, char *buf, int sz, int *bad);   /* the corner's l
 const char *const *sea_legend(void);                /* the four colours' names, as the height legend */
 const vessel_t *sea_picked(const ui_t *u);          /* the picked ship, NULL none */
 int  sea_count(const ui_t *u);                      /* the ships in the scope's range, for the desk's tile */
+const char *sea_name(const vessel_t *v, char *buf, int sz);   /* its name, or its radio's number */
+void sea_line(const vessel_t *v, char *buf, int sz);          /* how fast it goes, or that it does not and why */
+int  sea_ships(const ui_t *u);                      /* how many of sea_order are ships: the buoys come after */
+#if RADAR_EPAPER
+void sea_paper(ui_t *u, canvas_t *cv);              /* the printed radar's ships, black on white (ui_paper.c) */
+void sea_step(ui_t *u);                             /* the dial pressed: the nearest ship, then the next */
+int  paper_free_x(const ui_t *u, int y0, int y1);   /* ui_paper.c: where the printed radar's column may start */
+#endif
 /* RADAR and MAP with SHIPS round home: the ships faint under the planes, and on SHIPS the planes under the ships */
 void sea_ghost_frame(ui_t *u);                      /* once a frame, for scope_frame: where the ships stand */
 void sea_ghosts(ui_t *u, canvas_t *cv);             /* under the planes */
@@ -387,6 +400,9 @@ int  range_can_step(const ui_t *u, int dir);          /* the dial's short list (
 int  paper_shown(const ui_t *u);                     /* this frame is the paper's own */
 void paper_frame(ui_t *u);                           /* once a frame, after scope_frame: labels, the sheet's news */
 void paper_draw(ui_t *u, canvas_t *cv);              /* a strip of it */
+#if UI_DESK
+void paper_keys(ui_t *u, canvas_t *cv);              /* the keys' strip beside a colour page printed in greys */
+#endif
 #endif
 #if RADAR_OVERLAY
 void main_top(ui_t *u, canvas_t *cv);
@@ -431,6 +447,7 @@ int  weather_sheet_up(const ui_t *u);                /* the weather's first page
 int  weather_paper_page(const ui_t *u);              /* the weather is the paper's own, all three pages (the 4.2"'s) */
 uint32_t weather_stamp(const ui_t *u);               /* what the printed weather shows: the forecast and the hour. 0: none */
 void weather_paper(ui_t *u, canvas_t *cv);           /* a strip of it */
+void weather_paper_pic(canvas_t *cv, int kind, int night, float cx, float cy, float s);   /* its picture of a kind of weather, on white */
 #endif
 enum { WXU_TEMP, WXU_PRES, WXU_WIND, WXU_RAIN };     /* the weather's units, SET's UNITS rows */
 int  wx_unit(const ui_t *u, int which);              /* the one in use: the setting, or home's country's (ui.h TEMP_* ...) */
@@ -546,6 +563,17 @@ int  desk_map_left(const ui_t *u);                   /* where they start: a labe
 void desk_map_style(ui_t *u, ui_cmd_t *cmd);         /* a tap: the map light if dark, dark if light */
 void desk_map_ships(ui_t *u, ui_cmd_t *cmd);         /* a tap: the ships on it if the planes, the planes if the ships */
 void desk_home(ui_t *u);                             /* back to the desk */
+void desk_open(ui_t *u, ui_cmd_t *cmd, int app);     /* an app opens: its tile tapped, or the paper's card pressed */
+#if RADAR_EPAPER
+/* the desk printed, the 4.2" e-paper's own (ui_desk.c, its end): ui_paper.c prints it with the keys' strip beside it */
+void desk_paper(ui_t *u, canvas_t *cv);              /* a strip of it */
+int  desk_paper_step(const ui_t *u, int d);          /* the app d cards on from the dial's, in the order they are read */
+const char *desk_app_name(int app);
+int  dome_key(ui_t *u, int key);                     /* SKY's dial and keys (ui_dome.c): 0 not its key */
+const char *dome_key_word(const ui_t *u, int key);   /* what each says on the keys' strip, NULL nothing */
+int  air_key(ui_t *u, int key);                      /* WIFI SCAN's (ui_air.c) */
+const char *air_key_word(const ui_t *u, int key);
+#endif
 /* the windows speak as the desk does: a button the desk's dark glass in a glowing frame, its two cut corners (top
  * left, bottom right) burning as the tiles' do. state 0 up, 1 lit, 2 pressed. the gear the desk's, a hole through it
  * in the colour under it */

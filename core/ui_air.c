@@ -310,8 +310,8 @@ static void wave_draw(canvas_t *cv, const wave_t *w, uint32_t c, int state)
     const int dy = (int)fmaxf(roundf(b0 - rg_floor(s1)), 2.0f), bot = (int)roundf(b0);
     int ya = (int)ceilf(top) - dy, yb = bot - 1;
     if (!gfx_touches(cv, ya, yb)) return;
-    if (ya < cv->y0) ya = cv->y0;
-    if (yb > cv->y0 + cv->h - 1) yb = cv->y0 + cv->h - 1;
+    if (ya < gfx_lrow0(cv)) ya = gfx_lrow0(cv);      // the layout's rows this strip touches
+    if (yb > gfx_lrow1(cv)) yb = gfx_lrow1(cv);
     const int lit = state == 1 ? 256 : state == 2 ? 95 : 210;
     const uint32_t roof = gfx_mix(C_BG0, c, (uint32_t)(lit * 225 / 256)), left = gfx_mix(C_BG0, c, (uint32_t)(lit * 120 / 256));
     const uint32_t right = gfx_mix(C_BG0, c, (uint32_t)(lit * 70 / 256)), hot = gfx_mix(gfx_mix(C_BG0, c, (uint32_t)lit), RGB(255, 255, 255), state == 2 ? 0 : 80);
@@ -720,10 +720,11 @@ static void overview(ui_t *u, canvas_t *cv, const air_t *a)
         else snprintf(b, sizeof b, wide ? "%d NETWORKS REACH IT" : "%d REACH IT", on);
         line(cv, SUB2_Y, b, C_DIM);
     } else {
-        if (!best) snprintf(b, sizeof b, "LISTENING");
+        if (!best) snprintf(b, sizeof b, "%s", RADAR_AIR_LISTEN ? "LISTENING" : "CANNOT LISTEN");
         else snprintf(b, sizeof b, wide ? "QUIETEST: CH %d" : "BEST CH %d", best);
         if (gfx_touches(cv, BIG_Y - 2, BIG_Y + 16)) font_text_clip(cv, &FONT_MEDIUM, TX, BIG_Y, b, C_FOCUS, 255, TX2 - TX);
-        if (!best) snprintf(b, sizeof b, wide ? "13 CHANNELS, ONE BY ONE" : "13 CHANNELS");
+        if (!best && !RADAR_AIR_LISTEN) snprintf(b, sizeof b, wide ? "ITS WIFI CHIP WILL NOT" : "NOT ON A P4");   // config.h
+        else if (!best) snprintf(b, sizeof b, wide ? "13 CHANNELS, ONE BY ONE" : "13 CHANNELS");
         else if (!mine) snprintf(b, sizeof b, "OF 1, 6 AND 11");
         else if (mine->ch == best) snprintf(b, sizeof b, wide ? "YOURS IS ON IT" : "YOU ARE ON IT");
         else snprintf(b, sizeof b, wide ? "YOURS IS ON %d" : "YOURS: %d", mine->ch);
@@ -762,7 +763,7 @@ static void overview(ui_t *u, canvas_t *cv, const air_t *a)
             else micro_text(cv, TX2 - rw, y + 3, b, C_DIM, 235, 1);
         }
     }
-    if (!gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;
+    if (RADAR_EPAPER || !gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;   // paper: the keys' strip says them
     for (int i = 0; i < AIR_PAGES; i++)
         button(cv, TX - 3 + i * (BTN_W + 3), BTN_Y, BTN_W, BTN_H, P[i], ui_pressing(u) && u->t_hit == HIT_BTN + i ? 2 : u->air_page == i ? 1 : 0);
 }
@@ -795,7 +796,7 @@ static void card(ui_t *u, canvas_t *cv, const air_t *a, const air_net_t *n)
         snprintf(b, sizeof b, "%d%% BUSY", (int)lroundf((float)n->load / 2.55f));
         panel_row(cv, y, "AIR", b, C_PRIM);
     }
-    if (!gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;
+    if (RADAR_EPAPER || !gfx_touches(cv, BTN_Y - 1, BTN_Y + BTN_H + 1)) return;
     for (int i = 0; i < 3; i++)
         button(cv, TX - 3 + i * (BTN_W + 3), BTN_Y, BTN_W, BTN_H, P[i], ui_pressing(u) && u->t_hit == HIT_BTN + i ? 2 : !i && u->air_find ? 1 : 0);
 }
@@ -917,5 +918,49 @@ void air_page_act(ui_t *u, int hit, int x, int y)
         u->air_find = 0;
     }
 }
+
+#if RADAR_EPAPER
+/* paper (ui.c ui_key): the dial turns the pages, a press picks the loudest; on its card the dial goes up and down
+ * the list, EXIT lets it go. no FIND: printed every half minute it could not follow a step. 0: not its key */
+static const char *const AIR_PAGE_NAME[AIR_PAGES] = { "BUSY", "WAVES", "LIST" };
+
+int air_key(ui_t *u, int key)
+{
+    if (!W || !u->air) return 0;
+    const air_t *a = u->air;
+    if (u->air_sel) {
+        if (key == KEY_BACK) {
+            u->air_sel = 0;
+            u->air_find = 0;
+            return 1;
+        }
+        if ((key != KEY_UP && key != KEY_DOWN) || !a->nets) return 0;
+        int at = 0;
+        for (int k = 0; k < a->nets; k++) if (a->net[a->order[k]].id == u->air_sel) at = k;
+        pick(u, a->order[(at + (key == KEY_UP ? a->nets - 1 : 1)) % a->nets]);
+        return 1;
+    }
+    if (key == KEY_UP || key == KEY_DOWN) {
+        u->air_page = (uint8_t)((u->air_page + (key == KEY_UP ? AIR_PAGES - 1 : 1)) % AIR_PAGES);
+        u->air_ch = 0;
+        return 1;
+    }
+    if (key == KEY_OK && a->nets) {
+        pick(u, a->order[0]);
+        return 1;
+    }
+    return 0;
+}
+
+// what the dial says on the keys' strip (ui_paper.c), NULL: nothing
+const char *air_key_word(const ui_t *u, int key)
+{
+    if (!W || !u->air) return NULL;
+    if (u->air_sel) return key == KEY_UP ? "BEFORE" : key == KEY_DOWN ? "NEXT" : NULL;
+    if (key == KEY_UP) return AIR_PAGE_NAME[(u->air_page + AIR_PAGES - 1) % AIR_PAGES];
+    if (key == KEY_DOWN) return AIR_PAGE_NAME[(u->air_page + 1) % AIR_PAGES];
+    return key == KEY_OK && u->air->nets ? "PICK" : NULL;
+}
+#endif
 
 #endif

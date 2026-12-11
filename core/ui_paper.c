@@ -47,6 +47,9 @@ static int overlaps(pbox_t a, pbox_t b) { return a.x < b.x + b.w && b.x < a.x + 
 
 int paper_shown(const ui_t *u)
 {
+#if UI_DESK
+    if (u->view == VIEW_DESK) return 1;                // the desk printed (ui_desk.c, its end)
+#endif
     return (u->view == VIEW_MAIN && (u->cfg.look == LOOK_CLASSIC || u->cfg.look == LOOK_RADAR)) || weather_paper_page(u);
 }
 
@@ -111,7 +114,29 @@ static const char *tab_words(const ui_t *u, int t, const char **held)
 {
     const int picked = sel_plane(u) != NULL;
     *held = NULL;
+#if UI_DESK
+    /* the desk: the dial goes from card to card, the cards before and after named, a press opens the one it is on;
+     * MENU the version and the site's code. in an app MENU and EXIT go back to it, EXIT first lets a plane go */
+    if (u->view == VIEW_DESK) {
+        if (t == TAB_MENU) return "ABOUT";
+        if (t == TAB_UP) return desk_app_name(desk_paper_step(u, -1));
+        if (t == TAB_OK) return "OPEN";
+        return t == TAB_DOWN ? desk_app_name(desk_paper_step(u, 1)) : NULL;
+    }
+    const int ships = u->view == VIEW_MAIN && SEA_ON(u);
+    const int let_go = u->view == VIEW_SKY ? u->dome_sel != 0 : u->view == VIEW_AIR ? u->air_sel != 0 : ships ? u->sea_sel != 0 : picked;
+    if (t == TAB_EXIT) return let_go ? "LET GO" : "DESK";
+    if (t == TAB_MENU) {
+        *held = u->view == VIEW_MAIN ? "HOLD: ABOUT" : NULL;
+        return "DESK";
+    }
+    if (u->view == VIEW_SKY) return dome_key_word(u, TAB_KEY[t]);   // the dial turns their pages, a press picks
+    if (u->view == VIEW_AIR) return air_key_word(u, TAB_KEY[t]);
+    if (u->view != VIEW_MAIN) return NULL;
+    if (ships && t == TAB_OK) return u->sea_sel ? "NEXT" : "SHIP";
+#else
     if (t == TAB_EXIT) return picked ? "LET GO" : LOOK_NAME[ui_look_before(u->cfg.look)];   // else the look before
+#endif
     if (u->cfg.look == LOOK_WEATHER && t != TAB_MENU) {   // the weather: the dial turns its pages
         if (t == TAB_UP) return WX_PAGE_NAME[(u->wx_page + WX_PAGES - 1) % WX_PAGES];
         return t == TAB_DOWN ? WX_PAGE_NAME[(u->wx_page + 1) % WX_PAGES] : NULL;
@@ -186,9 +211,21 @@ static int lost(const ui_t *u, const plane_t *p)
 #define MAP_WAIT_MS 8000u
 static uint32_t s_wait_at;                             /* when the screen changed, its print waiting for its map. 0 none */
 
+/* the sky and WIFI SCAN are colour pages printed in greys, grey all over: printed whole only, the sky every five
+ * minutes, WIFI SCAN every half minute, and after a key. between, nothing is drawn (paper_still): a partial refresh
+ * would print their greys black or white */
 static void screen_news(const ui_t *u)
 {
-    const uint32_t screen = ((uint32_t)paper_style << 24 | (uint32_t)u->view << 16 | (uint32_t)u->cfg.look << 8 |
+    static int s_keyed;                                /* a key waits, or the dial gathers: printed whole once it is taken */
+    int taken = 0;
+    if (u->key_at || u->pend_kind) s_keyed = 1;
+    else if (s_keyed) {
+        s_keyed = 0;
+        taken = 1;
+    }
+    const int still = UI_DESK && (u->view == VIEW_SKY || u->view == VIEW_AIR);
+    const uint32_t tick = !still ? 0u : u->view == VIEW_SKY ? (u->net.utc ? u->net.utc / 300u : u->now / 300000u) : u->now / 30000u;
+    const uint32_t screen = tick * 40503u ^ ((uint32_t)paper_style << 24 | (uint32_t)u->view << 16 | (uint32_t)u->cfg.look << 8 |
                              (u->cfg.look == LOOK_WEATHER ? u->wx_page : 0u)) ^   // the sheet's tones changed: printed anew too
                             (uint32_t)lroundf(u->cfg.range * 10.0f) * 2654435761u;   // another range: waits for its map as a look does
     const int wx = u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER;
@@ -207,15 +244,18 @@ static void screen_news(const ui_t *u)
         paper_new_sheet = 1;
         s_map_gen = gen;
     }
+    if (still && taken) paper_new_sheet = 1;
     paper_hold = s_wait_at != 0;                       // waiting for its map: the old screen stays on the glass
+    paper_still = still && !paper_new_sheet && !u->key_at && !u->pend_kind;
 }
 
 void paper_frame(ui_t *u)
 {
     const int shown = paper_shown(u);
     paper_inks = shown;
+    paper_inks_x = !shown && UI_DESK && (u->view == VIEW_SKY || u->view == VIEW_AIR) ? GFX_W - KS_W : GFX_W;   // paper_keys
     screen_news(u);
-    if (!shown || u->cfg.look == LOOK_WEATHER) return;  // the weather has no labels to place
+    if (!shown || u->view != VIEW_MAIN || u->cfg.look == LOOK_WEATHER) return;   // the weather and the desk have no labels to place
 
     // the labels: the picked one first, then the emergencies, then the nearest, each where it covers nothing
     static pbox_t used[SKY_MAX * 3 + 16];
@@ -666,6 +706,10 @@ static int rd_free_x(const ui_t *u, int y0, int y1)
     return (int)ceilf(x) + 6;
 }
 
+#if UI_DESK
+int paper_free_x(const ui_t *u, int y0, int y1) { return rd_free_x(u, y0, y1); }   // the ships' labels keep off the column too
+#endif
+
 /* the scope's paper: the CLASSIC's printed map ("we already have a map made for the ink screen"), its
  * kinds and tones (sheet_kinds, area_kind, ink_at), inside the range, turned and scaled as the radar's disc
  * (ui_scope.c disc_pass: on paper a texel a pixel). the patterns go by the glass's pixel, the areas by their
@@ -727,8 +771,12 @@ static void rd_corners(ui_t *u, canvas_t *cv)
 {
     char b[48];
     int bad;
-    if (gfx_touches(cv, 0, 20)) font_text_clip(cv, &FONT_PAPER_M, 4, 3, home_name(u), P_BLACK, 255, 100);
+    if (gfx_touches(cv, 0, 20)) font_text_clip(cv, &FONT_PAPER_M, 4, 3, SEA_AWAY(u) && mid_place(u)[0] ? mid_place(u) : home_name(u), P_BLACK, 255, 100);
     if (!gfx_touches(cv, GFX_H - 26, GFX_H)) return;
+#if UI_DESK
+    if (SEA_ON(u)) sea_status(u, b, sizeof b, &bad);   // the ships' feed, how fresh
+    else
+#endif
     sky_status(u, b, sizeof b, &bad);
     font_text(cv, &FONT_PAPER_S, 4, GFX_H - 11, b, P_BLACK, 255);
     if (sheet_map(u)) font_text(cv, &FONT_PAPER_S, 4, GFX_H - 23, "\xC2\xA9 OpenStreetMap", P_BLACK, 255);
@@ -784,6 +832,55 @@ static void rd_column(ui_t *u, canvas_t *cv)
         font_text(cv, &FONT_PAPER_S, x1 - font_width(&FONT_PAPER_S, d), y + 14, d, fg, 255);
     }
 }
+
+#if UI_DESK
+/* SHIPS printed: how many in range over the scope's top right, the marks' key, then the nearest, a name and under it
+ * how fast left and how far right. the picked one inverted */
+static void rd_ships(ui_t *u, canvas_t *cv)
+{
+    const int x1 = GFX_W - KS_W - 5;
+    const sea_t *s = u->sea;
+    const int ns = s ? sea_ships(u) : 0;
+    char b[32], l2[24], d[16], nb[12];
+    if (gfx_touches(cv, 0, 30)) {
+        snprintf(b, sizeof b, "%d", ns);
+        const int x = (int)paper_cx(u) + 16;
+        const int w = font_text(cv, &FONT_PAPER_XL, x, -2, b, P_BLACK, 255);
+        font_text(cv, &FONT_PAPER_S, x + w + 6, 1, ns == 1 ? "SHIP" : "SHIPS", P_BLACK, 255);
+        fmt_dist(u, range_km(&u->cfg), d, sizeof d);
+        snprintf(b, sizeof b, "IN %s", d);
+        font_text(cv, &FONT_PAPER_S, x + w + 6, 13, b, P_BLACK, 255);
+    }
+    int y = 32;
+    if (gfx_touches(cv, y, y + 24)) {                  // the marks: filled under way, an outline standing still
+        for (int r = 0; r < 2; r++) {
+            const int yy = y + r * 12, x = rd_free_x(u, yy, yy + 9);
+            const float cy = (float)yy + 5.0f;
+            if (!r) gfx_tri(cv, (float)x + 9.0f, cy, (float)x, cy - 3.5f, (float)x, cy + 3.5f, P_BLACK, 255);
+            else {
+                gfx_line(cv, (float)x + 9.0f, cy, (float)x, cy - 3.5f, 1.2f, P_BLACK, 255);
+                gfx_line(cv, (float)x, cy - 3.5f, (float)x, cy + 3.5f, 1.2f, P_BLACK, 255);
+                gfx_line(cv, (float)x, cy + 3.5f, (float)x + 9.0f, cy, 1.2f, P_BLACK, 255);
+            }
+            font_text(cv, &FONT_PAPER_S, x + 14, yy, r ? "STOPPED" : "UNDER WAY", P_BLACK, 255);
+        }
+    }
+    y = 60;
+    for (int k = 0; k < ns && y + 24 <= GFX_H; k++, y += 26) {
+        const vessel_t *v = &s->v[u->sea_order[k]];
+        if (!gfx_touches(cv, y - 2, y + 25)) continue;
+        const int x0 = rd_free_x(u, y, y + 23), inv = v->mmsi == u->sea_sel;
+        const uint32_t fg = inv ? P_WHITE : P_BLACK;
+        if (inv) gfx_fill(cv, x0 - 3, y - 2, x1 - x0 + 6, 27, P_BLACK, 255);
+        font_text_clip(cv, &FONT_PAPER_M, x0, y, sea_name(v, nb, sizeof nb), fg, 255, x1 - x0);
+        fmt_dist(u, v->dist, d, sizeof d);
+        sea_line(v, l2, sizeof l2);
+        const int dw = font_width(&FONT_PAPER_S, d);
+        font_text_clip(cv, &FONT_PAPER_S, x0, y + 14, l2, fg, 255, x1 - x0 - dw - 6);
+        font_text(cv, &FONT_PAPER_S, x1 - dw, y + 14, d, fg, 255);
+    }
+}
+#endif
 
 /* --- the keys' strip: what each key does now --- */
 
@@ -852,6 +949,16 @@ static void tabs(ui_t *u, canvas_t *cv)
     for (int z = 0; z < ZONES; z++) zone(u, cv, z);
 }
 
+#if UI_DESK
+/* and beside the colour pages printed in greys, SKY's and WIFI SCAN's (ui.c ui_strip): drawn in the inks there too,
+ * which paper_pack reads from paper_inks_x on */
+void paper_keys(ui_t *u, canvas_t *cv)
+{
+    gfx_fill(cv, GFX_W - KS_W - 3, cv->y0, KS_W + 3, cv->h, P_WHITE, 255);   // white between its thirds and beside it
+    tabs(u, cv);
+}
+#endif
+
 static void toast_card(ui_t *u, canvas_t *cv)
 {
     if (!ui_until(u->toast_until, u->now)) return;
@@ -864,6 +971,13 @@ static void toast_card(ui_t *u, canvas_t *cv)
 
 void paper_draw(ui_t *u, canvas_t *cv)
 {
+#if UI_DESK
+    if (u->view == VIEW_DESK) {
+        desk_paper(u, cv);
+        tabs(u, cv);
+        return;
+    }
+#endif
     if (u->cfg.look == LOOK_WEATHER) {                 // the weather's pages (ui_weather.c), the keys' strip beside them
         const int soft = cv->soft;
         cv->soft = 1;                                  // printed whole whenever they change: the letters' edges in greys
@@ -881,6 +995,15 @@ void paper_draw(ui_t *u, canvas_t *cv)
         rd_corners(u, cv);
         cv->soft = soft;
         home(u, cv);
+#if UI_DESK
+        if (SEA_ON(u)) {                               // SHIPS: the ships in place of the planes, and their list
+            sea_paper(u, cv);
+            rd_ships(u, cv);
+            tabs(u, cv);
+            toast_card(u, cv);
+            return;
+        }
+#endif
         planes(u, cv);
         labels(u, cv);
         rd_column(u, cv);

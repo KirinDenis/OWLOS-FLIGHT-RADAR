@@ -28,7 +28,8 @@ static void build(void)
     s_built = 1;
 }
 
-int paper_inks, paper_new_sheet, paper_hold;
+int paper_inks, paper_new_sheet, paper_hold, paper_still;
+int paper_inks_x = GFX_W;
 
 /* a pixel in the paper's inks (paper.h P_*): black from a third of it, the greys from half. black a
  * little before half: the bold letters' thin strokes (the middle of a W) are a third covered here and
@@ -132,7 +133,7 @@ void paper_ring(canvas_t *cv, float cx, float cy, float r, float w, uint32_t ink
 void paper_pack(const canvas_t *cv, uint8_t *fb)
 {
     if (!s_built) build();
-    const int inks = paper_inks;
+    const int ix = paper_inks ? 0 : paper_inks_x;      // where the inks start: the whole row, or the keys' strip
     for (int r = 0; r < cv->h; r++) {
         const uint32_t *row = cv->px + r * GFX_W;
         uint8_t *out = fb + (cv->y0 + r) * PAPER_STRIDE;
@@ -140,7 +141,7 @@ void paper_pack(const canvas_t *cv, uint8_t *fb)
         for (int x = 0; x < GFX_W; x++) {
             uint32_t q = row[x];
             int l = (int)((((q >> 16) & 255) * 77 + ((q >> 8) & 255) * 150 + (q & 255) * 29) >> 8);
-            acc = (uint8_t)(acc << 2 | (inks ? ink_code(q) : s_code[l]));   // negative: light is ink
+            acc = (uint8_t)(acc << 2 | (x >= ix ? ink_code(q) : s_code[l]));   // negative: light is ink
             if ((x & 3) == 3) { out[x >> 2] = acc; acc = 0; }
         }
         if (GFX_W & 3) {                                     // pad the last byte with white

@@ -149,6 +149,9 @@
 #ifndef RADAR_ROUND
 #define RADAR_ROUND 0
 #endif
+/* the e-paper boards' keys' strip at the right edge (ui_paper.c), a third of the height for each key: what is drawn
+ * on the paper keeps left of it. here: the colour pages printed in greys keep left of it too (ui_int.h PW) */
+#define PAPER_KEYS_W 28
 #ifndef RADAR_EPAPER
 #define RADAR_EPAPER 0
 #endif
@@ -193,6 +196,10 @@
  * PWM on GPIO 6, the duty the light (lcd_wave7.c). off until set on the board (SET, VIEW, DIMMING) or by SET bl_pwm: without the mod GPIO 6 is
  * the J8 connector's sensor input, and a sensor plugged in there would fight it */
 #define RADAR_BL_GPIO6 (RADAR_DISPLAY == DISPLAY_WAVE7_800x480)
+
+/* WIFI SCAN listens to the air through the chip's own radio (firmware/main/air_radio.c). the P4 boards' WiFi is an
+ * ESP32-C6 beside the P4, reached through ESP-Hosted, which passes no listening on: there the app says it cannot */
+#define RADAR_AIR_LISTEN (RADAR_DISPLAY != DISPLAY_TAB5_1280x720 && RADAR_DISPLAY != DISPLAY_JC8012_1280x800)
 
 #define RADAR_NAME "OWLOS FLIGHTS"
 

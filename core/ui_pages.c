@@ -1025,8 +1025,8 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     case S_TOUCH:  ui_start_calibration(u); return;
     case S_WIFI:   wifi_open(u, cmd); return;
     case S_HOME:   home_open(u); return;
-#if UI_DESK
-    case S_SHIPS:  ships_open(u); return;
+#if UI_DESK && UI_WIFI_PAGE
+    case S_SHIPS:  ships_open(u); return;   // the keyboard: not on paper
 #endif
     case S_WATCH:  watch_open(u); return;
     case S_HELP:                                       // asked or not, a tap is an answer

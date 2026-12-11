@@ -1945,7 +1945,9 @@ void list_set_buttons(ui_t *u, canvas_t *cv)
     const int gear = u->view == VIEW_MAIN && !square_look(u) && u->cfg.look != LOOK_WEATHER;
     const int x = TX - 3, x1 = gear ? GEAR_X(u) - 3 : TX - 3 + 2 * BTN2_W + 3;
     button(cv, x, BTN_Y, x1 - x, BTN_H, "LIST", ui_pressing(u) && u->t_hit == HIT_BTN + 1 ? 2 : 0);
+#if RADAR_HAS_TOUCH
     if (gear) gear_button(u, cv);
+#endif
 }
 #endif
 
@@ -2396,7 +2398,7 @@ void main_draw(ui_t *u, canvas_t *cv)
             sea_draw(u, cv);
         } else {
             sea_ghosts(u, cv);                         // SHIPS round home: the ships faint under the planes
-            planes(u, cv);
+            if (!LAYER_BG) planes(u, cv);              // the moving layer's boards: on that layer (main_top)
         }
 #else
         if (!LAYER_BG) planes(u, cv);
@@ -2439,7 +2441,7 @@ void main_draw(ui_t *u, canvas_t *cv)
             sea_draw(u, cv);
         } else {
             sea_ghosts(u, cv);                         // and the other way round
-            planes(u, cv);
+            if (!LAYER_BG) planes(u, cv);
         }
 #else
         if (!LAYER_BG) planes(u, cv);
@@ -2483,6 +2485,14 @@ void main_draw(ui_t *u, canvas_t *cv)
 }
 
 #if RADAR_OVERLAY
+/* SHIPS on the screen: the ships and the planes faint under them are the background's, as slow as they move. the
+ * planes bright on the moving layer would stand over them */
+#if UI_DESK
+#define SHIPS_UP(u) ((u)->sea_on)
+#else
+#define SHIPS_UP(u) 0
+#endif
+
 /* a finger on the rim turns the compass: the moving layer is then the ring alone, cheap enough to be
  * made again every panel frame so it follows the finger. the planes (and the map under them) catch up
  * once the finger lets go */
@@ -2498,7 +2508,7 @@ void main_top(ui_t *u, canvas_t *cv)
     cv->layer = UI_LAYER_TOP;
 #if !RADAR_ROUND
     if (square_look(u)) {
-        planes(u, cv);
+        if (!SHIPS_UP(u)) planes(u, cv);
         cv->layer = was;
         return;
     }
@@ -2506,7 +2516,7 @@ void main_top(ui_t *u, canvas_t *cv)
     if (gfx_touches(cv, SCY - RQ - 12, SCY + RQ + 12)) {
         ticks_top(u, cv);
         compass(u, cv);
-        if (!ring_turning(u)) planes(u, cv);
+        if (!ring_turning(u) && !SHIPS_UP(u)) planes(u, cv);
     }
     cv->layer = was;
 }

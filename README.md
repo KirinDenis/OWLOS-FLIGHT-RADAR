@@ -48,8 +48,8 @@ on a PC and in a web page.
 - Real distances and bearings round your home. Drag the rim to turn the map the way the screen stands,
   drag inside to zoom from 2 to 250 km (or nautical miles, or miles).
 - The nearest planes in a panel, every flight in a list, the picked one with all it is known about it.
-- In the 0.18 beta the flat touch boards open on a desktop with six apps: the radar, the map and the weather,
-  and three new ones: the ships round home, the stars and planets over it, and the WiFi networks the board hears.
+- In the 0.18 beta the flat touch boards and the 4.2" e-paper open on a desktop with six apps: the radar, the map
+  and the weather, and three new ones: the ships round home, the stars and planets over it, and the WiFi networks the board hears.
 - Five colour themes, the colour of a plane always says its height.
 - Next to an airport the planes parked and taxiing there can be hidden: SET, ON GROUND.
 - A watch list of up to 8 planes: the board picks one when it comes in range, and says when one takes
@@ -152,7 +152,8 @@ on a PC and in a web page.
   ABOUT), EXIT the look before or lets a picked plane go, the dial the range nearer or further (on the
   WEATHER look its pages), the dial pressed picks a plane and then the next one (held: WATCH). Steps of
   the range, the page or the look are gathered: the screen is printed once, two seconds after the last
-  press. No sweep, no LED, no backlight.
+  press. No sweep, no LED, no backlight. In the 0.18 beta it opens on [the desktop](#the-desktop), printed: the dial
+  goes from card to card, a press opens one, MENU and EXIT come back to it (new: not run on one here yet).
   The 5.79" one is built too (`epd792`) but not run on one yet, so the site does not offer it.
 
 ## Flash it
@@ -224,8 +225,10 @@ smaller letters and its list of the nearest planes without their heights.
 ![The desktop with arrows to an app, the owl and the gear](shots/guide/desk.png)
 
 New in the 0.18 beta, on the flat touch boards: the 2.8", 3.2" and 3.5" CYD, the ES3C28P, the FNK0104N, the CrowPanel
-Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2. The other boards, and these on the stable version,
-start on the radar.
+Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2, and the 5", 7" and 10.1" boards: the CrowPanel
+Advance 5.0, the CrowPanel 5" and 7", the Guition JC8048W550 and JC8012P4A1C, the M5Stack Tab5 and the Waveshare 7 and
+7B (new: not run on one here yet), and the 4.2" e-paper, printed (new: not run on one here yet). The round boards,
+the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on the radar.
 
 - **Six apps** stand round the owl: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. **Tap one** and it opens over the
   whole screen. **The house**, top right, brings the desktop back, **the gear** opens SET.
@@ -238,6 +241,12 @@ start on the radar.
   in place of the planes. The board keeps both.
 - Where the pictures below show the look's button and HUE, LIST and SET, these boards have the desktop and the panel's
   own buttons instead.
+- **On the 4.2" e-paper** the apps are cards round the owl, black on white. **The dial** goes from card to card, the
+  strip at the right edge names the cards before and after it, **pressed** it opens the card. **MENU** shows ABOUT. In
+  an app **MENU** and **EXIT** come back to the desktop, EXIT first lets a picked plane, ship, star or network go.
+  SHIPS prints the ships on the radar and lists the nearest beside it. SKY and WIFI SCAN print their colour pages in
+  greys, whole, SKY every five minutes and WIFI SCAN every half minute: the dial turns their pages, pressed it picks
+  the highest star or the loudest network, and then the dial goes from one to the next.
 
 ### SHIPS
 
@@ -262,6 +271,8 @@ start on the radar.
 - The 2.4 GHz networks round the board, heard by its own radio. It listens only while the app is open, sends nothing to
   them, and no name it hears leaves the board. It is for seeing which channel is free and where a router is, nothing
   else: it reads what every router says of itself aloud, never what people send.
+- On the M5Stack Tab5 and the Guition JC8012P4A1C it says CANNOT LISTEN: their WiFi is an ESP32-C6 beside the P4,
+  reached through ESP-Hosted, which does not pass listening on.
 - **BUSY**: how much of the time each channel is taken, the rounds before behind. Solid is what the board hears, pale
   what the routers say of their own channel. The panel names the quietest of channels 1, 6 and 11.
 - **WAVES**: each network on its channel, one behind another, as high as it is loud. Tap a wave, or a channel's number.

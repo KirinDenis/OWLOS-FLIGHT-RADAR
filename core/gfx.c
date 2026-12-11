@@ -280,38 +280,57 @@ CORE_HOT void gfx_halo(gfx_halo_t *H, int np, const float *w, const int *a, int 
 }
 
 CORE_HOT void gfx_seg_halo(canvas_t *cv, float x0, float y0, float x1, float y1, const gfx_halo_t *H, uint32_t c, uint32_t hot,
-                           int round, int part)
+                           int round, int part, const float *cut)
 {
     const int n = part == 1 ? H->nc : part == 2 ? H->nh : H->n;
     if (n <= 0) return;
     x0 = GFX_PX(x0); y0 = GFX_PX(y0); x1 = GFX_PX(x1); y1 = GFX_PX(y1);
     const int32_t edge = (int32_t)n << 4;              // where the halo ends, 1/256 px
     const float reach = (float)n / 16.0f + 0.5f;
-    int ya = (int)floorf(fminf(y0, y1) - reach), yb = (int)ceilf(fmaxf(y0, y1) + reach);
-    if (!clip_rows(cv, &ya, &yb)) return;
     const float dx = x1 - x0, dy = y1 - y0, ady = fabsf(dy), len = gfx_sqrt(dx * dx + dy * dy);
     if (!round && len < 1e-3f) return;
-    const float minx = fminf(x0, x1) - reach, maxx = fmaxf(x0, x1) + reach;
     const float ux = len > 1e-3f ? dx / len : 1.0f, uy = len > 1e-3f ? dy / len : 0.0f;
+    /* the ends' cuts: square, or slanted (cut). a slanted cut takes in, on the outside of a bend, a wedge as wide
+     * as the halo is far out times the slant: the rows and columns walked reach that much further */
+    float c0x = ux, c0y = uy, c1x = ux, c1y = uy, more = 0.0f;
+    if (!round && cut) {
+        c0x = cut[0]; c0y = cut[1]; c1x = cut[2]; c1y = cut[3];
+        const float d0 = c0x * ux + c0y * uy, d1 = c1x * ux + c1y * uy;   // the cos of each slant
+        if (d0 < 0.3f || d1 < 0.3f) { c0x = c1x = ux; c0y = c1y = uy; }    // a sharp turn: square, no long spikes
+        else {
+            // a joint all but straight: the cos may round to a hair over 1, and a root of less than nothing is no number
+            const float t0 = sqrtf(fmaxf(0.0f, 1.0f - d0 * d0)) / d0, t1 = sqrtf(fmaxf(0.0f, 1.0f - d1 * d1)) / d1;
+            more = reach * (t0 > t1 ? t0 : t1);
+        }
+    }
+    int ya = (int)floorf(fminf(y0, y1) - reach - more), yb = (int)ceilf(fmaxf(y0, y1) + reach + more);
+    if (!clip_rows(cv, &ya, &yb)) return;
+    const float minx = fminf(x0, x1) - reach - more, maxx = fmaxf(x0, x1) + reach + more;
     const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);
     const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
     const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
     const int32_t L = (int32_t)lroundf(len * FX);
+    // past the start's cut, and short of the end's: how far a pixel is along each cut's vector, from its end
+    const int32_t s_x = (int32_t)lroundf(c0x * FX), s_y = (int32_t)lroundf(c0y * FX), s_0 = (int32_t)lroundf(-(x0 * c0x + y0 * c0y) * FX);
+    const int32_t e_x = (int32_t)lroundf(c1x * FX), e_y = (int32_t)lroundf(c1y * FX), e_0 = (int32_t)lroundf(-(x1 * c1x + y1 * c1y) * FX);
     const uint8_t *hc = part & 1 ? H->c : NULL, *hh = part & 2 ? H->h : NULL;
     for (int y = ya; y <= yb; y++) {
         float sa = minx, sb = maxx;
         if (ady > 0.5f && ady * 2.0f > fabsf(dx)) {    // steep: only round where it crosses this row
-            const float xc = x0 + dx * (((float)y - y0) / dy), half = reach * len / ady + 1.0f;
+            const float xc = x0 + dx * (((float)y - y0) / dy), half = (reach + more) * len / ady + 1.0f;
             sa = fmaxf(minx, xc - half);
             sb = fminf(maxx, xc + half);
         }
         const int xa = imax((int)floorf(sa), 0), xb = imin((int)ceilf(sb), GFX_PW - 1);
         uint32_t *row = gfx_row(cv, y);
         int32_t al = a_x * xa + a_y * y + a_0, ac = p_x * xa + p_y * y + p_0;
-        for (int x = xa; x <= xb; x++, al += a_x, ac += p_x) {
+        int32_t as = s_x * xa + s_y * y + s_0, ae = e_x * xa + e_y * y + e_0;
+        for (int x = xa; x <= xb; x++, al += a_x, ac += p_x, as += s_x, ae += e_x) {
             int32_t d;
-            if (al < 0 || al >= L) {
-                if (!round) continue;                  // before it, or the next piece's
+            if (!round) {
+                if (as < 0 || ae >= 0) continue;       // before it, or the next piece's
+                d = ac < 0 ? -ac : ac;
+            } else if (al < 0 || al >= L) {
                 const uint32_t e = (uint32_t)(al < 0 ? -al : al - L), q = (uint32_t)(ac < 0 ? -ac : ac);
                 if (e >= (uint32_t)edge || q >= (uint32_t)edge) continue;
                 d = (int32_t)gfx_isqrt(e * e + q * q);

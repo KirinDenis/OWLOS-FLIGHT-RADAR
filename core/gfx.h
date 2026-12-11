@@ -153,6 +153,20 @@ static inline int gfx_touches(const canvas_t *cv, int ya, int yb)
     return GFX_Z(yb) + GFX_SCALED >= cv->y0 && GFX_Z(ya) < cv->y0 + cv->h;
 }
 
+/* the layout's row the strip's row r is in (a glass row, counted from the strip's first), and the first and last
+ * layout rows the strip touches: what a loop over the layout's rows walks. the strip's own rows on a board not
+ * scaled. gfx_lrowf: the layout's y of the middle of the strip's row r, less half a pixel, so a whole number
+ * where the board is not scaled */
+#if GFX_SCALED
+static inline int gfx_lrow(const canvas_t *cv, int r) { return ((cv->y0 + r) << GFX_SCALE_SHIFT) / GFX_SCALE_NUM; }
+static inline float gfx_lrowf(const canvas_t *cv, int r) { return ((float)(cv->y0 + r) + 0.5f) / GFX_SCALE_F - 0.5f; }
+#else
+static inline int gfx_lrow(const canvas_t *cv, int r) { return cv->y0 + r; }
+static inline float gfx_lrowf(const canvas_t *cv, int r) { return (float)(cv->y0 + r); }
+#endif
+static inline int gfx_lrow0(const canvas_t *cv) { return gfx_lrow(cv, 0); }
+static inline int gfx_lrow1(const canvas_t *cv) { return gfx_lrow(cv, cv->h - 1); }
+
 // the rows ya..yb of a strip as a canvas of their own: what is drawn on it stops there. 0: none here
 static inline int gfx_sub(const canvas_t *cv, int ya, int yb, canvas_t *out)
 {
@@ -186,10 +200,14 @@ typedef struct {
     uint8_t c[GFX_HALO_N], h[GFX_HALO_N];   /* the colour's alpha and the hot colour's laid over it, at each step */
 } gfx_halo_t;
 void gfx_halo(gfx_halo_t *H, int np, const float *w, const int *a, int hot);
-/* a piece of a line in its halo. round: its ends round, as gfx_line; 0: cut square, the far one open, as gfx_seg.
- * part: 1 the colour, 2 the hot colour, 3 both (a polyline's pieces: each whole in turn, as passes per piece were) */
+/* a piece of a line in its halo. round: its ends round, as gfx_line; 0: cut, the far one open, as gfx_seg.
+ * part: 1 the colour, 2 the hot colour, 3 both (a polyline's pieces: each whole in turn, as passes per piece were).
+ * cut, with round 0: where its two ends are cut, each a line through the end square to the unit vector given
+ * (start x, y, end x, y), both pointing on along the line. a polyline's joint cut on the line halfway between its
+ * two pieces' ways belongs to exactly one of them: cut square, the outside of every bend was neither's, and the
+ * halo showed a dark notch there, wider the wider the halo (the 5" and 7" boards). NULL: cut square */
 void gfx_seg_halo(canvas_t *cv, float x0, float y0, float x1, float y1, const gfx_halo_t *H, uint32_t c, uint32_t hot,
-                  int round, int part);
+                  int round, int part, const float *cut);
 void gfx_ring_halo(canvas_t *cv, float cx, float cy, float r, const gfx_halo_t *H, uint32_t c, uint32_t hot);
 void gfx_ring(canvas_t *cv, float cx, float cy, float r, float w, uint32_t c, int a);
 void gfx_disc(canvas_t *cv, float cx, float cy, float r, uint32_t c, int a);

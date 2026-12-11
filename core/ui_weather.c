@@ -2494,6 +2494,9 @@ static void paper_pic(canvas_t *cv, int kind, int night, float cx, float cy, flo
     }
 }
 
+// the desk's WEATHER card (ui_desk.c): the same picture of now
+void weather_paper_pic(canvas_t *cv, int kind, int night, float cx, float cy, float s) { paper_pic(cv, kind, night, cx, cy, s, K_PAPER); }
+
 /* a row of words: what it is small and dark grey at x, its value black at the column's end x1, its unit
  * small after it. back: where the value starts */
 static int pwx_row(canvas_t *cv, int x, int x1, int y, const char *key, const char *val, const char *unit)

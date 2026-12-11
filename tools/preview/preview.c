@@ -342,6 +342,115 @@ static void tile_at(int left, int row, int *x, int *y)
     *y = (int)(cy + dy);
 }
 
+#if RADAR_EPAPER
+/* the desk printed (ui_desk.c, its end), driven by the keys as on the board: the dial from card to card, a press
+ * opens one, MENU and EXIT come back */
+static void paper_desk_shots(void)
+{
+    static weather_t w;
+    ui_cmd_t kc;
+    memset(&kc, 0, sizeof kc);
+    ui.net.demo = 0;
+    ui.net.configured = ui.net.wifi = 1;
+    ui.net.rssi = -61;
+    snprintf(ui.net.server, sizeof ui.net.server, "ADSB.LOL");
+    ui.cfg.range = 50;
+    ui.net.utc = 1796743200u;                        // 2026-12-08 15:20 UTC: dusk at home
+    stormy_day(&w, ui.net.utc);
+    ui.wx = &w;
+    t_ms = 3u * 3600000u + 12u * 60000u;             // up a while
+    for (int s = 0; s < NSRCS; s++) { if (s == NSRC_FI || s == NSRC_OSM) continue; ask(s, t_ms); answer(s, 200, 240, 3000u); }
+    sail();
+    ui.sea = &sea;
+    fly(40);
+    ask(NSRC_LOL, t_ms);                             // the planes just now
+    answer(NSRC_LOL, 200, 310, 9000u);
+    ask(NSRC_METEO, t_ms);
+    answer(NSRC_METEO, 429, 180, 200u);              // the forecast's server says wait: its card warns
+    shot("p00-desk");
+    ui_key_pend(&ui, KEY_DOWN, t_ms, &kc);           // the dial down: MAP
+    shot("p01-desk-map");
+    ui_key_pend(&ui, KEY_DOWN, t_ms, &kc);           // WIFI SCAN, then the right column: WEATHER
+    ui_key_pend(&ui, KEY_DOWN, t_ms, &kc);
+    shot("p02-desk-weather");
+    ui_key_wait(&ui, KEY_OK);                        // pressed: its third black first
+    shot("p03-desk-pressed");
+    ui_key(&ui, KEY_OK, &kc);
+    fly(2);
+    shot("p04-weather");
+    ui_key_wait(&ui, KEY_MENU);
+    ui_key(&ui, KEY_MENU, &kc);                      // MENU: the desk again
+    fly(2);
+    shot("p05-desk-back");
+    ui_key_pend(&ui, KEY_UP, t_ms, &kc);             // up thrice, round to RADAR, and open it
+    ui_key_pend(&ui, KEY_UP, t_ms, &kc);
+    ui_key_pend(&ui, KEY_UP, t_ms, &kc);
+    ui_key(&ui, KEY_OK, &kc);
+    fly(2);
+    shot("p06-radar");
+    ui_key(&ui, KEY_OK, &kc);                        // the nearest plane, then EXIT lets it go, EXIT again: the desk
+    shot("p07-radar-picked");
+    ui_key(&ui, KEY_BACK, &kc);
+    ui_key(&ui, KEY_BACK, &kc);
+    fly(2);
+    shot("p08-desk-from-radar");
+    ui.net.wifi = 0;                                 // the WiFi gone: the owl's eyes half shut, the cards say so
+    fly(2);
+    shot("p09-desk-no-wifi");
+    ui.net.wifi = 1;
+    ui.net.utc = 1796743200u - 9u * 3600u;           // the morning: the sun up on the owl's compass
+    fly(2);
+    shot("p10-desk-morning");
+    ui.net.utc = 1796743200u + 3u * 3600u;           // the evening, dark: SKY
+    ui.desk.focus = 1;                               /* SKY */
+    ui_key(&ui, KEY_OK, &kc);
+    fly(2);
+    shot("p20-sky");
+    ui_key(&ui, KEY_DOWN, &kc);                      // the dial: SUN, then MOON
+    fly(1);
+    shot("p21-sky-sun");
+    ui_key(&ui, KEY_DOWN, &kc);
+    fly(1);
+    shot("p22-sky-moon");
+    ui_key(&ui, KEY_DOWN, &kc);                      // round to NOW, a press picks the highest, the dial the next
+    ui_key(&ui, KEY_OK, &kc);
+    ui_key(&ui, KEY_DOWN, &kc);
+    fly(1);
+    shot("p23-sky-picked");
+    ui_key(&ui, KEY_BACK, &kc);                      // EXIT lets it go, again: the desk
+    ui_key(&ui, KEY_BACK, &kc);
+    ui.desk.focus = 3;                               /* SHIPS */
+    ui_key(&ui, KEY_OK, &kc);
+    sail();
+    fly(2);
+    ui.toast_until = 0;
+    shot("p30-ships");
+    ui_key(&ui, KEY_OK, &kc);                        // the nearest ship, then the next
+    ui_key(&ui, KEY_OK, &kc);
+    fly(1);
+    shot("p31-ships-picked");
+    ui_key(&ui, KEY_BACK, &kc);
+    ui_key(&ui, KEY_BACK, &kc);
+    ui.desk.focus = 4;                               /* WIFI SCAN */
+    ui_key(&ui, KEY_OK, &kc);
+    air_listen(6, 0);
+    fly(1);
+    shot("p40-wifi");
+    ui_key(&ui, KEY_DOWN, &kc);
+    fly(1);
+    shot("p41-wifi-waves");
+    ui_key(&ui, KEY_DOWN, &kc);
+    fly(1);
+    shot("p42-wifi-list");
+    ui_key(&ui, KEY_OK, &kc);                        // the loudest picked: its card
+    fly(1);
+    shot("p43-wifi-card");
+    ui_key(&ui, KEY_BACK, &kc);
+    ui_key(&ui, KEY_BACK, &kc);
+    ui.air = NULL;
+}
+#endif
+
 static void desk_shots(void)
 {
     static weather_t w;
@@ -730,7 +839,11 @@ int main(int argc, char **argv)
     demo_init(&demo, range_km(&ui.cfg), 82);
     ui.net.demo = 1;
 #if UI_DESK
+#if RADAR_EPAPER
+    if (desk) { paper_desk_shots(); return 0; }
+#else
     if (desk) { desk_shots(); return 0; }
+#endif
 #endif
 
     fly(6);                                          // power on: the first planes, BOOT picks the screen

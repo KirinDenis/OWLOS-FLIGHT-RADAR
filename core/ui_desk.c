@@ -49,7 +49,7 @@ static const struct { const char *name; int8_t net; uint32_t every; } SRC[NSRC] 
 enum { A_RADAR, A_SKY, A_WEATHER, A_SHIPS, A_SCAN, A_MAP, NAPPS };
 static const struct { const char *name; uint8_t left, row; int8_t src; const char *from; } APP[NAPPS] = {
     { "RADAR", 1, 0, S_LOL, NULL }, { "SKY", 0, 1, -1, "ON BOARD" }, { "WEATHER", 0, 0, S_METEO, NULL },
-    { "SHIPS", 0, 2, S_AIS, NULL }, { "WIFI SCAN", 1, 2, -1, "OWN RADIO" }, { "MAP", 1, 1, S_OSM, NULL },
+    { "SHIPS", 0, 2, S_AIS, NULL }, { "WIFI SCAN", 1, 2, -1, RADAR_AIR_LISTEN ? "OWN RADIO" : "ITS C6 RADIO" }, { "MAP", 1, 1, S_OSM, NULL },
 };
 
 enum { ST_OK, ST_SLOW, ST_FAIL, ST_NOWIFI, ST_STANDBY, ST_IDLE, ST_NONE, ST_BOARD };
@@ -507,7 +507,7 @@ void desk_frame(ui_t *u)
         free(P);
         P = NULL;
     }
-    if (seen && !P && (P = calloc(1, sizeof *P)) != NULL) L.ready = 0;   // no memory: the desk without it, tried again
+    if (seen && !P && !RADAR_EPAPER && (P = calloc(1, sizeof *P)) != NULL) L.ready = 0;   // paper prints its own, no picture   // no memory: the desk without it, tried again
     if (!L.ready) layout();
     const uint32_t now = u->now;
     F.now = now;
@@ -620,7 +620,7 @@ void desk_frame(ui_t *u)
         if (i == A_SKY) {
             if (F.sky) snprintf(F.said[i], sizeof F.said[i], "MOON %d%%", (int)lroundf((1.0f - cosf(F.moon_ph * 2.0f * PI_F)) * 50.0f));
             else snprintf(F.said[i], sizeof F.said[i], "NO CLOCK");
-        } else if (i == A_SCAN) snprintf(F.said[i], sizeof F.said[i], "OFF TILL OPENED");
+        } else if (i == A_SCAN) snprintf(F.said[i], sizeof F.said[i], RADAR_AIR_LISTEN ? "OFF TILL OPENED" : "CANNOT LISTEN");
         else if (got && i == A_RADAR) snprintf(F.said[i], sizeof F.said[i], "%d PLANES", F.np);
         else if (got && i == A_SHIPS) snprintf(F.said[i], sizeof F.said[i], "%d SHIPS", sea_count(u));
         else if (got && i == A_WEATHER && F.has_wx) snprintf(F.said[i], sizeof F.said[i], "%s %s", temp, KIND[F.wx_kind]);
@@ -728,7 +728,25 @@ static void halo_of(gfx_halo_t *H, const float (*pass)[2], int np, float w, floa
 // how far a halo of these passes reaches from its line, layout pixels: what a strip must be near to be drawn on
 static float halo_reach(const float (*pass)[2], float w) { return pass[0][0] * w * L.k / 2 + 2; }
 
-// a polyline in halftones, its pieces square ended so the faint ones do not bead where they meet
+// which way piece i of a polyline of n pieces goes, a unit vector: 0 if there is no such piece or it has no length
+static int way(const pt_t *p, int n, int i, pt_t *u)
+{
+    if (i < 0 || i >= n) return 0;
+    const float dx = p[i + 1].x - p[i].x, dy = p[i + 1].y - p[i].y, l = sqrtf(dx * dx + dy * dy);
+    if (l < 1e-4f) return 0;
+    *u = (pt_t){ dx / l, dy / l };
+    return 1;
+}
+
+// halfway between two ways: where the joint of their pieces is cut
+static pt_t halfway(pt_t a, pt_t b)
+{
+    const float x = a.x + b.x, y = a.y + b.y, l = sqrtf(x * x + y * y);
+    return l < 1e-4f ? b : (pt_t){ x / l, y / l };
+}
+
+/* a polyline in halftones, its pieces cut where they meet so the faint ones do not bead there: each joint on the line
+ * halfway between its two pieces' ways, so every pixel round it is one piece's, the outside of a bend too */
 static void glow_poly(canvas_t *cv, const pt_t *p, int n, float w, uint32_t c, float a, const float (*pass)[2], int np)
 {
     if (a <= 0 || n < 1) return;
@@ -739,8 +757,12 @@ static void glow_poly(canvas_t *cv, const pt_t *p, int n, float w, uint32_t c, f
     for (int i = 0; i < n; i++) {
         const float y0 = p[i].y, y1 = p[i + 1].y;
         if (!gfx_touches(cv, (int)(fminf(y0, y1) - reach), (int)(fmaxf(y0, y1) + reach))) continue;
+        pt_t u, o;
+        if (!way(p, n, i, &u)) continue;
         if (H.n < 0) halo_of(&H, pass, np, w, a);
-        gfx_seg_halo(cv, p[i].x, p[i].y, p[i + 1].x, p[i + 1].y, &H, c, hot, 0, 3);   // a piece whole, as its passes were
+        const pt_t s = way(p, n, i - 1, &o) ? halfway(o, u) : u, e = way(p, n, i + 1, &o) ? halfway(u, o) : u;
+        const float cut[4] = { s.x, s.y, e.x, e.y };
+        gfx_seg_halo(cv, p[i].x, p[i].y, p[i + 1].x, p[i + 1].y, &H, c, hot, 0, 3, cut);   // a piece whole, as its passes were
     }
 }
 
@@ -759,7 +781,7 @@ static void glow_edges(canvas_t *cv, const float *P, int n, int closed, float w,
             const float lo = fminf(P[2 * i + 1], P[2 * j + 1]), hi = fmaxf(P[2 * i + 1], P[2 * j + 1]);
             if (!gfx_touches(cv, (int)(lo - reach), (int)(hi + reach))) continue;
             if (H.n < 0) halo_of(&H, pass, np, w, a);
-            gfx_seg_halo(cv, P[2 * i], P[2 * i + 1], P[2 * j], P[2 * j + 1], &H, c, hot, 1, part);
+            gfx_seg_halo(cv, P[2 * i], P[2 * i + 1], P[2 * j], P[2 * j + 1], &H, c, hot, 1, part, NULL);
         }
 }
 
@@ -819,8 +841,7 @@ static void d_sky(canvas_t *cv)
         const float t = y < L.bar ? y / (float)L.bar : 1;   // under the bar's words it fades out to the top
         gfx_hline(cv, 0, GFX_W - 1, (int)y, C_QUIET, (int)(26 * t * t));
     }
-    for (int r = 0; r < cv->h; r++) {
-        const int y = cv->y0 + r;
+    for (int y = gfx_lrow0(cv); y <= gfx_lrow1(cv); y++) {   // the layout's rows: the 5" and 7" boards are scaled
         if (y >= L.bar) break;
         const float t = ((float)y + 0.5f) / (float)L.bar;
         for (float x = fmodf(GFX_W / 2.0f, step); x < GFX_W; x += step) gfx_vline(cv, (int)x, y, y, C_QUIET, (int)(26 * t * t));
@@ -831,12 +852,12 @@ static void d_sky(canvas_t *cv)
     const float dusk = clampf(1.0f - fabsf(alt + 2.0f) / 8.0f, 0, 1);
     if (day > 0 || dusk > 0) {                         // by day a light from above, at dusk the sun's colour low down
         const float top = (float)L.bar, d0 = GFX_H * 0.75f - top, d1 = GFX_H * 0.6f;
-        for (int r = 0; r < cv->h; r++) {
-            const int y = cv->y0 + r;
-            if (y < L.bar) continue;
+        for (int r = 0; r < cv->h; r++) {               // the glass's rows, each at its own height on the layout
+            if (gfx_lrow(cv, r) < L.bar) continue;
+            const float y = gfx_lrowf(cv, r);
             uint32_t add = 0;
-            if (day > 0) { const float t = ((float)y - top) / d0; if (t < 1) add = gfx_add(add, gfx_scale(C_QUIET, (uint32_t)(255 * day * (1 - t)))); }
-            if (dusk > 0) { const float t = (float)(GFX_H - y) / d1; if (t < 1) add = gfx_add(add, gfx_scale(RGB(255, 205, 80), (uint32_t)(255 * 0.17f * dusk * (1 - t)))); }
+            if (day > 0) { const float t = (y - top) / d0; if (t < 1) add = gfx_add(add, gfx_scale(C_QUIET, (uint32_t)(255 * day * (1 - t)))); }
+            if (dusk > 0) { const float t = ((float)GFX_H - y) / d1; if (t < 1) add = gfx_add(add, gfx_scale(RGB(255, 205, 80), (uint32_t)(255 * 0.17f * dusk * (1 - t)))); }
             if (!add) continue;
             uint32_t *row = cv->px + r * GFX_PW;
             for (int x = 0; x < GFX_PW; x++) row[x] = gfx_add(row[x], add);
@@ -977,9 +998,11 @@ static void d_lines(const ui_t *u, canvas_t *cv)
 
 /* --- the tiles' pictures: each lives by its own data, the way its app does --- */
 
-// one of the pictures cut from the drawing, as light: z pixels square at (cx, cy), added
+// one of the pictures cut from the drawing, as light: z pixels square at (cx, cy), added. drawn in the glass's
+// pixels: on the 5" and 7" boards as many more as the layout is scaled
 static void icon(canvas_t *cv, const uint8_t *m, float cx, float cy, float z, int A)
 {
+    cx = GFX_PX(cx); cy = GFX_PX(cy); z = GFX_PL(z);
     const int n = (int)lroundf(z);
     if (n < 4 || A <= 0) return;
     const int x0 = (int)lroundf(cx - (float)n / 2), y0 = (int)lroundf(cy - (float)n / 2);
@@ -1231,11 +1254,11 @@ static void d_tiles(const ui_t *u, canvas_t *cv)
         gfx_poly(cv, P, 8, glass, (int)(235 * vis));   // dark glass, a little light from above; under the steps too
         for (int s = 0; s < f.ns; s++) gfx_poly(cv, f.S[s], 4, glass, (int)(235 * vis));
         const float lit_h = h * 0.45f;
-        for (int r = 0; r < cv->h; r++) {
-            const float yy = (float)(cv->y0 + r) + 0.5f;
+        for (int r = 0; r < cv->h; r++) {               // the glass's rows; the span in the layout's pixels, then the glass's
+            const float yy = gfx_lrowf(cv, r) + 0.5f;
             if (yy < y + 1 || yy > y + lit_h) continue;
             const float ca = yy < y + cuts[0] ? cuts[0] - (yy - y) : 0, cb = yy < y + cuts[1] ? cuts[1] - (yy - y) : 0;
-            const int xa = (int)ceilf(x + ca + 1), xb = (int)floorf(x + w - cb - 1);
+            const int xa = GFX_Z((int)ceilf(x + ca + 1)), xb = GFX_Z((int)floorf(x + w - cb - 1) + 1) - 1;
             const uint32_t add = gfx_scale(C_PRIM, (uint32_t)(30 * vis * (1 - (yy - y) / lit_h)));
             uint32_t *row = cv->px + r * GFX_PW;
             for (int xx = xa < 0 ? 0 : xa; xx <= xb && xx < GFX_PW; xx++) row[xx] = gfx_add(row[xx], add);
@@ -1655,7 +1678,7 @@ static int tab_shown(const ui_t *u) { return u->view == VIEW_MAIN || u->view == 
 
 void desk_tab(ui_t *u, canvas_t *cv)
 {
-    if (!L.ready || !tab_shown(u) || desk_covering(u)) return;
+    if (RADAR_EPAPER || !L.ready || !tab_shown(u) || desk_covering(u)) return;   // paper: MENU and EXIT say DESK
     const int x = DESK_HOME_X, y = DESK_HOME_Y, w = DESK_HOME_W, h = DESK_HOME_H;
     if (!gfx_touches(cv, y - 1, y + h + 3)) return;
     const int pressed = u->t_down && desk_tab_hit(u, u->t_x0, u->t_y0);
@@ -1786,6 +1809,22 @@ void desk_home(ui_t *u)
     u->desk.trans_app = -1;
 }
 
+void desk_open(ui_t *u, ui_cmd_t *cmd, int i)
+{
+    u->desk.card = DC_NONE;
+    if (i == A_RADAR) ui_open_look(u, cmd, LOOK_RADAR);
+    else if (i == A_WEATHER) ui_open_look(u, cmd, LOOK_WEATHER);
+    else if (i == A_MAP && RADAR_EPAPER) ui_open_look(u, cmd, LOOK_CLASSIC);   // paper: its printed map, the planes on it
+    else if (i == A_MAP) {                             // dark or light, the planes or the ships, as left
+        ui_open_look(u, cmd, u->map_light ? LOOK_CLASSIC : LOOK_MAP);
+        u->sea_on = u->map_ships;
+        if (u->sea_on) cmd->refetch = 1;
+    }
+    else if (i == A_SHIPS) ui_open_sea(u, cmd);
+    else if (i == A_SKY) { u->view = VIEW_SKY; u->dome_sel = 0; }
+    else { u->view = VIEW_AIR; u->air_sel = 0; u->air_find = u->air_ch = 0; u->air_scroll = 0; }   // WIFI SCAN
+}
+
 /* --- touch --- */
 int desk_hit(const ui_t *u, int x, int y)
 {
@@ -1826,19 +1865,9 @@ void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
     }
     if (h >= H_APP && h < H_APP + NAPPS) {             // its app: at once if a frame showed the tile pressed, else after one that does
         const int i = h - H_APP;
+        desk_open(u, cmd, i);
         u->desk.trans_at = F.press == 1 + i ? 0 : u->now ? u->now : 1u;
         u->desk.trans_app = (int8_t)i;
-        u->desk.card = DC_NONE;
-        if (i == A_RADAR) ui_open_look(u, cmd, LOOK_RADAR);
-        else if (i == A_WEATHER) ui_open_look(u, cmd, LOOK_WEATHER);
-        else if (i == A_MAP) {                         // dark or light, the planes or the ships, as left
-            ui_open_look(u, cmd, u->map_light ? LOOK_CLASSIC : LOOK_MAP);
-            u->sea_on = u->map_ships;
-            if (u->sea_on) cmd->refetch = 1;
-        }
-        else if (i == A_SHIPS) ui_open_sea(u, cmd);
-        else if (i == A_SKY) { u->view = VIEW_SKY; u->dome_sel = 0; }
-        else { u->view = VIEW_AIR; u->air_sel = 0; u->air_find = u->air_ch = 0; u->air_scroll = 0; }   // WIFI SCAN
         return;
     }
     if (h == H_GEAR) {                                 // SET, and its BACK comes back here
@@ -1852,5 +1881,320 @@ void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
     if (h == H_MOON) { u->desk.card = DC_MOON; return; }
     if (h == H_GOLD) { u->desk.card = DC_UP; return; }
 }
+
+#if RADAR_EPAPER
+#include "paper.h"
+
+/* --- the desk printed: the 4.2" e-paper's own (ui_paper.c prints it, the keys' strip beside it) ---
+ * the same desk in ink: the owl in the middle on its compass, the six apps in cards round it, a dotted line from
+ * the owl to each. what stands still is printed with the screen; what changes is black on white: the card the
+ * dial is on (its frame thick, its name inverted), the words, the planes on the radar's card, the sun and the moon.
+ * no spiral and no dashes running: paper shows how things stand, not how they move. the dial goes from card to card
+ * in the order they are read, down the left and then down the right; a press opens the card it is on */
+#define PD_X1  (GFX_W - PAPER_KEYS_W)                  /* the room left of the keys' strip */
+#define PD_CW  128                                     /* a card */
+#define PD_CH  82
+#define PD_TOP 30                                      /* the cards start under the place and the clock */
+#define PD_GAP 8
+#define PD_PIC 32                                      /* a card's picture, its square: WIFI SCAN's name beside it */
+#define PD_IN  5                                       /* the picture and the words in from the card's edge */
+#define PD_RC  44                                      /* the owl's compass */
+#define PD_R   29                                      /* the owl's own disc */
+
+static const uint8_t PD_ORDER[NAPPS] = { A_RADAR, A_MAP, A_SCAN, A_WEATHER, A_SKY, A_SHIPS };
+
+static int pd_x(int i) { return APP[i].left ? 4 : PD_X1 - 4 - PD_CW; }
+static int pd_y(int i) { return PD_TOP + APP[i].row * (PD_CH + PD_GAP); }
+#define PD_CX ((float)PD_X1 / 2.0f)
+#define PD_CY ((float)PD_TOP + 1.5f * (float)PD_CH + (float)PD_GAP)
+
+int desk_paper_step(const ui_t *u, int d)
+{
+    int k = 0;
+    for (int j = 0; j < NAPPS; j++) if (PD_ORDER[j] == u->desk.focus) k = j;
+    return PD_ORDER[(k + NAPPS + d % NAPPS) % NAPPS];
+}
+
+const char *desk_app_name(int app) { return app >= 0 && app < NAPPS ? APP[app].name : ""; }
+
+// an arc in ink: degrees, 0 up, clockwise, as gfx_arc
+static void pd_arc(canvas_t *cv, float cx, float cy, float r, float d0, float d1, float w, uint32_t ink)
+{
+    const int n = (int)ceilf(fabsf(d1 - d0) / 8.0f);
+    float px = cx + r * sinf(d0 * D2R), py = cy - r * cosf(d0 * D2R);
+    for (int i = 1; i <= n; i++) {
+        const float d = (d0 + (d1 - d0) * (float)i / (float)n) * D2R, x = cx + r * sinf(d), y = cy - r * cosf(d);
+        paper_line(cv, px, py, x, y, w, ink);
+        px = x;
+        py = y;
+    }
+}
+
+// a frame t thick round a box, inside it
+static void pd_frame(canvas_t *cv, int x, int y, int w, int h, int t, uint32_t ink)
+{
+    gfx_fill(cv, x, y, w, t, ink, 255);
+    gfx_fill(cv, x, y + h - t, w, t, ink, 255);
+    gfx_fill(cv, x, y, t, h, ink, 255);
+    gfx_fill(cv, x + w - t, y, t, h, ink, 255);
+}
+
+/* the moon in its phase, lit white and dark black in a black rim: seen 0 new, 0.5 full, growing lit on the right
+ * (moon_side turns it south of the equator). a pixel at a time: it is a few dozen */
+static void pd_moon(canvas_t *cv, float cx, float cy, float r, float seen)
+{
+    const float c = cosf(seen * 2.0f * PI_F);
+    const int grow = seen < 0.5f;
+    for (int y = (int)floorf(cy - r); y <= (int)ceilf(cy + r); y++) {
+        if (!gfx_touches(cv, y, y)) continue;
+        for (int x = (int)floorf(cx - r); x <= (int)ceilf(cx + r); x++) {
+            const float dx = ((float)x + 0.5f - cx) / r, dy = ((float)y + 0.5f - cy) / r, q = 1.0f - dy * dy;
+            if (dx * dx + dy * dy > 1.0f) continue;
+            const float edge = c * sqrtf(fmaxf(0.0f, q));
+            const int lit = grow ? dx > edge : dx < -edge;
+            gfx_fill(cv, x, y, 1, 1, lit ? P_WHITE : P_BLACK, 255);
+        }
+    }
+    paper_ring(cv, cx, cy, r, 1.2f, P_BLACK);
+}
+
+// the sun: a ring and its rays, black when it is up, dark grey under the horizon
+static void pd_sun(canvas_t *cv, float cx, float cy, float r, uint32_t ink)
+{
+    paper_disc(cv, cx, cy, r * 1.9f, P_WHITE);
+    paper_ring(cv, cx, cy, r, 1.4f, ink);
+    for (int i = 0; i < 8; i++) {
+        const float a = (float)i * 45.0f * D2R;
+        paper_line(cv, cx + sinf(a) * r * 1.35f, cy - cosf(a) * r * 1.35f, cx + sinf(a) * r * 1.8f, cy - cosf(a) * r * 1.8f, 1.2f, ink);
+    }
+}
+
+/* the cards' pictures, in ink: the colour desk's shapes. on white whether the card is the dial's or not: only its
+ * frame and its name change */
+static void pd_pic(canvas_t *cv, int app, float cx, float cy, float s)
+{
+    if (app == A_RADAR) {                              // the scope: its rings, its beam, the planes where they are now
+        const float r = s * 0.47f;
+        paper_ring(cv, cx, cy, r, 1.6f, P_BLACK);
+        paper_ring(cv, cx, cy, r * 0.5f, 1.0f, P_BLACK);
+        paper_line(cv, cx, cy, cx + r * 0.64f, cy - r * 0.77f, 1.6f, P_BLACK);
+        for (int i = 0; i < F.np && i < 16; i++) {
+            const float d = fminf(F.pkm[i] / fmaxf(F.range, 1.0f), 1.0f) * (r - 2.5f);
+            paper_disc(cv, cx + cosf(F.pang[i] * D2R) * d, cy + sinf(F.pang[i] * D2R) * d, 1.5f, P_BLACK);
+        }
+    } else if (app == A_WEATHER) {                     // the weather's own picture of now (ui_weather.c)
+        weather_paper_pic(cv, F.has_wx ? F.wx_kind : WX_PARTLY, F.wx_night, cx, cy, s);
+    } else if (app == A_MAP) {                         // a map folded in three, home pinned on it
+        const float w = s * 0.9f, h = s * 0.62f, x0 = cx - w / 2, y0 = cy - h / 2 + s * 0.08f, d = s * 0.06f;
+        const float X[4] = { x0, x0 + w / 3, x0 + 2 * w / 3, x0 + w };
+        const float Q[8] = { X[1], y0 - d, X[2], y0 + d, X[2], y0 + h + d, X[1], y0 + h - d };
+        gfx_poly(cv, Q, 4, P_LIGHT, 255);
+        for (int i = 0; i < 3; i++) {
+            const float ya = (i & 1) ? y0 - d : y0 + d, yb = (i & 1) ? y0 + d : y0 - d;
+            paper_line(cv, X[i], ya, X[i + 1], yb, 1.3f, P_BLACK);
+            paper_line(cv, X[i], ya + h, X[i + 1], yb + h, 1.3f, P_BLACK);
+        }
+        for (int i = 0; i < 4; i++) {
+            const float ya = (i & 1) ? y0 - d : y0 + d;
+            paper_line(cv, X[i], ya, X[i], ya + h, 1.3f, P_BLACK);
+        }
+        const float px = cx + s * 0.04f, py = cy - s * 0.12f, pr = s * 0.14f;
+        gfx_tri(cv, px - pr * 0.86f, py + pr * 0.5f, px + pr * 0.86f, py + pr * 0.5f, px, py + pr * 2.3f, P_BLACK, 255);
+        paper_disc(cv, px, py, pr, P_BLACK);
+        paper_disc(cv, px, py, pr * 0.42f, P_WHITE);
+    } else if (app == A_SKY) {                         // a constellation, its brightest stars bigger
+        static const float ST[7][3] = { { -0.44f, -0.26f, 1.5f }, { -0.25f, -0.20f, 1.8f }, { -0.08f, -0.10f, 1.8f },
+                                        { 0.07f, 0.00f, 1.6f }, { 0.11f, 0.24f, 2.0f }, { 0.42f, 0.25f, 2.3f },
+                                        { 0.42f, -0.02f, 2.1f } };
+        for (int i = 0; i < 6; i++)
+            paper_line(cv, cx + ST[i][0] * s, cy + ST[i][1] * s, cx + ST[i + 1][0] * s, cy + ST[i + 1][1] * s, 0.9f, P_BLACK);
+        paper_line(cv, cx + ST[6][0] * s, cy + ST[6][1] * s, cx + ST[3][0] * s, cy + ST[3][1] * s, 0.9f, P_BLACK);
+        for (int i = 0; i < 7; i++) paper_disc(cv, cx + ST[i][0] * s, cy + ST[i][1] * s, ST[i][2] + 0.6f, P_BLACK);
+    } else if (app == A_SHIPS) {                       // a ship on the waves
+        const float H[8] = { cx - 0.46f * s, cy + 0.04f * s, cx + 0.46f * s, cy + 0.04f * s,
+                             cx + 0.34f * s, cy + 0.22f * s, cx - 0.36f * s, cy + 0.22f * s };
+        gfx_poly(cv, H, 4, P_BLACK, 255);
+        gfx_fill(cv, (int)lroundf(cx - 0.20f * s), (int)lroundf(cy - 0.13f * s), (int)lroundf(0.34f * s), (int)lroundf(0.18f * s), P_BLACK, 255);
+        gfx_fill(cv, (int)lroundf(cx + 0.02f * s), (int)lroundf(cy - 0.30f * s), (int)lroundf(0.09f * s), (int)lroundf(0.18f * s), P_BLACK, 255);
+        for (int i = 0; i < 3; i++)
+            paper_disc(cv, cx - 0.12f * s + (float)i * 0.10f * s, cy - 0.05f * s, 1.3f, P_WHITE);
+        for (int w = 0; w < 2; w++) {
+            const float y = cy + (0.33f + 0.11f * (float)w) * s;
+            float px = cx - 0.46f * s, py = y;
+            for (int i = 1; i <= 16; i++) {
+                const float x = cx - 0.46f * s + 0.92f * s * (float)i / 16.0f, yy = y + sinf((float)i * 0.8f + (float)w * 1.6f) * 1.6f;
+                paper_line(cv, px, py, x, yy, 1.1f, P_BLACK);
+                px = x;
+                py = yy;
+            }
+        }
+    } else {                                           // WIFI SCAN: the radio's mast, its waves either side
+        const float top = cy - 0.24f * s, foot = cy + 0.44f * s, half = 0.15f * s;
+        paper_line(cv, cx, top, cx - half, foot, 1.4f, P_BLACK);
+        paper_line(cv, cx, top, cx + half, foot, 1.4f, P_BLACK);
+        for (int i = 1; i <= 2; i++) {
+            const float y = top + (foot - top) * (float)i / 3.0f, hw = half * (float)i / 3.0f;
+            paper_line(cv, cx - hw, y, cx + hw, y, 1.0f, P_BLACK);
+        }
+        paper_disc(cv, cx, top, 2.6f, P_BLACK);
+        for (int i = 1; i <= 3; i++) {
+            const float r = (float)i * 0.12f * s;
+            pd_arc(cv, cx, top, r, 55.0f, 125.0f, 1.3f, P_BLACK);
+            pd_arc(cv, cx, top, r, 235.0f, 305.0f, 1.3f, P_BLACK);
+        }
+    }
+}
+
+/* the owl on its compass, in ink: its disc white in a black rim, the ear tufts and the beak black, the eyes black
+ * rings round black pupils, half shut with no WiFi. north's triangle on the compass, the sun and the moon where
+ * they stand. the owl itself stands still, printed with the screen; the sun and the moon move on, a pixel in minutes */
+static void pd_owl(const ui_t *u, canvas_t *cv, float x, float y)
+{
+    (void)u;
+    const float R = PD_R;
+    paper_ring(cv, x, y, PD_RC, 1.0f, P_BLACK);
+    for (int i = 0; i < 12; i++) {
+        const float a = (float)(30 * i) * D2R, c = cosf(a), s = sinf(a), l = i % 3 ? 2.0f : 3.5f;
+        paper_line(cv, x + c * (PD_RC - l), y + s * (PD_RC - l), x + c * (PD_RC + l), y + s * (PD_RC + l), i % 3 ? 1.0f : 1.5f, P_BLACK);
+    }
+    gfx_tri(cv, x, y - PD_RC - 9.0f, x + 4.5f, y - PD_RC - 1.5f, x - 4.5f, y - PD_RC - 1.5f, P_BLACK, 255);
+    paper_disc(cv, x, y, R, P_WHITE);
+    paper_ring(cv, x, y, R, 2.0f, P_BLACK);
+    for (int sx = -1; sx <= 1; sx += 2)                // the ear tufts, over the rim
+        gfx_tri(cv, x + (float)sx * R * 0.22f, y - R * 0.86f, x + (float)sx * R * 0.62f, y - R * 1.12f, x + (float)sx * R * 0.58f, y - R * 0.6f, P_BLACK, 255);
+    for (int i = 0; i < 3; i++) {                      // the breast's feathers
+        const float fy = y + R * (0.5f + (float)i * 0.14f), fw = R * (0.22f - (float)i * 0.04f);
+        paper_line(cv, x - fw, fy - fw * 0.5f, x, fy, 1.0f, P_DARK);
+        paper_line(cv, x, fy, x + fw, fy - fw * 0.5f, 1.0f, P_DARK);
+    }
+    const float er = R * 0.3f;
+    for (int sx = -1; sx <= 1; sx += 2) {
+        const float ex = x + (float)sx * R * 0.36f, ey = y - R * 0.08f;
+        paper_disc(cv, ex, ey, er, P_WHITE);
+        paper_ring(cv, ex, ey, er, 1.8f, P_BLACK);
+        const float iy = ey + (F.sleepy ? er * 0.3f : 0.0f);
+        paper_disc(cv, ex, iy, er * 0.55f, P_BLACK);
+        paper_disc(cv, ex - er * 0.18f, iy - er * 0.2f, 1.1f, P_WHITE);
+        if (F.sleepy) {                                // the upper lid down over half the eye
+            gfx_fill(cv, (int)floorf(ex - er + 1.0f), (int)floorf(ey - er + 1.0f), (int)ceilf(2.0f * er - 2.0f), (int)ceilf(er - 1.0f), P_WHITE, 255);
+            paper_line(cv, ex - er, ey, ex + er, ey, 1.8f, P_BLACK);
+        }
+    }
+    gfx_tri(cv, x - R * 0.1f, y + R * 0.1f, x + R * 0.1f, y + R * 0.1f, x, y + R * 0.38f, P_BLACK, 255);   // the beak
+}
+
+// the sun and the moon on the owl's compass, where they stand now: black when up, the sun dark grey under the horizon
+static void pd_sky(canvas_t *cv, float x, float y)
+{
+    if (!F.sky) return;
+    float mx, my, sx, sy;
+    polar(x, y, F.moon_az - 90.0f, PD_RC, &mx, &my);
+    paper_disc(cv, mx, my, 6.5f, P_WHITE);
+    pd_moon(cv, mx, my, 4.6f, F.moon_seen);
+    polar(x, y, F.sun_az - 90.0f, PD_RC, &sx, &sy);
+    pd_sun(cv, sx, sy, 3.2f, F.sun_el > -1.0f ? P_BLACK : P_DARK);
+}
+
+// a warning beside a card's words: framed when it is slow, black when it fails or there is no WiFi
+static void pd_warn(canvas_t *cv, float x, float base, int fails)
+{
+    const float h = 9.0f, w = 10.0f, y1 = base, y0 = base - h;
+    if (fails) {
+        gfx_tri(cv, x, y1, x + w, y1, x + w / 2, y0, P_BLACK, 255);
+        gfx_fill(cv, (int)lroundf(x + w / 2 - 0.5f), (int)lroundf(y0 + 3.0f), 1, 3, P_WHITE, 255);
+        gfx_fill(cv, (int)lroundf(x + w / 2 - 0.5f), (int)lroundf(y1 - 2.0f), 1, 1, P_WHITE, 255);
+    } else {
+        paper_line(cv, x, y1, x + w, y1, 1.2f, P_BLACK);
+        paper_line(cv, x + w, y1, x + w / 2, y0, 1.2f, P_BLACK);
+        paper_line(cv, x + w / 2, y0, x, y1, 1.2f, P_BLACK);
+        gfx_fill(cv, (int)lroundf(x + w / 2 - 0.5f), (int)lroundf(y0 + 3.0f), 1, 3, P_BLACK, 255);
+    }
+}
+
+// words cut to their first word where they do not fit
+static void pd_words(canvas_t *cv, const font_t *f, int x, int y, int room, const char *s)
+{
+    char b[24];
+    snprintf(b, sizeof b, "%s", s);
+    if (font_width(f, b) > room) {
+        char *sp = strchr(b, ' ');
+        if (sp) *sp = 0;
+    }
+    font_text(cv, f, x, y, b, P_BLACK, 255);
+}
+
+static void pd_card(const ui_t *u, canvas_t *cv, int i)
+{
+    const int x = pd_x(i), y = pd_y(i), w = PD_CW, h = PD_CH, left = APP[i].left, on = u->desk.focus == i;
+    if (!gfx_touches(cv, y - 1, y + h + 1)) return;
+    const int t = on ? 4 : 2;
+    gfx_fill(cv, x, y, w, h, P_WHITE, 255);
+    pd_frame(cv, x, y, w, h, t, P_BLACK);
+    /* the picture on the outer side, the name beside it, both in from the thick frame the dial's card has, so nothing
+     * moves as the dial comes and goes; under them where it comes from and what came, the whole card wide */
+    const float pc = (float)(4 + PD_IN) + (float)PD_PIC / 2.0f;
+    const float px = left ? (float)x + pc : (float)(x + w) - pc, py = (float)y + 8.0f + (float)PD_PIC / 2.0f;
+    pd_pic(cv, i, px, py, (float)PD_PIC);
+    const int nx0 = left ? x + 4 + 2 * PD_IN + PD_PIC : x + 4 + PD_IN, nx1 = left ? x + w - 4 - PD_IN : x + w - 4 - 2 * PD_IN - PD_PIC;
+    const font_t *fn = font_width(&FONT_PAPER_M, APP[i].name) <= nx1 - nx0 ? &FONT_PAPER_M : &FONT_PAPER_S;
+    const int ny = (int)lroundf(py) - FONT_LINE_H(fn) / 2;
+    if (on) {                                          // the dial's card: its name inverted, out to its inner edge
+        const int bx0 = left ? nx0 - PD_IN : x + t, bx1 = left ? x + w - t : nx1 + PD_IN;
+        gfx_fill(cv, bx0, (int)lroundf(py) - 11, bx1 - bx0, 22, P_BLACK, 255);
+    }
+    font_text(cv, fn, nx0, ny, APP[i].name, on ? P_WHITE : P_BLACK, 255);
+    const int tx = x + 4 + PD_IN, room = w - 2 * (4 + PD_IN), st = F.tst[i];
+    const char *from = F.tsrc[i] >= 0 ? SRC[F.tsrc[i]].name : APP[i].from;
+    pd_words(cv, &FONT_PAPER_S, tx, y + 48, room, from);
+    const int fails = st == ST_FAIL || st == ST_NOWIFI, warn = fails || st == ST_SLOW;
+    char said[24];
+    snprintf(said, sizeof said, "%s", F.said[i]);
+    if (font_width(&FONT_PAPER_S, said) > room - (warn ? 14 : 0)) {
+        char *sp = strchr(said, ' ');
+        if (sp) *sp = 0;
+    }
+    font_text(cv, &FONT_PAPER_S, tx, y + 62, said, P_BLACK, 255);
+    if (warn) pd_warn(cv, (float)(tx + font_width(&FONT_PAPER_S, said) + 4), (float)(y + 62 + FONT_ASCENT(&FONT_PAPER_S)), fails);
+}
+
+/* a dotted line from the owl's compass to a card's inner edge: the upper cards' low corner, the lower cards' high
+ * one, the middle ones' middle, so the lines keep off the owl's name under it */
+static void pd_line(canvas_t *cv, int i)
+{
+    const int left = APP[i].left, row = APP[i].row;
+    const float ex = left ? (float)(pd_x(i) + PD_CW) : (float)pd_x(i);
+    const float ey = (float)pd_y(i) + (row == 0 ? PD_CH - 16.0f : row == 1 ? PD_CH / 2.0f : 16.0f);
+    const float dx = ex - PD_CX, dy = ey - PD_CY, d = sqrtf(dx * dx + dy * dy);
+    const float a = PD_RC + 5.0f, b = d - 3.0f;
+    if (!gfx_touches(cv, (int)fminf(PD_CY + dy * a / d, ey) - 2, (int)fmaxf(PD_CY + dy * a / d, ey) + 2)) return;
+    for (float s = a; s <= b; s += 5.0f) paper_disc(cv, PD_CX + dx * s / d, PD_CY + dy * s / d, 1.0f, P_BLACK);
+}
+
+void desk_paper(ui_t *u, canvas_t *cv)
+{
+    const int soft = cv->soft;
+    gfx_fill(cv, 0, cv->y0, GFX_W, cv->h, P_WHITE, 255);   // the keys' strip too: white between its thirds
+    cv->soft = 1;                                      // what stands still, printed with the screen
+    for (int i = 0; i < NAPPS; i++) pd_line(cv, i);
+    if (gfx_touches(cv, (int)(PD_CY - PD_RC - 12), (int)(PD_CY + PD_RC + 10))) pd_owl(u, cv, PD_CX, PD_CY);
+    cv->soft = 0;                                      // what changes, black on white
+    if (gfx_touches(cv, (int)(PD_CY - PD_RC - 10), (int)(PD_CY + PD_RC + 10))) pd_sky(cv, PD_CX, PD_CY);
+    if (gfx_touches(cv, 0, PD_TOP)) {                  // the place, and the clock
+        const char *place = u->net.demo ? "DEMO SKY" : u->cfg.place[0] ? u->cfg.place : "HOME";
+        font_text_clip(cv, &FONT_PAPER_M, 6, 6, place, P_BLACK, 255, PD_X1 / 2);
+        font_text(cv, &FONT_PAPER_L, PD_X1 - 6 - font_width(&FONT_PAPER_L, F.clock), 2, F.clock, P_BLACK, 255);
+    }
+    const float ny = PD_CY + PD_RC + 9.0f;             // under the owl: its name, how its servers are, how long up
+    if (gfx_touches(cv, (int)ny, (int)ny + 48)) {
+        char b[24];
+        font_text(cv, &FONT_PAPER_M, (int)lroundf(PD_CX) - font_width(&FONT_PAPER_M, "OWLOS") / 2, (int)ny, "OWLOS", P_BLACK, 255);
+        font_text(cv, &FONT_PAPER_S, (int)lroundf(PD_CX) - font_width(&FONT_PAPER_S, F.sum_short) / 2, (int)ny + 17, F.sum_short, P_BLACK, 255);
+        snprintf(b, sizeof b, "UP %s", F.up);
+        font_text(cv, &FONT_PAPER_S, (int)lroundf(PD_CX) - font_width(&FONT_PAPER_S, b) / 2, (int)ny + 31, b, P_BLACK, 255);
+    }
+    for (int i = 0; i < NAPPS; i++) pd_card(u, cv, i);
+    cv->soft = soft;
+}
+#endif
 
 #endif

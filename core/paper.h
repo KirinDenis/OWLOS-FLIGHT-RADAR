@@ -18,6 +18,10 @@ void paper_pack(const canvas_t *cv, uint8_t *fb);
  * ui_frame sets it, before the frame's first strip */
 extern int paper_inks;
 
+/* and from this x on the pixels are in the inks all the same, GFX_W none: the keys' strip beside a colour page
+ * printed in greys (ui_paper.c paper_keys). ui_frame sets it */
+extern int paper_inks_x;
+
 /* 1: the paper's sheet is new (another map, another range): the panel should print it with a full
  * refresh, its greys too, and not draw it on top in black and white. ui_frame sets it, the firmware
  * takes it (main.c: disp_full_next) */
@@ -27,6 +31,10 @@ extern int paper_new_sheet;
  * keeps the old screen till the new one is printed whole once. a white sheet drawn on top of it first was a long
  * refresh for nothing ("redraw it all, which is slow and not needed"). ui_frame sets it */
 extern int paper_hold;
+
+/* 1: a page printed whole only (the sky, WIFI SCAN: colour pages in greys): the firmware draws nothing till its next
+ * whole print, which ui_frame asks for with paper_new_sheet. ui_frame sets it */
+extern int paper_still;
 
 /* the sheet's tones (ui_paper.c): 0 the 4 inks and black and white patterns, 1 more tones from
  * patterns of two inks (an experiment). the console sets it (main.c: OWLOS PAPER n) */
@@ -50,9 +58,7 @@ void paper_line(canvas_t *cv, float x0, float y0, float x1, float y1, float w, u
 void paper_disc(canvas_t *cv, float cx, float cy, float r, uint32_t ink);
 void paper_ring(canvas_t *cv, float cx, float cy, float r, float w, uint32_t ink);
 
-/* the keys' strip at the right edge (ui_paper.c), a third of the height for each key: what is drawn on
- * the paper keeps left of it */
-#define PAPER_KEYS_W 28
+/* the keys' strip at the right edge (ui_paper.c): PAPER_KEYS_W, config.h */
 
 // how the panel really shows the 4 codes, 0..255 (measured by ViewOwl), for the preview
 extern const uint8_t PAPER_LEVEL[4];

@@ -192,10 +192,12 @@ typedef struct {
     int16_t tx8[TRAIL_N], ty8[TRAIL_N];
 } spot_t;
 
-/* the OWLOS desktop (ui_desk.c): the board in the middle, its apps on a ring that is home's horizon, the
- * servers each one lives on at the edges. the square touch boards that draw the whole frame by strips; the
- * others keep the radar as their first screen */
-#define UI_DESK (RADAR_HAS_TOUCH && !RADAR_ROUND && !RADAR_EPAPER && !RADAR_WEB && !RADAR_OVERLAY && !GFX_SCALED)
+/* the OWLOS desktop (ui_desk.c): the board in the middle, its apps in tiles round it, the servers each one
+ * lives on in its tile. every square touch board: the ones drawn whole by strips, and the 5", 7" and 10"
+ * boards, the layout half as big again or more (GFX_SCALED), with or without the moving layer. and the 4.2"
+ * e-paper, printed (ui_desk.c, its end): the dial goes from card to card, a press opens one. the round ones,
+ * the 5.79" e-paper and the site keep the radar as their first screen */
+#define UI_DESK (!RADAR_WEB && ((RADAR_HAS_TOUCH && !RADAR_ROUND) || RADAR_DISPLAY == DISPLAY_EPD_400x300))
 
 /* a ship on the scope this frame (ui_sea.c), the desk boards' SHIPS */
 typedef struct {
@@ -331,6 +333,7 @@ typedef struct {
         uint8_t  ret;              /* a page opened from the desk goes back to it, not to the radar */
         uint8_t  card;             /* a card over it: 0 none, else DESK_CARD_* (ui_desk.c) */
         uint8_t  card_i;           /* which plane, source */
+        uint8_t  focus;            /* the e-paper: the card its dial is on (ui_desk.c A_*) */
         uint32_t card_icao;
         uint32_t asked[NSRCS], at[NSRCS];   /* the last seen, to see a question go and an answer come */
         struct { uint8_t line; int8_t dir; uint32_t t0; } pulse[8];   /* a dash along a line: out 1, back -1, failed 0. t0 0: free */

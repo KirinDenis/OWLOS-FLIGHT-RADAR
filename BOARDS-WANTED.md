@@ -130,7 +130,7 @@ on the site; none of the built ones here has been run on that board yet unless i
   the GPS on TX/RX, GPIO 1 and 3: the UART of the USB port. A GPS plugged in there talks over the
   flashing and over step 2, so it comes off for both. The radar uses neither module.
 
-## A bigger screen on an ESP32-S3: the Guition built, the ILI9488 not
+## A bigger screen on an ESP32-S3: the Guition built, the ILI9488 built 2026-12-12 as `ili9488s3`
 
 - Asked 2026-11-04 in the group: can it run on an ESP32-S3 with a larger TFT? Named: "ILI9488 TFT's or a
   Guition ESP32-S3 JC8048W550", and "it works great, just needs a bigger display size option". Which
@@ -139,9 +139,11 @@ on the site; none of the built ones here has been run on that board yet unless i
   wired to an ESP32-S3 and will rewire it if we want other pins. From their drawing, a small picture,
   so not sure of every digit: 3.3V, GND, CS 10, RST 15, D/C 9, SDI 11, SCK 12, BL 8; XPT2046 touch TCK 14,
   TCS 18, TDI 17, TDO 47; SDO and PEN not connected; the SD card's wires go off the picture.
-- New in the firmware for it: 18-bit pixels over SPI (3 bytes a pixel, not 2), the screen's reset on a
-  GPIO (lcd_spi.c only sends the software reset now), the XPT2046 with no pen interrupt pin. Still to
-  learn: the digits confirmed, which S3 board (flash, PSRAM), 3.5" or 4.0", whether they would test.
+- Built 2026-12-12 as `ili9488s3` in the 0.18 beta, on the pins above, not run on one yet. New in the
+  firmware for it: 18-bit pixels over SPI (3 bytes a pixel, not 2), the screen's reset on a GPIO, the
+  XPT2046 with no pen interrupt pin. Its S3 settings are the other LCD S3s' (4 MB layout, octal PSRAM if
+  there is any). Still to learn: the digits confirmed, which S3 board (flash, PSRAM), 3.5" or 4.0",
+  whether they would test.
 - Guition JC8048W550, 5", 800x480: built 2026-11-05, experimental, not run on one yet. ESP32-S3 N16R8,
   ST7262, CH340. The same code as the CrowPanel Advance 5.0 below, the pins from one source so far,
   JC8048W550C.json in rzeldent/platformio-espressif32-sunton, the same as its ESP32-8048S050C: HSYNC 39,
@@ -358,7 +360,7 @@ on the site; none of the built ones here has been run on that board yet unless i
   Wi-Fi configuration and live aircraft data all working. Around 28-29 fps reported during operation.
 - Port and hardware testing by johntheweegie.
 
-## Wireless-Tag WT32S3-28S PRO (ZX2D80CE02S-V10, sold as AITRIP 2.8" ESP32-S3): asked 2026-12-11 (issue #26), not built
+## Wireless-Tag WT32S3-28S PRO (ZX2D80CE02S-V10, sold as AITRIP 2.8" ESP32-S3): asked 2026-12-11 (issue #26), built 2026-12-12 as `wt32s3`, not run on one yet
 
 - Asked in issue #26, with the pins from the maker's datasheet.
 - ESP32-S3-WROOM-1-N8R2 (8 MB flash, 2 MB quad PSRAM), ST7789 240x320 IPS on an 8-bit 8080 parallel bus,
@@ -366,9 +368,26 @@ on the site; none of the built ones here has been run on that board yet unless i
 - Screen: D0 to D7 on 16, 40, 15, 7, 41, 42, 2, 1; WR 17, DC 18, no RD, CS tied low on the board, reset 3
   (the touch's reset too), backlight 47 (high = lit).
 - Touch: SDA 8, SCL 9, INT 48, its reset the screen's on 3.
-- What it needs: the firmware has no parallel (i80) screen yet, esp_lcd has the bus. The touch chip is
-  the ES3C28P's. One reset for both: the screen starts first, the touch is asked after.
-- Missing: a second source for the pins, and someone with one to test a build.
+- Built 2026-12-12 in the 0.18 beta: lcd_spi.c drives the screen on esp_lcd's i80 bus, the same commands
+  and strips as on SPI. The touch chip is the ES3C28P's. One reset for both: the screen starts first, the
+  touch is asked after. Its own sdkconfig file puts the PSRAM on four lines.
+- Missing: a second source for the pins, and someone with one to test the build.
+
+## An ESP32 board with a 1.9" screen, HW-656 V0.0.1 on its back: shown 2026-12-12, built the same day as `hw656`, not run on one yet
+
+- Shown in a short video sent privately: the board on a cable beside the site, its screen dark.
+- An ESP32 module (a WROOM-32 by its shape, no PSRAM seen, flash size not known), a 1.9" 170x320 IPS
+  screen on SPI, an ST7789 by its size and pins, no touch. EN and BOOT buttons, USB-C with a 16-pin
+  USB serial chip, a battery socket with a charger, a red and a blue LED.
+- Screen pins, printed by its connector on the board: RST 4, SDA (MOSI) 23, SCL 18, CS 15, DC 2. The
+  backlight goes through a transistor, on GPIO 32 by a forum sketch for a board with the same pins
+  (forum.arduino.cc/t/esp32-development-board-1-9in/1405296); not seen on this one.
+- The page in the video says a 2.8" CYD build with no WiFi is on the cable: likely the CYD's build
+  flashed onto it. That build drives its screen on other pins, so the glass stays dark.
+- Built 2026-12-12 in the 0.18 beta: a layout for 320x170, smaller than any the radar had (the weather's
+  panel without buttons on a glass this short), BOOT alone as on the RPi LCD, the 170 rows 35 in, in the
+  chip's 240, the backlight on 32. A twin of its size on the site.
+- Missing: the backlight pin confirmed, the flash size, and whether the asker wants the radar on it.
 
 ## Others on sale, nobody asked yet
 

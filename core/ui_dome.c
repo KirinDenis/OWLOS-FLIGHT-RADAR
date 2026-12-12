@@ -6,7 +6,8 @@
  * night, and what stands out in it is what can be seen now: by day the sun and the moon, Venus at her brightest; at
  * dusk the planets first, the faint ones as it darkens. a data screen: nothing moves on it but the sky itself.
  * the stars are stars.c's, to magnitude 4, the constellations' figures between them: bright when an eye could see them
- * now, by day a shade of the brightest, where they stand behind the blue. a tap on one lights its constellation */
+ * now, by day a shade of the brightest, where they stand behind the blue. a tap on one lights its constellation.
+ * the round glass has no panel: the dome is all of it, and what the panel says comes in a card under the zenith */
 #include "ui_int.h"
 #include "astro.h"
 #include "stars.h"
@@ -791,10 +792,14 @@ static const char *moon_words(void)
     return "WANING";
 }
 
+#if RADAR_ROUND
+#define UP_ROWS  12              /* the round glass has no list: its card's NEXT goes round as many */
+#else
 #define UP_HY    (DOME_LIST_Y0 - (PANEL_WIDE ? 12 : 9))   /* UP NOW's caption */
 #define UP_Y0    DOME_LIST_Y0
 #define UP_H     DOME_LIST_H
 #define UP_ROWS  ((BTN_Y - 2 - UP_Y0) / UP_H)
+#endif
 #define UP_MAX   (AST_N + 16)
 
 // what is up now, the list's rows, and NEXT goes round them: the bodies, highest first, then as many of the stars an
@@ -820,6 +825,7 @@ static void id_altaz(int id, float *alt, float *az)
     *az = D->az[id];
 }
 
+#if !RADAR_ROUND
 static void small_line(canvas_t *cv, int y, const char *s, uint32_t c)
 {
     if (!gfx_touches(cv, y - 2, y + 12)) return;
@@ -883,6 +889,7 @@ static void dome_overview(ui_t *u, canvas_t *cv)
     }
     if (!n) small_line(cv, UP_Y0 + 2, "NOTHING YET", C_DIM);
 }
+#endif
 
 /* --- the panel's SUN and MOON: this day's times --- */
 
@@ -902,6 +909,7 @@ static void fmt_date(uint32_t t, char *buf, int sz)
     snprintf(buf, (size_t)sz, "%s %d", MON[(m + 11) % 12], d);
 }
 
+#if !RADAR_ROUND
 /* a page's title: its name, and the day it tells of, UTC's until home's clock is known */
 static void page_title(ui_t *u, canvas_t *cv, const char *name)
 {
@@ -1003,9 +1011,12 @@ static void dome_moon(ui_t *u, canvas_t *cv)
     if (r >= 8.0f) moon_pic(cv, (TX + TX2) / 2.0f, (float)y + room / 2.0f, r, moon_side(u, D->phase), 255);
 }
 
+#endif
+
 // NOW, SUN, MOON: the panel's pages, the one shown lit
 static const char *const PAGE_NAME[3] = { "NOW", "SUN", "MOON" };
 
+#if !RADAR_ROUND
 static void page_buttons(ui_t *u, canvas_t *cv)
 {
     const char *const *L = PAGE_NAME;
@@ -1095,11 +1106,204 @@ static void dome_corners(const ui_t *u, canvas_t *cv)
     if (!RADAR_EPAPER) corner_words(cv, CORNER_BOT, "DRAG: TURN", C_QUIET, 200);   // paper: no finger
 }
 
+#else
+/* --- the round glass: no panel, no corners. what the panel says comes in a card under the zenith, as the radar's
+ * picked plane does: the picked one's, or a page's, NOW, SUN or MOON, asked for in the row a tap on the compass's ring
+ * brings, the way home first in it (on the dome a finger always finds a star). over the zenith instead when what it
+ * tells of stands where the card would cover it --- */
+
+static int row_up(const ui_t *u) { return !u->dome_sel && ui_until(u->menu_until, u->now); }
+static int card_up(const ui_t *u) { return D && D->utc && (u->dome_sel || u->dome_card) && !row_up(u); }
+
+static int card_y(const ui_t *u)
+{
+    if (!u->dome_sel) return CARD_Y;
+    const int i = u->dome_sel - 1;
+    const float y = i >= AST_N ? (float)D->sy[i - AST_N] * 0.125f : D->y[i];
+    return y > (float)(CARD_Y - 10) ? SCY - 22 - CARD_H : CARD_Y;
+}
+
+// the card's frame in the colour of what it tells of, lit while a finger is on it. 0: not in this strip
+static int card_frame(ui_t *u, canvas_t *cv, int y, uint32_t col)
+{
+    if (!gfx_touches(cv, y, y + CARD_H)) return 0;
+    const int pressed = ui_pressing(u) && u->t_hit == HIT_PANEL;
+    chamfer_box(cv, SCX - CARD_W / 2, y, CARD_W, CARD_H, pressed ? C_PRIM : C_BG0, pressed ? 120 : 215, col, 220);
+    return 1;
+}
+
+// its head: a name in the big letters, a word at its right in the small ones
+static void card_head(canvas_t *cv, int y, const char *name, const char *tag, int room)
+{
+    const int x = SCX - CARD_W / 2, tw = micro_width(tag, 1);
+    font_text_clip(cv, &FONT_MEDIUM, x + 6, y + 2, name, C_FOCUS, 255, room - (tw ? tw + 6 : 0));
+    if (tw) micro_text(cv, x + CARD_W - 6 - tw, y + 6, tag, C_DIM, 235, 1);
+}
+
+// a time of this day: bright still to come, dim gone by, quiet when it does not come
+static uint32_t time_c(uint32_t t) { return !t ? C_QUIET : t > D->utc ? C_PRIM : C_DIM; }
+
+// the picked one: what it is, how high and which way, when it goes down or comes up, how bright or how far
+static void round_body(ui_t *u, canvas_t *cv, int i)
+{
+    char buf[40], far[16], tm[16], name[40];
+    const int star = i >= AST_N ? i - AST_N : -1, x = SCX - CARD_W / 2, y = card_y(u);
+    const uint32_t col = star >= 0 ? star_colour(star) : body_colour(i);
+    if (!card_frame(u, cv, y, col)) return;
+    float alt, az;
+    id_altaz(i, &alt, &az);
+    if (star >= 0) star_title(star, name, sizeof name);
+    else snprintf(name, sizeof name, "%s", astro_name(i));
+    card_head(cv, y, name, star >= 0 || i == AST_SUN ? "STAR" : i == AST_MOON ? "MOON" : "PLANET", CARD_W - 12);
+    if (star >= 0) snprintf(buf, sizeof buf, "IN %s", CON[STAR[star].con].name);
+    else if (i == AST_MOON) snprintf(buf, sizeof buf, "%d%% LIT, %s", (int)lroundf(D->lit * 100.0f), moon_words());
+    else snprintf(buf, sizeof buf, "MAG %.1f", (double)D->b[i].mag);
+    font_text_clip(cv, &FONT_SMALL, x + 6, y + 17, buf, C_DIM, 235, CARD_W - 12);
+    snprintf(buf, sizeof buf, "%+d\xC2\xB0", (int)lroundf(alt));   // how high in its own colour, which way after it
+    const int w = font_text(cv, &FONT_MEDIUM, x + 6, y + 27, buf, alt < 0 ? C_DIM : col, 255);
+    snprintf(buf, sizeof buf, "%03d\xC2\xB0 %s", (int)lroundf(az) % 360, compass8(az));
+    font_text(cv, &FONT_SMALL, x + 6 + w + 6, y + 30, buf, C_PRIM, 240);
+    const int32_t rise = star >= 0 ? star_cross(star, 1) : left(D->rise[i], D->utc);
+    const int32_t set = star >= 0 ? star_cross(star, 0) : left(D->set[i], D->utc);
+    const int up = rise && set ? set < rise : alt >= 0, s = up ? set : rise;
+    if (s) { fmt_in(s, tm, sizeof tm); snprintf(buf, sizeof buf, up ? "SETS IN %s" : "RISES IN %s", tm); }
+    else snprintf(buf, sizeof buf, star >= 0 ? "NEVER SETS" : up ? "UP ALL DAY" : "DOWN ALL DAY");
+    micro_text(cv, x + 6, y + 45, buf, C_PRIM, 240, 1);
+    if (star >= 0) snprintf(far, sizeof far, "MAG %.1f", (double)star_mag(star));
+    else if (i == AST_MOON) snprintf(far, sizeof far, "%.0f KM", (double)D->b[i].dist * 6378.14);
+    else snprintf(far, sizeof far, "%.2f AU", (double)D->b[i].dist);
+    micro_text(cv, x + CARD_W - 6 - micro_width(far, 1), y + 45, far, C_DIM, 230, 1);
+}
+
+// NOW: the part of the day and the hour, what the sun does next, the moon, the planets up
+static void round_now(ui_t *u, canvas_t *cv)
+{
+    char buf[48], clk[16];
+    const int x = SCX - CARD_W / 2, y = CARD_Y;
+    if (!card_frame(u, cv, y, C_PRIM)) return;
+    const int64_t now = ((int64_t)D->utc + D->tz) % 86400;   // home's clock once the forecast has said it
+    snprintf(clk, sizeof clk, D->tz_ok ? "%02d:%02d" : "%02d:%02d UTC", (int)(now / 3600), (int)(now / 60 % 60));
+    card_head(cv, y, daypart(), clk, CARD_W - 12);
+    next_sun(buf, sizeof buf);
+    font_text_clip(cv, &FONT_SMALL, x + 6, y + 17, buf, C_PRIM, 245, CARD_W - 12);
+    snprintf(buf, sizeof buf, "MOON %d%% %s", (int)lroundf(D->lit * 100.0f), moon_words());
+    font_text_clip(cv, &FONT_SMALL, x + 6, y + 29, buf, C_DIM, 235, CARD_W - 12);
+    int n = snprintf(buf, sizeof buf, "UP:"), any = 0;
+    for (int i = AST_MERCURY; i < AST_N; i++) {        // the planets up, as many as the card has room for
+        if (D->alt[i] < 0) continue;
+        const char *nm = astro_name(i);
+        if (micro_width(buf, 1) + MICRO_ADV * (int)(strlen(nm) + 1) > CARD_W - 12) break;
+        n += snprintf(buf + n, sizeof buf - (size_t)n, " %s", nm);
+        any = 1;
+    }
+    micro_text(cv, x + 6, y + 45, any ? buf : "NO PLANET UP", any ? C_PRIM : C_QUIET, 235, 1);
+}
+
+// SUN: this day's rising and setting, how long it is and how much longer than the day before, noon, the day's colours
+static void round_sun(ui_t *u, canvas_t *cv)
+{
+    char buf[32], tag[24], a[16], b[16], ch[12];
+    const int x = SCX - CARD_W / 2, y = CARD_Y;
+    if (!card_frame(u, cv, y, body_colour(AST_SUN))) return;
+    fmt_date(D->utc, a, sizeof a);
+    snprintf(tag, sizeof tag, D->tz_ok ? "%s" : "%s UTC", a);
+    card_head(cv, y, "SUN", tag, CARD_W - 12);
+    fmt_clock(D->rise_t, a, sizeof a);
+    fmt_clock(D->set_t, b, sizeof b);
+    int tx = x + 6;
+    tx += font_text(cv, &FONT_SMALL, tx, y + 17, "RISE ", C_DIM, 235);
+    tx += font_text(cv, &FONT_SMALL, tx, y + 17, a, time_c(D->rise_t), 245);
+    tx += font_text(cv, &FONT_SMALL, tx, y + 17, "  SET ", C_DIM, 235);
+    font_text(cv, &FONT_SMALL, tx, y + 17, b, time_c(D->set_t), 245);
+    const int32_t dv = D->day_len - D->day_was;        // longer than the day before by this, or shorter
+    if (dv > -60 && dv < 60) snprintf(ch, sizeof ch, "%+dS", (int)dv);
+    else snprintf(ch, sizeof ch, "%+dM", (int)((dv + (dv > 0 ? 30 : -30)) / 60));
+    const int mins = (D->day_len + 30) / 60, some = D->day_len > 0 && D->day_len < 86400;
+    if (D->day_len >= 86400) snprintf(buf, sizeof buf, "ALL DAY");
+    else if (D->day_len <= 0) snprintf(buf, sizeof buf, "NO SUN");
+    else snprintf(buf, sizeof buf, "%dH %02dM", mins / 60, mins % 60);
+    const int w = font_text(cv, &FONT_MEDIUM, x + 6, y + 26, buf, C_PRIM, 255);
+    if (some) micro_text(cv, x + 6 + w + 5, y + 31, ch, C_DIM, 230, 1);
+    fmt_clock(D->noon_t, a, sizeof a);
+    snprintf(buf, sizeof buf, "NOON %s", a);
+    micro_text(cv, x + CARD_W - 6 - micro_width(buf, 1), y + 31, buf, time_c(D->noon_t), 230, 1);
+    // the day from midnight to midnight in the sky's colours, 6, 12 and 18 marked, now on it
+    const int sy = y + 43, sh = 6, x0 = x + 7, sw = CARD_W - 14;
+    for (int k = 0; k < DAY_SLOTS; k++) {
+        const int a0 = x0 + k * sw / DAY_SLOTS, a1 = x0 + (k + 1) * sw / DAY_SLOTS;
+        gfx_fill(cv, a0, sy, a1 - a0, sh, D->day_c[k], 255);
+    }
+    gfx_hline(cv, x0 - 1, x0 + sw, sy - 1, C_QUIET, 160);   // a frame: the night's ends are as dark as the card
+    gfx_hline(cv, x0 - 1, x0 + sw, sy + sh, C_QUIET, 160);
+    gfx_fill(cv, x0 - 1, sy, 1, sh, C_QUIET, 160);
+    gfx_fill(cv, x0 + sw, sy, 1, sh, C_QUIET, 160);
+    for (int q = 1; q < 4; q++) gfx_fill(cv, x0 + q * sw / 4, sy + sh + 1, 1, 2, C_QUIET, 200);
+    const int nx = x0 + (int)((int64_t)(D->utc - D->day0) * sw / 86400);
+    gfx_fill(cv, nx - 1, sy - 3, 2, sh + 6, C_FOCUS, 255);
+}
+
+// MOON: its phase, how much of it is lit and its age, the next full or new moon, when it rises and sets this day
+static void round_moon(ui_t *u, canvas_t *cv)
+{
+    char buf[40], a[16], b[16], d[24];
+    const int x = SCX - CARD_W / 2, y = CARD_Y;
+    if (!card_frame(u, cv, y, body_colour(AST_MOON))) return;
+    const float mr = 15.0f;                            // the moon as it is, at the card's right
+    moon_pic(cv, (float)(x + CARD_W - 9) - mr, (float)y + CARD_H / 2.0f - 2.0f, mr, moon_side(u, D->phase), 255);
+    const int room = CARD_W - 12 - (int)(2 * mr) - 6;
+    card_head(cv, y, moon_words(), "", room);
+    snprintf(buf, sizeof buf, "%d%% LIT, DAY %d", (int)lroundf(D->lit * 100.0f), (int)lround(D->phase * SYNODIC));
+    font_text_clip(cv, &FONT_SMALL, x + 6, y + 17, buf, C_DIM, 235, room);
+    const int full = D->full_t < D->new_t;             // the nearer of the two: its day, or TODAY and its hour
+    const uint32_t t = full ? D->full_t : D->new_t;
+    const int today = ((int64_t)t + D->tz) / 86400 == ((int64_t)D->utc + D->tz) / 86400;
+    if (today) { fmt_clock(t, a, sizeof a); snprintf(d, sizeof d, "TODAY %s", a); }
+    else fmt_date(t, d, sizeof d);
+    snprintf(buf, sizeof buf, "%s %s", full ? "FULL" : "NEW", d);
+    font_text_clip(cv, &FONT_SMALL, x + 6, y + 29, buf, today ? C_FOCUS : C_PRIM, 245, room);
+    fmt_clock(D->mrise_t, a, sizeof a);
+    fmt_clock(D->mset_t, b, sizeof b);
+    int tx = x + 6;
+    tx += micro_text(cv, tx, y + 45, "RISE", C_DIM, 230, 1) + MICRO_ADV + 1;
+    tx += micro_text(cv, tx, y + 45, a, time_c(D->mrise_t), 240, 1) + 3 * MICRO_ADV;
+    tx += micro_text(cv, tx, y + 45, "SET", C_DIM, 230, 1) + MICRO_ADV + 1;
+    micro_text(cv, tx, y + 45, b, time_c(D->mset_t), 240, 1);
+}
+
+// the row a tap on nothing brings: the way home, then the pages, the one shown lit
+static void round_row(ui_t *u, canvas_t *cv)
+{
+    if (!gfx_touches(cv, MENU_Y, MENU_Y + MENU_H)) return;
+    for (int i = 0; i < MENU_N; i++) {
+        const int hit = i ? HIT_BTN + i - 1 : HIT_DESK_HOME, pressed = ui_pressing(u) && u->t_hit == hit;
+        const int lit = i && u->dome_card && u->dome_page == i - 1;
+        button(cv, menu_x(i), MENU_Y, MENU_W, MENU_H, i ? PAGE_NAME[i - 1] : "", pressed ? 2 : lit ? 1 : 0);
+        if (!i) desk_house(cv, menu_x(0) + MENU_W / 2.0f, MENU_Y + MENU_H / 2.0f + 1.0f, 6.0f, pressed ? C_FOCUS : C_PRIM);
+    }
+}
+
+static void round_cards(ui_t *u, canvas_t *cv)
+{
+    if (row_up(u)) round_row(u, cv);
+    else if (!card_up(u)) return;
+    else if (u->dome_sel) round_body(u, cv, u->dome_sel - 1);
+    else if (u->dome_page == 1) round_sun(u, cv);
+    else if (u->dome_page == 2) round_moon(u, cv);
+    else round_now(u, cv);
+}
+#endif
+
 void dome_draw(ui_t *u, canvas_t *cv)
 {
     if (!D) {                                          // its memory was not to be had just now: asked again each frame
+#if RADAR_ROUND
+        const char *s = "WAITING FOR MEMORY";
+        if (gfx_touches(cv, SCY - 10, SCY + 10)) font_text(cv, &FONT_SMALL, SCX - font_width(&FONT_SMALL, s) / 2, SCY - 5, s, C_DIM, 240);
+        if (row_up(u)) round_row(u, cv);               // the way home all the same
+#else
         panel_title(u, cv, "SKY", NULL);
         small_line(cv, 22, "WAITING FOR MEMORY", C_DIM);
+#endif
         return;
     }
     dome_fill(cv);
@@ -1109,22 +1313,36 @@ void dome_draw(ui_t *u, canvas_t *cv)
         dome_bodies(u, cv);
     }
     dome_rim(cv, u->dome_up);
+#if !RADAR_ROUND
     dome_corners(u, cv);
+#endif
     if (!D->utc && gfx_touches(cv, (int)DOME_CY - 10, (int)DOME_CY + 10)) {
         const char *s = "NO CLOCK YET";
         font_text(cv, &FONT_SMALL, (int)DOME_CX - font_width(&FONT_SMALL, s) / 2, (int)DOME_CY - 5, s, C_DIM, 240);
     }
+#if RADAR_ROUND
+    round_cards(u, cv);
+#else
     if (u->dome_sel && D->utc) dome_card(u, cv, u->dome_sel - 1);
     else if (D->utc && u->dome_page == 1) dome_sun(u, cv);
     else if (D->utc && u->dome_page == 2) dome_moon(u, cv);
     else dome_overview(u, cv);
     if (!u->dome_sel && D->utc) page_buttons(u, cv);
+#endif
 }
 
 /* --- taps --- */
 
 int dome_hit(const ui_t *u, int x, int y)
 {
+#if RADAR_ROUND
+    const int dx = x - SCX, dy = y - SCY;              // the row, with no memory too: the way home is in it
+    if (dx * dx + dy * dy > (SR + 8) * (SR + 8)) return HIT_NONE;
+    if (row_up(u) && y >= MENU_Y - 2 && y < MENU_Y + MENU_H + 2)
+        for (int i = 0; i < MENU_N; i++) if (x >= menu_x(i) && x < menu_x(i) + MENU_W) return i ? HIT_BTN + i - 1 : HIT_DESK_HOME;
+    if (card_up(u) && in_box(x, y, SCX - CARD_W / 2, card_y(u), CARD_W, CARD_H)) return HIT_PANEL;
+    return HIT_SCOPE;
+#else
     if (!D) return HIT_NONE;
     if (x < PX) return HIT_SCOPE;
     if (u->dome_sel) return y >= BTN_Y - 2 ? btn_hit(x, 1) : HIT_PANEL;
@@ -1135,6 +1353,7 @@ int dome_hit(const ui_t *u, int x, int y)
         if (k < n) return HIT_ROW + k;
     }
     return HIT_PANEL;
+#endif
 }
 
 /* a finger put down on the dome turns it, but in its middle, where the way round is too short to steer by */
@@ -1168,6 +1387,39 @@ static int pick_at(int x, int y)
 
 void dome_act(ui_t *u, int hit, int x, int y)
 {
+#if RADAR_ROUND
+    const int ok = D && D->utc;
+    if (hit >= HIT_BTN && hit < HIT_BTN + 3) {         // NOW, SUN, MOON in the row: that page's card, and the row goes
+        u->dome_page = (uint8_t)(hit - HIT_BTN);
+        u->dome_card = 1;
+        u->menu_until = 0;
+        return;
+    }
+    if (hit == HIT_PANEL && ok) {                      // the card: the next lower of what is up, or the next page
+        if (u->dome_sel) {
+            int ord[UP_MAX], at = -1;
+            const int n = up_order(ord);
+            for (int k = 0; k < n; k++) if (ord[k] == u->dome_sel - 1) at = k;
+            if (n) u->dome_sel = (uint16_t)(ord[(at + 1) % n] + 1);
+        } else {
+            u->dome_page = (uint8_t)((u->dome_page + 1) % 3);
+        }
+        return;
+    }
+    if (hit != HIT_SCOPE) return;
+    const float dx = (float)x - DOME_CX, dy = (float)y - DOME_CY, r = dome_r() + 2.0f;
+    const int i = ok && dx * dx + dy * dy < r * r ? pick_at(x, y) : -1;   // on the compass's ring: nothing
+    if (i >= 0) {                                      // a thing in the sky: its card. the picked one again: let go
+        u->dome_sel = (uint16_t)(u->dome_sel != i + 1 ? i + 1 : 0);
+        u->menu_until = 0;
+    } else if (u->dome_sel) {                          // nothing there: the picked one let go, a page put away,
+        u->dome_sel = 0;
+    } else if (u->dome_card && !row_up(u)) {
+        u->dome_card = 0;
+    } else {                                           // else the row with the way home in it, or away again
+        u->menu_until = ui_until(u->menu_until, u->now) ? 0 : u->now + ROUND_MENU_MS;
+    }
+#else
     if (!D || !D->utc) return;
     if (hit == HIT_SCOPE) {
         const int i = pick_at(x, y);
@@ -1192,6 +1444,7 @@ void dome_act(ui_t *u, int hit, int x, int y)
         return;
     }
     if (hit == HIT_BTN + 2) u->dome_sel = 0;
+#endif
 }
 
 #if RADAR_EPAPER

@@ -85,7 +85,7 @@ enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN
        S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_CARDS,
        S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_SWEEP, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
        S_SOURCE, S_SERVER, S_HOME,
-#if UI_DESK
+#if DESK_SQUARE
        S_SHIPS,                                       /* where SHIPS looks: home, or a point of its own */
 #endif
        S_WIFI, S_HELP,
@@ -158,7 +158,7 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "DATA",        "free, or FR24 with a key",     K_BTN, T_DATA },
     { "FREE SERVER", "tried first, others back up",  K_BTN, T_DATA },
     { "HOME",        "",                             UI_WIFI_PAGE ? K_BTN : K_INFO, T_DATA },   /* typed on the WiFi keyboard */
-#if UI_DESK
+#if DESK_SQUARE
     { "SHIPS AT",    "",                             K_BTN, T_DATA },   /* the same keyboard, or HOME */
 #endif
     { "WIFI",        "",                             UI_WIFI_PAGE ? K_BTN : K_INFO, T_DATA },
@@ -308,7 +308,7 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     case S_TOUCH:  snprintf(b, (size_t)sz, "ALIGN"); break;
     case S_WIFI:   snprintf(b, (size_t)sz, u->net.configured ? "CHANGE" : "SET UP"); break;
     case S_HOME:   snprintf(b, (size_t)sz, "CHANGE"); break;
-#if UI_DESK
+#if DESK_SQUARE
     case S_SHIPS:  snprintf(b, (size_t)sz, "CHANGE"); break;
 #endif
     case S_WATCH:  snprintf(b, (size_t)sz, u->watch.n ? "CHANGE" : "SET UP"); break;
@@ -649,7 +649,7 @@ static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
         ic(cv, cx - 6.0f, cy + 7.5f, cx + 6.0f, cy + 7.5f, c);
         gfx_fill(cv, (int)cx - 1, (int)cy + 2, 3, 5, P_GREEN, 255);
         return 1;
-#if UI_DESK
+#if DESK_SQUARE
     case S_SHIPS:                                      // a ship on the water
         ic(cv, cx - 8.5f, cy + 1.0f, cx + 8.5f, cy + 1.0f, c);
         ic(cv, cx - 8.5f, cy + 1.0f, cx - 5.5f, cy + 5.5f, c);
@@ -831,7 +831,7 @@ void setup_draw(ui_t *u, canvas_t *cv)
                 else snprintf(d, sizeof d, UI_WIFI_PAGE ? "%.4f %.4f" : "%.4f %.4f, from the site", (double)u->cfg.lat,
                               (double)u->cfg.lon);
                 desc = d;
-#if UI_DESK
+#if DESK_SQUARE
             } else if (i == S_SHIPS) {                  // home, with the planes; or its own point
                 const sea_at_t *a = &u->sea_at;
                 if (!a->own) snprintf(d, sizeof d, "round home, with the planes");
@@ -1025,7 +1025,7 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     case S_TOUCH:  ui_start_calibration(u); return;
     case S_WIFI:   wifi_open(u, cmd); return;
     case S_HOME:   home_open(u); return;
-#if UI_DESK && UI_WIFI_PAGE
+#if DESK_SQUARE && UI_WIFI_PAGE
     case S_SHIPS:  ships_open(u); return;   // the keyboard: not on paper
 #endif
     case S_WATCH:  watch_open(u); return;

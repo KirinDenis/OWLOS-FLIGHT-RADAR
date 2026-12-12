@@ -80,13 +80,18 @@ Flight Radar's builds, by `RADAR_DISPLAY` number (core/config.h; WiFi Radar uses
   Built, experimental.
 - 21 [fnk0104n](references/boards/fnk0104n.md): Freenove FNK0104N 3.5", S3, ST77922 on QSPI turned in software, its own
   touch. Measured by its contributor, built here, experimental.
+- 23 [ili9488-diy](references/boards/ili9488-diy.md): an ILI9488 and XPT2046 wired to an S3 by hand, 18-bit pixels over
+  SPI, no pen wire. Built, experimental.
+- 24 [wt32s3](references/boards/wt32s3.md): Wireless-Tag WT32S3-28S PRO 2.8", S3, ST7789 on the 8-bit i80 bus, FT6336U
+  sharing the screen's reset. Built, experimental.
+- 25 [hw656](references/boards/hw656.md): an ESP32 board with a 1.9" ST7789 320x170, no touch, the smallest layout.
+  Built, experimental.
 
 Boards without a build of their own:
 
 - [e32r28t](references/boards/e32r28t.md): LCDWIKI E32R28T 2.8", takes `ili9341`. Measured: the desk's 2.8" boards.
 - [e32r35t](references/boards/e32r35t.md): LCDWIKI E32R35T 3.5", takes `st7796`. Measured: the desk's 3.5" board.
 - [bruce-cyd](references/boards/bruce-cyd.md): "Bruce CYD" kits with NFC and GPS modules, take `ili9341`. Docs.
-- [ili9488-diy](references/boards/ili9488-diy.md): an ILI9488 and XPT2046 wired to an S3 by hand. Docs, waiting.
 
 FusionEdge's boards (an internet radio, Arduino and PlatformIO; its builds `cyd28`, `e32r35t` and `crowadv28` run the
 boards above):

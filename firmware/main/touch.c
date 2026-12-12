@@ -103,6 +103,12 @@ static int s_irq;
 #define PIN_T_IRQ_PULLUP 0      // the CYDs pull it up on the board (36 has no pull-up of its own)
 #endif
 
+#ifndef PIN_T_IRQ
+/* no pen wire (the ILI9488 on an S3 by hand): s_irq stays 0, every sample asks the chip */
+static void irq_init(void) { ESP_LOGI(TAG, "no pen interrupt wired: every sample asks the chip"); }
+#define PEN_UP() 0
+#else
+#define PEN_UP() gpio_get_level(PIN_T_IRQ)
 static void irq_init(void)
 {
     gpio_config_t in = { .pin_bit_mask = 1ULL << PIN_T_IRQ, .mode = GPIO_MODE_INPUT,
@@ -114,6 +120,7 @@ static void irq_init(void)
     s_irq = gpio_get_level(PIN_T_IRQ) == 1;
     ESP_LOGI(TAG, "pen interrupt on GPIO %d: %s", PIN_T_IRQ, s_irq ? "the chip is read only while pressed" : "low, every sample asks the chip");
 }
+#endif
 
 #if TOUCH_XPT_BITBANG
 #include "esp_rom_sys.h"
@@ -126,7 +133,11 @@ void tp_init(void)
     };
     gpio_config(&out);
     gpio_config_t in = {
+#ifdef PIN_T_IRQ
         .pin_bit_mask = (1ULL << PIN_T_MISO) | (1ULL << PIN_T_IRQ),
+#else
+        .pin_bit_mask = 1ULL << PIN_T_MISO,
+#endif
         .mode = GPIO_MODE_INPUT,
     };
     gpio_config(&in);
@@ -211,7 +222,7 @@ int tp_read(int *rx, int *ry)
     static uint32_t n;
     static int was;                                  // the last read of the chip said pressed
     static int held, hx, hy;                         // what the last call said, and where the finger was then
-    int idle = s_irq && gpio_get_level(PIN_T_IRQ);
+    int idle = s_irq && PEN_UP();
     if (idle && !was && ++n % 20) { held = 0; return 0; }   // not pressed, says the pin. every 20th, and after a press read: ask anyway
     chip_select(1);
     int z1 = xfer(0xB1), z2 = xfer(0xC1);
@@ -326,7 +337,10 @@ static i2c_master_dev_handle_t s_dev;
 
 void tp_init(void)
 {
-#if TOUCH_FT6336
+#if TOUCH_FT6336 && !defined(PIN_T_RST)
+    // its reset is the screen's (the WT32S3): disp_init let both out of it. the chip wants a while after
+    vTaskDelay(pdMS_TO_TICKS(300));
+#elif TOUCH_FT6336
     // its reset is a GPIO of its own: held low a moment, then up, and the chip wants a while
     // after that before it answers
     gpio_config_t rst = { .pin_bit_mask = 1ULL << PIN_T_RST, .mode = GPIO_MODE_OUTPUT };

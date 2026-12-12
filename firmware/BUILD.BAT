@@ -17,6 +17,8 @@ rem           crow50 (Elecrow CrowPanel 5.0" plain, DIS07050H, ESP32-S3)
 rem           wave7 (Waveshare ESP32-S3-Touch-LCD-7)  wave7b (Waveshare ESP32-S3-Touch-LCD-7B, 1024x600)
 rem           jc8012 (Guition JC8012P4A1C 10.1", ESP32-P4)
 rem           2424s012c (ESP32-2424S012C 1.28" round, ESP32-C3)
+rem           ili9488s3 (an ILI9488 3.5" wired to an ESP32-S3)  wt32s3 (Wireless-Tag WT32S3-28S PRO 2.8", ESP32-S3)
+rem           hw656 (an ESP32 board with a 1.9" ST7789 320x170, HW-656 on its back)
 rem           epd400 (4.2" e-paper, S3)  epd792 (5.79" e-paper, S3)
 rem each display gets its own build folder and sdkconfig, so switching doesnt rebuild everything
 setlocal
@@ -50,8 +52,11 @@ if /i "%DISP%"=="crow50" (set NUM=18& set TARGET=esp32s3)
 if /i "%DISP%"=="wave7" (set NUM=15& set TARGET=esp32s3)
 if /i "%DISP%"=="wave7b" (set NUM=16& set TARGET=esp32s3)
 if /i "%DISP%"=="jc8012" (set NUM=17& set TARGET=esp32p4)
+if /i "%DISP%"=="ili9488s3" (set NUM=23& set TARGET=esp32s3)
+if /i "%DISP%"=="wt32s3" (set NUM=24& set TARGET=esp32s3)
+if /i "%DISP%"=="hw656" (set NUM=25& set TARGET=esp32)
 if "%NUM%"=="" (
-  echo unknown display %DISP%, pick one of: ili9341 st7796 esp2432s032 ili9486 gc9a01 es3c28p nmcydc5 zlx2 fnk0104n crowadv28 crowadv50 crow50 jc8048w550 tab5 esp4827s043 crow70 wave7 wave7b jc8012 epd400 epd792 2424s012c
+  echo unknown display %DISP%, pick one of: ili9341 st7796 esp2432s032 ili9486 gc9a01 es3c28p nmcydc5 zlx2 fnk0104n crowadv28 crowadv50 crow50 jc8048w550 tab5 esp4827s043 crow70 wave7 wave7b jc8012 epd400 epd792 2424s012c ili9488s3 wt32s3 hw656
   exit /b 1
 )
 rem the CYD keeps the plain build folder and sdkconfig it always had

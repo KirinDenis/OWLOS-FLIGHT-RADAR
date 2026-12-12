@@ -1,0 +1,3 @@
+# the Wireless-Tag WT32S3-28S PRO: ESP32-S3-WROOM-1-N8R2, its 2 MB of PSRAM on four lines, not the eight of
+# the other S3 boards. read after sdkconfig.defaults.s3lcd, whose 4 MB layout runs on its 8 MB as it is
+CONFIG_SPIRAM_MODE_QUAD=y

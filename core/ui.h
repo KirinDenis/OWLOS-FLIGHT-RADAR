@@ -195,9 +195,14 @@ typedef struct {
 /* the OWLOS desktop (ui_desk.c): the board in the middle, its apps in tiles round it, the servers each one
  * lives on in its tile. every square touch board: the ones drawn whole by strips, and the 5", 7" and 10"
  * boards, the layout half as big again or more (GFX_SCALED), with or without the moving layer. and the 4.2"
- * e-paper, printed (ui_desk.c, its end): the dial goes from card to card, a press opens one. the round ones,
- * the 5.79" e-paper and the site keep the radar as their first screen */
-#define UI_DESK (!RADAR_WEB && ((RADAR_HAS_TOUCH && !RADAR_ROUND) || RADAR_DISPLAY == DISPLAY_EPD_400x300))
+ * e-paper, printed (ui_desk.c, its end): the dial goes from card to card, a press opens one. the round ones too, a
+ * watch's face: the owl in the middle, three apps round it as a chronograph's dials. the 5.79" e-paper and the site
+ * keep the radar as their first screen */
+#define UI_DESK (!RADAR_WEB && (RADAR_HAS_TOUCH || RADAR_DISPLAY == DISPLAY_EPD_400x300))
+/* the square glass's desk: its windows, the way home in their corner and the panel a drawer at their side, and the
+ * three apps laid out for them, SKY, SHIPS and WIFI SCAN (ui_dome.c, ui_sea.c, ui_air.c). the round glass has RADAR,
+ * WEATHER and MAP, the looks it had already, and the way home in its row of buttons */
+#define DESK_SQUARE (UI_DESK && !RADAR_ROUND)
 
 /* a ship on the scope this frame (ui_sea.c), the desk boards' SHIPS */
 typedef struct {
@@ -279,6 +284,9 @@ typedef struct {
     int16_t  dome_up;      /* and the compass direction at the top of its dome, 0..359, 0 north: a finger on the dome
                               turns it. the firmware keeps it */
     uint8_t  dome_page;    /* and its panel: 0 what is up now, 1 the sun's day, 2 the moon's */
+#if RADAR_ROUND
+    uint8_t  dome_card;    /* the round glass has no panel: its page shown as a card under the middle, 0 not */
+#endif
     const air_t *air;      /* the desk's WIFI SCAN: what the radio has heard, NULL while it is not on the screen */
     uint16_t air_sel;      /* the picked network, its air_net_t.id. 0 none */
     uint8_t  air_page;     /* AIRP_* */

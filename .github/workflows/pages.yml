@@ -66,6 +66,9 @@ jobs:
           - { disp: jc8012, num: 17, target: esp32p4 }
           - { disp: crow50, num: 18, target: esp32s3 }
           - { disp: epd400, num: 5, target: esp32s3 }
+          - { disp: ili9488s3, num: 23, target: esp32s3 }
+          - { disp: wt32s3, num: 24, target: esp32s3 }
+          - { disp: hw656, num: 25, target: esp32 }
     # a run by hand for one board: the other boards' jobs pass over every step and end at once
     steps:
       - uses: actions/checkout@v4
@@ -122,12 +125,13 @@ jobs:
       - name: Build
         run: |
           VER=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' CHANGES.md | head -n 1)
-          # one radar for each size of screen: 800x480, 320x240, 480x320, the round one, 480x272, the 4.2" e-paper
-          # each with its own letters: the 5" has its own set, in the glass's pixels, the paper its bold ones too
+          # one radar for each size of screen: 800x480, 320x240, 480x320, the round one, 480x272, the 4.2" e-paper,
+          # the 1.9"'s 320x170. each with its own letters: the 5" has its own set, in the glass's pixels, the paper its
+          # bold ones too
           FONTS="../core/font_small.c ../core/font_medium.c ../core/font_large.c ../core/font_huge.c"
           GLASS="../core/font_glass_small.c ../core/font_glass_medium.c ../core/font_glass_large.c ../core/font_glass_huge.c ../core/font_glass_tiny.c"
           PAPER="$FONTS ../core/font_paper_s.c ../core/font_paper_m.c ../core/font_paper_l.c ../core/font_paper_xl.c ../core/font_paper_xxl.c"
-          for one in 10:Twin:twin 1:Twin1:twin1 2:Twin2:twin2 4:Twin4:twin4 13:Twin5:twin5 5:Twin6:twin6; do
+          for one in 10:Twin:twin 1:Twin1:twin1 2:Twin2:twin2 4:Twin4:twin4 13:Twin5:twin5 5:Twin6:twin6 25:Twin7:twin7; do
             IFS=: read -r display name file <<< "$one"
             letters=$FONTS
             [ "$display" = 10 ] && letters=$GLASS

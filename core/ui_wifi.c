@@ -117,7 +117,7 @@ void home_open(ui_t *u)
     u->kb_typed = 0;
 }
 
-#if UI_DESK
+#if DESK_SQUARE
 /* and for SHIPS' own point (sea_at_t), found the same way: a home far from the sea watches a port. HOME under the
  * keys takes it back round home */
 void ships_open(ui_t *u)

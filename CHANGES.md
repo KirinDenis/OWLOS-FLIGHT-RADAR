@@ -9,7 +9,7 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.18 (beta)
 
-A desktop of six apps on the flat touch boards and the 4.2" e-paper: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board.
+A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four on the round touch boards: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board, and three boards people asked for.
 
 - The flat touch boards open on a desktop. Six apps stand on tiles round the owl, each with the server it
   asks and how that server is doing: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. A line from the owl to
@@ -25,15 +25,53 @@ A desktop of six apps on the flat touch boards and the 4.2" e-paper: ships, the 
   not run on one here yet. On the Tab5 and the JC8012P4A1C WIFI SCAN says it cannot listen: their WiFi is
   an ESP32-C6 beside the P4, reached through ESP-Hosted, which does not pass listening on.
 
-- The desktop on the 4.2" e-paper too, printed for paper: the six apps on cards round the owl, black on
-  white, each with its server and how it is doing. The dial goes from card to card and the strip at the
-  right edge names the cards before and after it, a press opens one, MENU shows ABOUT. In an app MENU and
-  EXIT go back to the desktop; EXIT first lets a picked plane, ship, star or network go. MAP is the printed
-  CLASSIC map. SHIPS prints the ships black on the radar, their list beside it, the dial pressed picks the
-  nearest and then the next. SKY and WIFI SCAN are their colour pages printed in greys: the dial turns
-  their pages, a press picks the highest star or the loudest network, and as a partial refresh cannot print
-  greys they are printed whole, SKY every five minutes and WIFI SCAN every half minute, and after a key.
-  New: not run on one here yet.
+- The desktop on the 4.2" e-paper too, the colour desktop thought again for paper in the panel's four greys.
+  The ground is the owl's light: white round the owl, falling off to the golden ellipse and darker past it,
+  each tone a fine pattern of the two greys either side. Each app is white glass in an instrument's bezel
+  ruled in whole pixels, straight edges and 45 degree cuts so no edge goes in steps: a black rule, a light
+  grey band, a black rule, the band black at the corners, a black step standing out on two edges; what is
+  round or curved and the letters have their edges in the greys. The pictures are the colour desktop's
+  drawings in the four greys, the sky a dark dome with white stars. The owl is a halftone ball on its compass
+  with the sun and the moon. What changes is black and white on white, which the panel draws without a whole
+  print: the app the dial is on (the rule round its glass three deep, its line black, the owl looks at it),
+  what came, the planes, the clock, the gold the time up has lived. Each app says its server and how it is
+  doing. The dial goes from app to app and the strip at the right edge names the apps before and after it, a
+  press opens one, MENU shows ABOUT. In an app MENU and EXIT go back to the desktop; EXIT first lets a picked
+  plane, ship, star or network go. MAP is the printed CLASSIC map. SHIPS prints the ships black on the radar,
+  their list beside it, the dial pressed picks the nearest and then the next. SKY is its colour page printed
+  in greys: as a partial refresh cannot print greys it is printed whole, every five minutes and after a key.
+  WIFI SCAN is drawn for paper in black lines on white: the waves a range of ridges, the busy channels boxes
+  in lines with what the board heard solid, the list and the picked network's dial in black. It moves every
+  5 seconds drawn on top, no whole print but for another page and every 10 minutes. The dial turns the pages
+  of both, a press picks the highest star or the loudest network. Tried here on a 4.2": the desktop printed,
+  the dial from app to app, the radar opened and closed, WIFI SCAN's pages and its card, each printed whole
+  once and then drawn on top with no grey left wrong.
+
+- The desktop on the round touch boards too, the 1.28" CrowPanel and the ESP32-2424S012C, as a watch face:
+  the owl in the middle and four dials round it, SKY at twelve, RADAR at nine, WEATHER at three and MAP at
+  six. Each dial has its name over its picture and what its server says under it, SKY the hour, its rim
+  in that server's colour, burning at its four corners. The golden spiral and the ring through the dials
+  measure the time up; in the gaps over the top dials stand the WiFi over how the servers are in a word,
+  and the gear. The owl's card holds the colours, so in an app the row a tap on nothing brings starts with
+  a house now, the way back to the desktop; holding BOOT goes back too. The buttons wear the desktop's
+  glass. SHIPS and WIFI SCAN come to the round glass later; till then the round boards ask no server for
+  ships.
+  Run here on a 1.28" CrowPanel: the desktop, RADAR, WEATHER, MAP and SET opened and closed by touch. The
+  ESP32-2424S012C is built with it, not run on one here.
+
+- The round desktop draws four times as fast on the 1.28" CrowPanel, about 5 frames a second, was 1.5. Its
+  ESP32-C3 has no floating point unit, so on it the lines and the rings work out their pixels in whole
+  numbers; the curves have half the pieces on the round glass, and each dial's frame is worked out once
+  when the desktop opens. The apps on it draw faster too. The NM-CYD-C5 and the ZLX-ESP32-2 have no
+  floating point unit either and get the same lines and rings. Every other board draws as it did.
+
+- SKY on the round glass: the dome is the whole glass, the compass round it. A tap on a star or a planet
+  brings its card under the zenith, or over it when the one picked stands low; a tap on the card goes to
+  the next one up. On the dome a finger always finds a star, so a tap on the compass's ring brings the
+  row: the house, then NOW, SUN and MOON, each a card with what the panel says on the flat boards. A
+  finger turns the dome, and the board keeps the way it was turned. Run here on a 1.28" CrowPanel, the
+  taps said on its console: about 5 frames a second. The round boards' app is 72 KB bigger with the
+  stars; the 1.28" CrowPanel has 100 KB of its 1.5 MB left.
 
 - The round 1.28" CrowPanel keeps 448 KB of map tiles in its flash, was 640: its app has 1.5 MB now, was
   1.31, for what 0.18 adds. Tiles it kept before are found again where they were.
@@ -165,6 +203,29 @@ A desktop of six apps on the flat touch boards and the 4.2" e-paper: ships, the 
   capacitive touch, its light on a PWM pin. Written and run on the board by johntheweegie (pull request
   #24, issue #22): the picture, the touch and its alignment, the WiFi and the planes work there.
   Experimental, not run on one here.
+
+- A build for the 2.8" Wireless-Tag WT32S3-28S PRO (`wt32s3`, issue #26), also sold as AITRIP 2.8" ESP32-S3:
+  ESP32-S3 (N8R2, its PSRAM on four lines), ST7789 320x240 IPS on an 8-bit parallel bus, FT6336U capacitive
+  touch. The radar's first screen on a parallel bus: the same commands and strips as on SPI, through
+  esp_lcd's i80 bus. The screen and the touch share one reset, so the touch is asked only after the screen
+  has let it out. The pins come from the maker's datasheet, as the issue gives them. Experimental, not run
+  on one here.
+
+- A build for an ILI9488 3.5" wired by hand to an ESP32-S3 (`ili9488s3`), as a member of the group has
+  one: 480x320, the XPT2046's resistive touch on four pins of its own. The ILI9488 takes no 16-bit pixels
+  over SPI, so the picture goes out in 3 bytes a pixel, 18 bits; the screen's reset is a GPIO the firmware
+  now pulls; the touch has no pen wire, so every sample asks it. BGR first, RGB behind BOOT. The pins are
+  read from the asker's drawing. Experimental, not run on one here: at 27 MHz about 7 frames a second at
+  most.
+
+- A build for an ESP32 board with a 1.9" ST7789 170x320 IPS screen and no touch, HW-656 on its back
+  (`hw656`): 320x170 lying down, the smallest layout the radar has. Its 170 rows sit 35 in, in the chip's
+  240. BOOT alone, as on the RPi LCD. On a glass this short the weather's panel has no buttons, its rows
+  go down to the foot with the UV only when it is high, and the pressure page's title and boxes leave out
+  what does not fit; every other board's picture is pixel for pixel what it was. The site connects it
+  through a twin of its own size. The screen's pins are printed on the board; the backlight on GPIO 32
+  comes from a sketch for a board with the same screen pins, not seen on this one. Experimental, not run
+  on one here.
 
 - The Waveshare 7B's screen and touch come back when its expander loses its lines (issue #21). An
   owner's log showed the small chip that holds the panel's supply, its reset and the touch's reset

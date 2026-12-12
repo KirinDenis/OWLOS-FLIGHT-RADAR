@@ -128,7 +128,7 @@ static int phi_make(void)
  * the flat map, which has the least memory of them all, and made again when a disc is shown. before the strips */
 static void phi_frame(const ui_t *u)
 {
-    if (u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR) {
+    if (u->view == VIEW_MAIN && (u->cfg.look == LOOK_RADAR || RADAR_ROUND)) {   // the round glass keeps its disc in every look
         if (!s_phi8) phi_make();                       // no memory: the scope without its disc, tried the next frame
     } else if (s_phi8 && (u->view == VIEW_MAIN || u->view == VIEW_DESK || u->view == VIEW_SKY)) {
         free(s_phi8);
@@ -788,7 +788,7 @@ int scope_boxes(const ui_t *u, box_t *used)
 
 CORE_BIG box_t scope_used[SCOPE_USED];
 
-#if UI_DESK
+#if DESK_SQUARE
 /* SHIPS round home: the planes faint under the ships, where each stands now. a mark each: no list, no names, no
  * trails, nothing a finger picks. SHIPS at a point of its own: none, the planes are round home */
 static void ghost_frame(ui_t *u)
@@ -831,7 +831,7 @@ void scope_frame(ui_t *u)
 #endif
     tick_lines(u->cfg.up);                             // the disc's ticks and the compass letters stand on them
     grid_frame(u);
-#if UI_DESK
+#if DESK_SQUARE
     if (SEA_ON(u)) {                                   // the desk's SHIPS, or the map's: the planes not listed, the ships instead
         for (int i = 0; i < u->snap.n; i++) { u->spot[i].vis = 0; u->spot[i].lw = 0; }
         u->n_order = 0;
@@ -2175,17 +2175,22 @@ static void round_card(ui_t *u, canvas_t *cv, const plane_t *p)
     micro_text(cv, x + 6, y + 45, buf, C_PRIM, 240, 1);
 }
 
-// what each button of the row is: HUE, the look (it says which one is on), LIST, SET
-static int menu_hit(int i) { return i == 1 ? HIT_LOOK : HIT_BTN + (i ? i - 1 : 0); }
+/* what each button of the row is: HUE, the look (it says which one is on), LIST, SET. with the desk the first is the
+ * way home, a house: the colours are on the owl's card there */
+static int menu_hit(int i) { return i == 1 ? HIT_LOOK : !i && UI_DESK ? HIT_DESK_HOME : HIT_BTN + (i ? i - 1 : 0); }
 
 static void round_menu(ui_t *u, canvas_t *cv)
 {
-    const char *L[MENU_N] = { "HUE", LOOK_NAME[u->cfg.look < LOOKS ? u->cfg.look : 0], "LIST", "SET" };
+    const char *L[MENU_N] = { UI_DESK ? "" : "HUE", LOOK_NAME[u->cfg.look < LOOKS ? u->cfg.look : 0], "LIST", "SET" };
     if (!gfx_touches(cv, MENU_Y, MENU_Y + MENU_H)) return;
     for (int i = 0; i < MENU_N; i++) {
         int pressed = ui_pressing(u) && u->t_hit == menu_hit(i);
         if (u->cfg.look == LOOK_CLASSIC) map_button(cv, menu_x(i), MENU_Y, MENU_W, MENU_H, L[i], pressed ? 2 : 0);   // paper on paper
         else button(cv, menu_x(i), MENU_Y, MENU_W, MENU_H, L[i], pressed ? 2 : 0);
+#if UI_DESK
+        if (!i) desk_house(cv, menu_x(0) + MENU_W / 2.0f, MENU_Y + MENU_H / 2.0f + 1.0f + (float)(pressed && u->cfg.look == LOOK_CLASSIC), 6.0f,
+                           u->cfg.look == LOOK_CLASSIC ? (pressed ? CL_BLUE : CL_INK) : pressed ? C_FOCUS : C_PRIM);
+#endif
     }
 }
 
@@ -2435,7 +2440,7 @@ void main_draw(ui_t *u, canvas_t *cv)
         ring_numbers(u, cv);
         ui_lap(u, cv, 2);
         if (u->cfg.look == LOOK_RADAR) home_ring(u, cv);
-#if UI_DESK
+#if DESK_SQUARE
         if (u->sea_on) {                               // the desk's SHIPS: the ships in place of the planes, and round
             ghost_planes(u, cv);                       // home the planes faint under them
             sea_draw(u, cv);
@@ -2487,7 +2492,7 @@ void main_draw(ui_t *u, canvas_t *cv)
 #if RADAR_OVERLAY
 /* SHIPS on the screen: the ships and the planes faint under them are the background's, as slow as they move. the
  * planes bright on the moving layer would stand over them */
-#if UI_DESK
+#if DESK_SQUARE
 #define SHIPS_UP(u) ((u)->sea_on)
 #else
 #define SHIPS_UP(u) 0

@@ -48,6 +48,11 @@ const BOARDS = {
   jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin', shot: 'crowadv50/02-live.png', nvsfw: true },
   // the 4.2" e-paper (0.17 on): its own screen in 4 greys, printed when it changes. keys and a dial, no touch
   epd400: { name: '4.2" CrowPanel E-Paper', spec: 'ESP32-S3, 400x300 e-paper, 4 greys, keys and a dial', chip: 's3', w: 400, h: 300, inch: 4.2, touch: 'none, keys and a dial', twin: 'Twin6', shot: 'epd400/02-live.png', keys: true },
+  // 0.18 beta, none run on one yet: an ILI9488 wired by hand (18-bit pixels), the WT32S3 (its screen on an 8-bit
+  // parallel bus), the 1.9" HW-656 (320x170, its own twin, BOOT alone as on the RPi LCD)
+  ili9488s3: { name: '3.5" ILI9488 on an ESP32-S3', spec: 'wired by hand, 480x320, resistive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'resistive', twin: 'Twin2', shot: 'st7796/02-live.png' },
+  wt32s3: { name: '2.8" WT32S3-28S PRO', spec: 'ESP32-S3, 320x240 IPS, capacitive touch, experimental', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
+  hw656: { name: '1.9" ESP32 HW-656', spec: 'ESP32, 320x170 IPS, no touch, experimental', chip: 'esp32', w: 320, h: 170, inch: 1.9, touch: 'none', twin: 'Twin7', shot: 'hw656/02-live.png' },
 };
 const CHIP_NAME = { esp32: 'ESP32', s3: 'ESP32-S3', c3: 'ESP32-C3', c5: 'ESP32-C5', p4: 'ESP32-P4' };
 const THEMES = ['arctic', 'phosphor', 'amber', 'crimson', 'synth'];

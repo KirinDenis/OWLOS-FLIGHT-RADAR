@@ -80,6 +80,9 @@ extern const theme_t *TH;
 #define TX2      (PX + PW - 5)
 #define BTN_Y    (GFX_H - 38)
 #define BTN_H    32
+/* a glass under 200 rows: the 1.9" HW-656's 170. no touch there, so the weather's panel has no buttons and its
+ * rows go down to the foot (ui_weather.c) */
+#define GLASS_SHORT (GFX_H < 200)
 #define BTN_W    ((PW - 13) / 3)
 /* the panel's buttons on the desk boards with no plane picked: two, LIST and SET, as wide as the three together.
  * the colours went to SET and to the desk's owl */
@@ -178,7 +181,7 @@ int ui_look_before(int look);                        /* and EXIT's, the one befo
 static inline int square_look(const ui_t *u) { return !RADAR_ROUND && u->cfg.look != LOOK_RADAR && u->cfg.look != LOOK_WEATHER; }
 static inline int view_up(const ui_t *u) { return square_look(u) ? 0 : u->cfg.up; }   /* what is at the top */
 /* the desk's SHIPS (ui_sea.c): the ships on the radar's scope in place of the planes, or on the map (map_ships) */
-#if UI_DESK
+#if DESK_SQUARE
 #define SEA_ON(u) ((u)->sea_on && (u)->cfg.look != LOOK_WEATHER)   /* the looks take turns: the weather for its minutes, then the ships again */
 #define SEA_SEL(u) ((u)->sea_sel)
 /* SHIPS at a point of its own (sea_at_t): the scope's middle is there, its map, its lines and its name. else home */
@@ -351,7 +354,7 @@ void  panel_title(const ui_t *u, canvas_t *cv, const char *title, const char *ri
 int   panel_row(canvas_t *cv, int y, const char *key, const char *value, uint32_t c);   /* a row: its key and value; the y under it */
 void  fit_words(const font_t *f, const char *s, int w, char *out, int sz);
 #endif
-#if UI_DESK
+#if DESK_SQUARE
 /* the desk's SHIPS (ui_sea.c), hooked into the scope's frame, drawing, panel and taps */
 void sea_frame(ui_t *u);                            /* once a frame, for scope_frame: where they are, their labels */
 void sea_draw(ui_t *u, canvas_t *cv);               /* in the scope, in place of the planes */
@@ -377,7 +380,9 @@ void sea_ghosts(ui_t *u, canvas_t *cv);             /* under the planes */
 /* the faint layer, the ships under the planes or the planes under the ships: dark on the light map, dim is light there */
 static inline uint32_t ghost_col(const ui_t *u) { return u->cfg.look == LOOK_CLASSIC ? CL_INK : C_DIM; }
 void ships_open(ui_t *u);                           /* SET's SHIPS AT: the keyboard, for SHIPS' own point */
-/* the desk's SKY (ui_dome.c): a page of its own, the sky over home as a round chart, and a panel */
+#endif
+#if UI_DESK
+/* the desk's SKY (ui_dome.c): a page of its own, the sky over home as a round chart, and a panel (the round glass: a card) */
 #define DOME_LIST_Y0 (PANEL_WIDE ? 78 : 67)          /* its panel's list of what is up now: the first row, a row */
 #define DOME_LIST_H  (PANEL_WIDE ? WIDE_ROW : 15)
 void civil_date(int64_t days, int *y, int *m, int *d);   /* the calendar's day from the days since 1970 */
@@ -386,6 +391,8 @@ void dome_draw(ui_t *u, canvas_t *cv);
 int  dome_hit(const ui_t *u, int x, int y);
 int  dome_turns(int x, int y);                      /* a finger put down here turns the dome */
 void dome_act(ui_t *u, int hit, int x, int y);
+#endif
+#if DESK_SQUARE
 /* the desk's WIFI SCAN (ui_air.c): the air round the board, a picture and a panel */
 void bracket(canvas_t *cv, float x, float y, float sx, float sy);   /* a view's corner (ui_scope.c), sx, sy: the way its arms go */
 void air_page_frame(ui_t *u);                       /* once a frame: shown, the picture laid out; else let go */
@@ -441,7 +448,8 @@ void step_wx_page(ui_t *u, int d);                   /* the page after (d 1) or 
                 RADAR_DISPLAY == DISPLAY_FNK0104N_480x320 || \
                 RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ES3C28P_320x240 || \
                 RADAR_DISPLAY == DISPLAY_NMCYDC5_320x240 || RADAR_DISPLAY == DISPLAY_CROWADV28_320x240 || \
-                RADAR_DISPLAY == DISPLAY_2432S032_320x240)
+                RADAR_DISPLAY == DISPLAY_2432S032_320x240 || RADAR_DISPLAY == DISPLAY_ILI9488S3_480x320 || \
+                RADAR_DISPLAY == DISPLAY_WT32S3_320x240)
 #if RADAR_EPAPER
 int  weather_sheet_up(const ui_t *u);                /* the weather's first page is the printed dial (paper_style 1) */
 int  weather_paper_page(const ui_t *u);              /* the weather is the paper's own, all three pages (the 4.2"'s) */
@@ -544,9 +552,13 @@ float moon_phase(uint32_t utc);                      /* 0 new, 0.5 full */
 /* out, it sits across the drawer's edge up to where the drawer's words start (TX): off the scope's E and the
  * dial's words that run in under it */
 static inline int drawer_x(const ui_t *u) { return panel_shown(u) ? TX - DRAWER_W : GFX_W - DRAWER_W; }
+#if DESK_SQUARE
 void drawer_tab(ui_t *u, canvas_t *cv);              /* the drawer's tab (ui_scope.c) */
 int  drawer_hit(const ui_t *u, int x, int y);        /* 1: the tab is there and under x, y */
 void list_set_buttons(ui_t *u, canvas_t *cv);        /* the panel's two buttons, LIST and SET (ui_scope.c) */
+#else
+static inline int  drawer_hit(const ui_t *u, int x, int y) { (void)u; (void)x; (void)y; return 0; }   /* the round glass: no panel */
+#endif
 void ui_open_look(ui_t *u, ui_cmd_t *cmd, int look); /* the radar's screen in that look (ui.c) */
 void ui_open_sea(ui_t *u, ui_cmd_t *cmd);           /* the radar's scope with the ships round home on it (ui.c) */
 int  desk_covering(const ui_t *u);                   /* an app opening: the desk is drawn once more, its tile pressed */
@@ -580,6 +592,7 @@ const char *air_key_word(const ui_t *u, int key);
 void desk_box(canvas_t *cv, float x, float y, float w, float h, int state);
 void desk_key(canvas_t *cv, float x, float y, float w, float h, int state);   /* a keyboard key: a lighter edge */
 void desk_gear(canvas_t *cv, float x, float y, float r, uint32_t c, uint32_t under);
+void desk_house(canvas_t *cv, float cx, float cy, float r, uint32_t c);   /* the way home's sign, r its half width */
 uint32_t desk_glass(int state);                      /* the glass of a box in that state, for what goes over it */
 #define HUD_BIG (GFX_H >= 320)                       /* the 3.5": the pixel font too small there, see hud_text */
 #else

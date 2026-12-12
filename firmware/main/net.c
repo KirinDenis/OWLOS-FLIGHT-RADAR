@@ -20,7 +20,7 @@
 
 static const char *TAG = "net";
 /* only where mbedTLS's memory is the chip's own: the boards that keep it in the PSRAM have no such hole, and need the chip's */
-#define TLS_HOLD (UI_DESK && !CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC)
+#define TLS_HOLD (DESK_SQUARE && !CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC)
 #if TLS_HOLD
 static void tls_memory(void);                         // the record's memory held through an answer, below
 #endif
@@ -132,7 +132,7 @@ static volatile int       s_retry_reason;
 static void retry(void *arg)
 {
     (void)arg;
-#if UI_DESK
+#if DESK_SQUARE
     if (air_radio_away()) {                            // WIFI SCAN listens on another channel just now: after that
         esp_timer_start_once(s_retry, 200000);
         return;
@@ -173,7 +173,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
         const wifi_event_sta_scan_done_t *e = data;
-#if UI_DESK
+#if DESK_SQUARE
         if (air_radio_back(e && e->status == 0)) return;   // WIFI SCAN's, not the WiFi page's
 #endif
         scan_collect(e && e->status == 0);
@@ -212,7 +212,7 @@ void net_scan_poll(uint32_t now)
     }
     if (now - s_scan_try < 300u) return;
     s_scan_try = now;
-#if UI_DESK
+#if DESK_SQUARE
     if (air_radio_away()) return;                     // WIFI SCAN's last visit is not over: one scan at a time
 #endif
     if (!s_up) esp_wifi_disconnect();                 // a join in the way: stop it, it comes back after
@@ -557,7 +557,7 @@ static void deaf_note(int status)
     if (!s_heard_at) s_heard_at = t;
     s_unheard++;
     if (s_unheard < 3 || t - s_heard_at < s_deaf_wait || s_scan == SCAN_RUNNING) return;
-#if UI_DESK
+#if DESK_SQUARE
     if (air_radio_away()) return;                      // WIFI SCAN on another channel just now: the next one
 #endif
     ESP_LOGW(TAG, "no answer from any server for %u s, %d asked, the WiFi up: leaving the network and joining it "
@@ -615,11 +615,11 @@ int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, in
     // GET, the path, Host, User-Agent, Accept, the key's two lines when there is one
     const int out = (int)strlen(url) + (int)strlen(NET_USER_AGENT) + 80 + (bearer && bearer[0] ? (int)strlen(bearer) + 48 : 0);
     const uint32_t asked = net_note_ask(src, out);
-#if UI_DESK
+#if DESK_SQUARE
     air_radio_asking(1);                               // WIFI SCAN on the screen: its radio longer at home meanwhile
 #endif
     const int r = get_raw(url, bearer, sink, ctx, status);
-#if UI_DESK
+#if DESK_SQUARE
     air_radio_asking(0);
 #endif
     net_note_answer(src, *status, r, asked);

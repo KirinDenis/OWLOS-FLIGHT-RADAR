@@ -153,6 +153,57 @@ uint32_t gfx_isqrt(uint32_t v)
  * point unit and a float there costs tens of cycles. floats only set things up, once a call */
 #define FX 256
 
+/* the pixels a line walks on a row: a steep one only round where it crosses the row, reach * len / ady + 1 either side
+ * of it. in floats a row, as ever, but on the C3: there tens of floats a row were much of a glowing line's time, so it
+ * is worked out once a call in 1/65536 px and a row is an add, a pixel wider either way, past which none has coverage.
+ * not elsewhere: far out on the 1280 wide glass the whole number distance to the line is off by up to 2 px, and a
+ * wider walk there drew pixels the floats' span leaves out */
+typedef struct {
+    int steep, xmin, xmax;
+#if GFX_SOFT_FLOAT
+    int32_t c0, k, half;
+#else
+    float x0, y0, dx, dy, half, minx, maxx;
+#endif
+} span_t;
+
+static void span_of(span_t *s, float x0, float y0, float dx, float dy, float len, float reach, float minx, float maxx)
+{
+    const float ady = fabsf(dy);
+    s->xmin = imax((int)floorf(minx), 0);
+    s->xmax = imin((int)ceilf(maxx), GFX_PW - 1);
+    s->steep = ady > 0.5f && ady * 2.0f > fabsf(dx);
+    if (!s->steep) return;
+#if GFX_SOFT_FLOAT
+    const float kf = dx / dy;                        // x a row, under 2 px: steep
+    s->k = (int32_t)lroundf(kf * 65536.0f);
+    s->c0 = (int32_t)lroundf((x0 - y0 * kf) * 65536.0f);
+    s->half = (int32_t)ceilf((reach * len / ady + 2.0f) * 65536.0f);
+#else
+    s->x0 = x0;
+    s->y0 = y0;
+    s->dx = dx;
+    s->dy = dy;
+    s->half = reach * len / ady + 1.0f;
+    s->minx = minx;
+    s->maxx = maxx;
+#endif
+}
+
+static inline void span_at(const span_t *s, int y, int *xa, int *xb)
+{
+    if (!s->steep) { *xa = s->xmin; *xb = s->xmax; return; }
+#if GFX_SOFT_FLOAT
+    const int32_t xc = s->c0 + y * s->k;            // >> 16 of a negative number rounds down (GCC): the floor
+    *xa = imax((int)((xc - s->half) >> 16), s->xmin);
+    *xb = imin((int)(-((-(xc + s->half)) >> 16)), s->xmax);
+#else
+    const float xc = s->x0 + s->dx * (((float)y - s->y0) / s->dy);
+    *xa = imax((int)floorf(fmaxf(s->minx, xc - s->half)), 0);
+    *xb = imin((int)ceilf(fminf(s->maxx, xc + s->half)), GFX_PW - 1);
+#endif
+}
+
 /* AA line as a capsule: coverage of a pixel = its distance to the segment. along the line and
  * across it are kept in 1/256 px and step by an add a pixel; only the round ends need a root.
  * each row only walks the span the line can reach, else long steep lines would cost the whole
@@ -175,17 +226,12 @@ CORE_HOT void gfx_line(canvas_t *cv, float x0, float y0, float x1, float y1, flo
     const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
     const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
     const int32_t L = (int32_t)lroundf(len * FX), edge = (int32_t)lroundf((hw + 0.5f) * FX);
+    span_t sp;
+    span_of(&sp, x0, y0, dx, dy, len, reach, minx, maxx);   // steep: only round where it crosses a row
+    (void)ady;
     for (int y = ya; y <= yb; y++) {
-        float sa = minx, sb = maxx;
-        if (ady > 0.5f && ady * 2.0f > fabsf(dx)) {
-            // steep: line crosses this row near one x, only look around it
-            float t = ((float)y - y0) / dy;
-            float xc = x0 + dx * t;
-            float half = reach * len / ady + 1.0f;
-            sa = fmaxf(minx, xc - half);
-            sb = fminf(maxx, xc + half);
-        }
-        int xa = imax((int)floorf(sa), 0), xb = imin((int)ceilf(sb), GFX_PW - 1);
+        int xa, xb;
+        span_at(&sp, y, &xa, &xb);
         uint32_t *row = gfx_row(cv, y);
         int32_t al = a_x * xa + a_y * y + a_0, ac = p_x * xa + p_y * y + p_0;
         for (int x = xa; x <= xb; x++, al += a_x, ac += p_x) {
@@ -224,16 +270,12 @@ CORE_HOT void gfx_seg(canvas_t *cv, float x0, float y0, float x1, float y1, floa
     const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
     const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
     const int32_t L = (int32_t)lroundf(len * FX), edge = (int32_t)lroundf((hw + 0.5f) * FX);
+    span_t sp;
+    span_of(&sp, x0, y0, dx, dy, len, reach, minx, maxx);
+    (void)ady;
     for (int y = ya; y <= yb; y++) {
-        float sa = minx, sb = maxx;
-        if (ady > 0.5f && ady * 2.0f > fabsf(dx)) {
-            float t = ((float)y - y0) / dy;
-            float xc = x0 + dx * t;
-            float half = reach * len / ady + 1.0f;
-            sa = fmaxf(minx, xc - half);
-            sb = fminf(maxx, xc + half);
-        }
-        int xa = imax((int)floorf(sa), 0), xb = imin((int)ceilf(sb), GFX_PW - 1);
+        int xa, xb;
+        span_at(&sp, y, &xa, &xb);
         uint32_t *row = gfx_row(cv, y);
         int32_t al = a_x * xa + a_y * y + a_0, ac = p_x * xa + p_y * y + p_0;
         for (int x = xa; x <= xb; x++, al += a_x, ac += p_x) {
@@ -314,14 +356,12 @@ CORE_HOT void gfx_seg_halo(canvas_t *cv, float x0, float y0, float x1, float y1,
     const int32_t s_x = (int32_t)lroundf(c0x * FX), s_y = (int32_t)lroundf(c0y * FX), s_0 = (int32_t)lroundf(-(x0 * c0x + y0 * c0y) * FX);
     const int32_t e_x = (int32_t)lroundf(c1x * FX), e_y = (int32_t)lroundf(c1y * FX), e_0 = (int32_t)lroundf(-(x1 * c1x + y1 * c1y) * FX);
     const uint8_t *hc = part & 1 ? H->c : NULL, *hh = part & 2 ? H->h : NULL;
+    span_t sp;
+    span_of(&sp, x0, y0, dx, dy, len, reach + more, minx, maxx);   // steep: only round where it crosses a row
+    (void)ady;
     for (int y = ya; y <= yb; y++) {
-        float sa = minx, sb = maxx;
-        if (ady > 0.5f && ady * 2.0f > fabsf(dx)) {    // steep: only round where it crosses this row
-            const float xc = x0 + dx * (((float)y - y0) / dy), half = (reach + more) * len / ady + 1.0f;
-            sa = fmaxf(minx, xc - half);
-            sb = fminf(maxx, xc + half);
-        }
-        const int xa = imax((int)floorf(sa), 0), xb = imin((int)ceilf(sb), GFX_PW - 1);
+        int xa, xb;
+        span_at(&sp, y, &xa, &xb);
         uint32_t *row = gfx_row(cv, y);
         int32_t al = a_x * xa + a_y * y + a_0, ac = p_x * xa + p_y * y + p_0;
         int32_t as = s_x * xa + s_y * y + s_0, ae = e_x * xa + e_y * y + e_0;
@@ -352,6 +392,38 @@ CORE_HOT void gfx_ring_halo(canvas_t *cv, float cx, float cy, float r, const gfx
     const float out = (float)H->n / 16.0f, ro = r + out + 1.0f, ri = r - out - 1.0f;
     int ya = (int)floorf(cy - ro), yb = (int)ceilf(cy + ro);
     if (!clip_rows(cv, &ya, &yb)) return;
+#if GFX_SOFT_FLOAT
+    /* the C3: in whole numbers, 1/64 px. a pixel's step out from the ring, 1/16 px, is |d - r| / 4, d the whole number
+     * root of its distance squared: under n inside the circle out to r + 4n and outside the one in to r - 4n + 1. a
+     * float root and the sums round it a pixel were most of a dial's frame. past 500 px the squares outgrow 32 bits */
+    if (r + out < 500.0f) {
+        const int32_t cx64 = (int32_t)lroundf(cx * 64.0f), cy64 = (int32_t)lroundf(cy * 64.0f), r64 = (int32_t)lroundf(r * 64.0f);
+        const int32_t n = H->n, out64 = r64 + 4 * n, in64 = r64 - 4 * n + 1;
+        const int32_t out2 = out64 * out64, in2 = in64 > 0 ? in64 * in64 : 0;
+        for (int y = ya; y <= yb; y++) {
+            const int32_t dy = y * 64 - cy64, dy2 = dy * dy;
+            if (dy2 >= out2) continue;
+            const int32_t xo = (int32_t)gfx_isqrt((uint32_t)(out2 - dy2));                     // past it, no step under n
+            const int32_t hole = dy2 < in2 ? (int32_t)gfx_isqrt((uint32_t)(in2 - 1 - dy2)) : -1;   // in it, none either
+            const int xa = imax((cx64 - xo) >> 6, 0), xb = imin((cx64 + xo + 63) >> 6, GFX_PW - 1);
+            uint32_t *row = gfx_row(cv, y);
+            for (int x = xa; x <= xb; x++) {
+                const int32_t dx = x * 64 - cx64;
+                if (dx > -hole && dx < hole) {       // over the hole inside, as gfx_ring
+                    x = (cx64 + hole) >> 6;
+                    continue;
+                }
+                const int32_t d2 = dx * dx + dy2;
+                if (d2 >= out2 || d2 < in2) continue;
+                const int32_t d = (int32_t)gfx_isqrt((uint32_t)d2) - r64, i = (d < 0 ? -d : d) >> 2;
+                if (i >= n) continue;
+                if (H->c[i]) plot(row, x, c, H->c[i]);
+                if (H->h[i]) plot(row, x, hot, H->h[i]);
+            }
+        }
+        return;
+    }
+#endif
     for (int y = ya; y <= yb; y++) {
         const float dy = (float)y - cy;
         if (fabsf(dy) > ro) continue;
@@ -400,6 +472,36 @@ CORE_HOT void gfx_ring(canvas_t *cv, float cx, float cy, float r, float w, uint3
     float ro = r + hw + 1.0f, ri = r - hw - 1.0f;
     int ya = (int)floorf(cy - ro), yb = (int)ceilf(cy + ro);
     if (!clip_rows(cv, &ya, &yb)) return;
+#if GFX_SOFT_FLOAT
+    /* the C3: in whole numbers, 1/64 px, as gfx_ring_halo. the coverage hw + 0.5 - |d - r| is some only between the
+     * circles r - e and r + e, e = hw + 0.5 */
+    if (ro < 500.0f) {
+        const int32_t cx64 = (int32_t)lroundf(cx * 64.0f), cy64 = (int32_t)lroundf(cy * 64.0f), r64 = (int32_t)lroundf(r * 64.0f);
+        const int32_t e64 = (int32_t)lroundf((hw + 0.5f) * 64.0f), out64 = r64 + e64, in64 = r64 - e64;
+        const int32_t out2 = out64 * out64, in2 = in64 > 0 ? in64 * in64 : 0;
+        for (int y = ya; y <= yb; y++) {
+            const int32_t dy = y * 64 - cy64, dy2 = dy * dy;
+            if (dy2 >= out2) continue;
+            const int32_t xo = (int32_t)gfx_isqrt((uint32_t)(out2 - dy2));
+            const int32_t hole = dy2 < in2 ? (int32_t)gfx_isqrt((uint32_t)(in2 - dy2)) : -1;
+            const int xa = imax((cx64 - xo) >> 6, 0), xb = imin((cx64 + xo + 63) >> 6, GFX_PW - 1);
+            uint32_t *row = gfx_row(cv, y);
+            for (int x = xa; x <= xb; x++) {
+                const int32_t dx = x * 64 - cx64;
+                if (dx > -hole && dx < hole) {       // over the hole inside
+                    x = (cx64 + hole) >> 6;
+                    continue;
+                }
+                const int32_t d2 = dx * dx + dy2;
+                if (d2 >= out2 || d2 <= in2) continue;
+                const int32_t d = (int32_t)gfx_isqrt((uint32_t)d2) - r64, cov = e64 - (d < 0 ? -d : d);
+                if (cov <= 0) continue;
+                plot(row, x, c, cov >= 64 ? a : (a * cov) >> 6);
+            }
+        }
+        return;
+    }
+#endif
     for (int y = ya; y <= yb; y++) {
         float dy = (float)y - cy;
         if (fabsf(dy) > ro) continue;
@@ -587,11 +689,18 @@ void gfx_arc(canvas_t *cv, float cx, float cy, float r, float deg0, float deg1, 
     int n = (int)ceilf(fabsf(span) / 4.0f);   // one segment per 4 degrees
     if (n < 1) n = 1;
     float k = 3.14159265f / 180.0f;
-    float px = cx + r * sinf(deg0 * k), py = cy - r * cosf(deg0 * k);
+    /* the arc's own rows, its ends and its top or bottom where it passes them: a strip it misses is left before its
+     * sines, two a piece (a dial's step and its corners, on every strip of the dial, were a tenth of the C3's frame) */
+    const float c0 = cosf(deg0 * k), y1 = cy - r * cosf(deg1 * k), lo = fminf(deg0, deg1), hi = fmaxf(deg0, deg1);
+    float top = fminf(cy - r * c0, y1), bot = fmaxf(cy - r * c0, y1);
+    if (ceilf(lo / 360.0f) * 360.0f <= hi) top = cy - r;   // passes 0, up
+    if (ceilf((lo - 180.0f) / 360.0f) * 360.0f + 180.0f <= hi) bot = cy + r;   // passes 180, down
+    if (!gfx_touches(cv, (int)(top - w - 2), (int)(bot + w + 2))) return;
+    float px = cx + r * sinf(deg0 * k), py = cy - r * c0;
     for (int i = 1; i <= n; i++) {
         float d = (deg0 + span * (float)i / (float)n) * k;
         float qx = cx + r * sinf(d), qy = cy - r * cosf(d);
-        gfx_line(cv, px, py, qx, qy, w, c, a);
+        if (gfx_touches(cv, (int)(fminf(py, qy) - w - 2), (int)(fmaxf(py, qy) + w + 2))) gfx_line(cv, px, py, qx, qy, w, c, a);
         px = qx; py = qy;
     }
 }

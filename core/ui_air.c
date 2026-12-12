@@ -11,8 +11,11 @@
  * WPA), the board's own network in home's, red in ARCTIC */
 #include "ui_int.h"
 #include <stdlib.h>
+#if RADAR_EPAPER
+#include "paper.h"
+#endif
 
-#if UI_DESK
+#if DESK_SQUARE
 
 #define WAVES_MAX  16              /* the loudest, drawn */
 #define LABELS_MAX 10
@@ -27,6 +30,49 @@ static float dk(void) { return (float)GFX_H / 240.0f; }
 #define LROW  (HUD_BIG ? 34 : 30)  /* LIST's rows */
 #define LIST_T (HUD_BIG ? 26 : 22)
 #define LIST_B (GFX_H - 10)
+
+#if RADAR_EPAPER
+/* paper (ui_paper.c paper_draw): the page in the inks, its theme black on white, and drawn on top every 5 s in black
+ * and white only, which the panel's partial refresh draws as it is: nothing that moves leaves a grey behind, and the
+ * page is printed whole only when it is another one, and every 10 minutes (epd.c). a tone is a mark, turned into its
+ * lines when the strip is done (paper_marks): pale a 45 degree line in four, half a line in two, dots every other
+ * pixel. what is now is solid, what is older or only said by the routers paler, a network not heard for a while dotted */
+#define PA_PALE RGB(0, 0, 9)
+#define PA_HALF RGB(0, 0, 10)
+#define PA_DOTS RGB(0, 0, 11)
+
+static void paper_marks(canvas_t *cv)
+{
+    for (int r = 0; r < cv->h; r++) {
+        uint32_t *row = cv->px + r * GFX_PW;
+        const int y = cv->y0 + r;
+        for (int x = 0; x < GFX_PW; x++) {
+            const uint32_t c = row[x] & 0xFFFFFFu;
+            if (c == PA_PALE) row[x] = ((x + y) & 3) == 0 ? P_BLACK : P_WHITE;
+            else if (c == PA_HALF) row[x] = ((x + y) & 3) < 2 ? P_BLACK : P_WHITE;
+            else if (c == PA_DOTS) row[x] = (x + y) & 1 ? P_BLACK : P_WHITE;
+        }
+    }
+}
+
+// part of a row in whole pixels, between the corners: a mark must stay itself
+static void pspan(canvas_t *cv, int y, float x0, float x1, uint32_t c)
+{
+    const int a = (int)lroundf(fmaxf(x0, (float)BX0)), b = (int)lroundf(fminf(x1, (float)BX1)) - 1;
+    if (b >= a) gfx_hline(cv, a, b, y, c, 256);
+}
+
+// a channel's number, the board's own white on black
+static void ch_text(canvas_t *cv, int x, int y, const char *b, int own)
+{
+    const int w = hud_width(b);
+    if (own) gfx_fill(cv, x - w / 2 - 2, y - 2, w + 4, (HUD_BIG ? 9 : MICRO_H) + 3, P_BLACK, 256);
+    hud_text(cv, x - w / 2, y, b, own ? P_WHITE : P_BLACK, 256);
+}
+#define PAPER_OR(p, c) (p)                             /* the paper's colour, or the glass's */
+#else
+#define PAPER_OR(p, c) (c)
+#endif
 
 typedef struct { uint8_t net; float z, level, mid, flat; } wave_t;   /* z: how far back; mid, flat: its middle and half its flat top, channels */
 typedef struct { int16_t x0, x1, y, h, full, dx, dy; uint8_t age; } col_t;   /* a column of FIND's: its front's foot, its height, of what; the way back */
@@ -69,6 +115,19 @@ static uint32_t net_colour(const air_t *a, const air_net_t *n)
 {
     if (n == air_mine(a)) return C_HOME;
     return n->sec <= AIR_WPA ? C_LOW : C_PRIM;
+}
+
+/* the mark before a network's name, in its colour. paper: the board's own solid, one with no lock or an old one
+ * striped, the others a line */
+static void net_mark(canvas_t *cv, const air_t *a, const air_net_t *n, int x, int y, int w, int h)
+{
+#if RADAR_EPAPER
+    if (n == air_mine(a)) gfx_fill(cv, x, y, w, h, P_BLACK, 256);
+    else if (n->sec <= AIR_WPA) gfx_fill(cv, x, y, w, h, PA_HALF, 256);
+    else gfx_fill(cv, x, y, 1, h, P_BLACK, 256);
+#else
+    gfx_fill(cv, x, y, w, h, net_colour(a, n), 240);
+#endif
 }
 
 // how near a level is, 0..1, and its colour on FIND's columns and the dial: far, nearer, here
@@ -279,6 +338,13 @@ static void ch_numbers(const ui_t *u, canvas_t *cv, const air_t *a)
     for (int c = 1; c <= AIR_CH; c++) {
         const int x = (int)lroundf(rg_x((float)c, 1.0f));
         snprintf(b, sizeof b, "%d", c);
+#if RADAR_EPAPER
+        ch_text(cv, x, NUM_Y, b, mine && mine->ch == c);
+        if (!a->known[c]) continue;                    // how busy: a bar along the cell's foot, as long as it is
+        gfx_hline(cv, x - cell / 2, x - cell / 2 + cell - 1, HEAT_Y + h - 1, P_BLACK, 256);
+        gfx_fill(cv, x - cell / 2, HEAT_Y, (int)lroundf((float)cell * clampf(W->busy[c] * 2.0f, 0, 1)), h, P_BLACK, 256);
+        continue;
+#endif
         const uint32_t col = mine && mine->ch == c ? C_HOME : c == u->air_ch ? C_FOCUS : C_DIM;
         hud_text(cv, x - hud_width(b) / 2, NUM_Y, b, col, 245);
         if (!a->known[c]) continue;                    // how busy it is: BUSY's column from above
@@ -312,6 +378,29 @@ static void wave_draw(canvas_t *cv, const wave_t *w, uint32_t c, int state)
     if (!gfx_touches(cv, ya, yb)) return;
     if (ya < gfx_lrow0(cv)) ya = gfx_lrow0(cv);      // the layout's rows this strip touches
     if (yb > gfx_lrow1(cv)) yb = gfx_lrow1(cv);
+#if RADAR_EPAPER
+    {   /* paper: its roof and sides pale lines (the picked one's black, one not asked about bare), its front white over
+         * the waves behind it, its edge black (dotted on one not asked about) */
+        const uint32_t sky = state == 1 ? P_BLACK : state == 2 ? P_WHITE : PA_PALE, edge = state == 2 ? PA_DOTS : P_BLACK;
+        float over = 0;
+        (void)c;
+        for (int y = ya; y <= yb; y++) {
+            const int n = dy < bot - y ? dy : bot - y;
+            const float bd = ((float)(y + n) - top) / k, back = rg_half(w, bd) * p, m = xm + dx * (float)n / (float)dy;
+            if ((float)y < top) { pspan(cv, y, m - back, m + back, sky); continue; }
+            const float d = (float)y - top, half = rg_half(w, d / k) * p;
+            if (y == ya || d < 1.0f) over = d < 1.0f ? 0 : rg_half(w, (d - 1.0f) / k) * p;
+            if (m - back < xm - half) pspan(cv, y, m - back, xm - half, sky);
+            if (m + back > xm + half) pspan(cv, y, xm + half, m + back, sky);
+            pspan(cv, y, xm - half, xm + half, P_WHITE);
+            const float in = fminf(over, half - (state == 1 ? 2.6f : 1.6f));
+            pspan(cv, y, xm - half, xm - in, edge);
+            pspan(cv, y, xm + in, xm + half, edge);
+            over = half;
+        }
+        return;
+    }
+#endif
     const int lit = state == 1 ? 256 : state == 2 ? 95 : 210;
     const uint32_t roof = gfx_mix(C_BG0, c, (uint32_t)(lit * 225 / 256)), left = gfx_mix(C_BG0, c, (uint32_t)(lit * 120 / 256));
     const uint32_t right = gfx_mix(C_BG0, c, (uint32_t)(lit * 70 / 256)), hot = gfx_mix(gfx_mix(C_BG0, c, (uint32_t)lit), RGB(255, 255, 255), state == 2 ? 0 : 80);
@@ -343,16 +432,26 @@ static void waves_draw(ui_t *u, canvas_t *cv, const air_t *a)
         if (!gfx_touches(cv, y - 10, y + 10)) continue;
         snprintf(b, sizeof b, "%d", db);
         hud_text(cv, x0, y - (HUD_BIG ? 5 : 2), b, C_QUIET, 235);
-        gfx_hline(cv, x0 + hud_width(b) + 5, x1, y, C_QUIET, 70);
+        gfx_hline(cv, x0 + hud_width(b) + 5, x1, y, PAPER_OR(PA_DOTS, C_QUIET), PAPER_OR(256, 70));
     }
     if (u->air_ch) {                                   // the asked channel's lane
         const float c = (float)u->air_ch, q[8] = { rg_x(c - 0.5f, 1), RG_F, rg_x(c + 0.5f, 1), RG_F, rg_x(c + 0.5f, sw), fw, rg_x(c - 0.5f, sw), fw };
         gfx_poly(cv, q, 4, C_FOCUS, 60);
     }
     if (gfx_touches(cv, (int)fw - 2, (int)RG_F + 2)) {
+#if RADAR_EPAPER
+        for (int c = 1; c <= AIR_CH; c++) {            // paper: the channels' lines dotted, the far edge too, the near one a line
+            const float xa = rg_x((float)c, 1), xb = rg_x((float)c, sw);
+            for (float y = RG_F; y >= fw; y -= 3.0f)
+                gfx_fill(cv, (int)lroundf(xa + (xb - xa) * (RG_F - y) / (RG_F - fw)), (int)lroundf(y), 1, 1, P_BLACK, 256);
+        }
+        gfx_hline(cv, x0, x1, (int)fw, PA_DOTS, 256);
+        gfx_hline(cv, x0, x1, (int)RG_F, P_BLACK, 256);
+#else
         for (int c = 1; c <= AIR_CH; c++) gfx_line(cv, rg_x((float)c, 1), RG_F, rg_x((float)c, sw), fw, 1.0f, C_QUIET, c == u->air_ch ? 220 : 90);
         gfx_hline(cv, x0, x1, (int)fw, C_QUIET, 110);
         gfx_hline(cv, x0, x1, (int)RG_F, C_QUIET, 200);
+#endif
     }
     for (int k = 0; k < W->waves; k++) {
         const air_net_t *n = &a->net[W->w[k].net];
@@ -364,7 +463,7 @@ static void waves_draw(ui_t *u, canvas_t *cv, const air_t *a)
         const air_net_t *n = &a->net[W->label[k].net];
         const int y = W->label[k].y, sel = n->id == u->air_sel, out = u->air_sel && !sel;
         if (!gfx_touches(cv, y - 2, y + 14)) continue;
-        gfx_fill(cv, W->label[k].x - 2, y, W->label[k].w + 4, HUD_BIG ? 12 : 10, C_BG0, out ? 60 : 140);
+        gfx_fill(cv, W->label[k].x - 2, y, W->label[k].w + 4, HUD_BIG ? 12 : 10, C_BG0, PAPER_OR(256, out ? 60 : 140));
         font_text_clip(cv, &FONT_SMALL, W->label[k].x, y, net_name(n), sel ? C_FOCUS : net_colour(a, n), out ? 110 : 255, W->label[k].w + 1);
     }
     ch_numbers(u, cv, a);
@@ -402,6 +501,42 @@ static void column(canvas_t *cv, int c, float z, float v, float own, int lit)
     const float cut[4] = { 0, fminf(0.25f, v), fminf(0.5f, v), v };
     const uint32_t col[3] = { C_PRIM, C_LOW, C_ALARM };
     const int x0 = (int)lroundf(l0), x1 = (int)lroundf(r0);
+#if RADAR_EPAPER
+    {   /* paper: a box in lines, white over what is behind it, its side pale lines. the front row what the board heard
+         * solid and what the routers say on top of it half lines; the rounds before white, in their lines only */
+        (void)cut;
+        (void)col;
+        (void)lit;
+        if (c != 7) {
+            const float f = c < 7 ? r0 : l0, e = c < 7 ? r1 : l1;
+            const int from = (int)lroundf(fminf(f, e)), to = (int)lroundf(fmaxf(f, e));
+            for (int x = from; x < to; x++) {
+                const float t = clampf(((float)x + 0.5f - f) / (e - f), 0, 1);
+                gfx_vline(cv, x, (int)lroundf(b0 - h0 + (b1 - h1 - b0 + h0) * t), (int)lroundf(b0 + (b1 - b0) * t), PA_PALE, 256);
+            }
+        }
+        const int y0 = (int)lroundf(b1 - h1), y1 = (int)lroundf(b0 - h0), yb = (int)lroundf(b0);
+        for (int y = y0; y < y1; y++) {                // the roof white, its edges black
+            const float t = ((float)y + 0.5f - (float)y0) / (float)(y1 - y0);
+            const int l = (int)lroundf(l1 + (l0 - l1) * t), r = (int)lroundf(r1 + (r0 - r1) * t) - 1;
+            gfx_hline(cv, l, r, y, y == y0 ? P_BLACK : P_WHITE, 256);
+            gfx_fill(cv, l, y, 1, 1, P_BLACK, 256);
+            gfx_fill(cv, r, y, 1, 1, P_BLACK, 256);
+        }
+        if (z > 0) {
+            gfx_fill(cv, x0, y1, x1 - x0, yb - y1, P_WHITE, 256);
+        } else {
+            int ym = (int)lroundf(b0 - fminf(own, v) / full * CITY_H * s0);
+            if (ym < y1) ym = y1;
+            gfx_fill(cv, x0, y1, x1 - x0, ym - y1, PA_HALF, 256);
+            gfx_fill(cv, x0, ym, x1 - x0, yb - ym, P_BLACK, 256);
+        }
+        gfx_hline(cv, x0, x1 - 1, y1, P_BLACK, 256);
+        gfx_vline(cv, x0, y1, yb - 1, P_BLACK, 256);
+        gfx_vline(cv, x1 - 1, y1, yb - 1, P_BLACK, 256);
+        return;
+    }
+#endif
     if (c != 7) {                                      // the side
         const float f = c < 7 ? r0 : l0, e = c < 7 ? r1 : l1;
         const int from = (int)lroundf(fminf(f, e)), to = (int)lroundf(fmaxf(f, e));
@@ -456,12 +591,16 @@ static void city_draw(ui_t *u, canvas_t *cv, const air_t *a)
         if (a->known[c] && gfx_touches(cv, y - 2, y + 12)) {   // how much, over its column
             snprintf(b, sizeof b, "%d", (int)lroundf(W->busy[c] * 100.0f));
             const int w = hud_width(b);
-            gfx_fill(cv, x - w / 2 - 1, y, w + 2, HUD_BIG ? 11 : 7, C_BG0, 150);
+            gfx_fill(cv, x - w / 2 - 1, y, w + 2, HUD_BIG ? 11 : 7, C_BG0, PAPER_OR(256, 150));
             hud_text(cv, x - w / 2, y + 1, b, C_FOCUS, 250);
         }
         if (!gfx_touches(cv, (int)CITY_F, GFX_H)) continue;
         snprintf(b, sizeof b, "%d", c);
+#if RADAR_EPAPER
+        ch_text(cv, x, (int)CITY_F + (HUD_BIG ? 8 : 6), b, mine && mine->ch == c);
+#else
         hud_text(cv, x - hud_width(b) / 2, (int)CITY_F + (HUD_BIG ? 8 : 6), b, mine && mine->ch == c ? C_HOME : sel && sel->ch == c ? C_FOCUS : C_DIM, 245);
+#endif
     }
 }
 
@@ -475,10 +614,19 @@ int air_list_max(const ui_t *u)
     return m > 0 ? m : 0;
 }
 
-static void level_bar(canvas_t *cv, int x, int y, int w, int h, float level, uint32_t c)
+static void level_bar(canvas_t *cv, int x, int y, int w, int h, float level, uint32_t c, int old)
 {
     const int cell = HUD_BIG ? 5 : 4, n = w / cell, on = (int)lroundf(clampf((level + 95.0f) / 60.0f, 0.03f, 1) * (float)n);
+#if RADAR_EPAPER
+    (void)c;
+    for (int i = 0; i < n; i++) {                      // paper: the cells it is up to solid, dotted when not heard lately, the rest their foot
+        if (i < on) gfx_fill(cv, x + i * cell, y, cell - 1, h, old ? PA_DOTS : P_BLACK, 256);
+        else gfx_hline(cv, x + i * cell, x + i * cell + cell - 2, y + h - 1, P_BLACK, 256);
+    }
+#else
+    (void)old;
     for (int i = 0; i < n; i++) gfx_fill(cv, x + i * cell, y, cell - 1, h, i < on ? c : C_QUIET, i < on ? 235 : 60);
+#endif
 }
 
 static void air_list_draw(ui_t *u, canvas_t *full, const air_t *a)
@@ -496,8 +644,18 @@ static void air_list_draw(ui_t *u, canvas_t *full, const air_t *a)
         const air_net_t *n = &a->net[i];
         const uint32_t c = net_colour(a, n);
         const int press = ui_pressing(u) && u->t_hit == HIT_SCOPE && u->t_y0 >= y && u->t_y0 < y + LROW && u->t_y0 >= LIST_T;
+#if RADAR_EPAPER
+        (void)press;
+        if (n->id == u->air_sel) {                     // paper: the picked one framed
+            gfx_hline(cv, l, right - 1, y, P_BLACK, 256);
+            gfx_hline(cv, l, right - 1, y + LROW - 2, P_BLACK, 256);
+            gfx_vline(cv, l, y, y + LROW - 2, P_BLACK, 256);
+            gfx_vline(cv, right - 1, y, y + LROW - 2, P_BLACK, 256);
+        }
+#else
         if (press || n->id == u->air_sel) gfx_fill(cv, l, y, right - l, LROW - 1, press ? C_PRIM : C_FOCUS, press ? 60 : 26);
-        gfx_fill(cv, l + 2, y + 4, 3, LROW - 9, c, 240);
+#endif
+        net_mark(cv, a, n, l + 2, y + 4, 3, LROW - 9);
         snprintf(b, sizeof b, "%d", (int)lroundf(shown(i)));
         font_text_clip(cv, &FONT_MEDIUM, l + 11, y + 2, net_name(n), n->id == u->air_sel ? C_FOCUS : c, 255, right - bw - 8 - (l + 11));
         font_text(cv, &FONT_MEDIUM, right - 4 - font_width(&FONT_MEDIUM, b), y + 2, b, faded(u, n) ? C_DIM : C_FOCUS, 255);
@@ -505,13 +663,13 @@ static void air_list_draw(ui_t *u, canvas_t *full, const air_t *a)
         if (n->gen >= 6) at += snprintf(b + at, sizeof b - (size_t)at, "  WIFI %d", n->gen);
         if (n->devices > 0) snprintf(b + at, sizeof b - (size_t)at, HUD_BIG ? "  %d ON IT" : "  %d ON", n->devices);
         hud_text(cv, l + 11, y + LROW - (HUD_BIG ? 14 : 11), b, C_DIM, 240);
-        level_bar(cv, right - 4 - bw, y + LROW - (HUD_BIG ? 12 : 10), bw, HUD_BIG ? 6 : 5, shown(i), c);
-        gfx_hline(cv, l + 2, right, y + LROW - 1, C_QUIET, 60);
+        level_bar(cv, right - 4 - bw, y + LROW - (HUD_BIG ? 12 : 10), bw, HUD_BIG ? 6 : 5, shown(i), c, faded(u, n));
+        gfx_hline(cv, l + 2, right, y + LROW - 1, PAPER_OR(PA_DOTS, C_QUIET), PAPER_OR(256, 60));
     }
     const int most = air_list_max(u), vis = list_rows_h();
     if (most) {
         const int th = vis * vis / (a->nets * LROW), ty = LIST_T + (vis - th) * u->air_scroll / most;
-        gfx_fill(cv, r - 2, LIST_T, 2, vis, C_QUIET, 60);
+        gfx_fill(cv, r - 2, LIST_T, 2, vis, PAPER_OR(PA_DOTS, C_QUIET), PAPER_OR(256, 60));
         gfx_fill(cv, r - 2, ty, 2, th, C_FOCUS, 200);
     }
 }
@@ -536,7 +694,11 @@ static void dial(const ui_t *u, canvas_t *cv, const air_net_t *n, float cx, floa
         if (!gfx_touches(cv, (int)fminf(lo, in0) - 2, (int)fmaxf(hi, in0) + 2)) continue;
         const float q[8] = { cx + sinf(a0) * r0, cy - c0 * r0, cx + sinf(a0) * r1, cy - c0 * r1, cx + sinf(a1) * r1, cy - c1 * r1, cx + sinf(a1) * r0, cy - c1 * r0 };
         const int age = (n->head + AIR_HIST - 1 - i) % AIR_HIST;
+#if RADAR_EPAPER
+        gfx_poly(cv, q, 4, age < AIR_HIST / 3 ? P_BLACK : age < AIR_HIST * 2 / 3 ? PA_HALF : PA_PALE, 256);   // paper: paler by thirds
+#else
         gfx_poly(cv, q, 4, near_colour(f), 255 - age * 185 / AIR_HIST);
+#endif
     }
     gfx_ring(cv, cx, cy, r, 1.2f, C_PRIM, 210);
     gfx_ring(cv, cx, cy, r0 - 1.5f, 1.0f, C_QUIET, 200);
@@ -756,7 +918,7 @@ static void overview(ui_t *u, canvas_t *cv, const air_t *a)
             if (ui_pressing(u) && u->t_hit == HIT_ROW + k) gfx_fill(cv, TX - 2, y - 1, TX2 - TX + 4, PL_H - 1, C_PRIM, 60);
             if (u->air_page == AIRP_BUSY) snprintf(b, sizeof b, "%d%%", (int)lroundf(t->share * 100.0f));
             else snprintf(b, sizeof b, "%d", (int)lroundf(t->slow));
-            gfx_fill(cv, TX, y + 1, 2, PL_H - 5, c, 240);
+            net_mark(cv, a, t, TX, y + 1, 2, PL_H - 5);
             const int rw = wide ? font_width(&FONT_SMALL, b) : micro_width(b, 1);
             font_text_clip(cv, wide ? &FONT_MEDIUM : &FONT_SMALL, TX + 6, y + (wide ? 2 : 1), net_name(t), c, 250, TX2 - rw - 5 - (TX + 6));
             if (wide) font_text(cv, &FONT_SMALL, TX2 - rw, y + 5, b, C_DIM, 240);
@@ -821,19 +983,31 @@ void air_page_draw(ui_t *u, canvas_t *cv)
                 const char *p = HUD_BIG ? "ROUTERS SAY" : "ROUTERS", *s = "HEARD";
                 int x = BX1 - (HUD_BIG ? 14 : 10) - hud_width(p);
                 hud_text(cv, x, ty, p, C_DIM, 235);
-                gfx_fill(cv, x -= HUD_BIG ? 10 : 8, ty + (HUD_BIG ? 2 : 0), HUD_BIG ? 7 : 5, HUD_BIG ? 7 : 5, gfx_mix(C_BG0, C_PRIM, 95), 256);
+                gfx_fill(cv, x -= HUD_BIG ? 10 : 8, ty + (HUD_BIG ? 2 : 0), HUD_BIG ? 7 : 5, HUD_BIG ? 7 : 5, PAPER_OR(PA_HALF, gfx_mix(C_BG0, C_PRIM, 95)), 256);
                 x -= hud_width(s) + (HUD_BIG ? 8 : 5);
                 hud_text(cv, x, ty, s, C_DIM, 235);
-                gfx_fill(cv, x - (HUD_BIG ? 10 : 8), ty + (HUD_BIG ? 2 : 0), HUD_BIG ? 7 : 5, HUD_BIG ? 7 : 5, gfx_mix(C_BG0, C_PRIM, 200), 256);
+                gfx_fill(cv, x - (HUD_BIG ? 10 : 8), ty + (HUD_BIG ? 2 : 0), HUD_BIG ? 7 : 5, HUD_BIG ? 7 : 5, PAPER_OR(P_BLACK, gfx_mix(C_BG0, C_PRIM, 200)), 256);
             }
         }
         if (u->air_page == AIRP_WAVES) waves_draw(u, cv, a);
         else if (u->air_page == AIRP_BUSY) city_draw(u, cv, a);
         else air_list_draw(u, cv, a);
     }
+#if RADAR_EPAPER
+    for (int i = 0; i < 4; i++) {                      // paper: the corners in lines, no glow
+        const float x = i & 1 ? (float)PX - 6.0f : 3.0f, y = i & 2 ? (float)GFX_H - 4.0f : 3.0f, sx = i & 1 ? -1.0f : 1.0f, sy = i & 2 ? -1.0f : 1.0f;
+        gfx_line(cv, x, y + sy * 20, x, y + sy * 6, 1.5f, P_BLACK, 255);
+        gfx_line(cv, x, y + sy * 6, x + sx * 6, y, 1.5f, P_BLACK, 255);
+        gfx_line(cv, x + sx * 6, y, x + sx * 20, y, 1.5f, P_BLACK, 255);
+    }
+#else
     for (int i = 0; i < 4; i++) bracket(cv, i & 1 ? (float)PX - 6.0f : 3.0f, i & 2 ? (float)GFX_H - 4.0f : 3.0f, i & 1 ? -1.0f : 1.0f, i & 2 ? -1.0f : 1.0f);
+#endif
     if (sel) card(u, cv, a, sel);
     else overview(u, cv, a);
+#if RADAR_EPAPER
+    paper_marks(cv);
+#endif
 }
 
 /* --- taps --- */
@@ -921,7 +1095,7 @@ void air_page_act(ui_t *u, int hit, int x, int y)
 
 #if RADAR_EPAPER
 /* paper (ui.c ui_key): the dial turns the pages, a press picks the loudest; on its card the dial goes up and down
- * the list, EXIT lets it go. no FIND: printed every half minute it could not follow a step. 0: not its key */
+ * the list, EXIT lets it go. no FIND: a picture every 5 s could not follow a step. 0: not its key */
 static const char *const AIR_PAGE_NAME[AIR_PAGES] = { "BUSY", "WAVES", "LIST" };
 
 int air_key(ui_t *u, int key)

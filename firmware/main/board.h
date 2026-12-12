@@ -333,6 +333,93 @@
 #define PIN_T_RST     48        // TP_RST on the schematic; its TP_INT is 47, touch.c asks the chip instead
 #define PIN_BUTTON     0        // BOOT
 
+#elif RADAR_DISPLAY == DISPLAY_ILI9488S3_480x320
+/* an ILI9488 3.5" module (480x320, XPT2046 resistive touch) wired by hand to an ESP32-S3, as a group member
+ * has one. the pins read from their drawing, a small picture (BOARDS-WANTED.md). NOT run on one here. the
+ * ILI9488 takes no 16-bit pixels over SPI: 18 bits in 3 bytes (lcd_spi.c), 1.5 times the bytes of a 16-bit
+ * screen. the screen and the S3's SPI2 on its own pins, 10 to 12 */
+#define DISP_LCD_SPI   1
+#define LCD_CHIP_ILI9488 1
+#define PIN_LCD_SCLK  12
+#define PIN_LCD_MOSI  11
+#define PIN_LCD_MISO  (-1)      // its SDO is not wired
+#define PIN_LCD_DC     9
+#define PIN_LCD_CS    10
+#define PIN_LCD_RST   15
+#define LCD_HW_RESET   1        // lcd_spi.c pulls it low a moment at the start
+#define PIN_LCD_BL     8        // the module's LED pin, high = lit
+/* 27 MHz: what TFT_eSPI's ILI9488 setups run, and wires by hand. the S3 divides 80 MHz to 26.7. a frame is
+ * 460 KB here, about 7 a second at most */
+#define LCD_SPI_HZ    (27 * 1000 * 1000)
+#define LCD_MADCTL    0x28      // MV|BGR: TFT_eSPI's landscape (rotation 1). FLIP turns it over
+#define DISP_STRIP    16        // 320 / 16 = 20 strips, as the Freenove 3.5" on its S3
+#define LCD_PROFILES   2        // BGR first, RGB behind BOOT
+#define LCD_ORDER      { 0, 1 }
+/* the XPT2046 on four pins of its own, bit-banged; its PEN is not wired, so every sample asks it (touch.c) */
+#define TOUCH_XPT_BITBANG 1
+#define PIN_T_CLK     14
+#define PIN_T_MOSI    17        // TDI on the drawing
+#define PIN_T_MISO    47        // TDO
+#define PIN_T_CS      18
+#define PIN_BUTTON     0        // the S3 board's BOOT
+
+#elif RADAR_DISPLAY == DISPLAY_WT32S3_320x240
+/* Wireless-Tag WT32S3-28S PRO (ZX2D80CE02S-V10, also sold as AITRIP 2.8"): ESP32-S3-WROOM-1-N8R2, ST7789
+ * 240x320 IPS on an 8-bit 8080 parallel bus, FT6336U capacitive touch. pins from the maker's datasheet as
+ * issue #26 gives them. NOT run on one here. lcd_spi.c drives it: the same commands and strips as on SPI, on
+ * esp_lcd's i80 bus */
+#define DISP_LCD_SPI   1
+#define LCD_BUS_I80    1
+#define LCD_CHIP_ST7789 1
+#define LCD_DATA_PINS { 16, 40, 15, 7, 41, 42, 2, 1 }   // D0 to D7
+#define PIN_LCD_WR    17
+#define PIN_LCD_DC    18
+#define PIN_LCD_CS    (-1)      // tied low on the board; no RD wired either
+#define PIN_LCD_RST    3        // the touch's reset too: lcd_spi.c lets both out, touch.c waits for the touch
+#define LCD_HW_RESET   1
+#define PIN_LCD_BL    47        // high = lit
+#define LCD_I80_HZ    (20 * 1000 * 1000)   // 2 bytes a pixel on 8 lines: a 320x240 frame in about 8 ms
+#define LCD_MADCTL    0xA0      // MY|MV, the other ST7789 boards' landscape; FLIP turns it over
+#define DISP_STRIP    24
+/* an IPS panel: inverted. RGB first, BGR behind BOOT */
+#define LCD_INVERT     1
+#define LCD_PROFILES   2
+#define LCD_ORDER      { 0, 1 }
+#define TOUCH_FT6336   1
+#define FT6336_ADDR    0x38
+#define PIN_I2C_SDA    8
+#define PIN_I2C_SCL    9        // its INT is 48, touch.c asks the chip instead
+#define PIN_BUTTON     0        // BOOT
+
+#elif RADAR_DISPLAY == DISPLAY_HW656_320x170
+/* an ESP32 board with a 1.9" 170x320 IPS screen and no touch, "HW-656 V0.0.1" on its back, as a viewer has
+ * one: an ESP32 module (no PSRAM seen), a USB serial chip, a battery charger. the screen's pins are printed
+ * by its connector on the board; the backlight is behind a transistor, on 32 by a forum sketch for a board
+ * with the same screen pins (BOARDS-WANTED.md), not seen on this one. NOT run on one here. an ST7789 by its
+ * size: the 170 rows sit 35 in, in its 240 (TFT_eSPI's and Adafruit's offsets). BOOT alone, as on the RPi LCD */
+#define DISP_LCD_SPI   1
+#define LCD_CHIP_ST7789 1
+#define PIN_LCD_SCLK  18
+#define PIN_LCD_MOSI  23
+#define PIN_LCD_MISO  (-1)      // write only
+#define PIN_LCD_DC     2
+#define PIN_LCD_CS    15
+#define PIN_LCD_RST    4
+#define LCD_HW_RESET   1
+#define PIN_LCD_BL    32        // through a transistor, high = lit, PWM
+#define LCD_SPI_HZ    (40 * 1000 * 1000)   // through the GPIO matrix, written only: 40 is fine there
+#define LCD_MADCTL    0x60      // MX|MV: TFT_eSPI's and Adafruit's landscape (rotation 1). FLIP turns it over
+#define LCD_Y_OFF     35        // (240 - 170) / 2, the same either way up
+#define DISP_STRIP    17        // 170 / 17 = 10 strips
+/* the 2.8" CYD's chip: the second core on the lower half of each strip */
+#define DISP_HELPER   1
+#define DISP_HELPER_HALF 1
+/* the 1.9" IPS panels ask for inversion (Adafruit's and TFT_eSPI's ST7789 start-ups). RGB first, BGR behind BOOT */
+#define LCD_INVERT     1
+#define LCD_PROFILES   2
+#define LCD_ORDER      { 0, 1 }
+#define PIN_BUTTON     0        // BOOT
+
 #elif RADAR_DISPLAY == DISPLAY_CROWADV50_800x480
 /* Elecrow CrowPanel Advance 5.0" HMI (DIS02050A), ESP32-S3-WROOM-1 N16R8, 800x480 IPS on the RGB bus
  * (ST7262), GT911 capacitive touch. pins from Elecrow's repository (Elecrow-RD/CrowPanel-Advance-5-

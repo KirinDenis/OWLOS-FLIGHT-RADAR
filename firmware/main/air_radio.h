@@ -4,7 +4,7 @@
 #include "ui.h"
 #include "air.h"
 
-#if UI_DESK
+#if DESK_SQUARE
 /* the screen's task */
 void air_radio_run(int on);                /* each frame: whether it is to listen. off: its memory goes back */
 void air_radio_stay(int ch, int much);     /* a network picked: its channel every other time, much: three times of four. 0: none */

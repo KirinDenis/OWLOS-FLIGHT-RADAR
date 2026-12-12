@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#if UI_DESK
+#if DESK_SQUARE
 
 #define SEA_VECTOR_PX ((float)PR / 80.0f)   /* a ship's speed line, pixels a knot: a quarter of the range at 20 knots. the
                                          * same at any zoom, as the planes' (VECTOR_PX): six minutes to scale ran across

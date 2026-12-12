@@ -50,6 +50,7 @@ on a PC and in a web page.
 - The nearest planes in a panel, every flight in a list, the picked one with all it is known about it.
 - In the 0.18 beta the flat touch boards and the 4.2" e-paper open on a desktop with six apps: the radar, the map
   and the weather, and three new ones: the ships round home, the stars and planets over it, and the WiFi networks the board hears.
+  The round boards open on one with four: the radar, the map, the weather and the stars.
 - Five colour themes, the colour of a plane always says its height.
 - Next to an airport the planes parked and taxiing there can be hidden: SET, ON GROUND.
 - A watch list of up to 8 planes: the board picks one when it comes in range, and says when one takes
@@ -95,6 +96,13 @@ on a PC and in a web page.
 - **2.8" Elecrow CrowPanel Advance** (the 2.8" HMI ESP32 AI display): ESP32-S3, ST7789 320x240 IPS,
   capacitive touch (FT6336), two USB-C ports (either works). New, not run on one here yet: the pins
   come from Elecrow's examples and schematic.
+- **2.8" Wireless-Tag WT32S3-28S PRO** (also sold as AITRIP 2.8" ESP32-S3): ESP32-S3, ST7789 320x240 IPS on
+  an 8-bit parallel bus, capacitive touch (FT6336U). Experimental, new in the 0.18 beta, never run on one
+  here: the pins come from the maker's datasheet, as issue #26 gives them.
+- **3.5" ILI9488 wired to an ESP32-S3**: an ILI9488 480x320 module with resistive touch (XPT2046) on an S3
+  board, wired by hand on the pins in its block of `firmware/main/board.h`. Experimental, new in the 0.18
+  beta, never run on one here. The ILI9488 takes 3 bytes a pixel over SPI where the other screens take 2,
+  so it shows fewer frames a second: about 7 at most.
 - **5" Elecrow CrowPanel Advance** (the 5.0" HMI ESP32 AI display, V1.0 to V1.3): ESP32-S3, 800x480 IPS
   on the RGB bus, capacitive touch (GT911). Experimental, never run on a real board here: the pins come
   from Elecrow's examples. Since 0.17 the sweep turns at the panel's own frame rate (see The
@@ -119,6 +127,10 @@ on a PC and in a web page.
   PWM pin. Experimental, brought in by johntheweegie (pull request #24), who wrote it and runs it on one:
   the picture, the touch, the WiFi and the planes work. Not run on one here.
 - **3.5" RPi LCD** (Waveshare RPi LCD (A) on the OWLOSAirQuality board): ESP32, ILI9486 480x320, no touch.
+- **1.9" ESP32 board with HW-656 on its back**: ESP32, ST7789 170x320 IPS lying down as 320x170, no touch.
+  Experimental, new in the 0.18 beta, never run on one here: the screen's pins are printed on the board,
+  the backlight's (GPIO 32) comes from a sketch for a board with the same screen pins. The smallest
+  layout the radar has: the weather's panel goes without its buttons, and BOOT does what touch would.
 - **5" M5Stack Tab5**: ESP32-P4 with an ESP32-C6 for the WiFi, 720x1280 IPS on MIPI-DSI turned to lie
   flat, capacitive touch, through Espressif's board package. Experimental, brought in by Paris Pitts
   (pull request #7), who runs it on one Tab5 (ST7121 panel, board V1.0): the WiFi, planes, the map and
@@ -195,7 +207,7 @@ may still go wrong. A board on the stable never hears of a beta by itself. You p
 - On the 2.8" and 3.5" CYD: tap **SET UP WIFI** on the demo's card (or SET, the WIFI row), tap your
   network, type its password, JOIN. The home is typed there too: SET, the HOME row.
 - From the site, step 2: the WiFi, your home point, where the planes come from and how the screen shows,
-  sent over the same USB cable. The round board and the RPi LCD take their WiFi this way.
+  sent over the same USB cable. The round board, the RPi LCD and the 1.9" board take their WiFi this way.
 - The board remembers five networks, the last one set first, and joins whichever it finds: at home, at a
   second home, on a phone's hotspot. A sixth takes the oldest one's place. The site shows them, each with
   **FORGET**.
@@ -227,8 +239,9 @@ smaller letters and its list of the nearest planes without their heights.
 New in the 0.18 beta, on the flat touch boards: the 2.8", 3.2" and 3.5" CYD, the ES3C28P, the FNK0104N, the CrowPanel
 Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2, and the 5", 7" and 10.1" boards: the CrowPanel
 Advance 5.0, the CrowPanel 5" and 7", the Guition JC8048W550 and JC8012P4A1C, the M5Stack Tab5 and the Waveshare 7 and
-7B (new: not run on one here yet), and the 4.2" e-paper, printed (new: not run on one here yet). The round boards,
-the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on the radar.
+7B (new: not run on one here yet), the 4.2" e-paper, printed, and the round 1.28" CrowPanel and ESP32-2424S012C. The
+WT32S3-28S PRO and the ILI9488 on an S3 have it too. The 5.79" e-paper, the RPi LCD, the 1.9" board, and all of them on
+the stable version, start on the radar.
 
 - **Six apps** stand round the owl: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. **Tap one** and it opens over the
   whole screen. **The house**, top right, brings the desktop back, **the gear** opens SET.
@@ -237,6 +250,9 @@ the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on 
 - The golden spiral is how long the board has been up. The sun and the moon stand on the owl's ring where they are in
   the sky. **Tap** the owl, the spiral, the sun or the moon for its card; the owl's has the colours too.
 - In an app **the three dots at the edge** slide the panel in and out.
+- **On the round boards** four dials stand round the owl: SKY at twelve, RADAR at nine, WEATHER at three and MAP at
+  six, SKY's with the hour in it. The WiFi with how the servers are and **the gear** stand in the gaps over them. In an
+  app a tap on an empty spot brings a row with **the house** first.
 - MAP has two buttons beside the house: one turns the dark map into the light one and back, the other shows the ships
   in place of the planes. The board keeps both.
 - Where the pictures below show the look's button and HUE, LIST and SET, these boards have the desktop and the panel's
@@ -244,9 +260,10 @@ the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on 
 - **On the 4.2" e-paper** the apps are cards round the owl, black on white. **The dial** goes from card to card, the
   strip at the right edge names the cards before and after it, **pressed** it opens the card. **MENU** shows ABOUT. In
   an app **MENU** and **EXIT** come back to the desktop, EXIT first lets a picked plane, ship, star or network go.
-  SHIPS prints the ships on the radar and lists the nearest beside it. SKY and WIFI SCAN print their colour pages in
-  greys, whole, SKY every five minutes and WIFI SCAN every half minute: the dial turns their pages, pressed it picks
-  the highest star or the loudest network, and then the dial goes from one to the next.
+  SHIPS prints the ships on the radar and lists the nearest beside it. SKY prints its colour page in greys, whole,
+  every five minutes. WIFI SCAN is drawn in black lines on white and moves every 5 seconds without a whole print.
+  In both the dial turns the pages, pressed it picks the highest star or the loudest network, and then the dial goes
+  from one to the next.
 
 ### SHIPS
 
@@ -263,6 +280,8 @@ the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on 
 - **Drag the dome** to turn it: put the way you face at the bottom, and it is the sky you see.
 - **Tap a star or a planet** for its card: how high, which way, when it sets or rises.
 - **NOW** lists what is up, **SUN** has the day and **MOON** the month. The times are home's own.
+- **On the round glass** the dome is the whole glass. A picked star's card stands under the middle, **tap the card** for
+  the next one up. **Tap the compass's ring** for the house, NOW, SUN and MOON, each a card of its own.
 
 ### WIFI SCAN
 
@@ -372,7 +391,7 @@ the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on 
 - The temperature has its numbers on the line and the rain under it in bars, as much as falls in each
   hour, the rain to come falling into them. Under it when it rains and how much, and the strongest
   gust. The dots under the page say which of the three is up.
-- BOOT turns the pages too, the one way to them on the RPi LCD, which has no touch. On the round glass
+- BOOT turns the pages too, the one way to them on the RPi LCD and the 1.9" board, which have no touch. On the round glass
   a tap turns the page and brings up its row of buttons for a few seconds. A pressure warning's chip
   opens the pressure's page.
 - The forecast, the air and the day before (its pressure, temperature, weather and rain) come from
@@ -483,7 +502,7 @@ the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on 
 - A postcode is looked for first in the country of the home the board has, then anywhere. One from
   another country goes with its name: `10115, Germany`. OpenStreetMap does not know every full postcode,
   the town's name always works.
-- **#+=** has the space. The round board and the RPi LCD take their home from the site.
+- **#+=** has the space. The round board, the RPi LCD and the 1.9" board take their home from the site.
 
 ### Watch
 
@@ -498,7 +517,7 @@ the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on 
   another one). The others it asks the free networks about, one every 15 seconds: **EZY12AB IS FLYING**
   when one takes off anywhere, **LANDED** when it is down. The WATCH row says how many fly and how many
   are in range.
-- The round board and the RPi LCD take their list from the site, step 2.
+- The round board, the RPi LCD and the 1.9" board take their list from the site, step 2.
 
 ### The LED
 
@@ -560,7 +579,7 @@ the 5.79" e-paper, the RPi LCD, and all of them on the stable version, start on 
 
 - **Hold BOOT** to go back to the scope from any page.
 - **Hold a finger 4 s** on an empty spot to align the touch again.
-- **The RPi LCD** has no touch: BOOT steps through the planes, held it changes the range.
+- **The RPi LCD** and **the 1.9" board** have no touch: BOOT steps through the planes, held it changes the range.
 
 ## If it ever stands still
 
@@ -614,7 +633,8 @@ and a PC preview.
 - `firmware/BUILD.BAT <screen> [COMx]` builds one screen's firmware (and flashes it to COMx). Screens:
   `ili9341` (2.8" CYD, the default), `st7796` (3.5" CYD), `esp2432s032` (3.2" CYD), `gc9a01` (round), `2424s012c` (round, ESP32-2424S012C), `ili9486` (RPi LCD),
   `es3c28p`, `nmcydc5`, `zlx2`, `fnk0104n`, `crowadv28`, `crowadv50`, `crow50`, `jc8048w550`, `tab5`, `esp4827s043`, `crow70`,
-  `wave7`, `wave7b`, `jc8012`, `epd400` (4.2" e-paper), `epd792` (5.79" e-paper, not run on one yet and not on
+  `wave7`, `wave7b`, `jc8012`, `ili9488s3` (an ILI9488 by hand on an S3), `wt32s3`, `hw656` (1.9"),
+  `epd400` (4.2" e-paper), `epd792` (5.79" e-paper, not run on one yet and not on
   the site). Each screen has its own build folder and sdkconfig.
 - `firmware/build.sh <screen> [port]` does the same on macOS and Linux for `wave7`, `wave7b`, `jc8012`,
   `crow70`, `crow50` and `fnk0104n`.

@@ -1,9 +1,11 @@
 /*
- * ILI9341, ST7796 and GC9A01 on esp_lcd SPI panel IO, no panel driver component, so nothing
+ * ILI9341, ST7796, ST7789, GC9A01 and ILI9488 on esp_lcd SPI panel IO, no panel driver component, so nothing
  * gets downloaded at build. init values: ILI9341 from esp_lcd_ili9341 1.2.0, ST7796 from
  * esp_lcd_st7796 1.3.5 (both what ViewOwl uses on the same panels), GC9A01 from ViewOwl's
- * lcd_gc9a01.c. frame = strips: first one RAMWR (0x2C) for the full window, the rest
- * RAMWRC (0x3C), all three chips know it
+ * lcd_gc9a01.c, ILI9488 from TFT_eSPI's ILI9488_Init.h. frame = strips: first one RAMWR (0x2C) for the
+ * full window, the rest RAMWRC (0x3C), all of these chips know it.
+ * the same esp_lcd panel IO on the S3's 8-bit parallel bus (LCD_BUS_I80, the WT32S3-28S PRO): the
+ * commands and the strips go out the same way, only the bus under them differs
  */
 #include "display.h"
 #if DISP_LCD_SPI
@@ -13,6 +15,9 @@
 #include "driver/spi_master.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
+#if LCD_BUS_I80
+#include "esp_lcd_io_i80.h"
+#endif
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -31,8 +36,23 @@ static const char *TAG = "lcd";
 #define LCD_SPI_MODE 0
 #endif
 
+/* bytes a pixel on the wire: the ILI9488 takes no 16-bit pixels over SPI, 18 bits in 3 bytes */
+#if LCD_CHIP_ILI9488
+#define LCD_BPP 3
+#else
+#define LCD_BPP 2
+#endif
+/* where the picture starts in the panel's memory: a panel narrower than its chip's 240 x 320 sits in the
+ * middle of it (the 1.9" HW-656's 170 rows, 35 in). 0 on the others */
+#ifndef LCD_X_OFF
+#define LCD_X_OFF 0
+#endif
+#ifndef LCD_Y_OFF
+#define LCD_Y_OFF 0
+#endif
+
 static esp_lcd_panel_io_handle_t s_io;
-static uint16_t *s_buf[2];                      // fill one while DMA sends the other
+static uint16_t *s_buf[2];                      // fill one while DMA sends the other (LCD_BPP bytes a pixel)
 static int s_k;                                 // which one is next
 static int s_rows;                              // rows they hold: DISP_STRIP, or two strips (disp_rows)
 
@@ -189,6 +209,47 @@ static const init_cmd_t INIT_BGR[] = {
 };
 #define CHIP "ST7789"
 
+#elif LCD_CHIP_ILI9488
+/* TFT_eSPI's ILI9488_Init.h. 0x3A 0x66: 18 bits a pixel, all it takes over SPI. no inversion in it: a panel
+ * that wants one gets 0x21 added here. BGR first (TFT_eSPI's), RGB behind BOOT in case */
+static const init_cmd_t INIT[] = {
+    { 0x01, 0, { 0 }, 120 },                                  /* software reset */
+    { 0xE0, 15, { 0x00, 0x03, 0x09, 0x08, 0x16, 0x0A, 0x3F, 0x78, 0x4C, 0x09, 0x0A, 0x08, 0x16, 0x1A, 0x0F }, 0 },
+    { 0xE1, 15, { 0x00, 0x16, 0x19, 0x03, 0x0F, 0x05, 0x32, 0x45, 0x46, 0x04, 0x0E, 0x0D, 0x35, 0x37, 0x0F }, 0 },
+    { 0xC0, 2, { 0x17, 0x15 }, 0 },                           /* power control 1 */
+    { 0xC1, 1, { 0x41 }, 0 },                                 /* power control 2 */
+    { 0xC5, 3, { 0x00, 0x12, 0x80 }, 0 },                     /* VCOM */
+    { 0x36, 1, { LCD_MADCTL }, 0 },                           /* landscape */
+    { 0x3A, 1, { 0x66 }, 0 },                                 /* 18 bits a pixel */
+    { 0xB0, 1, { 0x00 }, 0 },                                 /* interface mode */
+    { 0xB1, 1, { 0xA0 }, 0 },                                 /* frame rate */
+    { 0xB4, 1, { 0x02 }, 0 },                                 /* display inversion control */
+    { 0xB6, 3, { 0x02, 0x02, 0x3B }, 0 },                     /* display function */
+    { 0xB7, 1, { 0xC6 }, 0 },                                 /* entry mode */
+    { 0xF7, 4, { 0xA9, 0x51, 0x2C, 0x82 }, 0 },               /* adjust control 3 */
+    { 0x11, 0, { 0 }, 120 },                                  /* sleep out */
+    { 0x29, 0, { 0 }, 25 },                                   /* display on */
+};
+static const init_cmd_t INIT_RGB[] = {
+    { 0x01, 0, { 0 }, 120 },
+    { 0xE0, 15, { 0x00, 0x03, 0x09, 0x08, 0x16, 0x0A, 0x3F, 0x78, 0x4C, 0x09, 0x0A, 0x08, 0x16, 0x1A, 0x0F }, 0 },
+    { 0xE1, 15, { 0x00, 0x16, 0x19, 0x03, 0x0F, 0x05, 0x32, 0x45, 0x46, 0x04, 0x0E, 0x0D, 0x35, 0x37, 0x0F }, 0 },
+    { 0xC0, 2, { 0x17, 0x15 }, 0 },
+    { 0xC1, 1, { 0x41 }, 0 },
+    { 0xC5, 3, { 0x00, 0x12, 0x80 }, 0 },
+    { 0x36, 1, { LCD_MADCTL & ~0x08 }, 0 },                   /* the same, RGB */
+    { 0x3A, 1, { 0x66 }, 0 },
+    { 0xB0, 1, { 0x00 }, 0 },
+    { 0xB1, 1, { 0xA0 }, 0 },
+    { 0xB4, 1, { 0x02 }, 0 },
+    { 0xB6, 3, { 0x02, 0x02, 0x3B }, 0 },
+    { 0xB7, 1, { 0xC6 }, 0 },
+    { 0xF7, 4, { 0xA9, 0x51, 0x2C, 0x82 }, 0 },
+    { 0x11, 0, { 0 }, 120 },
+    { 0x29, 0, { 0 }, 25 },
+};
+#define CHIP "ILI9488"
+
 #elif LCD_CHIP_GC9A01
 static const init_cmd_t INIT[] = {
     { 0xEF, 0, { 0 }, 0 },
@@ -289,6 +350,9 @@ static const profile_t PROFILE_LIST[] = {
 #elif LCD_PROFILES && LCD_CHIP_ST7789
     PROFILE("ST7789 RGB", INIT),
     PROFILE("ST7789 BGR", INIT_BGR),
+#elif LCD_PROFILES && LCD_CHIP_ILI9488
+    PROFILE("ILI9488 BGR", INIT),
+    PROFILE("ILI9488 RGB", INIT_RGB),
 #else
     PROFILE(CHIP, INIT),
 #endif
@@ -374,7 +438,7 @@ void disp_frame_end(void)
 static int alloc_bufs(int rows)
 {
     for (int k = 0; k < 2; k++) {
-        s_buf[k] = heap_caps_malloc(GFX_W * rows * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        s_buf[k] = heap_caps_malloc(GFX_W * rows * LCD_BPP, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!s_buf[k]) {
             heap_caps_free(s_buf[0]);
             s_buf[0] = NULL;
@@ -439,8 +503,42 @@ void disp_init(void)
     gpio_config(&sd);
     gpio_set_level(PIN_SD_CS, 1);
 #endif
+#if LCD_HW_RESET
+    // the screen's reset on a GPIO of its own: held low a moment, up, and the chip wants a while after it
+    gpio_config_t rst = { .pin_bit_mask = 1ULL << PIN_LCD_RST, .mode = GPIO_MODE_OUTPUT };
+    gpio_config(&rst);
+    gpio_set_level(PIN_LCD_RST, 0);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    gpio_set_level(PIN_LCD_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(120));
+#endif
 
-    const size_t strip_bytes = GFX_W * DISP_STRIP * sizeof(uint16_t);
+    const size_t strip_bytes = GFX_W * DISP_STRIP * LCD_BPP;
+#if LCD_BUS_I80
+    /* the 8-bit parallel bus: WR the clock, DC as on SPI, no chip select (tied low on the board), no RD */
+    esp_lcd_i80_bus_handle_t i80 = NULL;
+    esp_lcd_i80_bus_config_t bus = {
+        .dc_gpio_num = PIN_LCD_DC,
+        .wr_gpio_num = PIN_LCD_WR,
+        .clk_src = LCD_CLK_SRC_DEFAULT,
+        .data_gpio_nums = LCD_DATA_PINS,
+        .bus_width = 8,
+        .max_transfer_bytes = strip_bytes + 8,
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_i80_bus(&bus, &i80));
+    esp_lcd_panel_io_i80_config_t io = {
+        .cs_gpio_num = PIN_LCD_CS,
+        .pclk_hz = LCD_I80_HZ,
+        .trans_queue_depth = 4,
+        .on_color_trans_done = on_strip_done,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+        .dc_levels = { .dc_idle_level = 0, .dc_cmd_level = 0, .dc_dummy_level = 0, .dc_data_level = 1 },
+    };
+    s_done = xSemaphoreCreateBinary();
+    xSemaphoreGive(s_done);                        /* nothing in flight yet */
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i80(i80, &io, &s_io));
+#else
     spi_bus_config_t bus = {
         .sclk_io_num = PIN_LCD_SCLK,
         .mosi_io_num = PIN_LCD_MOSI,
@@ -464,14 +562,33 @@ void disp_init(void)
     s_done = xSemaphoreCreateBinary();
     xSemaphoreGive(s_done);                        /* nothing in flight yet */
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)SPI2_HOST, &io, &s_io));
+#endif
 
     if (!alloc_bufs(DISP_STRIP)) ESP_LOGE(TAG, "no DMA memory for the strips");
 
     run_profile();
     s_ready = 1;
+#if LCD_BUS_I80
+    ESP_LOGI(TAG, "%s %dx%d, 8-bit parallel %d MHz, %d-row strips", PROFILE_LIST[s_profile].name, GFX_W, GFX_H,
+             LCD_I80_HZ / 1000000, DISP_STRIP);
+#else
     ESP_LOGI(TAG, "%s %dx%d, SPI %d MHz, %d-row strips", PROFILE_LIST[s_profile].name, GFX_W, GFX_H,
              LCD_SPI_HZ / 1000000, DISP_STRIP);
+#endif
 }
+
+#if LCD_BPP == 3
+/* the strip as 3 bytes a pixel, the panel takes the top 6 bits of each: no 565, no dither, no byte swap */
+static void pack666(const canvas_t *cv, uint8_t *o)
+{
+    for (int i = 0; i < GFX_W * cv->h; i++) {
+        const uint32_t p = cv->px[i];
+        *o++ = (uint8_t)((p >> 16) & 0xFC);
+        *o++ = (uint8_t)((p >> 8) & 0xFC);
+        *o++ = (uint8_t)(p & 0xFC);
+    }
+}
+#endif
 
 void disp_strip(const canvas_t *cv) { disp_strip2(cv, 0); }
 
@@ -481,7 +598,11 @@ void disp_strip(const canvas_t *cv) { disp_strip2(cv, 0); }
 void disp_pack_under(const canvas_t *under)
 {
     if (!s_buf[s_k]) return;                           // no strips just now (disp_rows): nothing to pack into
+#if LCD_BPP == 3
+    pack666(under, (uint8_t *)s_buf[s_k] + GFX_W * DISP_STRIP * 3);
+#else
     gfx_pack565(under, s_buf[s_k] + GFX_W * DISP_STRIP);
+#endif
 }
 #endif
 
@@ -495,13 +616,17 @@ void disp_strip2(const canvas_t *cv, int under_rows)
     if (!s_buf[0] && !alloc_bufs(DISP_STRIP)) return;
     uint16_t *buf = s_buf[s_k];
     s_k ^= 1;
+#if LCD_BPP == 3
+    pack666(cv, (uint8_t *)buf);
+#else
     gfx_pack565(cv, buf);   // this buffer went out two strips ago and we waited for that, so its free
+#endif
     const size_t rows = (size_t)(cv->h + under_rows);
     if (xSemaphoreTake(s_done, pdMS_TO_TICKS(200)) != pdTRUE) s_lost++;   // max 200 ms, then count it lost and go on
-    const size_t bytes = GFX_W * rows * sizeof(uint16_t);
+    const size_t bytes = GFX_W * rows * LCD_BPP;
     if (cv->y0 == 0) {
-        cmd(0x2A, (const uint8_t[]){ 0, 0, (GFX_W - 1) >> 8, (GFX_W - 1) & 255 }, 4);
-        cmd(0x2B, (const uint8_t[]){ 0, 0, (GFX_H - 1) >> 8, (GFX_H - 1) & 255 }, 4);
+        cmd(0x2A, (const uint8_t[]){ LCD_X_OFF >> 8, LCD_X_OFF & 255, (LCD_X_OFF + GFX_W - 1) >> 8, (LCD_X_OFF + GFX_W - 1) & 255 }, 4);
+        cmd(0x2B, (const uint8_t[]){ LCD_Y_OFF >> 8, LCD_Y_OFF & 255, (LCD_Y_OFF + GFX_H - 1) >> 8, (LCD_Y_OFF + GFX_H - 1) & 255 }, 4);
         ESP_ERROR_CHECK(esp_lcd_panel_io_tx_color(s_io, 0x2C, buf, bytes));
     } else {
         ESP_ERROR_CHECK(esp_lcd_panel_io_tx_color(s_io, 0x3C, buf, bytes));

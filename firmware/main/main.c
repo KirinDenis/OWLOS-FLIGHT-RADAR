@@ -84,13 +84,15 @@ static volatile uint32_t s_wifi_try;   // when WiFi settings last came, from the
 static volatile int      s_demo_on;    // the demo sky is up: no WiFi set, or the one set is not there
 static volatile int      s_screen = -1, s_screen_set = -1;   // the 2.8" CYD's screen revision: now, and what the site asks
 static char              s_home_ask[64];   // a home typed on the screen, for the fetch task to find. "": none
-#if UI_DESK
+#if DESK_SQUARE
 static uint8_t           s_ask_ships;      // s_home_ask is SHIPS' own point (SET's SHIPS AT), not home. under s_lock
 static sea_at_t          s_sea_at;         // where SHIPS looks (core/sea.h): store_load_sea_at. under s_lock
-static int16_t           s_dome_up;        // SKY's dome turned this far: store_load_dome_up. the screen task's
-static uint8_t           s_map_light;      // the desk's MAP light or dark: store_load_map_light. the screen task's
 static uint8_t           s_map_ships;      // and the planes or the ships on it: store_load_map_ships. the screen task's
 static volatile int      s_sea_at_new;     // the site or the fetch task changed it: the screen takes it
+#endif
+#if UI_DESK
+static uint8_t           s_map_light;      // the desk's MAP light or dark: store_load_map_light. the screen task's
+static int16_t           s_dome_up;        // SKY's dome turned this far: store_load_dome_up. the screen task's
 #endif
 static char              s_said[40];       // what the fetch task tells the screen: a home found, a watched plane
 static uint32_t          s_said_ms;        // for how long
@@ -546,7 +548,7 @@ static int find_place(const char *ask, const char *here, const char *what, float
     return 1;
 }
 
-#if UI_DESK
+#if DESK_SQUARE
 /* where SHIPS looks, from the site, the screen or SET's HOME key. its point is never logged, as home's is not */
 static void sea_at_set(const sea_at_t *a)
 {
@@ -583,12 +585,12 @@ static void home_find(void)
     memcpy(ask, s_home_ask, sizeof ask);
     s_home_ask[0] = 0;
     memcpy(here, s_cfg.country, sizeof here);
-#if UI_DESK
+#if DESK_SQUARE
     const int ships = s_ask_ships;
 #endif
     unlock();
     if (!ask[0]) return;
-#if UI_DESK
+#if DESK_SQUARE
     if (ships) {
         ships_found(ask, here);
         return;
@@ -751,7 +753,7 @@ static void wx_service(const fr_cfg_t *c)
     free(buf);
 }
 
-#if UI_DESK
+#if DESK_SQUARE
 /* --- the desk's SHIPS (core/ui_sea.c): Open Waters AIS round home, every SEA_EVERY_MS while they are on the
  * screen and only then, as the map's tiles (the desk says ON DEMAND). their two tables, 4.5 KB, are made at the
  * first question and let go SEA_KEEP_MS after the ships left the screen, by the screen task, never while one is
@@ -1166,10 +1168,12 @@ static void fetch_task(void *arg)
             /* SHIPS round a point of its own: the map is the ground there (ui_int.h mid_lat), home's back after */
             const float home_lat = c.lat, home_lon = c.lon;
             lock();
+#if DESK_SQUARE
             if (s_sea_shown && s_sea_at.own) {
                 c.lat = s_sea_at.lat;
                 c.lon = s_sea_at.lon;
             }
+#endif
             s_map_making = s_map_off == 0;
             const int making = s_map_making;
             unlock();
@@ -1225,7 +1229,7 @@ static void fetch_task(void *arg)
                 sky_out();
             }
             if (configured) every = 1000;              // the WiFi set may come back any moment: look each second
-#if UI_DESK
+#if DESK_SQUARE
             sea_service(&c, 1);                        // and the ships made up too, once they were opened
 #endif
         } else if (!up) {
@@ -1314,7 +1318,7 @@ static void fetch_task(void *arg)
             alive_report();
             s_fp = FP_OTHER;
             wx_service(&c);
-#if UI_DESK
+#if DESK_SQUARE
             /* an app opened while the planes were asked: its map comes first, in the round its wake starts at once, the
              * ships after it. they took up to 4 s more of an empty ground */
             lock();
@@ -1410,7 +1414,7 @@ static void say_cfg(void)
            light_near_units(&s_light_cfg), light_red_gpio(&s_light_cfg), FLIGHT_VERSION, s_newest,
            (unsigned)(esp_timer_get_time() / 1000000), (unsigned)s_ran_s, s_reset, s_screen,   // uptime past 49.7 days too
            (double)s_cfg.range, s_cfg.dist_unit, s_cfg.alt_unit, s_cfg.labels, s_help, s_bare, s_alerts, s_names, dim, units, turns);
-#if UI_DESK
+#if DESK_SQUARE
     /* where SHIPS looks, the site shows it and sends it back changed: written over the line's "}\n", into the room the
      * heap's line has after it (no static buffer for it: the 2.8"'s heap is its map's). no room: the line as it was */
     const size_t n = line ? strlen(line) : 0;
@@ -1488,6 +1492,12 @@ static const char *board_name(void)
     return "jc8012";
 #elif RADAR_DISPLAY == DISPLAY_2424S012C_240x240
     return "2424s012c";
+#elif RADAR_DISPLAY == DISPLAY_ILI9488S3_480x320
+    return "ili9488s3";
+#elif RADAR_DISPLAY == DISPLAY_WT32S3_320x240
+    return "wt32s3";
+#elif RADAR_DISPLAY == DISPLAY_HW656_320x170
+    return "hw656";
 #else
     return "other";
 #endif
@@ -1766,7 +1776,7 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
             store_save_names((int)v);
         }
     }
-#if UI_DESK
+#if DESK_SQUARE
     /* where SHIPS looks, from the site: ships_lat and ships_lon (its names with them, if it has them), or ships_home */
     {
         double la, lo;
@@ -3140,7 +3150,7 @@ static int paper_due(uint32_t now, int pressed)
 }
 #endif
 
-#if UI_DESK
+#if DESK_SQUARE
 /* the desk's WIFI SCAN: while it is on the screen the radio goes round the channels (air_radio.c), and what it heard
  * is put together here, on the screen's own task, between two frames. left: the memory back. the log has numbers only,
  * no network's name */
@@ -3227,10 +3237,14 @@ static void ui_task(void *arg)
     s_ui.alerts = s_alerts;                            // the weather's warnings shown
     s_ui.units = s_units;                              // and its units
     s_ui.names = s_names;                              // the map's names on the dark looks
-#if UI_DESK
+#if DESK_SQUARE
     s_ui.sea_at = s_sea_at;                            // where SHIPS looks
-    s_ui.dome_up = s_dome_up;                          // and which way SKY's dome is turned
+#endif
+#if UI_DESK
+    s_ui.dome_up = s_dome_up;                          // which way SKY's dome is turned
     s_ui.map_light = s_map_light;                      // and the map light or dark
+#endif
+#if DESK_SQUARE
     s_ui.map_ships = s_map_ships;                      // the planes or the ships on it
 #endif
     s_ui.turn_wx = s_turn_wx;                          // the weather and the look taking turns
@@ -3437,7 +3451,7 @@ static void ui_task(void *arg)
             dirty = now ? now : 1;
             if (flipped) screen_flip(c.flip);
         }
-#if UI_DESK
+#if DESK_SQUARE
         if (cmd.ships) {                               // SET's SHIPS AT: a place for the fetch task to find, or home
             if (s_ui.home_text[0]) {
                 lock();
@@ -3472,6 +3486,8 @@ static void ui_task(void *arg)
                 xTaskNotifyGive(s_fetch);
             }
         }
+#endif
+#if UI_DESK
         {   /* a map on the screen or not: the fetch task lets it go or makes it. before that task is woken, as the ships:
              * told after the frame, it found no map wanted, asked for the planes and the ships first, and the map of
              * an app just opened came up to 11 s on (2026-12-10) */
@@ -3500,7 +3516,7 @@ static void ui_task(void *arg)
         if (cmd.home) {                                // typed on the screen: the fetch task finds it
             lock();
             snprintf(s_home_ask, sizeof s_home_ask, "%s", s_ui.home_text);
-#if UI_DESK
+#if DESK_SQUARE
             s_ask_ships = 0;
 #endif
             unlock();
@@ -3678,11 +3694,15 @@ static void ui_task(void *arg)
             store_save_dome_up(s_ui.dome_up);
             ESP_LOGI(TAG, "sky: the dome turned, %d at its top", s_ui.dome_up);
         }
+#endif
+#if UI_DESK
         if (s_ui.map_light != s_map_light) {           // MAP's DARK and LIGHT, or the site's look: what the tile opens
             s_map_light = s_ui.map_light;
             store_save_map_light(s_map_light);
             ESP_LOGI(TAG, "map: %s", s_map_light ? "light" : "dark");
         }
+#endif
+#if DESK_SQUARE
         if (s_ui.map_ships != s_map_ships) {           // and its planes and ships
             s_map_ships = s_ui.map_ships;
             store_save_map_ships(s_map_ships);
@@ -3755,7 +3775,7 @@ static void ui_task(void *arg)
         memcpy(s_ui.newest, s_newest, sizeof s_ui.newest);   // and ABOUT what the site has
         memcpy(s_ui.home_cc, s_home_cc, sizeof s_ui.home_cc);   // the weather's units, AUTO: home's country's own
         s_ui.wx = s_wx_cur >= 0 ? &s_wx[s_wx_cur] : NULL;     // the WEATHER look's forecast, the one not being filled
-#if UI_DESK
+#if DESK_SQUARE
         /* the ships left the screen a while ago, or home has none to stand under the planes: their memory back.
          * s_sea_seen stops while either is so (above) */
         int sea_gone = 0;
@@ -3768,7 +3788,7 @@ static void ui_task(void *arg)
         s_ui.sea = s_sea && s_sea_cur >= 0 ? &s_sea[s_sea_cur] : NULL;   // the desk's SHIPS, the table not being filled
 #endif
         unlock();
-#if UI_DESK
+#if DESK_SQUARE
         if (sea_gone) ESP_LOGI(TAG, "ships: their tables let go, heap %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
 #endif
         net_ip(n->ip, sizeof n->ip);
@@ -3802,7 +3822,7 @@ static void ui_task(void *arg)
         }
 #endif
         int64_t t0 = esp_timer_get_time();
-#if UI_DESK
+#if DESK_SQUARE
         air_step(now);                                 // WIFI SCAN's heard frames put together, before the frame shows them
 #endif
 #if RADAR_OVERLAY
@@ -4102,11 +4122,15 @@ void app_main(void)
     s_alerts = (uint8_t)store_load_alerts();
     store_load_units(&s_units);
     s_names = (uint8_t)store_load_names();
-#if UI_DESK
+#if DESK_SQUARE
     store_load_sea_at(&s_sea_at);
+#endif
+#if UI_DESK
     s_dome_up = (int16_t)store_load_dome_up();
     const int light = store_load_map_light();          // never kept: CLASSIC left up was the light map
     s_map_light = (uint8_t)(light < 0 ? s_cfg.look == LOOK_CLASSIC : light);
+#endif
+#if DESK_SQUARE
     s_map_ships = (uint8_t)store_load_map_ships();
 #endif
     store_load_turns(&s_turn_wx, &s_turn_look);

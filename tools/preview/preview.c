@@ -233,6 +233,7 @@ static void desk_tap(int x, int y)
     if (desk_covering(&ui)) render();
 }
 
+#if DESK_SQUARE
 /* the ships: the made-up fleet (sea.c) through the real reader in pieces, as the board gets Open Waters' answer */
 static sea_t sea;
 static void sail(void)
@@ -330,6 +331,7 @@ static void air_listen(int rounds, float nearer)
             ui_frame(&ui, t_ms);
         }
 }
+#endif
 
 /* where a tile stands on the golden desk (ui_desk.c layout): its middle */
 static void tile_at(int left, int row, int *x, int *y)
@@ -451,6 +453,132 @@ static void paper_desk_shots(void)
 }
 #endif
 
+#if RADAR_ROUND
+/* the round glass's desk: a chronograph's face, its four dials, and the way home in the row a tap brings */
+static void desk_shots(void)
+{
+    static weather_t w;
+    const float k = (float)GFX_W / 240.0f, rr = 79 * k;
+    const int cx = GFX_W / 2, cy = GFX_H / 2;
+    t_ms = 300u;
+    render();
+    ui.desk.shown = 0;
+    ui.net.demo = 0;
+    ui.net.configured = ui.net.wifi = 1;
+    ui.net.rssi = -61;
+    snprintf(ui.net.server, sizeof ui.net.server, "ADSB.LOL");
+    ui.cfg.range = 50;
+    ui.net.utc = 1796743200u;                        // 2026-12-08 15:20 UTC: dusk at home
+    stormy_day(&w, ui.net.utc);
+    ui.wx = &w;
+    for (int s = 0; s < NSRCS; s++) { if (s == NSRC_FI || s == NSRC_OSM || s == NSRC_SEA) continue; ask(s, t_ms); answer(s, 200, 240, 3000u); }
+    t_ms = 3u * 3600000u + 12u * 60000u;             // up a while
+    fly(40);
+    render();                                        // the desk comes up: its first sweep starts 300 ms on
+    t_ms += 1200u;
+    shot("r00-first-sweep");
+    t_ms += 3000u;
+    fly(5);
+    t_ms += 300u;
+    render();
+    ask(NSRC_METEO, t_ms);
+    ask(NSRC_LOL, t_ms);
+    render();
+    t_ms += 350u;
+    shot("r01-asking");
+    answer(NSRC_LOL, 200, 310, 9000u);
+    answer(NSRC_METEO, 429, 180, 200u);
+    render();
+    t_ms += 700u;
+    shot("r02-answers");
+    t_ms += 2000u;
+    shot("r03-desk");
+    desk_tap(cx, cy);                                // the owl: its card, the colours on it
+    shot("r04-card-board");
+    desk_tap(cx, 8);                                 // off the card: away
+    desk_tap((int)(cx + rr * 0.7071f), (int)(cy + rr * 0.7071f));   // the gold: its ring between WEATHER and MAP
+    shot("r05-gold-card");
+    desk_tap(cx, 8);
+    tap((int)(cx - rr), cy);                         // RADAR: its dial pressed, a frame, as a button
+    shot("r06-radar-pressed");
+    t_ms += 800u;
+    fly(5);
+    shot("r07-radar");
+    desk_tap(cx + 60, cy + 70);                      // nothing there: the row, the house first
+    shot("r08-radar-row");
+    desk_tap(menu_x(0) + MENU_W / 2, MENU_Y + MENU_H / 2);   // the house: home
+    t_ms += 800u;
+    shot("r09-home");
+    desk_tap((int)(cx + rr), cy);                    // WEATHER
+    t_ms += 800u;
+    shot("r10-weather");
+    desk_tap(cx, cy);                                // its next page, and the row
+    shot("r11-weather-row");
+    desk_tap(menu_x(0) + MENU_W / 2, MENU_Y + MENU_H / 2);
+    t_ms += 800u;
+    desk_tap(cx, (int)(cy + rr));                    // MAP
+    t_ms += 2000u;
+    shot("r12-map");
+    desk_tap(cx + 60, cy - 70);
+    shot("r13-map-row");
+    desk_tap(menu_x(0) + MENU_W / 2, MENU_Y + MENU_H / 2);
+    t_ms += 800u;
+    {   // SKY at twelve: the dome the whole glass, the row a tap on nothing brings, its pages' cards, a star, the next
+        const int row = MENU_Y + MENU_H / 2, card = CARD_Y + CARD_H / 2;
+        desk_tap(cx, (int)(cy - rr));
+        t_ms += 800u;
+        shot("r20-sky");
+        desk_tap(cx + 100, cy - 10);                 // the compass's ring: the row, the house first
+        shot("r21-sky-row");
+        desk_tap(menu_x(1) + MENU_W / 2, row);       // NOW
+        t_ms += 200u;
+        shot("r22-sky-now");
+        desk_tap(cx, card);                          // the card: the next page, SUN
+        t_ms += 400u;
+        shot("r23-sky-sun");
+        desk_tap(cx, card);                          // and MOON
+        t_ms += 400u;
+        shot("r24-sky-moon");
+        desk_tap(cx + 100, cy - 10);                 // the ring again: the card away
+        desk_tap(cx - 13, cy - 9);                   // a star near the zenith: its card, its figure lit
+        t_ms += 200u;
+        shot("r25-sky-star");
+        desk_tap(cx, card);                          // NEXT: the highest up
+        t_ms += 400u;
+        shot("r26-sky-next");
+        desk_tap(cx + 100, cy - 10);                 // let go
+        ui.net.utc = 1796839200u;                    // 2026-12-09 18:00 UTC: night, the moon new
+        t_ms += 200u;
+        shot("r27-sky-night");
+        ui.net.utc = 1798059600u;                    // 2026-12-23 21:00 UTC: the moon full
+        t_ms += 200u;
+        shot("r28-sky-full-moon");
+        ui.net.utc = 1796725800u;                    // 2026-12-08 10:30 UTC: day
+        t_ms += 200u;
+        shot("r29-sky-day");
+        drag(cx, cy - 80, cx + 80, cy);              // a finger a quarter round, clockwise: east to the top
+        t_ms += 300u;
+        printf("  the dome turned by a finger: up %d\n", ui.dome_up);
+        shot("r30-sky-turned");
+        ui.dome_up = 0;
+        ui.net.utc = 1796743200u;
+        desk_tap(cx + 100, cy - 10);                 // the row, and the house: home
+        desk_tap(menu_x(0) + MENU_W / 2, row);
+        t_ms += 800u;
+        shot("r31-home-from-sky");
+    }
+    desk_tap((int)(cx + 66.5f * k), (int)(cy - 65 * k));   // the gear at half past one: SET, and its BACK comes back to the desk
+    shot("r14-set");
+    ui.net.utc = 1796839200u;                        // 2026-12-09 18:00 UTC: night, the moon new
+    ui.view = VIEW_DESK;
+    t_ms += 2000u;
+    shot("r15-night");
+    ui.net.wifi = 0;                                 // the WiFi gone
+    t_ms += 2000u;
+    shot("r16-no-wifi");
+    ui.net.wifi = 1;
+}
+#elif DESK_SQUARE
 static void desk_shots(void)
 {
     static weather_t w;
@@ -817,6 +945,7 @@ static void desk_shots(void)
     }
 }
 #endif
+#endif
 
 int main(int argc, char **argv)
 {
@@ -1044,7 +1173,11 @@ int main(int argc, char **argv)
         finger(pts, n, 1);
         printf("zoomed out: range %.1f\n", (double)ui.cfg.range);
         ui.cfg.range = 50;
+#if RADAR_ROUND && UI_DESK
+        ui_set_theme(&ui, 1);                        // the next colours: the desk has them on the owl's card, the row its house
+#else
         press(0);                                    // HUE: the next colours
+#endif
         shot("18-hue");
         ui_set_theme(&ui, 0);
         ui.cfg.theme = 0;

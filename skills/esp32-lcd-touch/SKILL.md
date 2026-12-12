@@ -40,13 +40,15 @@ Buses:
 - [references/bus-mipi-dsi.md](references/bus-mipi-dsi.md): the ESP32-P4: the Tab5 through Espressif's board package
   (`lcd_dsi.c`, the PPA, its touch), the JC8012 through chipguyhere's library (JD9365 bring-up, raster band, GDMA,
   XIP from PSRAM).
+- [references/bus-i80.md](references/bus-i80.md): the S3's 8-bit 8080 parallel bus, the WT32S3-28S PRO's: `lcd_spi.c`
+  with another bus under the same panel IO.
 
 Panels, one file per controller (start-up table, MADCTL per board, quirks, how sure):
 
 - SPI: [ili9341](references/panels/ili9341.md), [st7789](references/panels/st7789.md),
   [st7796](references/panels/st7796.md), [gc9a01](references/panels/gc9a01.md),
   [ili9486](references/panels/ili9486.md) (raw SPI through shift registers, both drivers),
-  [ili9488](references/panels/ili9488.md) (18-bit pixels, not built).
+  [ili9488](references/panels/ili9488.md) (18-bit pixels, built for one board).
 - QSPI: [axs15231b](references/panels/axs15231b.md).
 - RGB: [st7262](references/panels/st7262.md). MIPI-DSI: [jd9365](references/panels/jd9365.md),
   [st7121](references/panels/st7121.md).
@@ -111,6 +113,8 @@ RTC guard), [references/buttons-keys.md](references/buttons-keys.md), [reference
 - **SPI through shift registers** (the RPi LCD's ILI9486): every byte padded to 16 bits with its own CS pulse,
   raw `spi_master`, 20 MHz at most. **QSPI** (AXS15231B): four data lines, commands with a 0x02 prefix, a whole
   frame from PSRAM, paced.
+- **8-bit 8080 parallel, i80** (the WT32S3's ST7789): the S3's LCD peripheral under the same esp_lcd panel IO as SPI,
+  so the commands and the strips are SPI's; 8 data lines and WR, 20 MHz, a 320x240 frame about 8 ms.
 - **S3 RGB parallel** (800x480, 1024x600, 480x272): no commands, no window; the chip reads a whole RGB565 frame
   from PSRAM all the time through bounce buffers in internal RAM; a strip is a copy into the frame; colour order is
   which pins carry blue.

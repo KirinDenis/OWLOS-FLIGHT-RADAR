@@ -524,7 +524,7 @@ int ui_init(ui_t *u, uint32_t now)
 
 void ui_set_cfg(ui_t *u, const fr_cfg_t *c)
 {
-#if UI_DESK
+#if DESK_SQUARE
     if (u->view == VIEW_MAIN && u->cfg.look != c->look) {   // another look from the site: as its tile opens it
         u->sea_on = (c->look == LOOK_MAP || c->look == LOOK_CLASSIC) && u->map_ships;
         u->sea_sel = 0;
@@ -539,7 +539,7 @@ void ui_set_cfg(ui_t *u, const fr_cfg_t *c)
 static int *list_scroll_of(ui_t *u, int *maxs)
 {
     const int list = u->view == VIEW_LIST, wifi = u->view == VIEW_WIFI;
-#if UI_DESK
+#if DESK_SQUARE
     if (u->view == VIEW_AIR && u->air_page == AIRP_LIST && !u->air_find) {   // WIFI SCAN's LIST
         *maxs = air_list_max(u);
         return &u->air_scroll;
@@ -629,7 +629,7 @@ void ui_frame(ui_t *u, uint32_t now)
     if (!ui_until(u->menu_until, now)) u->menu_until = 0;
     u->beam = wrap360((float)(now % BEAM_TURN_MS) * (360.0f / BEAM_TURN_MS));
     if (u->sel && !sel_plane(u)) u->sel = 0;                // it flew away
-#if UI_DESK
+#if DESK_SQUARE
     if (u->sea_sel && !sea_picked(u)) u->sea_sel = 0;      // it sailed out of the nearest kept
 #endif
     grid_columns(u->view == VIEW_DESK ? GFX_Z(GFX_W / 2) : scope_glass_cx(u));   // the grid through the scope's middle, or the desk's
@@ -645,6 +645,8 @@ void ui_frame(ui_t *u, uint32_t now)
     desk_frame(u);                                          // the desktop's, every frame: it sees each question and answer go by
 #if UI_DESK
     dome_frame(u);                                          // SKY's: its sky worked out while it is shown, let go after
+#endif
+#if DESK_SQUARE
     air_page_frame(u);                                      // and WIFI SCAN's picture
 #endif
 #if UI_DESK
@@ -762,7 +764,11 @@ static int hit_at(const ui_t *u, int x, int y)
     switch (u->view) {
 #if UI_DESK
     case VIEW_DESK:  return desk_hit(u, x, y);
+#endif
+#if UI_DESK
     case VIEW_SKY:   return dome_hit(u, x, y);
+#endif
+#if DESK_SQUARE
     case VIEW_AIR:   return air_page_hit(u, x, y);
 #endif
     case VIEW_MAIN:  return main_hit(u, x, y);
@@ -1057,7 +1063,11 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
     if (hit == HIT_MAP_STYLE) { desk_map_style(u, cmd); return; }
     if (hit == HIT_MAP_SHIPS) { desk_map_ships(u, cmd); return; }
     if (u->view == VIEW_DESK) { if (hit >= HIT_DESK && hit < HIT_DESK_HOME) desk_act(u, hit, cmd); return; }
+#endif
+#if UI_DESK
     if (u->view == VIEW_SKY) { dome_act(u, hit, x, y); return; }
+#endif
+#if DESK_SQUARE
     if (u->view == VIEW_AIR) { air_page_act(u, hit, x, y); return; }
 #endif
     if (u->view == VIEW_WIFI) { wifi_act(u, hit, cmd); return; }
@@ -1091,7 +1101,7 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
             return;
         }
         if (hit == HIT_WXPAGE) { next_wx_page(u); return; }
-#if UI_DESK
+#if DESK_SQUARE
         if (SEA_ON(u) && sea_act(u, hit, x, y)) return;   // the desk's SHIPS: a ship picked, its NEXT and X
 #endif
         if (hit == HIT_SCOPE) {
@@ -1218,7 +1228,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
         u->fling = 0;
         u->t_hit = u->t_caught ? HIT_NONE : hit_at(u, x, y);
         u->t_scroll0 = u->view == VIEW_LIST ? u->list_scroll : u->view == VIEW_WIFI ? u->wifi_scroll : u->setup_scroll;
-#if UI_DESK
+#if DESK_SQUARE
         if (u->view == VIEW_AIR) u->t_scroll0 = u->air_scroll;
 #endif
         u->fl_y = (int16_t)y;
@@ -1343,7 +1353,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             u->cfg.range = range_snap(u->cfg.range);
             say_range(u);
             cmd->cfg = cmd->refetch = 1;
-#if UI_DESK
+#if DESK_SQUARE
         } else if (u->t_moved && u->view == VIEW_MAIN && u->t_hit == HIT_DOTS) {   // the drawer pulled by its tab, or pushed back
             if (abs(dx) > abs(dy) && (dx < 0) == !panel_shown(u)) act(u, HIT_DOTS, 0, u->t_x0, u->t_y0, cmd);
 #endif
@@ -1542,7 +1552,7 @@ void ui_top_strip(ui_t *u, canvas_t *cv) { main_top(u, cv); }
  * the weather's, that stand all round its dial, and WIFI SCAN's pictures have a floor of their own */
 static int grid_to(const ui_t *u)
 {
-#if UI_DESK
+#if DESK_SQUARE
     if (u->view == VIEW_AIR || (u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER)) return 0;
     if (u->view == VIEW_SKY || (u->view == VIEW_MAIN && panel_shown(u))) return GFX_Z(PX);
 #endif
@@ -1571,8 +1581,10 @@ void ui_strip(ui_t *u, canvas_t *cv)
     else
 #endif
     switch (u->view) {
-#if UI_DESK
+#if DESK_SQUARE
     case VIEW_AIR:   air_page_draw(u, cv); break;
+#endif
+#if UI_DESK
     case VIEW_SKY:   dome_draw(u, cv); break;
 #endif
     case VIEW_LIST:  list_draw(u, cv); break;
@@ -1586,7 +1598,7 @@ void ui_strip(ui_t *u, canvas_t *cv)
 #if UI_DESK
     if (u->view == VIEW_DESK) boot_card(u, cv, GFX_W / 2);
 #if RADAR_EPAPER
-    if (u->view == VIEW_SKY || u->view == VIEW_AIR) paper_keys(u, cv);   // the keys' strip beside them, as on the paper's own
+    if (u->view == VIEW_SKY) paper_keys(u, cv);       // the keys' strip beside it, as on the paper's own
 #endif
     if (!desk) desk_tab(u, cv);                        // the way home, on an app's screen
     if (!desk) desk_map_buttons(u, cv);                // and on the map its DARK and LIGHT, its planes and ships

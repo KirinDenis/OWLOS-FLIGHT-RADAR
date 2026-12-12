@@ -50,6 +50,9 @@ int paper_shown(const ui_t *u)
 #if UI_DESK
     if (u->view == VIEW_DESK) return 1;                // the desk printed (ui_desk.c, its end)
 #endif
+#if DESK_SQUARE
+    if (u->view == VIEW_AIR) return 1;                 // WIFI SCAN in the inks (ui_air.c), what moves black on white
+#endif
     return (u->view == VIEW_MAIN && (u->cfg.look == LOOK_CLASSIC || u->cfg.look == LOOK_RADAR)) || weather_paper_page(u);
 }
 
@@ -211,9 +214,9 @@ static int lost(const ui_t *u, const plane_t *p)
 #define MAP_WAIT_MS 8000u
 static uint32_t s_wait_at;                             /* when the screen changed, its print waiting for its map. 0 none */
 
-/* the sky and WIFI SCAN are colour pages printed in greys, grey all over: printed whole only, the sky every five
- * minutes, WIFI SCAN every half minute, and after a key. between, nothing is drawn (paper_still): a partial refresh
- * would print their greys black or white */
+/* the sky is a colour page printed in greys, grey all over: printed whole only, every five minutes and after a key.
+ * between, nothing is drawn (paper_still): a partial refresh would print its greys black or white. WIFI SCAN is
+ * drawn in black and white (ui_air.c): drawn on top as a radar is, printed whole when it is another page */
 static void screen_news(const ui_t *u)
 {
     static int s_keyed;                                /* a key waits, or the dial gathers: printed whole once it is taken */
@@ -223,10 +226,15 @@ static void screen_news(const ui_t *u)
         s_keyed = 0;
         taken = 1;
     }
-    const int still = UI_DESK && (u->view == VIEW_SKY || u->view == VIEW_AIR);
-    const uint32_t tick = !still ? 0u : u->view == VIEW_SKY ? (u->net.utc ? u->net.utc / 300u : u->now / 300000u) : u->now / 30000u;
+    const int still = UI_DESK && u->view == VIEW_SKY;
+    const uint32_t tick = !still ? 0u : u->net.utc ? u->net.utc / 300u : u->now / 300000u;
+#if DESK_SQUARE
+    const uint32_t air = u->view == VIEW_AIR ? (uint32_t)u->air_page << 4 : 0u;   // WIFI SCAN's page
+#else
+    const uint32_t air = 0u;
+#endif
     const uint32_t screen = tick * 40503u ^ ((uint32_t)paper_style << 24 | (uint32_t)u->view << 16 | (uint32_t)u->cfg.look << 8 |
-                             (u->cfg.look == LOOK_WEATHER ? u->wx_page : 0u)) ^   // the sheet's tones changed: printed anew too
+                             (u->cfg.look == LOOK_WEATHER ? u->wx_page : 0u) | air) ^   // the sheet's tones changed: printed anew too
                             (uint32_t)lroundf(u->cfg.range * 10.0f) * 2654435761u;   // another range: waits for its map as a look does
     const int wx = u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER;
     const int wants = wx || (u->cfg.map && u->view == VIEW_MAIN);
@@ -253,7 +261,7 @@ void paper_frame(ui_t *u)
 {
     const int shown = paper_shown(u);
     paper_inks = shown;
-    paper_inks_x = !shown && UI_DESK && (u->view == VIEW_SKY || u->view == VIEW_AIR) ? GFX_W - KS_W : GFX_W;   // paper_keys
+    paper_inks_x = !shown && UI_DESK && u->view == VIEW_SKY ? GFX_W - KS_W : GFX_W;   // paper_keys
     screen_news(u);
     if (!shown || u->view != VIEW_MAIN || u->cfg.look == LOOK_WEATHER) return;   // the weather and the desk have no labels to place
 
@@ -950,8 +958,8 @@ static void tabs(ui_t *u, canvas_t *cv)
 }
 
 #if UI_DESK
-/* and beside the colour pages printed in greys, SKY's and WIFI SCAN's (ui.c ui_strip): drawn in the inks there too,
- * which paper_pack reads from paper_inks_x on */
+/* and beside the colour page printed in greys, SKY's (ui.c ui_strip): drawn in the inks there too, which paper_pack
+ * reads from paper_inks_x on */
 void paper_keys(ui_t *u, canvas_t *cv)
 {
     gfx_fill(cv, GFX_W - KS_W - 3, cv->y0, KS_W + 3, cv->h, P_WHITE, 255);   // white between its thirds and beside it
@@ -969,12 +977,31 @@ static void toast_card(ui_t *u, canvas_t *cv)
     font_text(cv, &FONT_PAPER_M, b.x + 10, b.y + 5, u->toast, P_BLACK, 255);
 }
 
+#if DESK_SQUARE
+/* WIFI SCAN's theme on paper: every colour of it black, its grounds white. what it draws faint (under a third)
+ * comes out as nothing, the rest black: a picture drawn on top in black and white, no grey left for the partial
+ * refresh to miss */
+static const theme_t AIR_INK = { "INK", P_WHITE, P_WHITE, P_WHITE, P_WHITE, P_BLACK, P_BLACK, P_BLACK, P_BLACK, P_BLACK, P_BLACK, P_BLACK };
+#endif
+
 void paper_draw(ui_t *u, canvas_t *cv)
 {
 #if UI_DESK
     if (u->view == VIEW_DESK) {
         desk_paper(u, cv);
         tabs(u, cv);
+        return;
+    }
+#endif
+#if DESK_SQUARE
+    if (u->view == VIEW_AIR) {                         // WIFI SCAN, its pages in black on white, the keys' strip beside them
+        const theme_t *th = TH;
+        TH = &AIR_INK;
+        gfx_fill(cv, 0, cv->y0, GFX_W, cv->h, P_WHITE, 256);
+        air_page_draw(u, cv);
+        TH = th;
+        tabs(u, cv);
+        toast_card(u, cv);
         return;
     }
 #endif

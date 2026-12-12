@@ -31,6 +31,9 @@ for dir in "$FW"/*/; do
     jc8012) name='10.1" Guition JC8012P4A1C (ESP32-P4, 1280x800 on MIPI-DSI, experimental)'; family='ESP32-P4' ;;
     crow50) name='5" Elecrow CrowPanel (ESP32-S3, 800x480, plain DIS07050H, experimental)'; family='ESP32-S3' ;;
     epd400) name='4.2" Elecrow CrowPanel E-Paper (ESP32-S3, 400x300, 4 greys)'; family='ESP32-S3' ;;
+    ili9488s3) name='3.5" ILI9488 wired to an ESP32-S3 (480x320, XPT2046 touch, experimental)'; family='ESP32-S3' ;;
+    wt32s3) name='2.8" Wireless-Tag WT32S3-28S PRO (ESP32-S3, ST7789 on 8-bit parallel, experimental)'; family='ESP32-S3' ;;
+    hw656) name='1.9" ESP32 HW-656 (ST7789 320x170, no touch, experimental)'; family='ESP32' ;;
     *) echo "skipping unknown folder $disp"; continue ;;
   esac
   parts=""

@@ -133,6 +133,11 @@ $j.jobs | ForEach-Object { "$($_.name): $($_.conclusion)" }
    board on the bench say what it heard (`HTTP 200, <version>` in its log).
 7. Only then the group post. A post about boards whose cards are not live yet sends people to nothing.
 
+A word on the site for a while only ("for the next 4 hours we test the site") carries its end in the page, a UTC
+time on the element (`data-until`), and the page takes it away then, on a page left open too; one with no end
+is not shown at all. Without it, it stays up for months until somebody remembers a commit (the review of
+2026-12-14, L-17).
+
 ## CI on pull requests
 
 - The workflow builds every board on a pull request into main and publishes nothing: the site job is skipped on

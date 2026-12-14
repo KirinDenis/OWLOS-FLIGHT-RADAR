@@ -974,10 +974,11 @@ done
           retention-days: 90
 ```
 
-The same workflow has a `web` job that builds `core/` for WebAssembly, one twin a screen size (`10:Twin`, `1:Twin1`,
-`2:Twin2`, `4:Twin4`, `13:Twin5`, `5:Twin6`, `25:Twin7`: 800x480, 320x240, 480x320, the round one, 480x272, the
-4.2" e-paper, the 1.9"'s 320x170), the 5" one with its own glass fonts. A new twin also needs its `<script>` line in
-site/index.html and its line in web/BUILD.BAT. A board of a new size needs a twin there and a `twin` name in flow.js.
+The same workflow has a `web` job that builds `core/` for WebAssembly, one twin a kind of screen (`10:Twin`, `1:Twin1`,
+`2:Twin2`, `4:Twin4`, `13:Twin5`, `5:Twin6`, `25:Twin7`, `3:Twin8`: 800x480, 320x240, 480x320, the round one, 480x272,
+the 4.2" e-paper, the 1.9"'s 320x170, the 480x320 without touch), the 5" one with its own glass fonts. A new twin
+also needs its `<script>` line in site/index.html and its line in web/BUILD.BAT. A board of a new size, or one that
+draws differently at a size there is (no touch: no desktop), needs a twin there and a `twin` name in flow.js.
 
 ## Where else a board is named
 

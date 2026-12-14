@@ -100,6 +100,10 @@ void sea_url(char *url, int cap, float lat, float lon, float km_e, float km_n);
 void sea_read_begin(sea_reader_t *r, sea_t *s, float lat, float lon, uint32_t now, uint32_t utc);
 void sea_read(sea_reader_t *r, const char *data, int len);
 int  sea_read_end(sea_reader_t *r);                 /* ships kept, -1: the answer had no list, or it was cut */
+/* one ship as Open Waters writes it, for sea_read to read back: the board hands its table to the site's twin so
+ * (OWLOS SEA, main.c). its place at `seen`, and how old that is: utc the UTC seconds at `now`, 0 not known (no
+ * age said). the bytes written, -1: cap too small */
+int  sea_feature_json(char *buf, int cap, const vessel_t *v, uint32_t now, uint32_t utc);
 /* a made-up answer round (lat, lon), as wide as the scope: owls of all kinds, going about the sea at `now` */
 int  sea_demo_json(char *buf, int cap, float lat, float lon, float km, uint32_t now);
 

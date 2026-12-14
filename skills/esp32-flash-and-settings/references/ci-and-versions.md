@@ -543,3 +543,22 @@ got `radar/0.17/twin1.wasm`, 0.18.1 the page's own, 0.16 the 0.17 twin with the 
 the same build on 0.18.1 the page's own (the global put back), one moved 0.17 to 0.18.1 and back got
 each in turn; with no `radar/versions.json` (an older site) every board got the page's own.
 
+**What comes back from the published site is input.** Every name read from its `versions.json` (and from the
+seed list) is checked against the one form it may have before it becomes a path: a version
+`^[0-9]+(\.[0-9]+)*$`, a twin `^twin[0-9]*$`, a commit `^[0-9a-f]{7,40}$`; all of a version's names before its
+first file is written, and one that does not fit stops the run. A version caught as `[0-9.]*` lets `..` through.
+Lists go into arrays (`read -r -a`), never `for t in $(...)` (shellcheck SC2086: word splitting and globs).
+[measured, 2026-12-14, against a stand-in site: before the check a line naming `../../outside/evil` wrote two
+files outside `radar/` and the run went on to publish; after it, exit 1 and nothing written. The review's L-16.]
+
+**A twin that follows the board's screen needs a new firmware number.** The twin of a desktop board (0.18.2)
+starts on the radar and goes where the board says (`OWLOS APP`, `usb-console.md`); a board of an older
+version says nothing, so it must keep its own version's twin, and that holds only when the firmware that says
+it has a number of its own. Changing the twin's lines with the firmware under the same number would put
+every board of that number on the new twin.
+
+**A board whose screen size matches another's but whose screen works differently gets its own twin.** The
+ILI9486 3.5" (no touch, no desktop) shared the 480x320 twin with the 3.5" CYD (touch, the desktop); once the
+twin had the desktop it got `3:Twin8` of its own. Which twin a board takes is the display number the
+firmware is built with, not only the pixels.
+

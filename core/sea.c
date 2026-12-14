@@ -54,6 +54,70 @@ static void copy_up(char *dst, int cap, const char *src)
     dst[n] = 0;
 }
 
+/* --- writing a ship back (sea_feature_json) --- */
+
+// seconds since 1970 as "2026-12-09T11:34:31Z", iso_utc's way back (H. Hinnant's civil_from_days)
+static void iso_of(uint32_t t, char *out, int cap)
+{
+    const long z = (long)(t / 86400u) + 719468L;
+    const long era = z / 146097L;
+    const long doe = z - era * 146097L;
+    const long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const long mp = (5 * doy + 2) / 153;
+    const long d = doy - (153 * mp + 2) / 5 + 1;
+    const long m = mp < 10 ? mp + 3 : mp - 9;
+    const long y = yoe + era * 400 + (m <= 2);
+    const uint32_t s = t % 86400u;
+    // each in its own width, so the compiler sees it fits (format-truncation): 1970..2106 for uint32_t seconds
+    snprintf(out, (size_t)cap, "%04u-%02u-%02uT%02u:%02u:%02uZ", (unsigned)y % 10000u, (unsigned)m % 13u, (unsigned)d % 32u,
+             (unsigned)(s / 3600u) % 24u, (unsigned)(s / 60u % 60u), (unsigned)(s % 60u));
+}
+
+// ,"key":"text" with its " and \ escaped. the names are ASCII already (copy_up). nothing said: nothing written
+static int put_str(char *buf, int cap, int n, const char *key, const char *s)
+{
+    if (!s[0] || n < 0 || n >= cap) return n;
+    n += snprintf(buf + n, (size_t)(cap - n), ",\"%s\":\"", key);
+    for (; *s && n < cap - 2; s++) {
+        if (*s == '"' || *s == '\\') buf[n++] = '\\';
+        buf[n++] = *s;
+    }
+    return n < cap - 1 ? n + snprintf(buf + n, (size_t)(cap - n), "\"") : cap;
+}
+
+int sea_feature_json(char *buf, int cap, const vessel_t *v, uint32_t now, uint32_t utc)
+{
+    static const char *const KIND[] = { "vessel", "aton", "sar" };                 /* SEAK_* */
+    static const char *const SRC[] = { "other", "station", "aishub", "aisstream", "barentswatch", "digitraffic" };   /* SEAS_* */
+    int n = snprintf(buf, (size_t)cap, "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[%.5f,%.5f]},"
+                     "\"properties\":{\"mmsi\":%u,\"kind\":\"%s\",\"type\":%d,\"source\":\"%s\"",
+                     (double)v->lon, (double)v->lat, (unsigned)v->mmsi, KIND[v->kind < 3 ? v->kind : 0], v->type,
+                     SRC[v->src < 6 ? v->src : 0]);
+    n = put_str(buf, cap, n, "name", v->name);
+    n = put_str(buf, cap, n, "destination", v->dest);
+    n = put_str(buf, cap, n, "flag", v->flag);
+    char more[200] = "";                              // a buoy says none of these
+    int m = 0;
+    if (v->has & SEA_NAV) m += snprintf(more + m, sizeof more - (size_t)m, ",\"nav_status\":%d", v->nav);
+    if (v->has & SEA_SOG) m += snprintf(more + m, sizeof more - (size_t)m, ",\"sog\":%.1f", v->sog10 / 10.0);
+    if (v->has & SEA_COG) m += snprintf(more + m, sizeof more - (size_t)m, ",\"cog\":%.1f", v->cog10 / 10.0);
+    if (v->has & SEA_HDG) m += snprintf(more + m, sizeof more - (size_t)m, ",\"heading\":%d", v->heading);
+    if (v->len) m += snprintf(more + m, sizeof more - (size_t)m, ",\"length\":%d", v->len);
+    if (v->beam) m += snprintf(more + m, sizeof more - (size_t)m, ",\"beam\":%d", v->beam);
+    if (v->to_bow >= 0) m += snprintf(more + m, sizeof more - (size_t)m, ",\"to_bow\":%d", v->to_bow);
+    if (v->to_port >= 0) m += snprintf(more + m, sizeof more - (size_t)m, ",\"to_port\":%d", v->to_port);
+    if (v->has & SEA_DRAUGHT) m += snprintf(more + m, sizeof more - (size_t)m, ",\"draught\":%.1f", v->draught10 / 10.0);
+    if (utc) {
+        char t[24];
+        iso_of(utc - (now - v->seen) / 1000u, t, sizeof t);
+        m += snprintf(more + m, sizeof more - (size_t)m, ",\"seen\":\"%s\"", t);
+    }
+    if (n < 0 || n >= cap) return -1;
+    n += snprintf(buf + n, (size_t)(cap - n), "%s}}", more);
+    return n < cap ? n : -1;
+}
+
 static uint8_t src_of(const char *s)
 {
     if (!strcmp(s, "aishub")) return SEAS_AISHUB;

@@ -8,6 +8,9 @@
  * reads the answers with the board's own reader (wx_parse.c)
  * the 4.2" e-paper (display 5) too: its own screen in its 4 greys, as the PC preview prints it. it has
  * keys and no touch, so the pointer is not its finger here either
+ * the desk boards' desk too (UI_DESK): it opens on the radar, as before, and a board that has the desk says which
+ * app it is on (OWLOS APP), its servers' lines (OWLOS NET) and its ships (OWLOS SEA): the twin goes there and draws
+ * them. a tap here that opens another app, the page tells the board
  */
 #include <emscripten.h>
 #include <math.h>
@@ -37,7 +40,18 @@ static int        s_planes;                            /* in the answer coming i
 static int        s_changed;                           /* what a finger here changed: TWIN_* */
 static uint32_t   s_sel_told;                          /* the picked plane the board knows of */
 
-enum { TWIN_CFG = 1, TWIN_SEL = 2, TWIN_PAGE = 4 };
+enum { TWIN_CFG = 1, TWIN_SEL = 2, TWIN_PAGE = 4, TWIN_APP = 8 };
+#if UI_DESK
+static int        s_app_told;                          /* the app the board said, or was told of: ui_app_now's */
+#endif
+#if DESK_SQUARE
+static sea_t      s_seas[2];                           /* the ships, two tables as the board keeps them: one slides to the other */
+static int        s_sea_cur = -1;                      /* the one shown, -1 none */
+static sea_reader_t s_srd;
+static int        s_ships;                             /* in the answer coming in */
+static uint8_t    s_sea_demo;
+#endif
+static uint32_t   s_utc;                               /* the page's UTC seconds, the last frame's */
 static uint8_t    s_page_told;                         /* the WEATHER look's page the board was told */
 static weather_t  s_wx;                                /* the forecast for the WEATHER look, s_ui.wx once read */
 static uint32_t   s_strip[GFX_PW * STRIP];
@@ -84,8 +98,44 @@ EMSCRIPTEN_KEEPALIVE int twin_init(uint32_t now)
     sky_init(&s_sky, c.lat, c.lon);
     demo_init(&s_demo, range_km(&c), 82);
     answer(now);
+#if UI_DESK
+    s_ui.view = VIEW_MAIN;                             // the radar first: a board with the desk says where it is
+    s_app_told = ui_app_now(&s_ui);
+#endif
     return 1;
 }
+
+#if DESK_SQUARE
+// a table read: it takes over from the one shown, each ship sliding from where it was drawn (as main.c's sea_service)
+static int sea_took(sea_t *s, uint32_t now, int demo)
+{
+    const int n = sea_read_end(&s_srd);
+    if (n < 0) {
+        return n;
+    }
+    s->demo = (uint8_t)demo;
+    sea_glide(s, !demo && s_sea_cur >= 0 ? &s_seas[s_sea_cur] : NULL, now);
+    s_sea_cur = s == &s_seas[0] ? 0 : 1;
+    s_ui.sea = s;
+    return n;
+}
+
+// no board: SHIPS made up round home, as a board without WiFi makes them (sea_demo_json)
+static void sea_demo(uint32_t now)
+{
+    static char buf[SEA_DEMO_BYTES];
+    static uint32_t at;
+    if (s_board || !s_ui.sea_on || (at && now - at < SEA_DEMO_MS)) {
+        return;
+    }
+    at = now | 1u;
+    const int n = sea_demo_json(buf, sizeof buf, s_ui.cfg.lat, s_ui.cfg.lon, range_km(&s_ui.cfg), now);
+    sea_t *s = &s_seas[s_sea_cur == 0 ? 1 : 0];
+    sea_read_begin(&s_srd, s, s_ui.cfg.lat, s_ui.cfg.lon, now, 0);
+    sea_read(&s_srd, buf, n);
+    sea_took(s, now, 1);
+}
+#endif
 
 /* a frame. down, x, y: the pointer on the canvas, in the glass's pixels: a sample every frame, with
  * a finger or without, as on the board. the answer is the bytes of the picture */
@@ -95,6 +145,10 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
         answer(now);
     }
     s_ui.net.utc = utc;
+    s_utc = utc;
+#if DESK_SQUARE
+    sea_demo(now);
+#endif
     ui_cmd_t cmd;
     memset(&cmd, 0, sizeof cmd);
     s_ui.snap = s_sky;
@@ -114,6 +168,13 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
         s_sel_told = s_ui.sel;
         s_changed |= TWIN_SEL;
     }
+#if UI_DESK
+    const int app = ui_app_now(&s_ui);
+    if (app < UI_APPS && app != s_app_told) {          // a tap here opened the desk or another app: the board too
+        s_app_told = app;
+        s_changed |= TWIN_APP;
+    }
+#endif
     for (int y0 = 0; y0 < GFX_PH; y0 += STRIP) {
         canvas_t cv = { s_strip, y0, y0 + STRIP <= GFX_PH ? STRIP : GFX_PH - y0, 0 };
         ui_strip(&s_ui, &cv);
@@ -143,6 +204,13 @@ EMSCRIPTEN_KEEPALIVE void twin_board(int on)
 {
     s_board = on;
     s_sky.n = 0;
+#if UI_DESK
+    memset(s_ui.net.src, 0, sizeof s_ui.net.src);      // the desk's lines are the board's, or none
+#endif
+#if DESK_SQUARE
+    s_ui.sea = NULL;                                   // its ships, or the made-up ones
+    s_sea_cur = -1;
+#endif
     if (!on) {                                         // the demo again, and it says so
         fr_cfg_t c = s_ui.cfg;
         snprintf(c.place, sizeof c.place, "DEMO SKY");
@@ -175,9 +243,147 @@ EMSCRIPTEN_KEEPALIVE void twin_cfg(double lat, double lon, const char *place, co
     c.alt_unit = (uint8_t)alt_unit;
     c.labels = (uint8_t)labels;
     ui_set_cfg(&s_ui, &c);
+#if UI_DESK
+    s_app_told = ui_app_now(&s_ui);                    // another look from the board: not told back to it
+#endif
     if (moved) {
         sky_init(&s_sky, c.lat, c.lon);
     }
+}
+
+/* --- the desk: the app the board is on, its servers' lines, its ships --- */
+
+// OWLOS APP DESK, RADAR, SKY ...: the board is there now. an app this twin has not: nothing
+EMSCRIPTEN_KEEPALIVE void twin_app(const char *word)
+{
+#if UI_DESK
+    const int app = ui_app_of(word, (int)strlen(word));
+    if (app >= UI_APPS) {
+        return;
+    }
+    ui_cmd_t cmd;
+    memset(&cmd, 0, sizeof cmd);
+    ui_app_go(&s_ui, &cmd, app);
+    s_app_told = ui_app_now(&s_ui);
+#else
+    (void)word;
+#endif
+}
+
+// the app a tap here opened (TWIN_APP), the word the board takes
+EMSCRIPTEN_KEEPALIVE const char *twin_app_word(void)
+{
+#if UI_DESK
+    return ui_app_word(s_app_told);
+#else
+    return "";
+#endif
+}
+
+/* OWLOS NET's numbers, past the words: the WiFi, the bytes, and each server's last question and answer as how long
+ * ago, placed on this clock (now). main.c say_net writes them */
+EMSCRIPTEN_KEEPALIVE void twin_net(uint32_t now, const char *line)
+{
+#if UI_DESK
+    long v[6 + NSRCS * 4];
+    int n = 0;
+    const char *p = line;
+    while (n < (int)(sizeof v / sizeof v[0])) {
+        char *e;
+        const long x = strtol(p, &e, 10);
+        if (e == p) {
+            break;
+        }
+        v[n++] = x;
+        p = e;
+    }
+    if (n < 6) {
+        return;
+    }
+    net_t *t = &s_ui.net;
+    t->wifi = (uint8_t)(v[0] != 0);
+    t->configured = (uint8_t)(v[1] != 0);
+    t->demo = (uint8_t)(v[2] != 0);
+    t->rssi = (int8_t)v[3];
+    t->bytes_in = (uint32_t)v[4];
+    t->bytes_out = (uint32_t)v[5];
+    for (int i = 0; i < NSRCS && 6 + i * 4 + 3 < n; i++) {
+        const long *q = &v[6 + i * 4];
+        nsrc_t *d = &t->src[i];
+        d->http = (int16_t)q[0];
+        d->ms = (uint16_t)q[1];
+        d->asked = q[2] < 0 ? 0 : (now - (uint32_t)q[2]) | 1u;   // 0 is never
+        d->at = q[3] < 0 ? 0 : (now - (uint32_t)q[3]) | 1u;
+    }
+#else
+    (void)now;
+    (void)line;
+#endif
+}
+
+/* where SHIPS looks, from the CFG line: ships_lat, ships_lon, its names (own 1), or round home (own 0) */
+EMSCRIPTEN_KEEPALIVE void twin_sea_at(int own, double lat, double lon, const char *place, const char *country)
+{
+#if DESK_SQUARE
+    sea_at_t a;
+    memset(&a, 0, sizeof a);
+    a.own = (uint8_t)(own != 0);
+    if (a.own) {
+        a.lat = (float)lat;
+        a.lon = (float)lon;
+        snprintf(a.place, sizeof a.place, "%s", place ? place : "");
+        snprintf(a.country, sizeof a.country, "%s", country ? country : "");
+    }
+    s_ui.sea_at = a;
+#else
+    (void)own;
+    (void)lat;
+    (void)lon;
+    (void)place;
+    (void)country;
+#endif
+}
+
+/* OWLOS SEA BEGIN <demo> <lat> <lon>, a SHIP each, SEA END: the board's ships round the point they were asked round,
+ * read with its own reader */
+EMSCRIPTEN_KEEPALIVE void twin_sea_begin(uint32_t now, int demo, double lat, double lon)
+{
+#if DESK_SQUARE
+    static const char HEAD[] = "{\"features\":[";
+    sea_t *s = &s_seas[s_sea_cur == 0 ? 1 : 0];
+    sea_read_begin(&s_srd, s, (float)lat, (float)lon, now, s_utc);
+    sea_read(&s_srd, HEAD, (int)sizeof HEAD - 1);
+    s_ships = 0;
+    s_sea_demo = (uint8_t)(demo != 0);
+#else
+    (void)now;
+    (void)demo;
+    (void)lat;
+    (void)lon;
+#endif
+}
+
+EMSCRIPTEN_KEEPALIVE void twin_sea_ship(const char *json)
+{
+#if DESK_SQUARE
+    if (s_ships++) {
+        sea_read(&s_srd, ",", 1);
+    }
+    sea_read(&s_srd, json, (int)strlen(json));
+#else
+    (void)json;
+#endif
+}
+
+EMSCRIPTEN_KEEPALIVE int twin_sea_end(uint32_t now)
+{
+#if DESK_SQUARE
+    sea_read(&s_srd, "]}", 2);
+    return sea_took(s_srd.s, now, s_sea_demo);
+#else
+    (void)now;
+    return -1;
+#endif
 }
 
 // what a finger here changed since the last time the page asked: TWIN_*
@@ -235,6 +441,11 @@ EMSCRIPTEN_KEEPALIVE void twin_alerts(int mask)
 // 1: the WEATHER look is up, and the page asks Open-Meteo for it (only then: a page left on the radar asks nothing)
 EMSCRIPTEN_KEEPALIVE int twin_wants_weather(void)
 {
+#if UI_DESK
+    if (s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY) {   // the desk's WEATHER tile and SKY's clouds show it too
+        return 1;
+    }
+#endif
     return s_ui.cfg.look == LOOK_WEATHER;
 }
 

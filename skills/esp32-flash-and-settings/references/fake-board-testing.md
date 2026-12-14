@@ -49,6 +49,10 @@ What the fake board answers:
   it connects again and the page asks GET.
 - `OWLOS SKY ON`: `OWLOS ALIGN 1` from the round board (it waits for its touch alignment), 0 from the others, then
   `SKY BEGIN TEST`, three `OWLOS PLANE {...}` lines, `SKY END 3`, again every 15 s. `OWLOS SKIP`: `OWLOS ALIGN 0`.
+- A board with the desktop, when a test sets `fakePorts[i].b.desk = true`: at `SKY ON` it says `OWLOS APP` (its
+  `b.app`, DESK at first) and one `OWLOS NET` line, and on SHIPS two ships (`SEA BEGIN`, two `SHIP`, `SEA END 2`).
+  `OWLOS APP <word>` from the page is kept in `b.app`, listed in `b.apps`, and not said back. A test checks a tap
+  on the twin's tile by `b.apps`, and the board's own move by `fakePorts[i].line('OWLOS APP SKY')`.
 
 The handles a test reaches:
 
@@ -109,8 +113,10 @@ What it is for:
   anything; a test sees every page draw.
 - **The live screen of a board on the cable**: the board sends its planes as `OWLOS PLANE {json}` lines in the
   free networks' own words, so the twin reads them with the same `sky_read` the board uses and no CORS question
-  comes up. A tap on either side goes to the other (`OWLOS SET`, `OWLOS PICK`; back: `OWLOS CFG`, `OWLOS SEL`,
-  `OWLOS WXPAGE`). State is kept in step, not lockstep, and neither side echoes.
+  comes up. A tap on either side goes to the other (`OWLOS SET`, `OWLOS PICK`, `OWLOS APP`; back: `OWLOS CFG`,
+  `OWLOS SEL`, `OWLOS WXPAGE`, `OWLOS APP`). State is kept in step, not lockstep, and neither side echoes. A
+  board with a desktop sends what its tiles show (`OWLOS NET`, `OWLOS SEA`, `usb-console.md`); a twin starts on
+  the radar and goes where the board says, so a board of a version before that keeps a twin of its own version.
 - **A test of the page's board path with no board**: the twin plus a fake port is the whole page.
 - **A test of a board nobody here has**: the twin draws any screen size, so a 7" or a 10" layout is seen without
   the panel. It shows what the code thinks, not the glass: colours, mirroring and a panel's timing need the real

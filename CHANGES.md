@@ -7,6 +7,27 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
+## 0.18.2 (beta)
+
+A board's window on the site shows its desktop and goes from app to app with the board, both ways.
+
+- A board's window on the site shows the desktop as the board does, and the app the board is on: open SKY
+  on the board and the window opens SKY, tap SHIPS in the window and the board opens SHIPS too, the house
+  brings both back to the desktop. The board tells the site which app it is on, the lines to its servers
+  that the desktop's tiles show (what was asked, what came back, how long ago) and the ships it has, so the
+  window draws the board's own ships, not made-up ones. WIFI SCAN stays on the board: what its radio
+  hears is not sent, and the window says it is on the board only. A board on 0.18.1 or older keeps the
+  window of its own version, on the radar as before. Tried in the browser against made-up boards (the
+  2.8" CYD and the 4.2" e-paper), and run on the 4.2" e-paper here over its cable: it says its app, after a
+  GET too, takes the one the page opens without saying it back, sends its servers' lines and its ships. The
+  touch boards are built with it, not run on one here.
+
+- The 3.5" RPi LCD (ILI9486 on OWLOSAirQuality) gets a window of its own: it has no touch, so no desktop,
+  and the window it shared with the 3.5" CYD now has one.
+
+- The radar on the site without a board has the desktop too: the house in its corner opens it, and SHIPS
+  there shows made-up ships round the demo sky, as a board without WiFi does.
+
 ## 0.18.1
 
 A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four on the round touch boards: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board, and three boards people asked for.

@@ -23,6 +23,15 @@ twin.c
 ../core/watch.c
 ../core/light.c
 ../core/airlines.c
+../core/ui_desk.c
+../core/ui_dome.c
+../core/ui_sea.c
+../core/ui_air.c
+../core/sea.c
+../core/air.c
+../core/astro.c
+../core/stars.c
+../core/desk_icons.c
 -sMODULARIZE=1
 -sENVIRONMENT=web
 -sALLOW_MEMORY_GROWTH=1

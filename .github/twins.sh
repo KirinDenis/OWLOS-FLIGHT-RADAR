@@ -15,8 +15,22 @@ RADAR="$1"
 VER="$2"
 URL="${3%/}"
 SEEDS="$4"
-RETRY="--retry 4 --retry-delay 5"   # Pages answers 503 now and then (archive.sh)
+RETRY=(--retry 4 --retry-delay 5)   # Pages answers 503 now and then (archive.sh)
 NL=$'\n'
+
+# what may stand in a path here: a version as CHANGES.md numbers it, a twin as the web job names it, a
+# commit's sha. the site's versions.json is read back from the published site, and a name in it that is
+# none of these stops the run: never a path out of <radar>, never a glob (the 2026-12-14 review, L-16)
+VERSION_RE='^[0-9]+(\.[0-9]+)*$'
+TWIN_RE='^twin[0-9]*$'
+SHA_RE='^[0-9a-f]{7,40}$'
+must() {   # must <what it is> <the value> <its pattern>
+  if ! [[ "$2" =~ $3 ]]; then
+    echo "$1 is '$2', not one: stopping" >&2
+    exit 1
+  fi
+}
+must "this run's version" "$VER" "$VERSION_RE"
 
 twins() {   # the twins in a folder, one a line: twin, twin1 ...
   local f
@@ -34,7 +48,7 @@ kept=" $VER "                                    # the versions here, each betwe
 # what the site keeps now. versions.json is this script's own, one version a line, read back the way it
 # is written: { "version": "0.17", "twins": [ "twin", "twin1" ] }
 live=$(mktemp)
-code=$(curl -sS $RETRY -o "$live" -w '%{http_code}' "$URL/radar/versions.json?run=${GITHUB_RUN_ID:-0}")
+code=$(curl -sS "${RETRY[@]}" -o "$live" -w '%{http_code}' "$URL/radar/versions.json?run=${GITHUB_RUN_ID:-0}")
 case "$code" in
   200) ;;
   404) echo "the site keeps no radars by version yet"
@@ -43,11 +57,16 @@ case "$code" in
        exit 1 ;;
 esac
 while IFS='|' read -r v list <&3; do
+  must "a version in the site's radar/versions.json" "$v" "$VERSION_RE"
   [ "$v" = "$VER" ] && continue                  # the same number: this build is that version's radar now
+  read -r -a got <<< "$(printf '%s' "$list" | tr -d '",')"
+  for t in "${got[@]}"; do                       # all of them before a file is written
+    must "a twin of $v in the site's radar/versions.json" "$t" "$TWIN_RE"
+  done
   mkdir -p "$RADAR/$v"
-  for t in $(echo "$list" | tr -d '",'); do
+  for t in "${got[@]}"; do
     for x in js wasm; do
-      code=$(curl -sS $RETRY -o "$RADAR/$v/$t.$x" -w '%{http_code}' "$URL/radar/$v/$t.$x?run=${GITHUB_RUN_ID:-0}")
+      code=$(curl -sS "${RETRY[@]}" -o "$RADAR/$v/$t.$x" -w '%{http_code}' "$URL/radar/$v/$t.$x?run=${GITHUB_RUN_ID:-0}")
       if [ "$code" != 200 ]; then
         echo "$URL/radar/$v/$t.$x answered $code: stopping, or the radar of $v would be lost" >&2
         exit 1
@@ -55,13 +74,15 @@ while IFS='|' read -r v list <&3; do
     done
   done
   kept="$kept$v "
-  echo "$v: $(echo "$list" | tr -d '",'), from the site"
-done 3< <(sed -n 's/.*"version": "\([0-9.]*\)", "twins": \[ \(.*\) \].*/\1|\2/p' "$live")
+  echo "$v: ${got[*]}, from the site"
+done 3< <(sed -n 's/.*"version": "\([^"]*\)", "twins": \[ \(.*\) \].*/\1|\2/p' "$live")
 
 # the versions from before, from the run that published them, while the site does not have them yet.
 # a line: the version, the commit that run was for
 while read -r v sha <&3; do
   case "$v" in ""|\#*) continue ;; esac
+  must "a version in $SEEDS" "$v" "$VERSION_RE"
+  must "the commit of $v in $SEEDS" "$sha" "$SHA_RE"
   case "$kept" in *" $v "*) continue ;; esac
   run=$(gh run list --commit "$sha" --workflow pages.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId' || true)
   tmp=$(mktemp -d)
@@ -75,11 +96,11 @@ while read -r v sha <&3; do
   fi
 done 3< <(tr -d '\r' < "$SEEDS")
 
-# all of it ours: CHANGES.md's numbers, the twins' file names. nothing to escape
+# every version here passed VERSION_RE, every twin is a file twins() found: nothing to escape
 list=""
-for v in $(echo $kept | tr ' ' '\n' | sort -V -r); do
+while read -r v; do
   names=$(twins "$RADAR/$v" | sed 's/.*/"&"/' | paste -sd, - | sed 's/,/, /g')
   list="$list${list:+,$NL}    { \"version\": \"$v\", \"twins\": [ $names ] }"
-done
+done < <(tr ' ' '\n' <<< "$kept" | grep . | sort -V -r)
 printf '{\n  "current": "%s",\n  "versions": [\n%s\n  ]\n}\n' "$VER" "$list" > "$RADAR/versions.json"
 cat "$RADAR/versions.json"

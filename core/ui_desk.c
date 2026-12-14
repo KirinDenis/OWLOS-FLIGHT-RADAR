@@ -2246,6 +2246,44 @@ void desk_open(ui_t *u, ui_cmd_t *cmd, int i)
 #endif
 }
 
+/* --- the app on the screen, said to the site and taken from it (ui.h ui_app_now) --- */
+_Static_assert(UI_APPS == NAPPS, "ui.h UI_APPS is the desk's NAPPS");
+static const char *const APP_WORD[NAPPS] = { "RADAR", "SKY", "WEATHER", "SHIPS", "SCAN", "MAP" };   /* A_*'s order */
+
+int ui_app_now(const ui_t *u)
+{
+    if (u->view == VIEW_DESK) return -1;
+    if (u->view == VIEW_SKY) return A_SKY;
+#if DESK_SQUARE
+    if (u->view == VIEW_AIR) return A_SCAN;
+#endif
+    if (u->view != VIEW_MAIN) return NAPPS;            // the list, SET, the crosses, the WiFi pages: the app stays
+    if (u->cfg.look == LOOK_WEATHER) return A_WEATHER;
+    if (u->cfg.look == LOOK_MAP || u->cfg.look == LOOK_CLASSIC) return A_MAP;
+#if DESK_SQUARE
+    if (u->sea_on) return A_SHIPS;                     // the radar's scope with the ships on it (ui_open_sea)
+#endif
+    return A_RADAR;
+}
+
+const char *ui_app_word(int app) { return app < 0 ? "DESK" : app < NAPPS ? APP_WORD[app] : ""; }
+
+int ui_app_of(const char *word, int len)
+{
+    if (len == 4 && !memcmp(word, "DESK", 4)) return -1;
+    for (int i = 0; i < NAPPS; i++) {
+        if ((int)strlen(APP_WORD[i]) == len && !memcmp(word, APP_WORD[i], (size_t)len)) return i;
+    }
+    return NAPPS;
+}
+
+void ui_app_go(ui_t *u, ui_cmd_t *cmd, int app)
+{
+    if (app == ui_app_now(u)) return;                  // the twin follows the board and the board the twin: no echo
+    if (app < 0) desk_home(u);
+    else if (app < NAPPS && app_on(app)) desk_open(u, cmd, app);
+}
+
 /* --- touch --- */
 int desk_hit(const ui_t *u, int x, int y)
 {

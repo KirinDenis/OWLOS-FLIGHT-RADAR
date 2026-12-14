@@ -797,11 +797,45 @@ static void sea_reach(const fr_cfg_t *c, float *km_e, float *km_n)
 
 static void to_sea(void *ctx, const char *data, int len) { sea_read((sea_reader_t *)ctx, data, len); }
 
+static volatile int s_sea_tell;                        // a GET: the ships to the page again, at the fetch task's next pass
+static int page_there(void);
+
+/* the ships to the site's twin as the board has them, after each answer while a page is there (OWLOS SEA): each in
+ * Open Waters' words (sea_feature_json), read back there with sea_read. BEGIN says whether they are made up, and the
+ * point they were asked round (SHIPS' own point is in the CFG line: ships_lat) */
+static void sea_out(void)
+{
+    static vessel_t v;                                 // only the fetch task: off its stack
+    static char line[640];
+    if (!page_there()) return;
+    lock();
+    const int have = s_sea && s_sea_cur >= 0;
+    const int n = have ? s_sea[s_sea_cur].n : 0, demo = have ? s_sea[s_sea_cur].demo : 0;
+    const float lat = have ? s_sea[s_sea_cur].home_lat : 0, lon = have ? s_sea[s_sea_cur].home_lon : 0;
+    unlock();
+    if (!have) return;
+    const uint32_t now = now_ms(), utc = net_utc();
+    printf("OWLOS SEA BEGIN %d %.4f %.4f\n", demo, (double)lat, (double)lon);
+    for (int i = 0; i < n; i++) {
+        lock();
+        const int here = s_sea && s_sea_cur >= 0 && i < s_sea[s_sea_cur].n;
+        if (here) v = s_sea[s_sea_cur].v[i];
+        unlock();
+        if (!here) break;
+        if (sea_feature_json(line, sizeof line, &v, now, utc) > 0) printf("OWLOS SHIP %s\n", line);
+    }
+    printf("OWLOS SEA END %d\n", n);
+}
+
 static void sea_service(const fr_cfg_t *c, int demo)
 {
     static uint32_t asked;
     static float for_lat = 999, for_lon = 999, for_e, for_n;
     static uint8_t was_on, was_shown;
+    if (s_sea_tell) {                                  // a page came: what is there, not in up to 30 s
+        s_sea_tell = 0;
+        if (s_sea_on) sea_out();
+    }
     if (!s_sea_on) {                                   // only while they are on the screen
         was_on = 0;
         return;
@@ -886,6 +920,7 @@ static void sea_service(const fr_cfg_t *c, int demo)
              (unsigned)(now_ms() - t0), total, n, cut ? ", cut short" : "", demo ? ", made up" : "",
              shown ? "" : ", under the planes", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), room, piece);
     free(rd);
+    if (n >= 0) sea_out();                             // and to the site's twin
 }
 #endif
 
@@ -1009,6 +1044,36 @@ static int               s_key_n, s_key_shown;         // how many; the picture 
 static volatile int      s_pick_new;
 static uint32_t          s_sel_told;                   // the picked plane the page knows of
 static volatile int      s_wxpage_told = -1;           // the WEATHER look's page the page knows of, -1: tell it again (a GET)
+#if UI_DESK
+static volatile int      s_app_told = UI_APPS + 1;     // the app the page knows of (OWLOS APP), UI_APPS + 1: tell it again
+static volatile int      s_app_ask;                    // the page's twin opened one: 2 + ui_app_of's, 0 none
+static volatile int      s_net_tell;                   // a GET: the desk's lines again at once
+#define NET_EVERY_MS 5000u                             // the desk's lines told this often when nothing changed
+
+/* the desk's lines to the site's twin (OWLOS NET): the WiFi, the bytes, and each server's last question and answer as
+ * how long ago, so the twin places them on its own clock. at once when one changes, else every NET_EVERY_MS
+ *   OWLOS NET <wifi> <configured> <demo> <rssi> <bytes in> <bytes out>, then for each server (NSRC_*):
+ *   <http> <ms> <asked, ms ago> <answered, ms ago>, -1 never */
+static void say_net(uint32_t now)
+{
+    static nsrc_t told[NSRCS];
+    static uint32_t at;
+    const net_t *n = &s_ui.net;
+    if (!s_net_tell && at && now - at < NET_EVERY_MS && !memcmp(told, n->src, sizeof told)) return;
+    s_net_tell = 0;
+    memcpy(told, n->src, sizeof told);
+    at = now ? now : 1u;
+    char line[48 + NSRCS * 44];
+    int k = snprintf(line, sizeof line, "OWLOS NET %d %d %d %d %u %u", n->wifi, n->configured, n->demo, n->rssi,
+                     (unsigned)n->bytes_in, (unsigned)n->bytes_out);
+    for (int i = 0; i < NSRCS && k < (int)sizeof line; i++) {
+        const nsrc_t *q = &n->src[i];
+        k += snprintf(line + k, sizeof line - (size_t)k, " %d %u %ld %ld", q->http, (unsigned)q->ms,
+                      q->asked ? (long)(now - q->asked) : -1L, q->at ? (long)(now - q->at) : -1L);
+    }
+    printf("%s\n", line);
+}
+#endif
 
 /* 0: no page. a passed time is let go here (only if no SKY ON renewed it meanwhile): left as it was,
  * 24.8 days later the 32-bit milliseconds would wrap round to it and read it as ahead again, and
@@ -1607,7 +1672,25 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets);
 static void on_line(const char *line)
 {
     if (!strncmp(line, "OWLOS HELLO", 11)) { say_ready(); return; }
-    if (!strncmp(line, "OWLOS GET", 9)) { s_wxpage_told = -1; say_cfg(); return; }
+    if (!strncmp(line, "OWLOS GET", 9)) {
+        s_wxpage_told = -1;
+#if UI_DESK
+        s_app_told = UI_APPS + 1;                      // a page came: where the screen is, its lines, its ships
+        s_net_tell = 1;
+#endif
+#if DESK_SQUARE
+        s_sea_tell = 1;
+#endif
+        say_cfg();
+        return;
+    }
+#if UI_DESK
+    if (!strncmp(line, "OWLOS APP ", 10)) {            // the site's twin opened the desk or an app: here too
+        const int app = ui_app_of(line + 10, (int)strlen(line + 10));
+        if (app < UI_APPS) s_app_ask = 2 + app;
+        return;
+    }
+#endif
     if (!strcmp(line, "OWLOS SKIP")) { s_skip_align = 1; return; }
 #if RADAR_OVERLAY
     // the test sky (see skyplay_load): bit 0 keep the sky now, bits 1.. 1 off / 2 on, 0 leave
@@ -3433,6 +3516,14 @@ static void ui_task(void *arg)
             s_align_ask = 0;
             ui_start_calibration(&s_ui);
         }
+#if UI_DESK
+        if (s_app_ask) {                               // the site's twin opened the desk or an app: as a tap on its tile
+            const int app = s_app_ask - 2;
+            s_app_ask = 0;
+            ui_app_go(&s_ui, &cmd, app);
+            s_app_told = ui_app_now(&s_ui);            // the page knows it: it asked
+        }
+#endif
         if (s_turns_new) {                             // the site's: the weather's turns
             lock();
             s_ui.turn_wx = s_turn_wx;
@@ -3750,6 +3841,14 @@ static void ui_task(void *arg)
                 s_align_told = s_ui.view == VIEW_CAL;
                 printf("OWLOS ALIGN %d\n", s_align_told);
             }
+#if UI_DESK
+            const int app = ui_app_now(&s_ui);
+            if (app != s_app_told) {                   // the desk or an app, opened here: the page's twin goes there too
+                s_app_told = app;
+                if (app < UI_APPS) printf("OWLOS APP %s\n", ui_app_word(app));
+            }
+            say_net(now);
+#endif
         }
         uint8_t rgb[3];
         lock();

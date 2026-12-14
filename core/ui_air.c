@@ -966,8 +966,8 @@ static void card(ui_t *u, canvas_t *cv, const air_t *a, const air_net_t *n)
 void air_page_draw(ui_t *u, canvas_t *cv)
 {
     if (!W || !u->air) {                               // its memory was not to be had just now: asked again each frame
-        panel_title(u, cv, "WIFI", NULL);
-        line(cv, SUB_Y, "WAITING FOR MEMORY", C_DIM);
+        panel_title(u, cv, "WIFI", NULL);             // the site's twin has no radio: what the board hears stays there
+        line(cv, SUB_Y, RADAR_WEB ? "ON THE BOARD ONLY" : "WAITING FOR MEMORY", C_DIM);
         return;
     }
     const air_t *a = u->air;

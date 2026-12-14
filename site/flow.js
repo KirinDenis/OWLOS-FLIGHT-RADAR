@@ -26,7 +26,7 @@ const BOARDS = {
   ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three', led: true, redpin: true },
   st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true, led: true, redpin: true },
   esp2432s032: { name: '3.2" CYD', spec: 'ESP32-2432S032, 320x240 IPS, touch, experimental', chip: 'esp32', w: 320, h: 240, inch: 3.2, touch: 'resistive or capacitive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'two', led: true, redpin: true },
-  ili9486: { name: '3.5" RPi LCD', spec: 'on OWLOSAirQuality, no touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'none', twin: 'Twin2', shot: 'ili9486/03-picked-heavy.png' },
+  ili9486: { name: '3.5" RPi LCD', spec: 'on OWLOSAirQuality, no touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'none', twin: 'Twin8', shot: 'ili9486/03-picked-heavy.png' },
   // LazyManJoe's (pull request #17): the ST77922 on QSPI, its own touch. USB-C is the S3's own USB
   fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', led: true },
   gc9a01: { name: '1.28" round', spec: 'Elecrow CrowPanel, ESP32-C3', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
@@ -358,6 +358,18 @@ class Screen {
       this.m._twin_units(c.temp_unit, c.pressure_unit ?? 0, c.wind_unit ?? 0, c.rain_unit ?? 0, cc);
       this.m._free(cc);
     }
+    if ((c.ships_home !== undefined || c.ships_lat !== undefined) && this.m._twin_sea_at) {   // where SHIPS looks
+      const place = this.m.stringToNewUTF8(c.ships_place || '');
+      const country = this.m.stringToNewUTF8(c.ships_country || '');
+      this.m._twin_sea_at(c.ships_lat !== undefined ? 1 : 0, c.ships_lat ?? 0, c.ships_lon ?? 0, place, country);
+      this.m._free(place);
+      this.m._free(country);
+    }
+  }
+
+  /* the app a tap here opened on the desk (TWIN_APP): its word for OWLOS APP */
+  appWord() {
+    return this.m?._twin_app_word ? this.m.UTF8ToString(this.m._twin_app_word()) : '';
   }
 
   /* the forecast for the WEATHER look: Open-Meteo asked as the board asks it, for home rounded to a tenth of a
@@ -389,7 +401,8 @@ class Screen {
     return this.m?._twin_wx_page ? this.m._twin_wx_page() : 0;
   }
 
-  /* a board's planes, line by line as it sends them */
+  /* a board's planes, line by line as it sends them; and, from a board with the desk, the app it is on, its servers'
+   * lines and its ships (main.c sea_out, say_net). a twin of a version before them has none of these: they pass by */
   take(line) {
     const m = this.m;
     const held = (text, fn) => {
@@ -408,6 +421,19 @@ class Screen {
       return true;
     } else if (line.startsWith('OWLOS SEL ')) {
       m._twin_pick(parseInt(line.slice(10), 16) || 0);
+    } else if (line.startsWith('OWLOS APP ') && m._twin_app) {
+      held(line.slice(10).trim(), (at) => m._twin_app(at));
+    } else if (line.startsWith('OWLOS NET ') && m._twin_net) {
+      held(line.slice(10), (at) => m._twin_net(this.now(), at));
+    } else if (line.startsWith('OWLOS SEA BEGIN ') && m._twin_sea_begin) {
+      const [demo, lat, lon] = line.slice(16).trim().split(/\s+/).map(Number);
+      m._twin_sea_begin(this.now(), demo || 0, lat || 0, lon || 0);
+      this.inSea = true;
+    } else if (line.startsWith('OWLOS SHIP ') && this.inSea) {
+      held(line.slice(11), (at) => m._twin_sea_ship(at));
+    } else if (line.startsWith('OWLOS SEA END') && this.inSea) {
+      m._twin_sea_end(this.now());
+      this.inSea = false;
     }
     return false;
   }
@@ -1245,6 +1271,10 @@ async function attach(link, port, who) {
       link.send(`OWLOS SET ${JSON.stringify({ wxpage: u.screen.wxPage() })}`).catch((e) => console.warn(e));
       drawPane();
     }
+    const word = u.screen.appWord();
+    if (what & 8 && u.desk && word) {                  // the desk or an app opened here: on the board too, if it has the desk
+      link.send(`OWLOS APP ${word}`).catch((e) => console.warn(e));
+    }
   };
   link.onLine = (line) => {
     if (line.includes('Brownout detector')) {
@@ -1286,6 +1316,9 @@ async function attach(link, port, who) {
       u.sky = [];
       u.server = line.slice(16).trim().toUpperCase();
       u.heard = Date.now();
+    } else if (line.startsWith('OWLOS NET ') || line.startsWith('OWLOS APP ')) {
+      u.desk = true;                                   // a board with the desk: a tap on the twin's tiles opens them there too
+      u.screen.take(line);
     } else if (line.startsWith('OWLOS READY')) {
       /* the board started again on this cable (another colour order on the 5" CrowPanels, a crash): its planes and
        * its settings asked for at once. it said READY to nobody, and sent nothing till the next SKY ON, up to 30 s
@@ -1296,10 +1329,10 @@ async function attach(link, port, who) {
       renderBar();
       planesFrom(u);
     }
-    if (line.startsWith('OWLOS SKY')) {
+    if (line.startsWith('OWLOS SKY') || line.startsWith('OWLOS SEA ')) {
       heard(port, line, 'sky');                        // in its PORT window, not in the console's log
-    } else if (!line.startsWith('OWLOS PLANE')) {
-      say(line, 'board', port);
+    } else if (!line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SHIP ') && !line.startsWith('OWLOS NET ')) {
+      say(line, 'board', port);                        // the ships one by one and the servers' lines every 5 s: neither
     }
   };
   link.onLost = () => {
@@ -1316,7 +1349,7 @@ async function attach(link, port, who) {
     }
     renderBar();
   };
-  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c });
+  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false });
   fillPort(u);
   for (const v of app.units) {
     if (v !== u && v.port === port && !v.link) {
@@ -2792,15 +2825,21 @@ fetch('version.json').then((r) => r.json()).then(async (v) => {
   }
 }).catch((e) => console.warn(e));
 setInterval(showStates, 10000);                        // an answer that stopped coming shows by itself
-/* the word at the top while the site is tested for 0.18 (index.html #notice): HIDE keeps it hidden in this browser */
+/* the word at the top while the site is tested for 0.18 (index.html #notice): HIDE keeps it hidden in this browser.
+ * it goes by itself at its data-until (UTC), on a page open then too: a word about a test is not left up for
+ * months when nobody remembers to take it out (the 2026-12-14 review, L-17). one with no end is not shown */
 const notice = $('notice');
-if (notice) {
+const noticeLeft = notice ? Date.parse(notice.dataset.until ?? '') - Date.now() : NaN;
+if (notice && !(noticeLeft > 0)) {
+  notice.remove();
+} else if (notice) {
   const NOTICE_KEY = 'owlos-notice-018';
   try {
     notice.hidden = localStorage.getItem(NOTICE_KEY) === '1';
   } catch (e) {
     console.warn(e);
   }
+  setTimeout(() => notice.remove(), Math.min(noticeLeft, 2147483647));   // a timer holds 24.8 days at most
   notice.querySelector('.shut').addEventListener('click', () => {
     notice.hidden = true;
     try {

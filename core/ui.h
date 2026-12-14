@@ -196,9 +196,10 @@ typedef struct {
  * lives on in its tile. every square touch board: the ones drawn whole by strips, and the 5", 7" and 10"
  * boards, the layout half as big again or more (GFX_SCALED), with or without the moving layer. and the 4.2"
  * e-paper, printed (ui_desk.c, its end): the dial goes from card to card, a press opens one. the round ones too, a
- * watch's face: the owl in the middle, three apps round it as a chronograph's dials. the 5.79" e-paper and the site
- * keep the radar as their first screen */
-#define UI_DESK (!RADAR_WEB && (RADAR_HAS_TOUCH || RADAR_DISPLAY == DISPLAY_EPD_400x300))
+ * watch's face: the owl in the middle, three apps round it as a chronograph's dials. the 5.79" e-paper keeps the
+ * radar as its first screen. the site's twin (web/) has the desk too, and opens on the radar: a board that has the
+ * desk says which app it is on (OWLOS APP), and the twin goes there */
+#define UI_DESK (RADAR_HAS_TOUCH || RADAR_DISPLAY == DISPLAY_EPD_400x300)
 /* the square glass's desk: its windows, the way home in their corner and the panel a drawer at their side, and the
  * three apps laid out for them, SKY, SHIPS and WIFI SCAN (ui_dome.c, ui_sea.c, ui_air.c). the round glass has RADAR,
  * WEATHER and MAP, the looks it had already, and the way home in its row of buttons */
@@ -441,6 +442,13 @@ int  ui_turn_step(int m, int dir, int wx);
 void ui_alarm(ui_t *u, int ev);
 static inline int ui_pend_due(const ui_t *u, uint32_t now) { return u->pend_kind && now - u->pend_at >= PEND_MS; }
 void ui_start_calibration(ui_t *u);
+/* the app on the screen, for the site's twin to show the same one: the board says it (OWLOS APP, main.c), the twin
+ * follows (web/twin.c), and a tap on the twin opens it on the board too. the desk boards only (UI_DESK, ui_desk.c) */
+#define UI_APPS 6                                   /* RADAR, SKY, WEATHER, SHIPS, SCAN, MAP: ui_desk.c's A_* */
+int  ui_app_now(const ui_t *u);                     /* -1 the desk, 0.. an app, UI_APPS none of them (a settings page) */
+const char *ui_app_word(int app);                   /* DESK, RADAR, SKY, WEATHER, SHIPS, SCAN, MAP; "" none */
+int  ui_app_of(const char *word, int len);          /* back from the word, UI_APPS: not one */
+void ui_app_go(ui_t *u, ui_cmd_t *cmd, int app);    /* the desk or an app, as a tap on its tile. there already: nothing */
 void ui_set_theme(ui_t *u, int theme);
 void touch_apply(const touch_cal_t *c, int rx, int ry, int *x, int *y);
 

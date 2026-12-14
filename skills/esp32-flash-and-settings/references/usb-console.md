@@ -80,6 +80,23 @@ board  OWLOS SEL <hex>              a plane tapped on the board
 board  OWLOS WXPAGE <n>             the weather page turned on the board; also once at SKY ON and after a GET
 ```
 
+A board with the desktop (0.18.2 on) says more, so the twin shows its desktop and goes where it goes:
+
+```
+page   OWLOS APP <word>             the twin opened DESK, RADAR, SKY, WEATHER, SHIPS, SCAN or MAP: the board too
+board  OWLOS APP <word>             opened on the board; also after a GET. a settings page says nothing
+board  OWLOS NET <wifi> <set up> <demo> <rssi> <bytes in> <bytes out>, then for each server
+                                    <http> <ms> <asked, ms ago> <answered, ms ago> (-1 never): the tiles' lines.
+                                    on a change, else every 5 s
+board  OWLOS SEA BEGIN <made up> <lat> <lon>   after each answer of ships while they are on its screen,
+board  OWLOS SHIP {Feature}         one a ship in Open Waters' GeoJSON words, read back with the board's reader
+board  OWLOS SEA END <count>
+```
+
+The ages, not the board's clock: the twin places them on its own. The ship goes out in the words its reader
+reads (a writer beside the reader, `sea_feature_json`), so the twin needs no second parser, and a test writes
+one, reads it back and compares every field. SHIPS' own point is already in the CFG line (`ships_lat`).
+
 Neither side echoes what the other told it. The firmware has a few more lines for tests on the bench (a kept
 test sky, a key as if pressed, the e-paper's grey tables): keep such lines out of the public list, or mark
 them TEMP and take them out.

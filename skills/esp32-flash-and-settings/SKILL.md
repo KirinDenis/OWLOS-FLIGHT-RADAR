@@ -91,8 +91,9 @@ References, one topic each:
   its effects.
 - `references/nvs-settings.md`: `store.c`, blobs and keys, migration, the typedef of an old layout, adding a setting,
   the downgrade, many networks, between firmwares, settings in files instead.
-- `references/ci-and-versions.md`: `pages.yml` line by line, the web job, `make-manifests.sh`, the version line and
-  its six readers, the board's check, ABOUT and QR, crash backtraces, release rehearsal, job logs, Pages' 503s.
+- `references/ci-and-versions.md`: `pages.yml` line by line, the web job and its twin kept per version,
+  `make-manifests.sh`, the version line and its six readers, the board's check, ABOUT and QR, crash backtraces,
+  release rehearsal, job logs, Pages' 503s.
 - `references/beta-and-stable.md`: the channels, end to end, the rules `archive.sh` keeps, the page's choice, the
   release routine, a contribution while a beta is out.
 - `references/archive.md`: the archive of old versions, the story of the two failed runs, `archive.sh` block by

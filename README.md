@@ -48,7 +48,7 @@ on a PC and in a web page.
 - Real distances and bearings round your home. Drag the rim to turn the map the way the screen stands,
   drag inside to zoom from 2 to 250 km (or nautical miles, or miles).
 - The nearest planes in a panel, every flight in a list, the picked one with all it is known about it.
-- In the 0.18 beta the flat touch boards and the 4.2" e-paper open on a desktop with six apps: the radar, the map
+- From 0.18 the flat touch boards and the 4.2" e-paper open on a desktop with six apps: the radar, the map
   and the weather, and three new ones: the ships round home, the stars and planets over it, and the WiFi networks the board hears.
   The round boards open on one with four: the radar, the map, the weather and the stars.
 - Five colour themes, the colour of a plane always says its height.
@@ -97,7 +97,7 @@ on a PC and in a web page.
   capacitive touch (FT6336), two USB-C ports (either works). New, not run on one here yet: the pins
   come from Elecrow's examples and schematic.
 - **2.8" Wireless-Tag WT32S3-28S PRO** (also sold as AITRIP 2.8" ESP32-S3): ESP32-S3, ST7789 320x240 IPS on
-  an 8-bit parallel bus, capacitive touch (FT6336U). Experimental, new in the 0.18 beta, never run on one
+  an 8-bit parallel bus, capacitive touch (FT6336U). Experimental, new in 0.18, never run on one
   here: the pins come from the maker's datasheet, as issue #26 gives them.
 - **3.5" ILI9488 wired to an ESP32-S3**: an ILI9488 480x320 module with resistive touch (XPT2046) on an S3
   board, wired by hand on the pins in its block of `firmware/main/board.h`. Experimental, new in the 0.18
@@ -128,7 +128,7 @@ on a PC and in a web page.
   the picture, the touch, the WiFi and the planes work. Not run on one here.
 - **3.5" RPi LCD** (Waveshare RPi LCD (A) on the OWLOSAirQuality board): ESP32, ILI9486 480x320, no touch.
 - **1.9" ESP32 board with HW-656 on its back**: ESP32, ST7789 170x320 IPS lying down as 320x170, no touch.
-  Experimental, new in the 0.18 beta, never run on one here: the screen's pins are printed on the board,
+  Experimental, new in 0.18, never run on one here: the screen's pins are printed on the board,
   the backlight's (GPIO 32) comes from a sketch for a board with the same screen pins. The smallest
   layout the radar has: the weather's panel goes without its buttons, and BOOT does what touch would.
 - **5" M5Stack Tab5**: ESP32-P4 with an ESP32-C6 for the WiFi, 720x1280 IPS on MIPI-DSI turned to lie
@@ -164,7 +164,7 @@ on a PC and in a web page.
   ABOUT), EXIT the look before or lets a picked plane go, the dial the range nearer or further (on the
   WEATHER look its pages), the dial pressed picks a plane and then the next one (held: WATCH). Steps of
   the range, the page or the look are gathered: the screen is printed once, two seconds after the last
-  press. No sweep, no LED, no backlight. In the 0.18 beta it opens on [the desktop](#the-desktop), printed: the dial
+  press. No sweep, no LED, no backlight. From 0.18 it opens on [the desktop](#the-desktop), printed: the dial
   goes from card to card, a press opens one, MENU and EXIT come back to it (new: not run on one here yet).
   The 5.79" one is built too (`epd792`) but not run on one yet, so the site does not offer it.
 
@@ -244,7 +244,7 @@ smaller letters and its list of the nearest planes without their heights.
 
 ![The desktop with arrows to an app, the owl and the gear](shots/guide/desk.png)
 
-New in the 0.18 beta, on the flat touch boards: the 2.8", 3.2" and 3.5" CYD, the ES3C28P, the FNK0104N, the CrowPanel
+New in 0.18, on the flat touch boards: the 2.8", 3.2" and 3.5" CYD, the ES3C28P, the FNK0104N, the CrowPanel
 Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2, and the 5", 7" and 10.1" boards: the CrowPanel
 Advance 5.0, the CrowPanel 5" and 7", the Guition JC8048W550 and JC8012P4A1C, the M5Stack Tab5 and the Waveshare 7 and
 7B (new: not run on one here yet), the 4.2" e-paper, printed, and the round 1.28" CrowPanel and ESP32-2424S012C. The
@@ -576,7 +576,7 @@ the stable version, start on the radar.
 
 - It is sold with three different screens. It starts as the USB-C one (v2), the one most boards have.
   Wrong colours or a mirrored picture: press **BOOT** in the first seconds after power on. It goes v2,
-  v1 (micro USB), v3 (ST7789) and keeps the one you stop at. The picture is the 0.18 beta; the stable shows the
+  v1 (micro USB), v3 (ST7789) and keeps the one you stop at. The picture is 0.18; 0.17 shows the
   same card over the radar.
 - The ES3C28P has the same three and starts as v2 too. The NM-CYD-C5 has two: RGB first, then BGR, for
   red and blue swapped, and so has the 3.2" CYD. The CrowPanel Advance and the ZLX-ESP32-2 have the same two, BGR first. The 5" boards have them too,

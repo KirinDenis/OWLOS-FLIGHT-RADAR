@@ -1,0 +1,5 @@
+# the radars in the page of the versions published before the site kept them by version (.github/twins.sh),
+# from the workflow run that published them, not built again: GitHub keeps a run's files about 90 days, the
+# 0.17 one till early March 2027. once the site has a version, its line here is passed over.
+# a line: the version, the commit its run was for (the sha in its text in fw/versions.json)
+0.17 b745606e63fba79b84a12fef2bbddfad8ef0f672

@@ -158,6 +158,34 @@ function follows(u) {
 /* where a version of a board's firmware is on the site: the stable in fw/<board>, a beta in its own folder */
 const fwDir = (build, ver) => (ver === newest ? `fw/${build}` : `fw/${ver}/${build}`);
 
+/* each version's radar, so a board's window shows the screen of the version it runs: the site keeps them in
+ * radar/<version>/ as it keeps their firmware (.github/twins.sh), radar/versions.json lists them. the page's own,
+ * radar/twin*.js in index.html, is the newest build's and the demo's. none listed (an older site, a look on this
+ * PC): every board gets the page's own */
+let twinsKept = null;                                  // { current, versions: [{ version, twins }] }
+const twinsAsked = fetch('radar/versions.json', { cache: 'no-cache' })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j) => {
+    const fine = (x) => /^[0-9]+(\.[0-9]+)*$/.test(x?.version) && Array.isArray(x.twins) && x.twins.every((t) => /^twin[0-9]*$/.test(t));
+    if (j && typeof j.current === 'string' && Array.isArray(j.versions) && j.versions.every(fine)) {
+      twinsKept = j;
+    }
+  })
+  .catch((e) => console.warn(e));
+
+/* the radar for a board of this build on this version: its version's, or the oldest kept after it (a beta a newer
+ * number replaced, a version from before the site kept them), or the newest kept. { src, version }, src null: the
+ * page's own */
+function twinFor(build, version) {
+  const file = BOARDS[build].twin.toLowerCase();
+  const have = (twinsKept?.versions ?? []).filter((x) => x.twins.includes(file)).sort((a, b) => (older(a.version, b.version) ? -1 : 1));
+  const pick = (version && have.find((x) => !older(x.version, version))) || have[have.length - 1];
+  if (!pick || pick.version === twinsKept.current) {
+    return { src: null, version: twinsKept?.current ?? '' };
+  }
+  return { src: `radar/${pick.version}/${file}.js`, version: pick.version };
+}
+
 /* --- a screen: one running radar --- */
 
 class Screen {
@@ -178,6 +206,8 @@ class Screen {
     this.told = null;
     this.home = null;                                  // a board's: lat, lon, place, country
     this.onChange = null;                              // a touch changed something: (settings changed, plane picked)
+    this.twinSrc = null;                               // another version's radar (twinFor), null: the page's own
+    this.twinOf = '';                                  // the version it is, '' not known
     this.listen();
   }
 
@@ -207,7 +237,19 @@ class Screen {
   }
 
   async start() {
-    const m = await window[this.factory]();
+    let m = null;
+    if (this.twinSrc) {                                // another version's radar. the page's own when it can't be had
+      try {
+        m = await (await twinFactory(this.twinSrc, this.factory))();
+      } catch (e) {
+        console.warn(e);
+        this.twinSrc = null;
+        this.twinOf = twinsKept?.current ?? '';
+      }
+    }
+    if (!m) {
+      m = await window[this.factory]();
+    }
     let started = performance.now();
     this.now = () => Math.round(performance.now() - started) + 1;
     if (!m._twin_init(this.now())) {
@@ -467,6 +509,39 @@ class Screen {
   }
 }
 
+/* a twin of another version: its script once, its factory taken as it runs. the script declares the same name as
+ * the page's own (Twin1), so the page's own is put back under it: the demo and the boards on the newest keep it */
+const twinScripts = new Map();                         // src: the promise of its factory
+function twinFactory(src, name) {
+  if (!twinScripts.has(src)) {
+    twinScripts.set(src, new Promise((ok, no) => {
+      const own = window[name];
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = () => {                               // it ran just now: the name is this script's
+        const made = window[name];
+        window[name] = own;
+        ok(made);
+      };
+      s.onerror = () => {
+        twinScripts.delete(src);
+        no(new Error(`${src} did not load`));
+      };
+      document.head.append(s);
+    }));
+  }
+  return twinScripts.get(src);
+}
+
+/* a board's screen: the radar of the version it runs (twinFor) */
+function boardScreen(build, version) {
+  const t = twinFor(build, version);
+  const s = new Screen(BOARDS[build].twin);
+  s.twinSrc = t.src;
+  s.twinOf = t.version;
+  return s;
+}
+
 /* --- what the page knows --- */
 
 const hero = new Screen('Twin');
@@ -498,7 +573,7 @@ function remember() {
 }
 
 function addUnit({ mac, name, build, online = false, zoom = 1, usb = null }) {
-  const screen = new Screen(BOARDS[build].twin);
+  const screen = boardScreen(build, '');
   screen.zoom = zoom;
   const u = { mac, name, build, online, usb, version: '', wifi: null, nets: [], port: null, link: null, planes: 0, sky: [], screen };
   /* its twin started when first waited for (attach, its window): at load every board this browser knows started one,
@@ -1112,7 +1187,7 @@ function usbOf(port) {
 /* a board this page knows by its MAC that runs another build now, flashed here or anywhere else: its
  * screen and what an update flashes follow the board. a name the page gave it goes too, one its owner
  * gave stays. kept as it was, an update would flash the old build back */
-function rebuild(u, build, port) {
+function rebuild(u, build, port, version) {
   say(`${u.name} runs the ${BOARDS[build].name} build now`, 'page', port);
   if (u.name === BOARDS[u.build].name) {
     u.name = BOARDS[build].name;
@@ -1120,23 +1195,35 @@ function rebuild(u, build, port) {
     desk.get(portId(u))?.setTitle(`${u.name}: messages`);
   }
   u.build = build;
+  newScreen(u, version);
+  remember();
+}
+
+/* a board's screen made again, for its build and the version it runs: the window and the picture on top take it
+ * at their next draw */
+function newScreen(u, version) {
   const zoom = u.screen.zoom;
-  u.screen = new Screen(BOARDS[build].twin);         // the window and the picture on top take it at their next draw
+  u.screen = boardScreen(u.build, version);
   u.screen.zoom = zoom;
   u.ready = u.screen.start();
-  remember();
 }
 
 /* a Flight Radar answered: it is one of your boards from now on. it goes live last of all: a try that
  * breaks before that leaves the board as it was, never on a link that is gone */
 async function attach(link, port, who) {
+  await Promise.race([twinsAsked, new Promise((ok) => {   // which versions' radars the site keeps, asked at load
+    setTimeout(ok, 5000);
+  })]);
   let u = byMac(who.mac);
   if (u && u.build !== who.build) {
-    rebuild(u, who.build, port);
+    rebuild(u, who.build, port, who.version);
   }
   if (!u) {
     u = addUnit({ mac: who.mac, name: BOARDS[who.build].name, build: who.build });
     remember();
+  }
+  if (twinFor(u.build, who.version).src !== u.screen.twinSrc) {
+    newScreen(u, who.version);                         // it runs another version than the radar it had here: that one's
   }
   await u.ready;
   const c = await link.config();
@@ -2285,7 +2372,9 @@ function fillBoard(u) {
   const apps = hasShips(u);
   const reach = u && BOARDS[u.build].keys ? 'Its keys are on the board, SETTINGS here changes it too'
     : apps ? 'The desktop, SHIPS, SKY and WIFI SCAN are on the board only' : 'Touch it here and the board moves too';
-  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>${apps ? 'your board\'s radar, with its own planes' : 'your board\'s own screen, right now'}</span></p><small>${reach}</small></div>`
+  // its version's radar, or the nearest the site keeps: then said
+  const other = u?.version && u.screen.twinOf && u.screen.twinOf !== u.version ? `<small>The picture is ${esc(u.screen.twinOf)}'s, the site has no radar of ${esc(u.version)}</small>` : '';
+  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>${apps ? 'your board\'s radar, with its own planes' : 'your board\'s own screen, right now'}</span></p><small>${reach}</small>${other}</div>`
     : '<div class="onair demo"><p><b>DEMO</b><span>a radar in this page, no board on it</span></p></div>';
   w.body.innerHTML = `<div class="bw"><div class="main">${onair}<div class="gl glass"></div>
     <div class="zoom"><button class="zo" aria-label="smaller">-</button><span class="zw"></span><button class="zi" aria-label="bigger">+</button>
@@ -2703,6 +2792,24 @@ fetch('version.json').then((r) => r.json()).then(async (v) => {
   }
 }).catch((e) => console.warn(e));
 setInterval(showStates, 10000);                        // an answer that stopped coming shows by itself
+/* the word at the top while the site is tested for 0.18 (index.html #notice): HIDE keeps it hidden in this browser */
+const notice = $('notice');
+if (notice) {
+  const NOTICE_KEY = 'owlos-notice-018';
+  try {
+    notice.hidden = localStorage.getItem(NOTICE_KEY) === '1';
+  } catch (e) {
+    console.warn(e);
+  }
+  notice.querySelector('.shut').addEventListener('click', () => {
+    notice.hidden = true;
+    try {
+      localStorage.setItem(NOTICE_KEY, '1');
+    } catch (e) {
+      console.warn(e);
+    }
+  });
+}
 startStats(BOARDS, desk);                              // the boards out there, when our server answers: a window of its own
 startHistory(BOARDS, CHIP_NAME, desk);                 // how it grew: a window at the bottom, from CHANGES.md, fw/versions.json, history.txt
 setInterval(() => reportCable(here().length), 5 * 60000);   // how many are on this page's cable, when allowed

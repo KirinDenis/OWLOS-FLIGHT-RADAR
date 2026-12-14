@@ -89,6 +89,17 @@
   .btn:hover { filter: brightness(1.1); }
   .btn.quiet { color: var(--prim); background: rgba(92, 225, 255, .08); box-shadow: none; }
   .btn:disabled { opacity: .5; cursor: default; filter: none; }
+  /* a word to everyone at the top while the site is tested, small, with its picture. HIDE keeps it hidden */
+  .notice { position: relative; display: flex; gap: 16px; align-items: center; width: calc(100% - 32px); max-width: 1180px; margin: 14px auto 0; padding: 10px 70px 10px 10px; background: var(--panel); border: 1px solid var(--warn); border-radius: 6px; }
+  .notice img { flex: none; width: 240px; height: auto; border-radius: 4px; }
+  .notice h2 { margin: 0 0 6px; color: var(--warn); font: 700 15px var(--mono); letter-spacing: .04em; }
+  .notice p { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.5; }
+  .notice .shut { position: absolute; top: 8px; right: 8px; padding: 3px 8px; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 4px; font: 700 12px var(--mono); cursor: pointer; }
+  @media (max-width: 640px) {
+    .notice { flex-direction: column; align-items: stretch; width: calc(100% - 16px); padding: 10px; }
+    .notice img { width: 100%; max-width: 220px; align-self: center; }
+    .notice .shut { position: static; align-self: flex-end; }   /* under the words, off the picture */
+  }
   .plain { padding: 0; color: var(--prim); background: none; border: 0; text-decoration: underline; cursor: pointer; font-size: 14px; }
 
   .glass { scroll-margin-top: 8px; }
@@ -595,6 +606,16 @@
   <h1>OWLOS Flight Radar</h1>
   <a href="previous/">Previous page</a>
 </header>
+
+<aside class="notice" id="notice" aria-label="The site is being tested">
+  <img src="img/hatching-018.webp" width="480" height="270" alt="A robot with an owl on its chest hatches an egg marked 0.18. Thank you for your patience">
+  <div>
+    <h2>TESTING THE SITE FOR 0.18</h2>
+    <p>For the next 4 hours we test this site for the move to 0.18, and it may stumble now and then. Thank you all
+       for supporting the project. We have no servers to fall back on, only this site: thank you for your patience.</p>
+  </div>
+  <button class="shut" type="button">HIDE</button>
+</aside>
 
 <div class="sky" id="sky">
 <canvas id="scene" role="img" aria-label="Planes and a helicopter send their position by radio. Volunteers' antennas catch it and pass it to the network's servers. The planes around your home come through your router and over WiFi to your board's screen."></canvas>

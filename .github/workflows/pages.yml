@@ -217,9 +217,11 @@ jobs:
           WORD=""
           case "$HEAD" in *'(beta)'*) BETA=1; WORD=' beta' ;; esac
           SEEDS=.github/archive-seed.txt
+          TWIN_SEEDS=.github/twin-seed.txt
           if [ "$FORK" = true ]; then
             BETA=0
             SEEDS=/dev/null
+            TWIN_SEEDS=/dev/null
           fi
           VERSION="$VER$WORD, build $(git rev-list --count HEAD) ($(git rev-parse --short HEAD))"
           cp -r site/. public/
@@ -245,6 +247,11 @@ jobs:
             bash .github/make-manifests.sh public/fw "$VERSION"
           fi
           bash .github/archive.sh public/fw "$VER" "$VERSION" "$SITE" "$SEEDS" "$BETA"
+          # each version's radar, kept as its firmware is: a board's window shows the screen of the version it
+          # runs (.github/twins.sh). a run for one board has no radar page
+          if ls public/radar/twin*.js > /dev/null 2>&1; then
+            bash .github/twins.sh public/radar "$VER" "$SITE" "$TWIN_SEEDS"
+          fi
           # the stable is the list's first, as archive.sh wrote it: a beta's run did not build it
           STABLE=$(grep -v '"beta":' public/fw/versions.json | sed -n 's/.*"version": "\([^"]*\)", "text": "\([^"]*\)".*/\1|\2/p' | head -n 1)
           [ -n "$STABLE" ] || { echo "fw/versions.json has no stable version" >&2; exit 1; }

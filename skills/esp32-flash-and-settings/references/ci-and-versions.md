@@ -502,3 +502,44 @@ site retries a passing error, and an answer that stays bad still stops the run:
 RETRY="--retry 4 --retry-delay 5"     # curl retries 408, 429, 500, 502, 503, 504 and timeouts
 code=$(curl -sS $RETRY -o "$out" -w '%{http_code}' "$URL/$path?run=${GITHUB_RUN_ID:-0}")
 ```
+
+## The screen twin, one per firmware version
+
+A page that draws a board's screen with the firmware's own code built for WebAssembly (the web job above)
+must draw it with the code of the version **that board runs**. Built once from the newest commit, it showed
+a board on 0.18 a 0.17 kind of screen, and a board on the stable the beta's: people saw a different picture
+on the page and on the glass (Flight Radar, 2026-12-14, an owner's screenshot).
+
+Keep the twins as the firmware is kept, on the site itself: `.github/twins.sh <radar> <version> <site> <seed>`
+in the site job, after `archive.sh`.
+
+- This run's twins stay where the page loads them (`radar/twin*.js`, the newest, and the demo's), and a copy
+  goes to `radar/<version>/`.
+- Each version the live site lists in `radar/versions.json` is fetched into `radar/<its version>/`. A file it
+  lists that does not come stops the run, or that version would be lost (the same rule as the firmware).
+- The versions from before the site kept them come from **the run that published them**: a seed line is the
+  version and the commit its run was for (the sha in its text in `fw/versions.json`); `gh run list --commit
+  <sha> --workflow pages.yml --status success` finds the run, `gh run download <run> -n web` the files. Not
+  built again. GitHub keeps them about 90 days; a seed that is gone is passed over, not a stop.
+- `radar/versions.json` lists them, the newest first, each with its twins: an older version has no twin for
+  a board that came after it.
+
+The page picks, for a board's build and the version it said in its READY line: that version's twin, or
+**the oldest kept after it** (a beta that a newer number replaced, a version from before the site kept
+them), or the newest. Picked by the list's numbers, never by the board's string in a URL. When the picture
+is not the board's own version, the window says whose it is.
+
+**The pitfall: every version's script declares the same global** (`var Twin1=...`, Emscripten's
+MODULARIZE). Load another version's with a script element and take the factory in its `onload`, then
+put the page's own back under the name. The script runs and its load event fires in the same task, so no
+other script can run in between. The factory finds its wasm beside its script (`document.currentScript`),
+so `radar/0.17/twin1.js` loads `radar/0.17/twin1.wasm` by itself. Built with the same emsdk and flags,
+the JS of two versions is byte for byte the same (measured, 8694 bytes both); only the wasm differs.
+
+Tested (built, 2026-12-14): `twins.sh` against a local stand-in for the live site and a stand-in `gh`,
+five cases: none kept yet with the seed, a next version fetching two kept ones, the same number again, a
+listed file missing (stops, exit 1), the seed's files gone (a warning). The page with made-up boards: 0.17
+got `radar/0.17/twin1.wasm`, 0.18.1 the page's own, 0.16 the 0.17 twin with the note, a second board of
+the same build on 0.18.1 the page's own (the global put back), one moved 0.17 to 0.18.1 and back got
+each in turn; with no `radar/versions.json` (an older site) every board got the page's own.
+

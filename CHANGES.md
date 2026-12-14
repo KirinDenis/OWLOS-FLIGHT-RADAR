@@ -7,7 +7,7 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
-## 0.18.1 (beta)
+## 0.18.1
 
 A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four on the round touch boards: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board, and three boards people asked for.
 
@@ -280,6 +280,10 @@ A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four
 - FREE SERVER, the board's own row too, did nothing until a restart: the board kept asking the server that
   answered last and read the setting only once. Now the one picked is asked at once, and when it fails the
   other backs it up, as before.
+- A board's window on the site shows its screen with the radar of the version the board runs, not the
+  newest one for every board. The site keeps each version's radar as it keeps their firmware, 0.17 the first.
+  A board on a version it has none of gets the next one's, and its window says so. Tried in the browser
+  against made-up boards on 0.16, 0.17 and 0.18.1, and one moved from 0.17 to 0.18.1 and back.
 
 ## 0.17
 

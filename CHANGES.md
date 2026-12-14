@@ -251,6 +251,19 @@ A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four
   the flash refused a setting. Run here on the round ESP32-C3: it joined at WPA2, and a build made to ask a
   WPA2 router for WPA3 heard the refusal, let the router in at what it has and joined; a SET whose home was
   off the Earth and a line of 1100 bytes changed nothing on it.
+- The site, for people new to these boards. The first page names the board most people start with. The
+  browser's list of ports closed with none picked says why that may be: a cable that only charges, the
+  CH340 driver, BOOT to hold. A board that does not answer, or a flash that stops, says to hold BOOT while
+  plugging it in. The cards say the names printed on the 2.8" and 3.5" CYDs, and that the name is on the
+  back of the board. Erase says to tick it for a new board. A board flashed with another board's firmware,
+  its screen dark, was taken for that board, and only BOOT held while plugging it in brought the cards: its
+  BOARD tab has Current firmware on board and CHANGE IT, the cards of its chip at once. The note under a
+  board's picture says how to press the crosses (a fingernail on a resistive screen, a finger on a
+  capacitive one), where the WiFi goes, and when a board has not joined its WiFi to check the password and
+  that the network is 2.4 GHz; SETUP says it beside the WiFi's name. VIEW says in a few words what each
+  look and switch does. STABLE and BETA are told apart in a line wherever both are offered. The cable's
+  USB chip left the bar, and PORT is MESSAGES. Tried in the browser against made-up boards: a 2.8" CYD
+  picked again as the 1.9" HW-656 let its cable go and the flasher took the port.
 
 ## 0.17
 

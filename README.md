@@ -173,27 +173,31 @@ on a PC and in a web page.
 1. Open [the site](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/) in Chrome or Edge on a computer,
    a Chromebook too. Flashing goes over Web Serial: phones and Firefox can't do it.
 2. Plug the board in with a USB cable that carries data.
-3. Press CONNECT & FLASH under your board, pick its port and say yes to erase.
-4. No port in the list? On Windows the CH340 driver may be missing. Won't connect? Hold BOOT while you
-   plug it in.
-5. Boards with touch ask once for 5 crosses to be pressed, so the touch knows where the screen is.
-6. An update is the same button, with no to erase: the board keeps its WiFi, home, watch list and the
-   rest.
-7. The site keeps every version from 0.2 on. The newest went wrong on your board? Step 1 has a list
+3. Press CONNECT A DEVICE and pick the board's port. When the chip can't say which board it is, pick yours
+   from the cards: the name printed on the back of the board is on its card. For a new board tick Erase,
+   then FLASH.
+4. No port in the list? The cable may only charge: try another one. On Windows the CH340 driver may be
+   missing. Won't connect? Hold BOOT while you plug it in.
+5. Boards with touch ask once for 5 crosses to be pressed, so the touch knows where the screen is: with a
+   fingernail or a stylus on a resistive screen, a finger on a capacitive one.
+6. An update: plug it in with the site open, then UPDATE in the bar or FLASH AGAIN in its window, with no
+   erase: the board keeps its WiFi, home, watch list and the rest.
+7. Flashed another board's firmware by mistake, and its screen stays dark? In its window on the site:
+   SETTINGS, BOARD, then CHANGE IT under Current firmware on board, and pick the board you have.
+8. The site keeps every version from 0.2 on. The newest went wrong on your board? Step 1 has a list
    to pick an older one, and the same buttons flash it; `?v=0.3` after the site's address picks one
    from a link. An older version may not read all the settings a newer one saved: the WiFi stays,
    the rest may need sending again.
-8. A beta, when the site has one: see the next part.
+9. A beta, when the site has one: see the next part.
 
 ### Stable or beta
 
 The site keeps the stable version and, when there is one, a beta beside it: the new things first, and it
 may still go wrong. A board on the stable never hears of a beta by itself. You pick it, and you can go back.
 
-- **A new board**: CONNECT & FLASH under it, STABLE or BETA in the Version row, and yes to erase.
+- **A new board**: CONNECT A DEVICE, STABLE or BETA in the Version row, and Erase ticked.
 - **A board already flashed**, with any version: plug it in, and in its window on the site SETTINGS, BOARD,
-  Version, BETA, then FLASH. Its WiFi, home and settings stay. CONNECT & FLASH does the same with BETA
-  picked and no to erase.
+  Version, BETA, then FLASH. Its WiFi, home and settings stay.
 - **On the beta** the board sees the next beta by itself and shows NEW VERSION, as a board on the stable
   does for the next stable.
 - **Back to the stable**: the same row, STABLE, then FLASH. Your settings stay.
@@ -208,6 +212,8 @@ may still go wrong. A board on the stable never hears of a beta by itself. You p
   network, type its password, JOIN. The home is typed there too: SET, the HOME row.
 - From the site, step 2: the WiFi, your home point, where the planes come from and how the screen shows,
   sent over the same USB cable. The round board, the RPi LCD and the 1.9" board take their WiFi this way.
+- The boards on the classic ESP32, the S3, the C3 and the P4 see only 2.4 GHz WiFi: a router's 5 GHz
+  network alone is not found. The site says so beside the WiFi's name.
 - The board remembers five networks, the last one set first, and joins whichever it finds: at home, at a
   second home, on a phone's hotspot. A sixth takes the oldest one's place. The site shows them, each with
   **FORGET**.
@@ -553,7 +559,7 @@ the stable version, start on the radar.
   next to the page). When the site's is newer, a small **NEW VERSION** note shows: in the panel's title
   over the radar (NEW and the number on the 2.8"), under the town's name over the map and over the radar
   without its panel, under home on the round glass. A tap on it opens ABOUT. Nothing else changes.
-- To update: the site on a computer, CONNECT & FLASH, no to erase.
+- To update: plug it into a computer with the site open, then UPDATE in the bar or FLASH AGAIN in its window.
 
 ![The radar with the NEW VERSION note in the panel's title](shots/guide/news.png)
 

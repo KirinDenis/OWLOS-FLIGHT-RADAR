@@ -21,8 +21,8 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const fmt = (n) => n.toLocaleString('en-US');
 
 const BOARDS = {
-  ili9341: { name: '2.8" CYD', spec: 'ESP32, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three' },
-  st7796: { name: '3.5" CYD', spec: 'ESP32, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true },
+  ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three' },
+  st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true },
   esp2432s032: { name: '3.2" CYD', spec: 'ESP32-2432S032, 320x240 IPS, touch, experimental', chip: 'esp32', w: 320, h: 240, inch: 3.2, touch: 'resistive or capacitive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'two' },
   ili9486: { name: '3.5" RPi LCD', spec: 'on OWLOSAirQuality, no touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'none', twin: 'Twin2', shot: 'ili9486/03-picked-heavy.png' },
   // LazyManJoe's (pull request #17): the ST77922 on QSPI, its own touch. USB-C is the S3's own USB
@@ -63,6 +63,13 @@ const WX_RETRY_MS = 60 * 1000;                         // and after an answer th
 const RANGES = [2, 5, 10, 25, 50, 100, 250];
 // type and cards: 0.17 on (issues #12 and #20). cards on: the map seen through the cards under the writing
 const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', conflict: 'Conflict', type: 'Type, not height', cards: 'Clear cards' };
+/* a few words each under the VIEW tab's rows: people new to radars came, and VECTORS or DATA BLOCK told them nothing.
+ * as the README says them */
+const LOOK_WORDS = { radar: 'the planes round your home on a radar scope', map: 'a map, north up, home in the middle', classic: 'the same map in OpenStreetMap\'s colours', weather: 'the forecast and the weather now' };
+const SWITCH_WORDS = {
+  vectors: 'a line ahead of each plane, longer the faster it goes', clock: 'the time in UTC', block: 'climbing or coming down, and the speed',
+  conflict: 'two planes that will come close blink red', type: 'the plane\'s type where its height was', cards: 'the map seen through the labels',
+};
 const SWEEPS = ['full', 'dim', 'off'];               // the radar's beam, core/ui.h SWEEP_*, in its order (0.17 on, issue #14)
 const BACKLIGHTS = [100, 50, 25, 10, 5, 2];           // the board's BACKLIGHT steps, % as core/ui.h has them (5 and 2: 0.17)
 /* the steps a board has: as many as it says (backlights, 0.17 on), 4 when it says none. offered all six, a 0.16
@@ -431,6 +438,7 @@ const app = {
   troubleFor: null,      // the board the connect window's word of trouble is about
   kind: null,            // the board picked for it
   ours: false,           // it runs an older Flight Radar: its settings stay
+  runs: null,            // the build a board on the cable runs, when the person picked another one for it
   erase: false,          // ticked by the person, never by the page
   wantsBeta: false,      // the beta for a new board: picked by the person, never by the page
   busy: null,            // { name, pct } while one is being flashed
@@ -493,8 +501,8 @@ function barState() {
     text = 'NO BOARD: A DEMO SKY';
   } else if (app.view === 'unit' && app.cur?.online) {
     const u = app.cur;
-    text = browned(u) ? `${usbName(u.port)} / ${esc(BOARDS[u.build].name)} / TOO LITTLE POWER`
-      : `${usbName(u.port)} / ${esc(BOARDS[u.build].name)} / ${esc(u.version)} / ${u.wifi ? 'WIFI' : 'NO WIFI'} / ${u.planes} PLANES`;
+    text = browned(u) ? `${esc(BOARDS[u.build].name)} / TOO LITTLE POWER`
+      : `${esc(BOARDS[u.build].name)} / ${esc(u.version)} / ${u.wifi ? 'WIFI' : 'NO WIFI'} / ${u.planes} PLANES`;
   } else if (app.view === 'unit' && app.cur) {
     text = 'NOT CONNECTED';
   } else {
@@ -927,7 +935,7 @@ function fillPort(u) {
 function portWin(u) {
   let w = desk.get(portId(u));
   if (!w) {
-    w = desk.make(portId(u), `${u.name}: port`, { className: 'port' });
+    w = desk.make(portId(u), `${u.name}: messages`, { className: 'port' });
     w.body.innerHTML = `<div class="portlog" role="log"></div>
       <form class="portsend"><span>&gt;</span><input aria-label="a line to the board" placeholder="a line to the board as it is, Enter sends it: OWLOS GET" autocomplete="off" spellcheck="false"></form>`;
     w.q('.portsend').addEventListener('submit', (e) => {
@@ -991,7 +999,7 @@ function stage(html) {
 
 /* unit: the board this was for, and its PORT window shows what came */
 function trouble(title, text, { again = () => addBoard(), unit = null } = {}) {
-  stage(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row"><button class="btn" id="again">TRY AGAIN</button>${unit ? '<button class="btn quiet" id="seeport">PORT</button>' : ''}</div>`);
+  stage(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row"><button class="btn" id="again">TRY AGAIN</button>${unit ? '<button class="btn quiet" id="seeport">MESSAGES</button>' : ''}</div>`);
   app.troubleFor = unit;                               // that board coming back by itself closes this
   $('again').addEventListener('click', again);
   $('seeport')?.addEventListener('click', () => portWin(unit));
@@ -1014,7 +1022,7 @@ function rebuild(u, build, port) {
   if (u.name === BOARDS[u.build].name) {
     u.name = BOARDS[build].name;
     desk.get(u.mac)?.setTitle(u.name);
-    desk.get(portId(u))?.setTitle(`${u.name}: port`);
+    desk.get(portId(u))?.setTitle(`${u.name}: messages`);
   }
   u.build = build;
   const zoom = u.screen.zoom;
@@ -1230,7 +1238,9 @@ async function addBoard(wanted = null) {
   try {
     port = await navigator.serial.requestPort({ filters: wanted?.usb ? [wanted.usb] : [] });
   } catch (e) {
-    if (e.name !== 'NotFoundError') {
+    if (e.name === 'NotFoundError') {
+      trouble('No port picked', 'No port in the list? The cable may only charge: try another one. On Windows the board may need the CH340 driver. Or hold BOOT while you plug the cable in.', { again: () => addBoard(wanted) });
+    } else {
       trouble('No port', e.message);
     }
     return;
@@ -1249,6 +1259,7 @@ async function addBoard(wanted = null) {
   app.port = port;
   app.kind = null;
   app.ours = false;
+  app.runs = null;
   app.chip = null;
   app.mac = null;
   const before = wanted?.port ?? null;
@@ -1287,7 +1298,7 @@ async function addBoard(wanted = null) {
       wanted.nextLook = Infinity;
       trouble(silent ? 'Nothing came from that port' : 'That port does not answer as a Flight Radar', silent
         ? `The cable carried not a single byte back. Take the cable of ${wanted.name} out and put it back: it then comes back by itself, or with TRY AGAIN.`
-        : 'Is it the right port? PORT shows what came along it.', { again, unit: wanted });
+        : 'Is it the right port? MESSAGES shows what came along it.', { again, unit: wanted });
       return;
     }
     say('no Flight Radar on it, asking the chip', 'dim');
@@ -1302,9 +1313,11 @@ async function addBoard(wanted = null) {
       wanted.nextLook = Infinity;
     }
     trouble(e.notOpened ? 'The port did not open' : 'The board did not answer', e.notOpened ? `${e.message}.`
-      : `${e.message}. Is it the right port? What came along it: ${wanted ? 'PORT' : 'CONSOLE, then log --all'}.`, { again, unit: wanted });
+      : `${e.message}. Hold its BOOT button while you plug the cable in, then TRY AGAIN. Still nothing? Is it the right port? What came along it: ${wanted ? 'MESSAGES' : 'CONSOLE, then log --all'}.`, { again, unit: wanted });
   }
 }
+
+const CHANNELS = 'STABLE: run on many boards. BETA: the newest things first, and it may still go wrong.';
 
 function card(id) {
   const b = BOARDS[id];
@@ -1319,10 +1332,12 @@ function showBoards(all = false, oldVersion = null) {
     app.kind = fits[0];
   }
   const sure = !all && fits.length === 1;
-  const words = oldVersion ? `It runs Flight Radar ${esc(oldVersion)}, which can't say which board it is. Pick yours: your settings stay.`
-    : all ? 'All the boards we have firmware for. Pick yours.'
-      : sure ? 'This chip goes on one board of ours.'
-        : `It has an ${CHIP_NAME[app.chip]}. The chip does not say which screen is on it, so pick yours.`;
+  const back = ' Not sure which? Its name is printed on the back of the board.';
+  const words = oldVersion ? `It runs Flight Radar ${esc(oldVersion)}, which can't say which board it is. Pick yours: your settings stay.${back}`
+    : app.runs ? `The firmware on it now is for the ${BOARDS[app.runs].name}. Pick the board you really have, and it is flashed for it: with another board's firmware the screen stays dark.${back}`
+      : all ? `All the boards we have firmware for. Pick yours.${back}`
+        : sure ? 'This chip goes on one board of ours.'
+          : `It has an ${CHIP_NAME[app.chip]}. The chip does not say which screen is on it, so pick yours.${back}`;
   const name = app.kind ? BOARDS[app.kind].name : null;
   // the stable, or the beta when there is one for this board and the person picked it
   const canBeta = Boolean(beta && app.kind && betaBoards.includes(app.kind));
@@ -1334,12 +1349,12 @@ function showBoards(all = false, oldVersion = null) {
     : canBeta ? `<div class="field channel"><span>Version</span><div class="chips">
       <button class="chip" data-beta="0" aria-pressed="${ver === newest}">STABLE ${newest}</button>
       <button class="chip" data-beta="1" aria-pressed="${ver === beta}">BETA ${beta}</button></div>
-      ${ver === beta ? `<p class="note">A beta brings the new things first, and it may still go wrong. ${newest} is one flash away.</p>` : ''}</div>` : '';
+      ${ver === beta ? `<p class="note">A beta brings the new things first, and it may still go wrong. ${newest} is one flash away.</p>` : `<p class="note">${CHANNELS}</p>`}</div>` : '';
   const s = stage(`<h2>${sure ? `We found your board: ${name}` : 'Which one is yours?'}</h2><p>${words}</p>
     <div class="boards">${list.map(card).join('')}</div>${channel}
     <div class="row"><button class="btn" id="go" ${app.kind ? '' : 'disabled'}>${app.kind ? `FLASH ${ver} TO THE ${name.toUpperCase()}` : 'PICK YOUR BOARD'}</button>
     ${all ? '' : '<button class="plain" id="all">Not this one? Show all boards</button>'}</div>
-    <label class="erase"><input type="checkbox" id="erase" ${app.erase ? 'checked' : ''}> Erase the board first: its WiFi, settings and saved maps go too${app.kind && BOARDS[app.kind].nvsfw ? ', and its touch firmware: install that again after' : ''}</label>`);
+    <label class="erase"><input type="checkbox" id="erase" ${app.erase ? 'checked' : ''}> Erase the board first: its WiFi, settings and saved maps go too${app.kind && BOARDS[app.kind].nvsfw ? ', and its touch firmware: install that again after' : ''}.${app.ours ? '' : ' A new board, or one with other firmware on it: tick this.'}</label>`);
   $('erase').addEventListener('change', (e) => {
     app.erase = e.target.checked;
   });
@@ -1409,15 +1424,42 @@ async function afterFlash(port) {
   }
 }
 
+/* a board flashed with another board's firmware answers as that board, and the page took it for one: its screen
+ * stayed dark, and the cards came only with BOOT held while plugging it in, which a person new to boards does not
+ * know. from its BOARD tab the cards of its chip come at once, and its cable is let go when one is flashed */
+function pickAnother(u) {
+  if (app.busy || app.settling) {
+    wizard();                                          // one board at a time: the one being flashed is in it
+    return;
+  }
+  if (!u.link) {
+    return;
+  }
+  app.port = u.port;
+  app.kind = null;
+  app.ours = true;                                     // Flight Radar runs on it: its settings can stay
+  app.runs = u.build;
+  app.chip = BOARDS[u.build].chip;
+  app.mac = u.mac;
+  showBoards();
+}
+
 async function flashNew(ver) {
   step(3);
   const build = app.kind;
   const port = app.port;
   try {
+    const live = app.units.find((x) => x.port === port && x.link);   // picked from its BOARD tab: its link has the port
+    if (live) {
+      const link = live.link;
+      live.link = null;
+      live.online = false;
+      await link.close();
+    }
     await flashing(port, build, BOARDS[build].name, app.erase, here().length, ver);
   } catch (e) {
     console.warn(e);
-    trouble('Flashing stopped', `${e.message}. Nothing was left half way that a new try can't fix.`);
+    trouble('Flashing stopped', `${e.message}. Nothing was left half way that a new try can't fix. Stopped at the start? Hold BOOT while you plug the cable in, then try again.`);
     return;
   }
   // a board on its chip's own USB comes back as a new port, and the browser's connect event brings it
@@ -1556,6 +1598,10 @@ function screenWords(u) {
     <p>The board keeps the one you stop on.${boot} <a href="previous/#boot" target="_blank">More</a></p></div>`;
 }
 
+/* the boards that see only 2.4 GHz WiFi: all but the ESP32-C5 ones, whose 5 GHz is not tried here. a 5 GHz network
+ * was not found, and nothing said why */
+const band = (u) => BOARDS[u.build].chip !== 'c5';
+
 function liveNote(u) {
   if (!u) {
     return '<p class="note wait"><b>A demo sky.</b> Tap a plane, drag the rim to turn the map, drag inside to zoom.</p>';
@@ -1563,8 +1609,16 @@ function liveNote(u) {
   if (browned(u)) {
     return '<p class="note wait"><b>Too little power.</b> The board restarts each time its WiFi starts, so this picture is not what it shows. Try another USB port, a shorter cable or a powered hub.</p>';
   }
+  if (u.aligning) {
+    const touch = BOARDS[u.build].touch;
+    const tool = touch === 'resistive' ? 'a fingernail or a stylus' : touch === 'capacitive' ? 'a finger' : 'a finger, or a fingernail on a resistive screen';
+    return `<p class="note wait"><b>Touch the crosses.</b> The board shows crosses one by one: press the middle of each with ${tool}, so it learns where its screen is. Or SKIP THE CROSSES, up in the bar.</p>`;
+  }
   if (!u.wifi) {
-    return '<p class="note wait"><b>No WiFi yet.</b> SETTINGS has the WiFi.</p>';
+    return '<p class="note wait"><b>No WiFi yet.</b> Press SETTINGS and type the name and the password of your WiFi.</p>';
+  }
+  if (u.server === 'DEMO') {
+    return `<p class="note wait"><b>Not on "${esc(u.wifi)}" yet.</b> If it stays so, check the password${band(u) ? ', and that the network is 2.4 GHz' : ''}.</p>`;
   }
   return `<p class="note"><b>On "${esc(u.wifi)}".</b></p>`;
 }
@@ -1667,6 +1721,7 @@ function panePart(u, tab) {
     }
     const nets = (u.nets ?? []).map((n) => `<div class="net"><span>${esc(n)}</span><button class="plain" data-forget="${esc(n)}">Forget</button></div>`).join('');
     pane.innerHTML = `<label>WiFi network<input type="text" class="ssid" autocomplete="off"></label>
+      <small class="wifinote">${band(u) ? 'This board sees only 2.4 GHz WiFi. ' : ''}The name exactly as your phone shows it.</small>
       <label>Password<input type="password" class="pass" autocomplete="off"></label>
       ${nets ? `<div class="nets"><span>Kept on the board</span>${nets}</div>` : ''}
       <label>Your town<input type="text" class="home" autocomplete="off" placeholder="a town, a postcode or a point"></label>
@@ -1718,14 +1773,17 @@ function panePart(u, tab) {
     const c = s.cfg();
     const range = RANGES.reduce((best, r, i) => (Math.abs(r - c.range) < Math.abs(RANGES[best] - c.range) ? i : best), 0);
     const looks = u && u.cfg?.alerts === undefined ? LOOKS.slice(0, 3) : LOOKS;   // a board before 0.16 has no WEATHER
-    pane.innerHTML = `<div class="field"><span>Look</span><div class="chips">${looks.map((l, i) => `<button class="chip" data-set="look=${l}" aria-pressed="${c.look === i}">${l.toUpperCase()}</button>`).join('')}</div></div>
+    const shown = Object.keys(SWITCHES).filter((k) => s.opts[k] !== undefined);
+    pane.innerHTML = `<div class="field"><span>Look</span><div class="chips">${looks.map((l, i) => `<button class="chip" data-set="look=${l}" aria-pressed="${c.look === i}">${l.toUpperCase()}</button>`).join('')}</div>
+        <p class="note">${looks.map((l) => `${l.toUpperCase()}: ${LOOK_WORDS[l]}.`).join(' ')}</p></div>
       ${c.look === LOOKS.indexOf('weather') ? `<div class="field"><span>Weather page</span><div class="chips">${WX_PAGES.map((p, i) => `<button class="chip" data-set="wxpage=${p}" aria-pressed="${s.wxPage() === i}">${p.toUpperCase()}</button>`).join('')}</div></div>` : ''}
       ${u?.cfg?.wx_for !== undefined ? `<div class="field"><span>The weather by itself, for</span><div class="chips">${TURNS.wx_for.map((m) => `<button class="chip" data-set="wx_for=${m || 'off'}" aria-pressed="${u.cfg.wx_for === m}">${m ? `${m} MIN` : 'OFF'}</button>`).join('')}</div></div>
       <div class="field"><span>Then the look, for</span><div class="chips">${TURNS.look_for.map((m) => `<button class="chip" data-set="look_for=${m}" aria-pressed="${u.cfg.look_for === m}">${m} MIN</button>`).join('')}</div></div>` : ''}
       <div class="field"><span>Colours</span><div class="chips">${THEMES.map((t, i) => `<button class="chip" data-set="theme=${t}" aria-pressed="${c.theme === i}">${t.toUpperCase()}</button>`).join('')}</div></div>
       ${!u || u.cfg?.names !== undefined ? `<div class="field"><span>Names on the dark maps</span><div class="chips">${NAMES.map((n, i) => `<button class="chip" data-set="names=${n}" aria-pressed="${c.names === i}">${n.toUpperCase()}</button>`).join('')}</div></div>` : ''}
       <label>Range: <b class="rangeword">${Math.round(c.range)}</b> km<input type="range" class="range" min="0" max="${RANGES.length - 1}" value="${range}"></label>
-      <div class="field"><span>On the radar</span><div class="chips">${Object.entries(SWITCHES).filter(([k]) => s.opts[k] !== undefined).map(([k, v]) => `<button class="chip" data-set="${k}=${s.opts[k] ? 'off' : 'on'}" aria-pressed="${!!s.opts[k]}">${v.toUpperCase()}</button>`).join('')}</div></div>
+      <div class="field"><span>On the radar</span><div class="chips">${shown.map((k) => `<button class="chip" data-set="${k}=${s.opts[k] ? 'off' : 'on'}" aria-pressed="${!!s.opts[k]}">${SWITCHES[k].toUpperCase()}</button>`).join('')}</div>
+        <p class="note">${shown.map((k) => `${SWITCHES[k].toUpperCase()}: ${SWITCH_WORDS[k]}.`).join(' ')}</p></div>
       ${s.opts.sweep !== undefined ? `<div class="field"><span>The radar's sweep</span><div class="chips">${SWEEPS.map((w, i) => `<button class="chip" data-set="sweep=${w}" aria-pressed="${s.opts.sweep === i}">${w.toUpperCase()}</button>`).join('')}</div></div>` : ''}
       ${u ? `<div class="field"><span>The board's screen</span><div class="chips"><button class="chip" data-set="flip=${u.cfg?.flip ? 'off' : 'on'}" aria-pressed="${!!u.cfg?.flip}">UPSIDE DOWN</button>${u.cfg?.led_screen !== undefined ? `<button class="chip" data-set="led_screen=${u.cfg.led_screen ? 'off' : 'on'}" aria-pressed="${!!u.cfg.led_screen}">LED ALERTS ON SCREEN</button>` : ''}</div></div>` : ''}
       ${u?.cfg?.backlight !== undefined ? `<div class="field"><span>Backlight</span><div class="chips">${lights(u).map((p, i) => `<button class="chip" data-set="backlight=${p}" aria-pressed="${u.cfg.backlight === i}">${p}%</button>`).join('')}</div></div>` : ''}
@@ -1762,9 +1820,12 @@ function panePart(u, tab) {
         <button class="chip" data-channel="beta" aria-pressed="${ver === beta}">BETA ${beta}</button></div>
         ${ver !== runs ? `<p class="note">${toBeta ? `A beta brings the new things first, and it may still go wrong. ${newest} is one flash away. The board keeps its WiFi, home and settings.`
           : `Back to ${newest}: an older version may not read all the settings a newer one saved. The WiFi and the home stay.`}</p>
-        <div class="row"><button class="btn flashto">FLASH ${ver}</button></div>` : ''}</div>` : '';
+        <div class="row"><button class="btn flashto">FLASH ${ver}</button></div>` : `<p class="note">${CHANNELS}</p>`}</div>` : '';
+    // another board of its chip it may really be: flashed with this one's firmware by mistake, its screen dark
+    const another = Boolean(u?.link && Object.keys(BOARDS).some((id) => id !== u.build && BOARDS[id].chip === BOARDS[u.build].chip));
     pane.innerHTML = `${u ? `<label>Name<input type="text" class="rename" autocomplete="off" value="${esc(u.name)}"></label>` : ''}
-      <dl class="facts">${facts(u).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${channel}
+      <dl class="facts">${facts(u).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${another ? `<div class="field channel"><span>Current firmware on board: ${esc(BOARDS[u.build].name)}</span><div class="chips"><button class="chip changeit">CHANGE IT</button></div></div>` : ''}${channel}
       ${u ? '<button class="plain forget">Forget this board</button><small class="forgetnote" hidden>Only this page forgets it: the firmware and its settings stay on the board, and + ADD A BOARD brings it back. Click again to forget it.</small>' : ''}`;
     pane.querySelectorAll('[data-channel]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -1787,10 +1848,11 @@ function panePart(u, tab) {
         flashTo.textContent = `FLASH ${ver}`;
       }, 4000);
     });
+    pane.querySelector('.changeit')?.addEventListener('click', () => pickAnother(u));
     pane.querySelector('.rename')?.addEventListener('change', (e) => {
       u.name = e.target.value.trim() || u.name;
       w.setTitle(u.name);
-      desk.get(portId(u))?.setTitle(`${u.name}: port`);
+      desk.get(portId(u))?.setTitle(`${u.name}: messages`);
       remember();
       renderBar();
     });
@@ -1828,7 +1890,7 @@ function fillBoard(u) {
   if (u && !u.online) {
     w.body.innerHTML = `<div class="gone"><p>Not connected. Plug it in and it comes back by itself.</p>
       <p>Plugged in already? The browser does not always give this page its cable back: take the cable out
-      and put it back, or pick its port.</p><p class="row"><button class="btn again find">FIND ITS PORT</button><button class="btn quiet again port">PORT</button></p>
+      and put it back, or pick its port.</p><p class="row"><button class="btn again find">FIND ITS PORT</button><button class="btn quiet again port">MESSAGES</button></p>
       <dl class="facts">${facts(u).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
     w.q('.find').addEventListener('click', () => addBoard(u));
     w.q('.port').addEventListener('click', () => portWin(u));
@@ -1846,7 +1908,7 @@ function fillBoard(u) {
     : '<div class="onair demo"><p><b>DEMO</b><span>a radar in this page, no board on it</span></p></div>';
   w.body.innerHTML = `<div class="bw"><div class="main">${onair}<div class="gl glass"></div>
     <div class="zoom"><button class="zo" aria-label="smaller">-</button><span class="zw"></span><button class="zi" aria-label="bigger">+</button>
-    <button class="again settings">SETTINGS</button>${u ? '<button class="again port">PORT</button><button class="again flash">FLASH AGAIN</button>' : ''}</div>
+    <button class="again settings">SETTINGS</button>${u ? '<button class="again port">MESSAGES</button><button class="again flash">FLASH AGAIN</button>' : ''}</div>
     <div class="livenote">${liveNote(u)}</div>${u ? screenWords(u) : ''}</div>
     <div class="side" hidden><div class="tabs" role="tablist"><button role="tab" data-tab="setup">SETUP</button><button role="tab" data-tab="view">VIEW</button><button role="tab" data-tab="board">BOARD</button></div><div class="pane"></div></div></div>`;
   const gl = w.q('.gl');

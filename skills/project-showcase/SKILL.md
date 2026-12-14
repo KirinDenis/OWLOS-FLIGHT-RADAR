@@ -33,6 +33,8 @@ code, not seen run), **docs** (read), **reasoned** (worked out, not checked). A 
   with private code: BSL 1.1 with a grant, and a plaque in the video instead of a wall.
 - [references/capture-in-a-hidden-pane.md](references/capture-in-a-hidden-pane.md): stepping a page's time by hand
   and saving each frame, for a film or for a test, in a browser pane nobody is looking at.
+- [narrated-video](../narrated-video/SKILL.md), a skill of its own: the voice, the music and effects (where to get
+  them, which synthesizer), the mix and a generic ffmpeg assembly, as learned on the 0.17 and 0.18 films.
 - [references/release-film.md](references/release-film.md): the film from scenario to MP4, as the 0.16 release
   film was made.
 - [references/release-post-and-replies.md](references/release-post-and-replies.md): the post that goes with the

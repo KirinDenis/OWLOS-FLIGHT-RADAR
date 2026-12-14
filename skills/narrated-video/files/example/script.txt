@@ -1,0 +1,3 @@
+01|My Weather Station 1.2|Meet my weather station, version one point two.
+02|It shows the rain coming|Tap the cloud, and it shows the rain coming, an hour before it starts.
+03|Free and open|It is free and open. Thank you, and tell me what you see.

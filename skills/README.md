@@ -60,6 +60,10 @@ descriptions, opens the `SKILL.md` that fits the job, and then only the referenc
   site (a tower of time in WebGL, the code growing as in Gource, a dial of versions), the release film made from
   the firmware's own drawing code, filming a page frame by frame in a hidden browser, the release post and replies
   to questions. Not tied to ESP32.
+- [narrated-video](narrated-video/SKILL.md): a narrated film with no microphone and no editor: which local voice
+  to choose (Kokoro), where to download music and effects and what their licences allow, which free synthesizer to make
+  them in, and one generic ffmpeg script that lays it all out from the voice's lengths, ducks the music under the
+  voice, limits, normalises, captions and encodes. The levels that worked and why. Not tied to ESP32.
 
 ## Decomposition
 

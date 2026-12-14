@@ -80,6 +80,10 @@ frame left empty is where a clip goes: its place is written to `places.sh` for t
 A local text-to-speech (Kokoro, the voice am_michael at speed 1.20), one WAV a beat. Check a line's phonemes
 before rendering when it has a name or a number. The final mix is normalised to -16 LUFS.
 
+The later films (0.17 and 0.18) added music, effects and captions, and a better mix (-14 LUFS, the music ducked
+under the voice, a linear loudness pass): all of that, with a generic assembly script, is the skill
+[narrated-video](../../narrated-video/SKILL.md).
+
 ## 7. The assembly
 
 `files/film/assemble.sh` (ffmpeg, Git Bash): a segment a beat, then one encode of them all.

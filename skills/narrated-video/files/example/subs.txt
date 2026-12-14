@@ -1,0 +1,3 @@
+01|Meet my weather station, version 1.2.
+02|Tap the cloud, and it shows the rain coming, an hour before it starts.
+03|It is free and open. Thank you, and tell me what you see.

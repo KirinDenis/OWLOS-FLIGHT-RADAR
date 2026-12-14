@@ -93,6 +93,9 @@ EMSCRIPTEN_KEEPALIVE int twin_init(uint32_t now)
     ui_version = FLIGHT_VERSION;
     s_ui.map = &s_map;
     s_ui.net.configured = s_ui.net.wifi = 1;           // the status line says what the planes are: DEMO
+#if UI_DESK
+    s_ui.desk.demo_home = 1;                           // no board: New York is the demo's, not someone's home to set
+#endif
     snprintf(s_ui.net.ssid, sizeof s_ui.net.ssid, "PAGE");
     snprintf(s_ui.net.server, sizeof s_ui.net.server, "DEMO");
     sky_init(&s_sky, c.lat, c.lon);
@@ -203,6 +206,9 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
 EMSCRIPTEN_KEEPALIVE void twin_board(int on)
 {
     s_board = on;
+#if UI_DESK
+    s_ui.desk.demo_home = !on;                         // a board's own New York is its SET YOUR HOME, as on its glass
+#endif
     s_sky.n = 0;
 #if UI_DESK
     memset(s_ui.net.src, 0, sizeof s_ui.net.src);      // the desk's lines are the board's, or none

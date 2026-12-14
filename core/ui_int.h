@@ -433,6 +433,7 @@ int  setup_rows(const ui_t *u);                      /* in the tab shown */
 int  setup_repeats(int hit);
 void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd);
 void setup_open_radar(ui_t *u);                      /* the gear: SET at the radar's tab */
+void setup_open_home(ui_t *u);                       /* SET YOUR HOME on the desk: the home's keyboard, then SET's DATA */
 void cal_draw(ui_t *u, canvas_t *cv);
 
 /* the WEATHER look (ui_weather.c): the next 24 hours on the dial, the pressure and the temperature behind it */

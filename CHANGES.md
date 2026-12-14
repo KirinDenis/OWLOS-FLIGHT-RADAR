@@ -28,6 +28,16 @@ A board's window on the site shows its desktop and goes from app to app with the
 - The radar on the site without a board has the desktop too: the house in its corner opens it, and SHIPS
   there shows made-up ships round the demo sky, as a board without WiFi does.
 
+- A board still on its first home, New York's harbour, says so. The word under the owl on the desktop is
+  SET YOUR HOME in place of ALL ANSWERING, and a tap on it opens the keyboard for the home: a ZIP code, a
+  town or a point, then FIND. FIND or CANCEL show SET's DATA with the HOME row, BACK the desktop. An owner
+  of a 7" CrowPanel could not find where the home is set and saw the planes and the weather of New York.
+  No WiFi, or a server that fails, still says that first. The round boards say SET HOME beside the WiFi's
+  bars and take their home from the site, as before; the 4.2" e-paper says SET HOME under the owl. The
+  site's demo without a board does not say it: its home is no one's. Drawn on the PC for the 3.5" CYD, the
+  5" Advance, the round 1.28" and the 4.2" e-paper, tried in the browser with a made-up board, and the 7"
+  CrowPanel built with it: not run on one here yet.
+
 ## 0.18.1
 
 A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four on the round touch boards: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board, and three boards people asked for.

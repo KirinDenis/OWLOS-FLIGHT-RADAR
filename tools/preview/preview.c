@@ -400,6 +400,12 @@ static void paper_desk_shots(void)
     fly(2);
     shot("p09-desk-no-wifi");
     ui.net.wifi = 1;
+    ui.cfg.lat = FIRST_LAT;                          // still the first home: SET YOUR HOME under the owl
+    ui.cfg.lon = FIRST_LON;
+    fly(2);
+    shot("p09b-desk-set-your-home");
+    ui.cfg.lat = HOME_LAT;
+    ui.cfg.lon = HOME_LON;
     ui.net.utc = 1796743200u - 9u * 3600u;           // the morning: the sun up on the owl's compass
     fly(2);
     shot("p10-desk-morning");
@@ -493,6 +499,12 @@ static void desk_shots(void)
     shot("r02-answers");
     t_ms += 2000u;
     shot("r03-desk");
+    ui.cfg.lat = FIRST_LAT;                          // still the first home: SET HOME at half past ten
+    ui.cfg.lon = FIRST_LON;
+    t_ms += 1000u;
+    shot("r03b-set-home");
+    ui.cfg.lat = HOME_LAT;
+    ui.cfg.lon = HOME_LON;
     desk_tap(cx, cy);                                // the owl: its card, the colours on it
     shot("r04-card-board");
     desk_tap(cx, 8);                                 // off the card: away
@@ -782,6 +794,33 @@ static void desk_shots(void)
     ui.net.rssi = -52;
     t_ms += 2u * 86400000u;                          // two days up: the gold round the spiral and on into the ellipse
     shot("d16-two-days-up");
+    {   /* still the first home, New York's harbour: the owl's word says SET YOUR HOME, a tap on it opens the home's keys,
+         * CANCEL shows SET's DATA with the HOME row, BACK the desk again */
+        ui.cfg.lat = FIRST_LAT;
+        ui.cfg.lon = FIRST_LON;
+        t_ms += 1000u;
+        shot("d17-set-your-home");
+        int y0 = -1, y1 = -1;
+        for (int y = (int)hy; y < GFX_H; y++) {
+            if (desk_hit(&ui, (int)hx, y) == HIT_DESK + 12) {   /* ui_desk.c H_HOME */
+                if (y0 < 0) y0 = y;
+                y1 = y;
+            }
+        }
+        if (y0 < 0) {
+            printf("SET YOUR HOME: no tap for it under the owl\n");
+        } else {
+            desk_tap((int)hx, (y0 + y1) / 2);
+            shot("d18-home-keys");
+            tap(GFX_W / 4, (BAR_Y + GFX_H) / 2);     // CANCEL
+            shot("d19-home-row");
+            tap(GFX_W - (int)(12 * k), (BAR_Y + GFX_H) / 2);   // BACK
+            render();
+            shot("d19b-back-on-desk");
+        }
+        ui.cfg.lat = HOME_LAT;
+        ui.cfg.lon = HOME_LON;
+    }
     for (int t = 1; t < 5; t++) {
         ui_set_theme(&ui, t);
         char n[32];

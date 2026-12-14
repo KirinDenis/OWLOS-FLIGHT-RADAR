@@ -80,7 +80,7 @@ static float app_ang(int i) { return i == A_RADAR ? 180.0f : i == A_WEATHER ? 0.
 
 enum { ST_OK, ST_SLOW, ST_FAIL, ST_NOWIFI, ST_STANDBY, ST_IDLE, ST_NONE, ST_BOARD };
 enum { DC_NONE, DC_HUB, DC_SUN, DC_MOON, DC_UP };
-enum { H_APP = 0, H_HUB = 10, H_GEAR = 11, H_SUN = 31, H_MOON = 32, H_GOLD = 33, H_CARD = 40, H_THEME = 41 };   /* H_THEME + the colours' number */
+enum { H_APP = 0, H_HUB = 10, H_GEAR = 11, H_HOME = 12, H_SUN = 31, H_MOON = 32, H_GOLD = 33, H_CARD = 40, H_THEME = 41 };   /* H_THEME + the colours' number */
 
 /* --- the layout, from the screen's size once: k the screen's short side over 240 --- */
 typedef struct { float x, y; } pt_t;
@@ -597,6 +597,7 @@ static struct {
     int has_wx, wx_kind, wx_night;
     char said[NAPPS][20], sum[28], sum_short[20];
     uint32_t sum_c;
+    int home_hint;                   /* the word is SET YOUR HOME: a tap on it opens the home's keyboard */
     uint32_t ramp[128];              /* the drawn pictures' light, 0..127, in this theme */
     char up[16], in[12], out[12], clock[16];
 } F;
@@ -857,8 +858,13 @@ void desk_frame(ui_t *u)
         if (s >= 0 && st == ST_FAIL && app_on(i)) fail++;
         if (s >= 0 && st == ST_SLOW && app_on(i)) slow++;
     }
+    /* still the first home, New York's harbour: an owner who never found where a home is set sees the planes of a town
+     * far away (an owner of a 7" CrowPanel, 2026-12-14). so the owl's word says so, over a slow server, and a tap on it
+     * opens the home's keyboard. no WiFi or a failing server says that first; the page's demo has no one's home */
+    F.home_hint = u->net.wifi && !fail && !u->desk.demo_home && u->cfg.lat == FIRST_LAT && u->cfg.lon == FIRST_LON;
     if (!u->net.wifi) { snprintf(F.sum, sizeof F.sum, "NO WIFI"); snprintf(F.sum_short, sizeof F.sum_short, "NO WIFI"); F.sum_c = C_ALARM; }
     else if (fail) { snprintf(F.sum, sizeof F.sum, "%d NOT ANSWERING", fail); snprintf(F.sum_short, sizeof F.sum_short, "%d FAILING", fail); F.sum_c = C_ALARM; }
+    else if (F.home_hint) { snprintf(F.sum, sizeof F.sum, "SET YOUR HOME"); snprintf(F.sum_short, sizeof F.sum_short, "SET HOME"); F.sum_c = C_LOW; }
     else if (slow) { snprintf(F.sum, sizeof F.sum, "%d SLOW", slow); snprintf(F.sum_short, sizeof F.sum_short, "%d SLOW", slow); F.sum_c = C_LOW; }
     else { snprintf(F.sum, sizeof F.sum, "ALL ANSWERING"); snprintf(F.sum_short, sizeof F.sum_short, "ALL OK"); F.sum_c = C_PRIM; }
     // the drawn pictures as light in this theme: cool light in its instrument colour, the hottest towards its white
@@ -2307,6 +2313,9 @@ int desk_hit(const ui_t *u, int x, int y)
         if ((fx - sx) * (fx - sx) + (fy - sy) * (fy - sy) < 64 * k * k) return HIT_DESK + H_MOON;
     }
     if ((fx - L.cx) * (fx - L.cx) + (fy - L.cy) * (fy - L.cy) < (L.Ra + 4 * k) * (L.Ra + 4 * k)) return HIT_DESK + H_HUB;
+#if UI_WIFI_PAGE && !RADAR_ROUND                    /* the round boards take their home from the site */
+    if (F.home_hint && fx > s_text.x0 && fx < s_text.x1 && fy > name_base() + k && fy < s_text.y1 + 4 * k) return HIT_DESK + H_HOME;   // SET YOUR HOME
+#endif
     if (fx > s_text.x0 && fx < s_text.x1 && fy > s_text.y0 - 4 * k && fy < s_text.y1 + 4 * k) return HIT_DESK + H_HUB;   // its name
     for (int i = 0; P && i <= NSP; i++) {              // the gold: what it measures
         const pt_t *a = &P->sp[i], *b = &P->el[i];
@@ -2336,6 +2345,11 @@ void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
     if (h == H_GEAR) {                                 // SET, and its BACK comes back here
         u->view = VIEW_SETUP;
         u->setup_scroll = 0;
+        u->desk.ret = 2;
+        return;
+    }
+    if (h == H_HOME) {                                 // the home's keyboard; FIND or CANCEL show SET's DATA, its BACK comes here
+        setup_open_home(u);
         u->desk.ret = 2;
         return;
     }

@@ -78,3 +78,12 @@ Rules around it:
 - A person who suggested an idea that was built gets the credit for the idea, in their public handle, where the
   project says what changed.
 - Never promise a date. "In a coming beta" only when the maintainer said it.
+- Writing the program for yourself is about 1% of the work; the other 99% is the people who use it, their help,
+  feedback and ideas. A question is the work, not a bother: thank the person for asking. A short reply is often the
+  better one: thanks, the one path to what they need, and what is coming.
+- A question that shows a setting nobody finds is the product's fault, not the person's. Answer it, then make the
+  screen say it where the person already looks. A first default that looks like real data (a home far away, with
+  real planes and real weather there) says it is a default and leads to where it is changed in one tap; no WiFi or
+  a failing server still says itself first, and a demo with no one's home says nothing. Built in OWLOS Flight Radar
+  0.18.2 after an owner saw a town hundreds of miles away and found no ZIP setting: SET YOUR HOME under the owl, a
+  tap opens the home's keyboard.

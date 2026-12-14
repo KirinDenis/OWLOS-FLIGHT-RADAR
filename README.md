@@ -218,7 +218,8 @@ may still go wrong. A board on the stable never hears of a beta by itself. You p
   second home, on a phone's hotspot. A sixth takes the oldest one's place. The site shows them, each with
   **FORGET**.
 - Till it gets a home a new board looks at New York's harbour, 5 km round it: ships and planes at any hour. Up to
-  0.17 it was Trenčín, Slovakia. The plane network only hears the home rounded
+  0.17 it was Trenčín, Slovakia. Its desktop says **SET YOUR HOME** under the owl till then: a tap there
+  opens the keyboard for it. The plane network only hears the home rounded
   to about a kilometre: enough to say where to look, not where you live. A town or a postcode typed on
   the board goes to OpenStreetMap's Nominatim to be found, and the board asks Nominatim once for the
   country of each home, with the same rounded point.
@@ -253,6 +254,8 @@ the stable version, start on the radar.
 
 - **Six apps** stand round the owl: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. **Tap one** and it opens over the
   whole screen. **The house**, top right, brings the desktop back, **the gear** opens SET.
+- **SET YOUR HOME** under the owl: the board still looks at New York's harbour, its first home. **Tap it** for
+  the keyboard: a ZIP code, a town or a point, then FIND.
 - Each tile says who the app asks and how that goes. A line from the owl to the tile shows a question go out and its
   answer come back. ON DEMAND is an app that asks only while it is open.
 - The golden spiral is how long the board has been up. The sun and the moon stand on the owl's ring where they are in

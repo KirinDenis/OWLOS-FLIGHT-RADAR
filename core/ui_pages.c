@@ -913,6 +913,19 @@ void setup_open_radar(ui_t *u)
     u->setup_scroll = 0;
 }
 
+/* SET YOUR HOME on the desk (ui_desk.c): the home's keyboard at once. FIND or CANCEL land on DATA with the HOME row in
+ * the middle of the list, to see what was found; its BACK goes on to the desk (u->desk.ret) */
+void setup_open_home(ui_t *u)
+{
+    u->view = VIEW_SETUP;
+    u->setup_tab = T_DATA;
+    int k = 0;
+    for (int i = 0; i < S_HOME; i++) k += ROWS[i].tab == T_DATA;
+    const int view = BAR_Y - 3 - LIST_Y0, maxs = setup_rows(u) * ROW_H - view, want = k * ROW_H - (view - ROW_H) / 2;
+    u->setup_scroll = maxs <= 0 || want < 0 ? 0 : want > maxs ? maxs : want;
+    home_open(u);
+}
+
 // a step of ten flight levels. HIGHEST's "no limit" is above its top, LOWEST's under its bottom
 static int16_t fl_step(int fl, int dir, int high)
 {

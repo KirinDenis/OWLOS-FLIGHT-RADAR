@@ -343,6 +343,7 @@ typedef struct {
         uint8_t  card;             /* a card over it: 0 none, else DESK_CARD_* (ui_desk.c) */
         uint8_t  card_i;           /* which plane, source */
         uint8_t  focus;            /* the e-paper: the card its dial is on (ui_desk.c A_*) */
+        uint8_t  demo_home;        /* the page's demo, no board (web/twin.c): its home is no one's, so no SET YOUR HOME */
         uint32_t card_icao;
         uint32_t asked[NSRCS], at[NSRCS];   /* the last seen, to see a question go and an answer come */
         struct { uint8_t line; int8_t dir; uint32_t t0; } pulse[8];   /* a dash along a line: out 1, back -1, failed 0. t0 0: free */

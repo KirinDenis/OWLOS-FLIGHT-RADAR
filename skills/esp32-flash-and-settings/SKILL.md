@@ -103,7 +103,8 @@ References, one topic each:
   board option folders, addresses from metadata and the partition table, boot_app0, LittleFS in the manifest and
   what it costs, the no-PSRAM boards as far as flashing goes.
 - `references/site.md`: the page since 0.8 (one CONNECT button, every board at once, what it remembers), the
-  previous page's structure, cards, the boot section, checking a local copy.
+  settings pane in the board's own tabs with a search, the previous page's structure, cards, the boot section,
+  checking a local copy.
 - `references/template.md`: ESP32 Web Flasher, the minimal template for any ESP32 (Arduino, one manifest per chip,
   a terminal in the page).
 - `references/fake-board-testing.md`: `fakeserial.js`, a shim in a test copy, the hidden browser pane, the twin

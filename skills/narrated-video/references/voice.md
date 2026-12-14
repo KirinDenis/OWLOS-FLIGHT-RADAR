@@ -15,34 +15,56 @@ read again comes out the same length, so a film can be rebuilt around its voice.
 - **A cloud voice** (a paid text-to-speech service): good voices, but every line leaves the machine, it needs a key
   and an account, and it costs per character. Not used here: the films are made again many times.
 
-## Kokoro through KokoroSay
+## Kokoro from C#: the package KokoroSharp.CPU
 
-KokoroSharp (MIT, the NuGet package KokoroSharp.CPU) runs Kokoro from C# and carries MisakiSharp, a port of misaki, the dictionary g2p (graphemes to phonemes)
-Kokoro was trained with [docs]. The g2p decides where the stress of a word falls, not the model: an engine that
-phonemises with espeak-ng keeps espeak's wrong stresses whatever its voice sounds like [measured: natives heard wrong
-stresses from Piper with espeak-ng; misaki fixed them].
+KokoroSharp (MIT, on NuGet as **KokoroSharp.CPU**) runs Kokoro from C# on the CPU and carries MisakiSharp, a port of
+misaki, the dictionary g2p (graphemes to phonemes) Kokoro was trained with [docs]. The g2p decides where the stress of
+a word falls, not the model: an engine that phonemises with espeak-ng keeps espeak's wrong stresses whatever its voice
+sounds like [measured: natives heard wrong stresses from Piper with espeak-ng; misaki fixed them]. Version 0.8.4 with
+.NET 9 made the radar films [measured].
 
-`files/KokoroSay` is a 140-line program around it:
+Make a small console program of your own, one line of text in and one WAV out:
 
 ```bash
-dotnet build files/KokoroSay -c Release -o KokoroSay/bin/out
-echo "Free and open." | KokoroSay/bin/out/KokoroSay --voice am_michael --speed 1.15 -o voice/23.wav
-KokoroSay/bin/out/KokoroSay --phonemes "Meet Owlos Flight Radar"
-KokoroSay/bin/out/KokoroSay --list
+dotnet new console -n Say
+cd Say
+dotnet add package KokoroSharp.CPU --version 0.8.4
 ```
 
-- The first run fetches `kokoro.onnx`, about 310 MB (325 million bytes) [measured]. KokoroSharp looks for it in the **current folder** and
-  fetches it there when it is missing: run from another folder, and a second 310 MB copy lands there [measured,
-  2026-12-14]. KokoroSay moves to its own folder before it loads the model, so the weights stay beside the exe; it
-  makes a relative `-o` path absolute first, so the WAV still lands where the caller meant.
+What it calls, in this order, with the usings `KokoroSharp`, `KokoroSharp.Core` and `KokoroSharp.Processing`
+[built, KokoroSharp 0.8.4]:
+
+1. `Directory.SetCurrentDirectory(AppContext.BaseDirectory)`, after making the output path absolute with
+   `Path.GetFullPath` (the first trap below says why).
+2. `KokoroWavSynthesizer.LoadModel(KModel.float32, null)`: loads the weights, and fetches them the first time.
+   `KokoroWavSynthesizer.IsDownloaded(KModel.float32)` says whether that is about to happen.
+3. `KokoroVoiceManager.GetVoice("am_michael")`: the voice. `KokoroVoiceManager.LoadVoicesFromPath(...)` and
+   `KokoroVoiceManager.Voices` list them all.
+4. A `KokoroTTSPipelineConfig`: `Speed` (1.15 here), and `SecondsOfPauseBetweenProperSegments = new
+   PauseAfterSegmentStrategy(0.10f, 0.16f, 0.16f, 0.16f, 0.16f, 0.10f)`, shorter pauses after a sentence, as the
+   assembly leaves its own room between beats.
+5. `synth.Synthesize(text, voice, config)` gives the WAV's bytes, `KokoroWavSynthesizer.SaveAudioToFile(bytes, path)`
+   writes them.
+6. To see what the g2p will make of a line without reading it: `Tokenizer.Phonemize(text, "en-us", true)`, printed
+   with `Console.OutputEncoding = Encoding.UTF8`, or the IPA comes out as question marks.
+
+Take the text on stdin and the rest as arguments: `--voice`, `--speed`, `-o file.wav`, `--phonemes "text"`.
+`files/voice.sh` calls it that way: `KS=path/to/Say`.
+
+The traps [measured]:
+
+- The first run fetches `kokoro.onnx`, about 310 MB (325 million bytes). KokoroSharp looks for it in the **current
+  folder** and fetches it there when it is missing: run from another folder, and a second 310 MB copy lands there
+  (2026-12-14). Hence step 1: the weights stay beside the exe, and a relative `-o` still means the caller's folder.
 - `dotnet clean`, or deleting `bin/`, throws the weights away with the build; the next run fetches them again.
 - A program that cleans a temp folder by the files' dates can delete the package's libraries from a build there:
-  their dates are the authors' (2021 to 2025), not the day they were copied [measured: the build in a temp folder lost
-  KokoroSharp.dll, the voices folder and twenty more files mid-session]. Build somewhere that is not cleaned.
-- Output: 24000 Hz, mono, 16-bit [measured]. The assembly resamples to 48000 stereo when it lays the voice out.
-- `--speed` is parsed with the invariant culture: a machine that writes decimals with a comma reads "1.20" as 120
-  otherwise, and the line comes out an hour of whisper [measured on the lecture rig].
-- The pause after a sentence is shortened (0.10 to 0.16 s): the assembly leaves its own room between beats.
+  their dates are the authors' (2021 to 2025), not the day they were copied (a build in a temp folder lost
+  KokoroSharp.dll, the voices folder and twenty more files mid-session). Build somewhere that is not cleaned.
+- Output: 24000 Hz, mono, 16-bit. The assembly resamples to 48000 stereo when it lays the voice out.
+- Parse the speed with `CultureInfo.InvariantCulture`: a machine that writes decimals with a comma reads "1.20" as
+  120 otherwise, and the line comes out an hour of whisper (on the lecture rig).
+- Check the WAV is there and longer than its header before going on: write the reason to stderr and exit non-zero
+  otherwise, so `voice.sh` stops at the line that failed.
 
 ## The voice and the speed
 

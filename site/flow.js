@@ -20,18 +20,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => n.toLocaleString('en-US');
 
+// led: an RGB LED on the board (core/config.h RADAR_HAS_LED). SET's LED tab is ALARM on the others, the screen alone.
+// redpin: its red on GPIO 4 or 22, nothing tells which (RADAR_LED_RED_PIN): SET's RED ON
 const BOARDS = {
-  ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three' },
-  st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true },
-  esp2432s032: { name: '3.2" CYD', spec: 'ESP32-2432S032, 320x240 IPS, touch, experimental', chip: 'esp32', w: 320, h: 240, inch: 3.2, touch: 'resistive or capacitive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'two' },
+  ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three', led: true, redpin: true },
+  st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true, led: true, redpin: true },
+  esp2432s032: { name: '3.2" CYD', spec: 'ESP32-2432S032, 320x240 IPS, touch, experimental', chip: 'esp32', w: 320, h: 240, inch: 3.2, touch: 'resistive or capacitive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'two', led: true, redpin: true },
   ili9486: { name: '3.5" RPi LCD', spec: 'on OWLOSAirQuality, no touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'none', twin: 'Twin2', shot: 'ili9486/03-picked-heavy.png' },
   // LazyManJoe's (pull request #17): the ST77922 on QSPI, its own touch. USB-C is the S3's own USB
-  fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin2', shot: 'st7796/02-live.png' },
+  fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', led: true },
   gc9a01: { name: '1.28" round', spec: 'Elecrow CrowPanel, ESP32-C3', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
   '2424s012c': { name: '1.28" round ESP32-2424S012C', spec: 'ESP32-C3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
-  nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
+  nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two', led: true },
   zlx2: { name: '2.8" ZLX-ESP32-2', spec: 'ESP32-C5, 320x240, resistive touch, experimental', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
-  es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'three' },
+  es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'three', led: true },
   crowadv28: { name: '2.8" CrowPanel Advance', spec: 'ESP32-S3, 320x240 IPS, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
   crowadv50: { name: '5" CrowPanel Advance', spec: 'ESP32-S3, 800x480 IPS, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two' },
   // plain DIS07050H: BOOT is the panel clock
@@ -62,14 +64,37 @@ const WX_EVERY_MS = 30 * 60 * 1000;                    // a screen's forecast as
 const WX_RETRY_MS = 60 * 1000;                         // and after an answer that did not come
 const RANGES = [2, 5, 10, 25, 50, 100, 250];
 // type and cards: 0.17 on (issues #12 and #20). cards on: the map seen through the cards under the writing
-const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', conflict: 'Conflict', type: 'Type, not height', cards: 'Clear cards' };
-/* a few words each under the VIEW tab's rows: people new to radars came, and VECTORS or DATA BLOCK told them nothing.
- * as the README says them */
+const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', conflict: 'Conflict', type: 'Type, not height', cards: 'Clear cards',
+  autopilot: 'Autopilot', beam_step: 'Beam steps', lost: 'Lost planes' };
+/* a few words each under the LOOK row: people new to radars came, and the names told them nothing. as the README
+ * says them */
 const LOOK_WORDS = { radar: 'the planes round your home on a radar scope', map: 'a map, north up, home in the middle', classic: 'the same map in OpenStreetMap\'s colours', weather: 'the forecast and the weather now' };
-const SWITCH_WORDS = {
-  vectors: 'a line ahead of each plane, longer the faster it goes', clock: 'the time in UTC', block: 'climbing or coming down, and the speed',
-  conflict: 'two planes that will come close blink red', type: 'the plane\'s type where its height was', cards: 'the map seen through the labels',
+/* the console's words for the rest of the board's SET page, each list in the order the board numbers it: LABELS
+ * (core/ui_pages.c: 0 ALL, 1 PICKED), DISTANCE and ALTITUDE (core/ui.h DIST_*, ALT_*), and the LED's events, how
+ * bright and how long (core/light.h LIGHT_*) */
+const LABELS = ['all', 'picked'];
+const DISTANCES = ['km', 'nm', 'mi'];
+const ALTITUDES = ['ft', 'm'];
+const LED_EVENTS = ['sos', 'range', 'takeoff', 'landing', 'near', 'nodata', 'weather'];
+const LED_LEVELS = ['low', 'mid', 'high'];
+const LED_HOLDS = ['touch', '10s', 'while'];
+const LED_NEAR = [1, 2, 5, 10];                        // HOW NEAR, in the board's distance unit
+const FL_MAX = 450;                                    // LOWEST and HIGHEST go up to here: core/ui.h SCOPE_FL_MAX
+const WATCH_MAX = 8;                                  // planes to follow: core/watch.h
+/* the board's settings the page's radar has none of, by their console words: the key a SET sends it under, the
+ * words in the order the board numbers them, the values sent instead of that number where they differ, and the
+ * BOARDS mark a board needs for it to mean anything */
+const OWN = {
+  source: { key: 'src', words: ['free', 'fr24'], values: ['free', 'fr24'] },
+  server: { key: 'server', words: ['adsb.lol', 'adsb.fi'] },          // FREE SERVER, core/ui.c SERVER_NAME's order
+  count_me: { key: 'help', words: ['off', 'on'], values: [2, 1] },   // COUNT ME: 1 yes, 2 no, 0 never asked
+  led_near: { key: 'led_near', words: LED_NEAR.map(String), values: LED_NEAR },
+  led_level: { key: 'led_level', words: LED_LEVELS, need: 'led' },
+  led_hold: { key: 'led_hold', words: LED_HOLDS },
+  led_red: { key: 'led_red', words: ['4', '22'], values: [4, 22], need: 'redpin' },   // the GPIO the red is on
+  dimming: { key: 'bl_pwm', words: ['off', 'on'] },
 };
+const owns = (u, n) => u.cfg?.[n.key] !== undefined && (!n.need || BOARDS[u.build][n.need]);
 const SWEEPS = ['full', 'dim', 'off'];               // the radar's beam, core/ui.h SWEEP_*, in its order (0.17 on, issue #14)
 const BACKLIGHTS = [100, 50, 25, 10, 5, 2];           // the board's BACKLIGHT steps, % as core/ui.h has them (5 and 2: 0.17)
 /* the steps a board has: as many as it says (backlights, 0.17 on), 4 when it says none. offered all six, a 0.16
@@ -90,22 +115,22 @@ const UNITS = {
 };
 const KEPT = 'owlos.boards';                           // the boards this browser knows, by MAC. it stays here
 
-// the warnings on, as the console writes them: none, or their names with commas
-function alertWords(mask) {
-  return mask ? ALERTS.filter((a, i) => mask & (1 << i)).join(',') : 'none';
+// the weather's warnings or the LED's events that are on, as the console writes them: none, or their names with commas
+function maskWords(mask, names) {
+  return mask ? names.filter((a, i) => mask & (1 << i)).join(',') : 'none';
 }
 
 // and back: all, none, or names with commas. -1 for a name that is none of them
-function alertMask(value) {
+function wordsMask(value, names) {
   if (value === 'all') {
-    return (1 << ALERTS.length) - 1;
+    return (1 << names.length) - 1;
   }
   if (value === 'none') {
     return 0;
   }
   let mask = 0;
-  for (const name of value.split(',')) {
-    const k = ALERTS.indexOf(name);
+  for (const name of (value ?? '').split(',')) {    // set alerts, with no = and no value: none of them
+    const k = names.indexOf(name);
     if (k < 0) {
       return -1;
     }
@@ -235,6 +260,25 @@ class Screen {
       this.setOpts();
     } else if (name === 'sweep' && SWEEPS.includes(value) && this.opts.sweep !== undefined) {   // undefined: a board before 0.17
       this.opts.sweep = SWEEPS.indexOf(value);
+      this.setOpts();
+    } else if (name === 'map_up' && (value === 'north' || (/^\d+$/.test(value ?? '') && Number(value) < 360))) {
+      this.apply({ up: value === 'north' ? 0 : Number(value) });   // degrees from north, the board's MAP UP
+    } else if ((name === 'map' || name === 'ground') && ['on', 'off'].includes(value)) {
+      this.apply({ [name]: value === 'on' ? 1 : 0 });
+    } else if (name === 'labels' && LABELS.includes(value)) {
+      this.apply({ labels: LABELS.indexOf(value) });
+    } else if (name === 'distance' && DISTANCES.includes(value)) {
+      this.apply({ dist_unit: DISTANCES.indexOf(value) });
+    } else if (name === 'altitude' && ALTITUDES.includes(value)) {
+      this.apply({ alt_unit: ALTITUDES.indexOf(value) });
+    } else if ((name === 'lowest' || name === 'highest') && this.opts.fl_lo !== undefined) {
+      // a flight level, hundreds of feet, or all. taken as it is, as the board's USB SET takes it: cat config into
+      // another board's config gives it both whichever comes first. the pane's - and + step as the board's own SET
+      const fl = value === 'all' ? 0 : /^\d+$/.test(value ?? '') ? Number(value) : -1;
+      if (fl < 0 || fl > FL_MAX) {
+        return false;
+      }
+      this.opts[name === 'lowest' ? 'fl_lo' : 'fl_hi'] = fl;
       this.setOpts();
     } else if (name === 'names' && NAMES.includes(value) && this.m._twin_names) {
       this.m._twin_names(NAMES.indexOf(value));
@@ -729,7 +773,7 @@ function setOne(u, name, value) {
     if (u?.link) {
       u.link.send(`OWLOS SET ${JSON.stringify({ wxpage: k })}`).catch((e) => console.warn(e));
     }
-    drawPane();
+    drawPane(u);                                       // this board's, not the one in front
     return true;
   }
   if (name === 'flip') {                               // the board's own screen: this page shows it upright anyway
@@ -773,8 +817,49 @@ function setOne(u, name, value) {
     u.link.send(`OWLOS SET ${JSON.stringify({ led_screen: value === 'on' ? 1 : 0 })}`).then(() => u.link.send('OWLOS GET')).catch((e) => console.warn(e));
     return true;
   }
+  if (name === 'led') {                                // the LED's events, as the alerts: all, none, or names with commas
+    const mask = wordsMask(value, LED_EVENTS);
+    if (!u?.link || mask < 0 || u.cfg?.led === undefined) {
+      return false;
+    }
+    u.link.send(`OWLOS SET ${JSON.stringify({ led: mask })}`).then(() => u.link.send('OWLOS GET')).catch((e) => console.warn(e));
+    return true;
+  }
+  if (OWN[name]) {                                     // the board's alone: one that says none of it has none
+    const n = OWN[name];
+    const k = n.words.indexOf(value);
+    // FR24 only with its key: the board would take free instead and say nothing
+    if (!u?.link || k < 0 || !owns(u, n) || (value === 'fr24' && !u.cfg.key)) {
+      return false;
+    }
+    u.link.send(`OWLOS SET ${JSON.stringify({ [n.key]: n.values ? n.values[k] : k })}`).then(() => u.link.send('OWLOS GET')).catch((e) => console.warn(e));
+    return true;
+  }
+  if (name === 'watch') {                              // the planes to follow, by commas: none empties the list
+    const list = value === 'none' ? '' : value ?? '';
+    const ids = list.split(',').filter(Boolean);
+    if (!u?.link || u.cfg?.watch === undefined || !/^[A-Z0-9,-]*$/.test(list) || ids.length > WATCH_MAX || ids.some((id) => id.length > 10)) {
+      return false;
+    }
+    u.link.send(`OWLOS SET ${JSON.stringify({ watch: list })}`).then(() => u.link.send('OWLOS GET')).catch((e) => console.warn(e));
+    return true;
+  }
+  if (name === 'touch') {                              // TOUCH: the crosses on its screen; the board says ALIGN 1, the page shows it
+    if (!u?.link || value !== 'align' || u.cfg?.touch !== 1) {
+      return false;
+    }
+    u.link.send('OWLOS SET {"touch":1}').catch((e) => console.warn(e));
+    return true;
+  }
+  if (name === 'led_test') {                           // red, green, blue in turn, once: nothing is kept
+    if (!u?.link || value !== 'on' || !BOARDS[u.build].led) {
+      return false;
+    }
+    u.link.send('OWLOS SET {"led_test":1}').catch((e) => console.warn(e));
+    return true;
+  }
   if (name === 'alerts') {                             // the weather's warnings on every look: a board that says none has none
-    const mask = alertMask(value);
+    const mask = wordsMask(value, ALERTS);
     if (!u?.link || mask < 0 || u.cfg?.alerts === undefined) {
       return false;
     }
@@ -796,7 +881,7 @@ function setOne(u, name, value) {
   if (u?.link) {
     u.link.send(`OWLOS SET ${s.setJson()}`).catch((e) => console.warn(e));
   }
-  drawPane();
+  drawPane(u);
   return true;
 }
 
@@ -810,13 +895,20 @@ const FILES = {
     return [`theme=${THEMES[c.theme]}`, `look=${LOOKS[c.look]}`, `range=${Math.round(c.range)}`, `flip=${u.cfg?.flip ? 'on' : 'off'}`,
       ...(u.cfg?.backlight !== undefined ? [`backlight=${BACKLIGHTS[u.cfg.backlight]}`] : []),
       ...(u.cfg?.night !== undefined ? [`night=${u.cfg.night ? BACKLIGHTS[u.cfg.night] : 'off'}`] : []),
-      ...(u.cfg?.alerts !== undefined ? [`alerts=${alertWords(u.cfg.alerts)}`] : []),
+      ...(u.cfg?.alerts !== undefined ? [`alerts=${maskWords(u.cfg.alerts, ALERTS)}`] : []),
       ...(u.cfg?.names !== undefined ? [`names=${NAMES[c.names] ?? NAMES[0]}`] : []),
       ...Object.keys(TURNS).filter((k) => u.cfg?.[k] !== undefined).map((k) => `${k}=${u.cfg[k] || 'off'}`),
       ...(u.cfg?.led_screen !== undefined ? [`led_screen=${u.cfg.led_screen ? 'on' : 'off'}`] : []),
       ...Object.entries(UNITS).filter(([, n]) => u.cfg?.[n.key] !== undefined).map(([name, n]) => `${name}=${n.words[u.cfg[n.key]] ?? 'auto'}`),
       ...Object.keys(SWITCHES).filter((k) => u.screen.opts[k] !== undefined).map((k) => `${k}=${u.screen.opts[k] ? 'on' : 'off'}`),
-      ...(u.screen.opts.sweep !== undefined ? [`sweep=${SWEEPS[u.screen.opts.sweep] ?? SWEEPS[0]}`] : [])];
+      ...(u.screen.opts.sweep !== undefined ? [`sweep=${SWEEPS[u.screen.opts.sweep] ?? SWEEPS[0]}`] : []),
+      `map_up=${c.up || 'north'}`, `map=${c.map ? 'on' : 'off'}`, `ground=${c.ground ? 'on' : 'off'}`, `labels=${LABELS[c.labels] ?? LABELS[0]}`,
+      `distance=${DISTANCES[c.dist_unit] ?? DISTANCES[0]}`, `altitude=${ALTITUDES[c.alt_unit] ?? ALTITUDES[0]}`,
+      ...(u.screen.opts.fl_lo !== undefined ? [`lowest=${u.screen.opts.fl_lo || 'all'}`, `highest=${u.screen.opts.fl_hi || 'all'}`] : []),
+      ...(u.cfg?.led !== undefined ? [`led=${maskWords(u.cfg.led, LED_EVENTS)}`] : []),
+      ...(u.cfg?.watch !== undefined ? [`watch=${u.cfg.watch.replaceAll(' ', '') || 'none'}`] : []),
+      ...Object.entries(OWN).filter(([, n]) => owns(u, n))
+        .map(([name, n]) => `${name}=${n.words[n.values ? n.values.indexOf(u.cfg[n.key]) : u.cfg[n.key]] ?? n.words[0]}`)];
   },
   wifi: (u) => (u.nets?.length ? [...u.nets, '(passwords go in, never out)'] : ['no network set']),
   log: (u) => logLines(u),
@@ -835,7 +927,10 @@ const boardApi = {
     ...SWEEPS.map((v) => `sweep=${v}`), ...BACKLIGHTS.map((p) => `backlight=${p}`), 'night=off', ...BACKLIGHTS.slice(1).map((p) => `night=${p}`),
     'alerts=all', 'alerts=none', ...ALERTS.map((a) => `alerts=${a}`), ...NAMES.map((v) => `names=${v}`),
     ...Object.entries(UNITS).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`)), ...WX_PAGES.map((p) => `wxpage=${p}`),
-    ...Object.entries(TURNS).flatMap(([k, steps]) => steps.map((m) => `${k}=${m || 'off'}`)), 'led_screen=on', 'led_screen=off'],
+    ...Object.entries(TURNS).flatMap(([k, steps]) => steps.map((m) => `${k}=${m || 'off'}`)), 'led_screen=on', 'led_screen=off',
+    'map_up=north', 'map=on', 'map=off', 'ground=on', 'ground=off', 'watch=none', 'led_test=on', 'touch=align', ...LABELS.map((v) => `labels=${v}`), ...DISTANCES.map((v) => `distance=${v}`),
+    ...ALTITUDES.map((v) => `altitude=${v}`), 'lowest=all', 'highest=all', 'led=all', 'led=none', ...LED_EVENTS.map((v) => `led=${v}`),
+    ...Object.entries(OWN).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`))],
   set: setOne,
   async send(u, line) {
     if (!u.link) {
@@ -1688,7 +1783,7 @@ function zoomWords(u) {
 function refit(u) {
   const w = winOf(u);
   if (w?.q('.gl')) {
-    fit(w.q('.gl'), u ? u.screen : hero, w.maxed);
+    fit(w.q('.gl'), u ? u.screen : hero, w.maxed && w.q('.side').hidden);   // maxed with the settings open: the room is theirs
     zoomWords(u);
   }
 }
@@ -1706,21 +1801,181 @@ addEventListener('resize', () => {
   }
 });
 
-function panePart(u, tab) {
-  const w = winOf(u);
-  const pane = w.q('.pane');
+/* the settings, in the tabs of the board's own SET page (core/ui_pages.c ROWS): VIEW, DATA, UNITS, RADAR, LED (ALARM
+ * on a board without one), and the site's BOARD. a row a setting, what it does under its name as the board says it,
+ * every click a line in the console. the window maxed: every tab at once, in columns, and the picture keeps its size */
+const SECTIONS = ['view', 'data', 'units', 'radar', 'led', 'board'];
+const LED_ROWS = [['SOS', '7500 7600 7700 round home: red'], ['IN RANGE', 'a watched plane comes: green'],
+  ['TAKE-OFF', 'a watched plane takes off: blue'], ['LANDING', 'a watched plane lands: cyan'], ['ANY NEAR', 'any plane in the air near: white'],
+  ['NO DATA', 'no WiFi or no answer: amber'], ['WEATHER', 'a weather warning: yellow']];
+const UNIT_WORDS = { temp: 'C or F, AUTO: home\'s country', pressure: 'hPa, mmHg at home\'s height, inHg', wind: 'km/h, m/s, mph or knots', rain: 'millimetres or inches' };
+
+function hasSection(u, name) {
+  if (!u) {
+    return name === 'view' || name === 'radar' || name === 'board';
+  }
+  if (name === 'led') {                                // e-paper has neither the LED nor the screen's alarm
+    return u.cfg?.led !== undefined && !BOARDS[u.build].keys;
+  }
+  return true;
+}
+
+// a tab's name as the board's bar says it
+function sectionName(u, name) {
+  return name === 'led' && !(u && BOARDS[u.build].led) ? 'ALARM' : name.toUpperCase();
+}
+
+function srow(label, desc, ctl, wide = false, note = '') {
+  return `<div class="srow${wide ? ' wide' : ''}"><div class="sname"><b>${label}</b>${desc ? `<small>${desc}</small>` : ''}</div><div class="chips">${ctl}</div>${note ? `<p class="note">${note}</p>` : ''}</div>`;
+}
+
+function sChip(label, set, on) {
+  return `<button class="chip" data-set="${set}" aria-pressed="${!!on}">${label}</button>`;
+}
+
+function sToggle(key, on) {
+  return sChip(on ? 'ON' : 'OFF', `${key}=${on ? 'off' : 'on'}`, on);
+}
+
+function secView(u, el) {
   const s = u ? u.screen : hero;
-  w.body.querySelectorAll('.tabs button').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === tab)));
-  if (tab === 'setup') {
+  const c = s.cfg();
+  const g = u?.cfg ?? {};
+  const range = RANGES.reduce((best, r, i) => (Math.abs(r - c.range) < Math.abs(RANGES[best] - c.range) ? i : best), 0);
+  const looks = u && g.alerts === undefined ? LOOKS.slice(0, 3) : LOOKS;
+  const paper = u && BOARDS[u.build].keys;
+  el.innerHTML = [
+    srow('LOOK', 'radar, two maps, the weather', looks.map((l, i) => sChip(l.toUpperCase(), `look=${l}`, c.look === i)).join(''), true,
+      looks.map((l) => `${l.toUpperCase()}: ${LOOK_WORDS[l]}.`).join(' ')),
+    c.look === LOOKS.indexOf('weather') ? srow('WEATHER PAGE', 'the dial, or a graph', WX_PAGES.map((p, i) => sChip(p.toUpperCase(), `wxpage=${p}`, s.wxPage() === i)).join(''), true) : '',
+    g.wx_for !== undefined ? srow('WEATHER FOR', 'comes by itself, then the look', TURNS.wx_for.map((m) => sChip(m ? `${m}` : 'OFF', `wx_for=${m || 'off'}`, g.wx_for === m)).join(''), true) : '',
+    g.look_for !== undefined ? srow('LOOK FOR', 'then the weather again', TURNS.look_for.map((m) => sChip(`${m}`, `look_for=${m}`, g.look_for === m)).join(''), true) : '',
+    srow('COLOURS', 'five colour themes', THEMES.map((t, i) => sChip(t.toUpperCase(), `theme=${t}`, c.theme === i)).join(''), true),
+    `<label class="srow wide"><div class="sname"><b>RANGE <span class="rangeword">${Math.round(c.range)}</span> KM</b><small>or drag inside the scope</small></div><input type="range" class="range" min="0" max="${RANGES.length - 1}" value="${range}"></label>`,
+    srow('MAP UP', 'or drag the scope\'s rim', upStep(c.up ?? 0)),
+    srow('MAP', 'OpenStreetMap under the scope', sToggle('map', !!c.map)),
+    !u || g.names !== undefined ? srow('MAP NAMES', 'town names on the dark maps', NAMES.map((n, i) => sChip(n.toUpperCase(), `names=${n}`, c.names === i)).join('')) : '',
+    srow('LABELS', 'names beside the planes', LABELS.map((w, i) => sChip(w.toUpperCase(), `labels=${w}`, c.labels === i)).join('')),
+    !paper && s.opts.cards !== undefined ? srow('CARDS', 'under labels: solid or clear', sChip('SOLID', 'cards=off', !s.opts.cards) + sChip('CLEAR', 'cards=on', !!s.opts.cards)) : '',
+    u ? srow('SCREEN', 'mounted upside down?', sChip('NORMAL', 'flip=off', !g.flip) + sChip('FLIPPED', 'flip=on', !!g.flip)) : '',
+    g.backlight !== undefined ? srow('BACKLIGHT', 'how bright the screen is', lights(u).map((p, i) => sChip(`${p}`, `backlight=${p}`, g.backlight === i)).join(''), true) : '',
+    g.night !== undefined ? srow('NIGHT', 'dimmer from dusk till dawn', lights(u).map((p, i) => sChip(i ? `${p}` : 'OFF', `night=${i ? p : 'off'}`, g.night === i)).join(''), true) : '',
+    g.bl_pwm !== undefined ? srow('DIMMING', 'needs the GPIO 6 backlight mod', sToggle('dimming', !!g.bl_pwm)) : '',
+    g.touch === 1 ? srow('TOUCH', 'align the touch screen', sChip('ALIGN', 'touch=align', false)) : '',
+  ].join('');
+}
+
+// MAP UP 15 degrees a step, as the board's SET steps it (core/ui_pages.c), and NORTH for 0
+function upStep(up) {
+  const word = (d) => (d ? `${d}` : 'north');
+  return sChip('-', `map_up=${word((up + 345) % 360)}`, false) + `<span class="sval">${up ? `${String(up).padStart(3, '0')}°` : 'NORTH'}</span>`
+    + sChip('+', `map_up=${word((up + 15) % 360)}`, false);
+}
+
+function secUnits(u, el) {
+  const c = u.screen.cfg();
+  const g = u.cfg ?? {};
+  el.innerHTML = [
+    srow('DISTANCE', 'km, nautical miles or miles', DISTANCES.map((w, i) => sChip(w.toUpperCase(), `distance=${w}`, c.dist_unit === i)).join('')),
+    srow('ALTITUDE', 'feet or metres', ALTITUDES.map((w, i) => sChip(w.toUpperCase(), `altitude=${w}`, c.alt_unit === i)).join('')),
+    ...Object.entries(UNITS).filter(([, n]) => g[n.key] !== undefined).map(([name, n]) => srow(n.title.toUpperCase(),
+      name === 'temp' && g.cc ? `${UNIT_WORDS.temp} (${g.cc.toUpperCase()})` : UNIT_WORDS[name],
+      n.words.map((w, i) => sChip(n.shown[i], `${name}=${w}`, g[n.key] === i)).join(''), n.words.length > 3)),
+  ].join('');
+}
+
+/* LOWEST and HIGHEST a step down or up, as the board's own SET steps them (core/ui_pages.c fl_step): 0 is ALL,
+ * HIGHEST comes down from ALL to the top, and the lowest never goes over the highest */
+function flNext(o, high, dir) {
+  const fl = high ? o.fl_hi : o.fl_lo;
+  let v = (fl || (high ? FL_MAX + 10 : 0)) + dir * 10;
+  if (v > FL_MAX) {
+    v = high ? 0 : FL_MAX;
+  } else if (v < 10) {
+    v = high ? 10 : 0;
+  }
+  if (!high && o.fl_hi && v > o.fl_hi) {
+    v = o.fl_hi;
+  }
+  if (high && v && o.fl_lo > v) {
+    v = o.fl_lo;
+  }
+  return v;
+}
+
+// a flight level as the board writes it (core/ui.c fmt_height): metres, FL from 10000 feet, feet under
+function flWords(fl, altUnit) {
+  if (!fl) {
+    return 'ALL';
+  }
+  if (altUnit === 1) {
+    return `${Math.round(fl * 30.48)} M`;
+  }
+  return fl >= 100 ? `FL${String(fl).padStart(3, '0')}` : `${fl * 100} FT`;
+}
+
+function flStep(s, high) {
+  const word = high ? 'highest' : 'lowest';
+  const down = flNext(s.opts, high, -1);
+  const up = flNext(s.opts, high, 1);
+  return sChip('-', `${word}=${down || 'all'}`, false) + `<span class="sval">${flWords(high ? s.opts.fl_hi : s.opts.fl_lo, s.cfg().alt_unit)}</span>`
+    + sChip('+', `${word}=${up || 'all'}`, false);
+}
+
+function secRadar(u, el) {
+  const s = u ? u.screen : hero;
+  const sw = (k) => (s.opts[k] !== undefined ? sToggle(k, !!s.opts[k]) : '');   // undefined: a board without that switch
+  const paper = u && BOARDS[u.build].keys;
+  el.innerHTML = [
+    srow('LOWEST', 'planes under this are hidden', flStep(s, false)),
+    srow('HIGHEST', 'planes over this are hidden', flStep(s, true)),
+    s.opts.type !== undefined ? srow('TYPE', 'labels: the type, not the height', sw('type')) : '',
+    srow('DATA BLOCK', 'labels: climbing and speed', sw('block')),
+    srow('AUTOPILOT', 'labels: the height it is set to', sw('autopilot')),
+    srow('VECTORS', 'a line ahead of each plane', sw('vectors')),
+    !paper && s.opts.sweep !== undefined ? srow('SWEEP', 'the beam: full, dim or off', SWEEPS.map((w, i) => sChip(w.toUpperCase(), `sweep=${w}`, s.opts.sweep === i)).join('')) : '',
+    srow('BEAM STEPS', 'planes move as the beam passes', sw('beam_step')),
+    srow('CLOCK', 'the time in UTC', sw('clock')),
+    srow('LOST PLANES', 'dim when no fresh position', sw('lost')),
+    srow('CONFLICT', 'two planes closing turn red', sw('conflict')),
+  ].join('');
+}
+
+// ON SCREEN as the board says it (core/ui_pages.c): its rim, the desktop's house, or the look's button
+function onScreenWords(u) {
+  if (BOARDS[u.build].round) {
+    return 'the rim lights in its colour';
+  }
+  if (hasShips(u)) {
+    return 'the house lights too, or the owl';
+  }
+  return BOARDS[u.build].led ? 'the look\'s button lights too' : 'the look\'s button lights in its colour';
+}
+
+function secLed(u, el) {
+  const g = u.cfg ?? {};
+  const bits = g.led ?? 0;
+  const unit = DISTANCES[u.screen.cfg().dist_unit ?? 0].toUpperCase();
+  const event = ([name, desc], i) => srow(name, desc, sChip(bits & (1 << i) ? 'ON' : 'OFF', `led=${maskWords(bits ^ (1 << i), LED_EVENTS)}`, !!(bits & (1 << i))));
+  el.innerHTML = [
+    ...LED_ROWS.slice(0, 5).map(event),
+    g.led_near !== undefined ? srow('HOW NEAR', 'from home, for ANY NEAR', LED_NEAR.map((n) => sChip(`${n} ${unit}`, `led_near=${n}`, g.led_near === n)).join('')) : '',
+    ...LED_ROWS.slice(5).map((row, i) => event(row, i + 5)),
+    g.led_screen !== undefined ? srow('ON SCREEN', onScreenWords(u), sToggle('led_screen', !!g.led_screen)) : '',
+    owns(u, OWN.led_level) ? srow('BRIGHTNESS', 'low for the night', LED_LEVELS.map((w, i) => sChip(w.toUpperCase(), `led_level=${w}`, g.led_level === i)).join('')) : '',
+    g.led_hold !== undefined ? srow('HOW LONG', 'till touched, 10 s, while it lasts', LED_HOLDS.map((w, i) => sChip(w === '10s' ? '10 S' : w.toUpperCase(), `led_hold=${w}`, g.led_hold === i)).join('')) : '',
+    BOARDS[u.build].led ? srow('TEST', 'red, green, blue in turn', sChip('TEST', 'led_test=on', false)) : '',
+    owns(u, OWN.led_red) ? srow('RED ON', 'no red in TEST: the other', OWN.led_red.values.map((p) => sChip(`GPIO ${p}`, `led_red=${p}`, g.led_red === p)).join('')) : '',
+  ].join('');
+}
+
+function secData(u, el) {
     if (!u) {
-      pane.innerHTML = '<small>The WiFi and your home go to a board. Connect one to set them.</small>';
+      el.innerHTML = '<small>The WiFi and your home go to a board. Connect one to set them.</small>';
       return;
     }
-    if (document.activeElement?.closest?.('.pane') === pane) {
-      return;                                          // a board's answer must not wipe what is being typed
-    }
     const nets = (u.nets ?? []).map((n) => `<div class="net"><span>${esc(n)}</span><button class="plain" data-forget="${esc(n)}">Forget</button></div>`).join('');
-    pane.innerHTML = `<label>WiFi network<input type="text" class="ssid" autocomplete="off"></label>
+    el.innerHTML = `<label>WiFi network<input type="text" class="ssid" autocomplete="off"></label>
       <small class="wifinote">${band(u) ? 'This board sees only 2.4 GHz WiFi. ' : ''}The name exactly as your phone shows it.</small>
       <label>Password<input type="password" class="pass" autocomplete="off"></label>
       ${nets ? `<div class="nets"><span>Kept on the board</span>${nets}</div>` : ''}
@@ -1728,36 +1983,36 @@ function panePart(u, tab) {
       ${hasShips(u) ? `<label>SHIPS round: <b>${esc(shipsNow(u))}</b><input type="text" class="ships" autocomplete="off" placeholder="home, a port, a town or a point"></label>` : ''}
       <button class="btn quiet save">SEND TO THE BOARD</button>
       <small class="saved">They go to the board over the cable, never to a server of ours. A town is looked up on OpenStreetMap.</small>`;
-    pane.querySelectorAll('[data-forget]').forEach((el) => {
+    el.querySelectorAll('[data-forget]').forEach((el) => {
       /* the name in single quotes, its own ' as '\'': pasted bare, "Name's iPhone" was a quote not closed and a
        * network named x;flash ran flash (the 2026-11-27 review) */
       const quoted = `'${el.dataset.forget.replaceAll("'", "'\\''")}'`;
       // and after --: a name that starts with "-" was taken for options, and forget got none
       el.addEventListener('click', () => term.run(`wifi forget --board ${short(u)} -- ${quoted}`));
     });
-    pane.querySelector('.save').addEventListener('click', async () => {
+    el.querySelector('.save').addEventListener('click', async () => {
       const set = {};
-      const ssid = pane.querySelector('.ssid').value.trim();
-      const town = pane.querySelector('.home').value.trim();
+      const ssid = el.querySelector('.ssid').value.trim();
+      const town = el.querySelector('.home').value.trim();
       if (ssid) {
         set.ssid = ssid;
-        set.pass = pane.querySelector('.pass').value;
+        set.pass = el.querySelector('.pass').value;
         say(`wifi add ${ssid}`, 'cmd');
       }
       if (town) {
         const found = await findHome(town);
         if (!found) {
-          pane.querySelector('.saved').textContent = `OpenStreetMap does not know "${town}".`;
+          el.querySelector('.saved').textContent = `OpenStreetMap does not know "${town}".`;
           return;
         }
         Object.assign(set, found);
         say(`home ${town}`, 'cmd');
       }
-      const ships = pane.querySelector('.ships')?.value.trim() ?? '';
+      const ships = el.querySelector('.ships')?.value.trim() ?? '';
       if (ships) {
         const at = await shipsSet(ships);
         if (!at) {
-          pane.querySelector('.saved').textContent = `OpenStreetMap does not know "${ships}".`;
+          el.querySelector('.saved').textContent = `OpenStreetMap does not know "${ships}".`;
           return;
         }
         Object.assign(set, at);
@@ -1766,49 +2021,42 @@ function panePart(u, tab) {
       if (Object.keys(set).length && u.link) {
         await u.link.send(`OWLOS SET ${JSON.stringify(set)}`);
         await u.link.send('OWLOS GET');
-        pane.querySelector('.saved').textContent = 'Sent. The console says how it goes: log on.';
+        el.querySelector('.saved').textContent = 'Sent. The console says how it goes: log on.';
       }
     });
-  } else if (tab === 'view') {
-    const c = s.cfg();
-    const range = RANGES.reduce((best, r, i) => (Math.abs(r - c.range) < Math.abs(RANGES[best] - c.range) ? i : best), 0);
-    const looks = u && u.cfg?.alerts === undefined ? LOOKS.slice(0, 3) : LOOKS;   // a board before 0.16 has no WEATHER
-    const shown = Object.keys(SWITCHES).filter((k) => s.opts[k] !== undefined);
-    pane.innerHTML = `<div class="field"><span>Look</span><div class="chips">${looks.map((l, i) => `<button class="chip" data-set="look=${l}" aria-pressed="${c.look === i}">${l.toUpperCase()}</button>`).join('')}</div>
-        <p class="note">${looks.map((l) => `${l.toUpperCase()}: ${LOOK_WORDS[l]}.`).join(' ')}</p></div>
-      ${c.look === LOOKS.indexOf('weather') ? `<div class="field"><span>Weather page</span><div class="chips">${WX_PAGES.map((p, i) => `<button class="chip" data-set="wxpage=${p}" aria-pressed="${s.wxPage() === i}">${p.toUpperCase()}</button>`).join('')}</div></div>` : ''}
-      ${u?.cfg?.wx_for !== undefined ? `<div class="field"><span>The weather by itself, for</span><div class="chips">${TURNS.wx_for.map((m) => `<button class="chip" data-set="wx_for=${m || 'off'}" aria-pressed="${u.cfg.wx_for === m}">${m ? `${m} MIN` : 'OFF'}</button>`).join('')}</div></div>
-      <div class="field"><span>Then the look, for</span><div class="chips">${TURNS.look_for.map((m) => `<button class="chip" data-set="look_for=${m}" aria-pressed="${u.cfg.look_for === m}">${m} MIN</button>`).join('')}</div></div>` : ''}
-      <div class="field"><span>Colours</span><div class="chips">${THEMES.map((t, i) => `<button class="chip" data-set="theme=${t}" aria-pressed="${c.theme === i}">${t.toUpperCase()}</button>`).join('')}</div></div>
-      ${!u || u.cfg?.names !== undefined ? `<div class="field"><span>Names on the dark maps</span><div class="chips">${NAMES.map((n, i) => `<button class="chip" data-set="names=${n}" aria-pressed="${c.names === i}">${n.toUpperCase()}</button>`).join('')}</div></div>` : ''}
-      <label>Range: <b class="rangeword">${Math.round(c.range)}</b> km<input type="range" class="range" min="0" max="${RANGES.length - 1}" value="${range}"></label>
-      <div class="field"><span>On the radar</span><div class="chips">${shown.map((k) => `<button class="chip" data-set="${k}=${s.opts[k] ? 'off' : 'on'}" aria-pressed="${!!s.opts[k]}">${SWITCHES[k].toUpperCase()}</button>`).join('')}</div>
-        <p class="note">${shown.map((k) => `${SWITCHES[k].toUpperCase()}: ${SWITCH_WORDS[k]}.`).join(' ')}</p></div>
-      ${s.opts.sweep !== undefined ? `<div class="field"><span>The radar's sweep</span><div class="chips">${SWEEPS.map((w, i) => `<button class="chip" data-set="sweep=${w}" aria-pressed="${s.opts.sweep === i}">${w.toUpperCase()}</button>`).join('')}</div></div>` : ''}
-      ${u ? `<div class="field"><span>The board's screen</span><div class="chips"><button class="chip" data-set="flip=${u.cfg?.flip ? 'off' : 'on'}" aria-pressed="${!!u.cfg?.flip}">UPSIDE DOWN</button>${u.cfg?.led_screen !== undefined ? `<button class="chip" data-set="led_screen=${u.cfg.led_screen ? 'off' : 'on'}" aria-pressed="${!!u.cfg.led_screen}">LED ALERTS ON SCREEN</button>` : ''}</div></div>` : ''}
-      ${u?.cfg?.backlight !== undefined ? `<div class="field"><span>Backlight</span><div class="chips">${lights(u).map((p, i) => `<button class="chip" data-set="backlight=${p}" aria-pressed="${u.cfg.backlight === i}">${p}%</button>`).join('')}</div></div>` : ''}
-      ${u?.cfg?.night !== undefined ? `<div class="field"><span>At night, from dusk till dawn at home</span><div class="chips">${lights(u).map((p, i) => `<button class="chip" data-set="night=${i ? p : 'off'}" aria-pressed="${u.cfg.night === i}">${i ? `${p}%` : 'OFF'}</button>`).join('')}</div></div>` : ''}
-      ${u?.cfg?.alerts !== undefined ? `<div class="field"><span>Weather warnings, on every look</span><div class="chips">${ALERTS.map((a, i) => `<button class="chip" data-set="alerts=${alertWords(u.cfg.alerts ^ (1 << i))}" aria-pressed="${!!(u.cfg.alerts & (1 << i))}">${a.toUpperCase()}</button>`).join('')}</div></div>` : ''}
-      ${Object.entries(UNITS).filter(([, n]) => u?.cfg?.[n.key] !== undefined).map(([name, n]) => `<div class="field"><span>${n.title}${name === 'temp' ? `, AUTO: as at home${u.cfg.cc ? ` (${u.cfg.cc.toUpperCase()})` : ''}` : ''}</span><div class="chips">${n.words.map((w, i) => `<button class="chip" data-set="${name}=${w}" aria-pressed="${u.cfg[n.key] === i}">${n.shown[i]}</button>`).join('')}</div></div>`).join('')}`;
-    const apply = (name, value) => {
-      if (u) {
-        term.run(`set ${name}=${value} --board ${short(u)}`);
-      } else {
-        setOne(null, name, value);
-      }
-    };
-    pane.querySelectorAll('[data-set]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const [name, value] = el.dataset.set.split('=');
-        apply(name, value);
-      });
-    });
-    const slider = pane.querySelector('.range');
-    slider.addEventListener('input', () => {
-      pane.querySelector('.rangeword').textContent = RANGES[slider.value];
-    });
-    slider.addEventListener('change', () => apply('range', RANGES[slider.value]));
-  } else {
+  if (!u) {
+    return;
+  }
+  const form = document.createElement('div');   // the WiFi, home and SHIPS form, kept in one piece
+  form.className = 'sform';
+  while (el.firstChild) {
+    form.append(el.firstChild);
+  }
+  el.append(form);
+  const g = u.cfg ?? {};
+  el.insertAdjacentHTML('beforeend', [
+    g.src !== undefined ? srow('DATA', 'free, or FR24 with a key', sChip('FREE', 'source=free', g.src !== 'fr24') + (g.key ? sChip('FR24', 'source=fr24', g.src === 'fr24') : '')) : '',
+    g.server !== undefined ? srow('FREE SERVER', 'tried first, others back up', OWN.server.words.map((w, i) => sChip(w.toUpperCase(), `server=${w}`, g.server === i)).join('')) : '',
+    srow('ON GROUND', 'planes parked or taxiing', sToggle('ground', !!u.screen.cfg().ground)),
+    g.watch !== undefined ? `<label class="srow wide"><div class="sname"><b>WATCH</b><small>up to ${WATCH_MAX} planes, by commas: a callsign, a registration or the hex address. Enter sends it</small></div><input type="text" class="watch" autocomplete="off" spellcheck="false" placeholder="EZY12AB, G-EUPT, 4CA7B4" value="${esc(g.watch)}"></label>` : '',
+    g.help !== undefined ? srow('COUNT ME', 'country, board: the site\'s map', sToggle('count_me', g.help === 1)) : '',
+    g.alerts !== undefined ? ALERTS.map((a, i) => srow(`${a.toUpperCase()} ALERT`, ['gusts from 75 km/h, thunder', '6 hPa up or down in 12 hours', 'the air poor or worse', 'over 0.3 uSv/h near home'][i],
+      sChip(g.alerts & (1 << i) ? 'ON' : 'OFF', `alerts=${maskWords(g.alerts ^ (1 << i), ALERTS)}`, !!(g.alerts & (1 << i))))).join('') : '',
+  ].join(''));
+  /* the list as typed, commas or spaces between, in capitals, as the board reads it (core/watch.h). a letter the
+   * board would not take is said here: the line goes through the console, where > or | mean something else */
+  el.querySelector('.watch')?.addEventListener('change', (e) => {
+    const list = e.target.value.toUpperCase().split(/[\s,]+/).filter(Boolean).join(',');
+    e.target.setCustomValidity(/^[A-Z0-9,-]*$/.test(list) ? '' : 'Letters, digits and the dash only, commas between');
+    if (!e.target.reportValidity()) {
+      return;
+    }
+    e.target.value = list.replaceAll(',', ', ');         // as the board will keep it
+    term.run(`set watch=${list || 'none'} --board ${short(u)}`);
+  });
+}
+
+function secBoard(u, el, w, tab) {
     /* the version, where the site has a beta for this board: the stable or the beta, the one it runs pressed. the
      * other picked, a button flashes it, settings kept. the bar's UPDATE and FLASH AGAIN go on following what it runs */
     const canPick = Boolean(u?.online && u.version && beta && betaBoards.includes(u.build) && inStable(u.build));
@@ -1823,17 +2071,17 @@ function panePart(u, tab) {
         <div class="row"><button class="btn flashto">FLASH ${ver}</button></div>` : `<p class="note">${CHANNELS}</p>`}</div>` : '';
     // another board of its chip it may really be: flashed with this one's firmware by mistake, its screen dark
     const another = Boolean(u?.link && Object.keys(BOARDS).some((id) => id !== u.build && BOARDS[id].chip === BOARDS[u.build].chip));
-    pane.innerHTML = `${u ? `<label>Name<input type="text" class="rename" autocomplete="off" value="${esc(u.name)}"></label>` : ''}
+    el.innerHTML = `${u ? `<label>Name<input type="text" class="rename" autocomplete="off" value="${esc(u.name)}"></label>` : ''}
       <dl class="facts">${facts(u).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       ${another ? `<div class="field channel"><span>Current firmware on board: ${esc(BOARDS[u.build].name)}</span><div class="chips"><button class="chip changeit">CHANGE IT</button></div></div>` : ''}${channel}
       ${u ? '<button class="plain forget">Forget this board</button><small class="forgetnote" hidden>Only this page forgets it: the firmware and its settings stay on the board, and + ADD A BOARD brings it back. Click again to forget it.</small>' : ''}`;
-    pane.querySelectorAll('[data-channel]').forEach((el) => {
+    el.querySelectorAll('[data-channel]').forEach((el) => {
       el.addEventListener('click', () => {
         u.pick = el.dataset.channel;
         panePart(u, tab);
       });
     });
-    const flashTo = pane.querySelector('.flashto');
+    const flashTo = el.querySelector('.flashto');
     flashTo?.addEventListener('click', () => {         // as FLASH AGAIN: the first click only asks
       if (flashTo.classList.contains('armed')) {
         clearTimeout(flashTo.calm);
@@ -1848,16 +2096,16 @@ function panePart(u, tab) {
         flashTo.textContent = `FLASH ${ver}`;
       }, 4000);
     });
-    pane.querySelector('.changeit')?.addEventListener('click', () => pickAnother(u));
-    pane.querySelector('.rename')?.addEventListener('change', (e) => {
+    el.querySelector('.changeit')?.addEventListener('click', () => pickAnother(u));
+    el.querySelector('.rename')?.addEventListener('change', (e) => {
       u.name = e.target.value.trim() || u.name;
       w.setTitle(u.name);
       desk.get(portId(u))?.setTitle(`${u.name}: messages`);
       remember();
       renderBar();
     });
-    pane.querySelector('.forget')?.addEventListener('click', async (e) => {
-      const note = pane.querySelector('.forgetnote');
+    el.querySelector('.forget')?.addEventListener('click', async (e) => {
+      const note = el.querySelector('.forgetnote');
       if (note.hidden) {                               // the first click only says what it means
         note.hidden = false;
         e.target.textContent = 'Yes, forget this board';
@@ -1874,6 +2122,139 @@ function panePart(u, tab) {
       app.cur = null;
       renderBar();
     });
+}
+
+/* finding a setting: by its name, by what it does under the name, or by its tab's name ("led", "units": the whole
+ * tab). every word typed must be there, inside a word or as a longer form of one: "bright" finds BACKLIGHT, and so
+ * does "brightness". what is found stays a working row: a click there changes the board */
+function hasWords(text, words) {
+  const low = text.toLowerCase();
+  const own = low.split(/[^a-z0-9]+/).filter((t) => t.length >= 4);
+  return words.every((q) => low.includes(q) || own.some((t) => q.startsWith(t)));
+}
+
+function markWords(el, words) {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walk.nextNode()) {
+    nodes.push(walk.currentNode);
+  }
+  for (const node of nodes) {
+    if (node.parentElement.closest('button')) {
+      continue;                                        // a chip says a value, not what the setting is
+    }
+    const text = node.nodeValue;
+    const low = text.toLowerCase();
+    const frag = document.createDocumentFragment();
+    let at = 0;
+    for (;;) {
+      let best = -1;
+      let size = 0;
+      for (const q of words) {
+        const i = low.indexOf(q, at);
+        if (i >= 0 && (best < 0 || i < best)) {
+          best = i;
+          size = q.length;
+        }
+      }
+      if (best < 0) {
+        break;
+      }
+      frag.append(text.slice(at, best));
+      const m = document.createElement('mark');
+      m.textContent = text.slice(best, best + size);
+      frag.append(m);
+      at = best + size;
+    }
+    if (at > 0) {
+      frag.append(text.slice(at));
+      node.replaceWith(frag);
+    }
+  }
+}
+
+function findIn(pane, query) {
+  const words = query.split(/\s+/).filter(Boolean);
+  let found = 0;
+  pane.querySelectorAll('.sect').forEach((sect) => {
+    const whole = hasWords(sect.querySelector('h3').textContent, words);
+    let shown = 0;
+    let last = false;
+    for (const item of sect.querySelector('.sbody').children) {
+      if (item.matches('small')) {
+        if (!last) {
+          item.hidden = true;                          // a note goes with what it is under
+        }
+        continue;
+      }
+      const where = item.matches('.srow') ? [...item.querySelectorAll('.sname, .note')] : [item];   // not the chips: they say values
+      last = whole || hasWords(where.map((el) => el.textContent).join(' '), words);
+      item.hidden = !last;
+      if (last) {
+        shown += 1;
+        where.forEach((el) => markWords(el, words));
+      }
+    }
+    sect.hidden = shown === 0;
+    found += shown;
+  });
+  if (found === 0) {
+    pane.insertAdjacentHTML('afterbegin', '<p class="nofind">No setting has these words. Try what it does: bright, miles, night, labels.</p>');
+  }
+}
+
+function panePart(u, tab) {
+  const w = winOf(u);
+  const pane = w.q('.pane');
+  const typing = document.activeElement?.closest?.('.pane') === pane && document.activeElement.matches('input[type=text], input[type=password]');
+  if (typing) {
+    return;                                            // a board's answer must not wipe what is being typed
+  }
+  const query = (w.query ?? '').trim().toLowerCase();
+  const all = w.maxed || query !== '';             // a search looks in every tab
+  const names = SECTIONS.filter((n) => hasSection(u, n));
+  if (!names.includes(tab)) {
+    tab = names[0];
+  }
+  w.body.querySelectorAll('.tabs button').forEach((t) => {
+    t.hidden = !names.includes(t.dataset.tab);
+    t.setAttribute('aria-selected', String(t.dataset.tab === tab));
+  });
+  w.q('.tabs').hidden = all;
+  pane.classList.toggle('all', w.maxed);
+  pane.innerHTML = '';
+  for (const name of all ? names : [tab]) {
+    const sect = document.createElement('section');
+    sect.className = `sect sect-${name}`;
+    const body = document.createElement('div');
+    body.className = 'sbody';
+    if (all) {
+      sect.insertAdjacentHTML('beforeend', `<h3>${sectionName(u, name)}</h3>`);
+    }
+    sect.append(body);
+    pane.append(sect);
+    ({ view: secView, data: secData, units: secUnits, radar: secRadar, led: secLed, board: secBoard })[name](u, body, w, tab);
+  }
+  const apply = (name, value) => {
+    if (u) {
+      term.run(`set ${name}=${value} --board ${short(u)}`);
+    } else {
+      setOne(null, name, value);
+    }
+  };
+  pane.querySelectorAll('[data-set]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const [name, value] = el.dataset.set.split('=');
+      apply(name, value);
+    });
+  });
+  const slider = pane.querySelector('.range');
+  slider?.addEventListener('input', () => {
+    pane.querySelector('.rangeword').textContent = RANGES[slider.value];
+  });
+  slider?.addEventListener('change', () => apply('range', RANGES[slider.value]));
+  if (query) {
+    findIn(pane, query);
   }
 }
 
@@ -1910,7 +2291,7 @@ function fillBoard(u) {
     <div class="zoom"><button class="zo" aria-label="smaller">-</button><span class="zw"></span><button class="zi" aria-label="bigger">+</button>
     <button class="again settings">SETTINGS</button>${u ? '<button class="again port">MESSAGES</button><button class="again flash">FLASH AGAIN</button>' : ''}</div>
     <div class="livenote">${liveNote(u)}</div>${u ? screenWords(u) : ''}</div>
-    <div class="side" hidden><div class="tabs" role="tablist"><button role="tab" data-tab="setup">SETUP</button><button role="tab" data-tab="view">VIEW</button><button role="tab" data-tab="board">BOARD</button></div><div class="pane"></div></div></div>`;
+    <div class="side" hidden><input type="search" class="sfind" placeholder="Find a setting: its name or what it does" aria-label="Find a setting" autocomplete="off"><div class="tabs" role="tablist">${SECTIONS.map((n) => `<button role="tab" data-tab="${n}">${sectionName(u, n)}</button>`).join('')}</div><div class="pane"></div></div></div>`;
   const gl = w.q('.gl');
   gl.classList.toggle('round', !!round);
   gl.classList.toggle('yellow', !!(u && BOARDS[u.build].yellow));
@@ -1942,7 +2323,8 @@ function fillBoard(u) {
   w.q('.settings').addEventListener('click', () => {
     const side = w.q('.side');
     side.hidden = !side.hidden;
-    w.tab = w.tab ?? (u && !u.wifi ? 'setup' : 'view');
+    w.tab = w.tab ?? (u && !u.wifi ? 'data' : 'view');
+    refit(u);
     drawPane(u);
   });
   w.body.querySelectorAll('.tabs button').forEach((t) => {
@@ -1950,6 +2332,19 @@ function fillBoard(u) {
       w.tab = t.dataset.tab;
       drawPane(u);
     });
+  });
+  const find = w.q('.sfind');                         // the search: every key typed looks again
+  find.value = w.query ?? '';
+  find.addEventListener('input', () => {
+    w.query = find.value;
+    drawPane(u);
+  });
+  find.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && find.value) {
+      find.value = '';
+      w.query = '';
+      drawPane(u);
+    }
   });
   refit(u);
 }
@@ -1966,7 +2361,10 @@ function boardWin(u) {
       }
     },
     onClose: () => renderBar(),
-    onResize: () => refit(u),
+    onResize: () => {
+      refit(u);
+      drawPane(u);
+    },
   });
 }
 

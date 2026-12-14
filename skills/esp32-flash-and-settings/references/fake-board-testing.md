@@ -43,8 +43,10 @@ What the fake board answers:
 
 - `OWLOS HELLO`: `OWLOS READY flight-radar 0.8 <build> <mac>`.
 - `OWLOS GET`: `OWLOS CFG {...}` with the fields that version has (made-up network and home).
-- `OWLOS SET {...}`: keeps `screen` and `flip`, answers `OWLOS OK`; a line that is not JSON is let pass, as a board
-  does with a line typed wrong.
+- `OWLOS SET {...}`: keeps `screen` and `flip`, and any other setting, said back on the next GET as a board says
+  it; answers `OWLOS OK`. A line that is not JSON is let pass, as a board does with a line typed wrong. A test
+  gives a board a newer version's fields with `fakePorts[i].b.cfg = {...}`, then `fakeUnplug(i)`, `fakePlug(i)`:
+  it connects again and the page asks GET.
 - `OWLOS SKY ON`: `OWLOS ALIGN 1` from the round board (it waits for its touch alignment), 0 from the others, then
   `SKY BEGIN TEST`, three `OWLOS PLANE {...}` lines, `SKY END 3`, again every 15 s. `OWLOS SKIP`: `OWLOS ALIGN 0`.
 

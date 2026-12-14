@@ -158,6 +158,35 @@
   @keyframes beat { from { transform: scale(2); background: #fff; } }
   @media (prefers-reduced-motion: reduce) { .onair i, .onair i.beat { animation: none; } }
 
+  /* the settings: a row a setting, its words under its name; maxed or searched, every tab, in columns when maxed */
+  .pane .sect, .pane .sbody { display: grid; gap: 10px; align-content: start; }
+  .pane .sbody:has(.srow) { gap: 0; }
+  .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 12px; padding: 8px 0; border-bottom: 1px solid rgba(29, 74, 120, .5); }
+  .srow.wide { grid-template-columns: minmax(0, 1fr); }
+  .pane label.srow { margin: 0; }
+  .srow .sname b { display: block; color: var(--focus); font: 700 13px var(--mono); letter-spacing: .5px; }
+  .srow .sname small { display: block; margin-top: 1px; color: var(--dim); font-size: 13px; line-height: 1.3; }
+  .srow .chips { justify-content: flex-end; flex-wrap: nowrap; gap: 4px; }
+  .srow.wide .chips { justify-content: flex-start; flex-wrap: wrap; }
+  .srow .chip { padding: 4px 8px; font-size: 12px; }
+  .srow .note { grid-column: 1 / -1; margin: 2px 0 0; font-size: 13px; line-height: 1.35; }
+  .srow .sval { min-width: 64px; align-self: center; text-align: center; color: var(--focus); font: 700 12px var(--mono); }
+  .tabs button[hidden] { display: none; }
+  .pane.all { display: block; column-width: 290px; column-gap: 28px; column-rule: 1px solid rgba(29, 74, 120, .35); }
+  .pane.all .sect { display: block; margin-bottom: 22px; }
+  .pane.all .sect h3 { break-after: avoid; }
+  .pane.all .srow, .pane.all .sbody > label, .pane.all .sbody > .nets { break-inside: avoid; }
+  .pane.all .sbody { display: block; }
+  .pane .sform { display: grid; gap: 10px; padding-bottom: 6px; }
+  .pane.all .sform { break-inside: avoid; margin: 8px 0; }
+  .pane .sect h3 { margin: 0; padding-bottom: 6px; color: var(--prim); border-bottom: 2px solid var(--prim); font: 700 13px var(--mono); letter-spacing: 2px; }
+  .side .sfind { display: block; box-sizing: border-box; width: 100%; margin: 0 0 8px; padding: 8px 10px; color: var(--focus); background: rgba(3, 8, 26, .7); border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 14px; }
+  .side .sfind:focus { outline: none; border-color: var(--prim); }
+  .pane [hidden] { display: none !important; }
+  .pane mark { color: var(--focus); background: rgba(92, 225, 255, .25); border-radius: 2px; }
+  .pane .nofind { margin: 0; color: var(--dim); font-size: 14px; }
+  .win.maxed:has(.side:not([hidden])) { width: calc(100vw - 24px); height: calc(100vh - 56px); }   /* the room stays as it is while a search narrows */
+  .win.maxed .bw .side:not([hidden]) { flex: 1; width: auto; min-width: 0; }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
   .tabs button {
     flex: 1; padding: 8px 4px; color: var(--dim); background: none; border: 0; border-bottom: 2px solid transparent;

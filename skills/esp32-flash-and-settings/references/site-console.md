@@ -15,10 +15,19 @@ written and read, the chips that follow it): measured in the browser, not with a
 - `help` lists the commands, `man NAME` says more of one.
 - `boards` lists your boards, connected or not. Each has a name, `2.8-cyd`, `1.28-round`, with the end of its MAC
   when two are alike (`2.8-cyd-1a2b`). `use NAME` shows one, `use all` all of them.
-- `set NAME=VALUE ...` on the board on show, `--board NAME` on another, `--all` on every connected one: theme,
-  look, range, vectors, clock, block, conflict, flip, backlight, night, alerts, names, temp, pressure, wind,
-  rain, wxpage. As many at once as you like: `set look=radar theme=amber backlight=25 --all`. Each is done on
-  its own; one no board took is said, the rest are set.
+- `set NAME=VALUE ...` on the board on show, `--board NAME` on another, `--all` on every connected one, a word
+  for every row of the board's SET the page shows: theme, look, range, map_up, map, names, labels, cards,
+  flip, backlight, night, dimming, touch, wxpage, wx_for, look_for, source, server, ground, watch, count_me,
+  alerts, distance, altitude, temp, pressure, wind, rain, lowest, highest, type, block, autopilot, vectors,
+  sweep, beam_step, clock, lost, conflict, led, led_near, led_screen, led_level, led_hold, led_test, led_red.
+  A list is one word with commas and no spaces (`watch=BAW123,G-EUPT`, `watch=none` empties it), as the
+  console splits on spaces. As many at once as you like: `set look=radar theme=amber backlight=25 --all`. Each
+  is done on its own; one no board took is said, the rest are set. Every click in a board's SETTINGS is one of
+  these lines, so a setting the console has no word for cannot be on the page.
+- A pair of limits (LOWEST and HIGHEST) is taken as typed, as the board's USB SET takes it. The page's minus and
+  plus step as the board's own SET does, the lowest never over the highest, but the console does not hold one
+  to the other: with that, `cat config` into another board's config gave a different pair by the order of its
+  lines.
 - `home PLACE` moves a board's home to a town, a postcode or a point: the page asks OpenStreetMap, then sends
   SET.
 - `wifi` lists the networks a board keeps, `wifi add NETWORK` asks for the password (typed hidden, never kept in

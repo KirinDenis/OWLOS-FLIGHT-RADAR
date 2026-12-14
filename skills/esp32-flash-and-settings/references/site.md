@@ -20,9 +20,10 @@ copy with a fake board (`fake-board-testing.md`).
   board: ..." or "Which one is yours?", the cards of that chip only, the Version row, the erase box, FLASH 0.15
   TO THE 2.8" CYD), 3 flashing with a bar ("Leave the cable in, it takes about a minute"). The flasher's steps:
   `web-flasher.md`.
-- **Each board a window**: its live screen (the twin, in step with the board), and SETTINGS with its tabs (the
-  WiFi, home and data source sent as SET; VIEW: look, colours, units, warnings; BOARD: what it is, its version,
-  STABLE or BETA, FLASH). A PORT window beside it: what came along its cable, and a line to send.
+- **Each board a window**: its live screen (the twin, in step with the board), and SETTINGS in the tabs of the
+  board's own SET page (VIEW, DATA with the WiFi and home, UNITS, RADAR, LED, and BOARD: what it is, its
+  version, STABLE or BETA, FLASH), a line above them that finds a setting (below, The settings pane). A
+  MESSAGES window beside it: what came along its cable, and a line to send.
 - **The bar of boards**: a chip each, ALL, + ADD A BOARD.
 - **The console**: CONSOLE at the top right (`site-console.md`).
 - **The map of boards**: counts from the project's server, shown only when it answers, and a "Help us make it
@@ -55,7 +56,70 @@ jc8012:  { ..., nvsfw: true },     // its touch firmware lives in NVS: the erase
 
 `chip` filters the cards, `twin` picks the screen size of the live screen, `screens` says how many screen
 start-ups BOOT steps through, `noboot` hides the BOOT hints on a board whose BOOT pin is a panel line,
-`experimental` in the spec says it has not run on one here.
+`led: true` marks a board with an RGB LED (as `RADAR_HAS_LED` in `core/config.h`: its SET tab is LED, on the
+others ALARM), `experimental` in the spec says it has not run on one here.
+
+## The settings pane: the board's own SET, found by words
+
+How sure: built in 0.18 and tried in the browser against made-up boards (`fake-board-testing.md`): a 2.8" CYD
+with its LED, a round board with ALARM, the demo; not yet clicked against a real board.
+
+The pane had grown one tab, VIEW, to 17 fields and 71 chips, 1479 px tall in a 340 px column, and still lacked
+half of what the board's SET has. What it became, and why:
+
+- **The board's tabs, the board's words.** The tabs are the board's (`core/ui_pages.c` `ROWS`, each row's `tab`),
+  and each row says what the board says: the name, and under it the row's short description. A person who
+  learned the board finds it here, and a search finds what the board calls it. The tab of the LED events is
+  named as the board names it: LED, or ALARM on a board without one. A row shows only when the board's GET
+  says its field (a board before a version has no row for what it lacks).
+- **Every click a console line.** A chip is `data-set="NAME=VALUE"` and a click runs `set NAME=VALUE --board X`
+  in the console, so the console shows what happened and a person can type it next time. The first try sent
+  the newer rows straight to the board as `OWLOS SET`; that was taken out, and the console got a word for
+  each row.
+- **What the twin holds goes through the twin.** The twin keeps the map, labels, units, LOWEST and HIGHEST and
+  the radar's switches, and its SET (`twin_set_json`) sends all of them at once. One sent straight to the board
+  was undone by the twin's next SET (a touch on the live screen) until a GET came back. These are set on the
+  twin, which draws them at once and sends its SET. What the twin has not (the LED, where the planes come from,
+  a light's mod) goes as SET, then GET.
+- **Redraw the pane of the board that was set.** The page redrew the pane of the window in front; a
+  `set ... --board` of another board left its pane showing the old value.
+- **Numbers step as the board steps them.** LOWEST and HIGHEST: 0 is ALL, minus from ALL on HIGHEST gives the
+  top (FL450, `SCOPE_FL_MAX`), plus past the top gives ALL again, and the lowest never goes over the highest,
+  as `fl_step` in `ui_pages.c`. Heights are written as the board writes them: feet, FL from 10000 ft, or metres.
+- **The search.** One line above the tabs: every word typed must be in a row's name, its description or a note
+  under it, or be the tab's name ("led", "units": the whole tab). A longer form finds the shorter word in the
+  text ("brightness" finds "how bright the screen is"). The chips are not searched: they say values, and
+  "on" would find every switch. What is found is the rows themselves, under their tabs' names, the words
+  marked, and a click there changes the board. Esc empties it. The line sits outside the pane: the pane is
+  drawn again on every answer of the board, and a line inside it lost what was being typed.
+- **The window made big gives the room to the settings.** Maxed with SETTINGS open, the picture keeps its
+  size and every tab stands side by side, a heading each. A grid of sections made every row as tall as the
+  tallest section (1477 px on a 993 px screen); CSS columns (`column-width: 290px`, `break-inside: avoid` on
+  each row and on the WiFi form) fit them in 1000 px. The maxed window keeps the screen's height, or a search
+  shrank it with every letter.
+- **A row the cable cannot reach gets its key, or stays off the page.** Every SET row was looked for in the
+  firmware's GET and SET keys first. FREE SERVER and TOUCH had none: a row drawn without a key would click
+  and do nothing. Both got keys in the firmware: GET says `server`, and `touch` 1 where the screen can be
+  aligned, so the page draws a row only for a board that has it and a firmware that takes it; SET `touch`
+  starts the crosses through a flag the screen's task reads, as the LED's test does, since the view belongs to
+  that task. The board's own ALIGN line then tells the page, which already showed SKIP THE CROSSES for it.
+  Run on the 2.8" CYD and the round (measured): the crosses came and SKIP ended them; the server, see the
+  next point.
+- **Prove a switch by the answers after it, failures told apart.** The first run of `server` looked right on
+  the round: adsb.fi answered after 1, adsb.lol after 0. It was a failover: the fetch kept the server that
+  answered last and read the setting only at the start, and each server happened to fail just then. The CYD,
+  where nothing failed, kept adsb.lol three answers in a row, and so did the board's own FREE SERVER row, an
+  old bug. Fixed (the fetch lets go when the setting changes), then checked with a rig that waits for several
+  answers after each SET, skips the one already on its way, and prints a failed one as failed (measured: the
+  first request after `server` 1 went to adsb.fi on both boards). Ask the server from the PC at a neutral
+  point too: adsb.fi gave 522 after 19 s there, so its -1 on the boards was the server down, not the board.
+  A row that only does something (TEST, TOUCH) sends its key and keeps nothing; a row that needs the
+  board's own pin (RED ON: the CYDs' red on GPIO 4 or 22) shows only on the boards the firmware gives it.
+- **A text row is a field, sent on Enter.** WATCH is a text field: the page puts it in capitals, joins it
+  with commas, and refuses there a letter the board would not take, before the console sees it (`>` and
+  `|` mean something else to the console).
+- `[hidden]` on a row that is `display: grid` shows anyway: the pane needs `.pane [hidden] { display: none
+  !important; }`.
 
 ## The previous page (0.2 to 0.7, kept at previous/)
 

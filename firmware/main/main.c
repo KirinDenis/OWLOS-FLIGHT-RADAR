@@ -106,6 +106,7 @@ static scope_opt_t       s_opt;            // the radar's options: the gear's an
 static volatile int      s_opt_new;        // the site sent them: the screen takes them
 static volatile int      s_light_new;      // the site sent LED settings: the screen takes them
 static volatile int      s_light_test;     // the site asked for the LED's red, green, blue
+static volatile int      s_align_ask;      // the site asked for TOUCH: the crosses on the screen
 static char              s_newest[12];     // the version the site has (update_check), "": not heard. under s_lock
 
 /* how the last run ended, for a board found standing still: did it start again (and why), or
@@ -1128,6 +1129,7 @@ static void fetch_task(void *arg)
 #endif
     static char url[200];
     int next = -1;                                     // free server to try, -1 = the one in the settings
+    int chosen = 0;                                    // FREE SERVER as last seen in the settings
     uint32_t down = 0;                                 // since when the WiFi is not there
 #if RADAR_OVERLAY
     skyplay_load();
@@ -1151,6 +1153,10 @@ static void fetch_task(void *arg)
         home_find();                                   // first: the planes are asked round the new home
         lock();
         c = s_cfg;
+        if (c.server != chosen) {                      // FREE SERVER changed, on SET or from the site: that one now.
+            chosen = c.server;                         // next kept the one that answered last and was never
+            next = -1;                                 // let go, so the row did nothing till a failure or a restart
+        }
         configured = s_sec.ssid[0] != 0;
         fr24 = c.source == SRC_FR24 && s_sec.key[0];
         memcpy(key, s_sec.key, sizeof key);
@@ -1373,12 +1379,15 @@ static void say_cfg(void)
      * waited ~90 ms at 115200 baud for every GET and every step of a held + (the 2026-11-27 review).
      * the line itself from the heap while it is said: static, its 2 KB were the 2.8" CYD's heap for good,
      * which its map tiles need (2026-12-01). no memory for it: printed under the lock, as up to 0.16 */
-    static char ssid[70], place[84], country[68], watch[WATCH_TEXT], dim[80], units[112], turns[64], nets[NETS_KEPT * 72];
+    static char ssid[70], place[84], country[68], watch[WATCH_TEXT], dim[80], units[112], turns[96], nets[NETS_KEPT * 72];
     char *line = malloc(CFG_LINE);
     if (s_say) xSemaphoreTake(s_say, portMAX_DELAY);
     lock();
     const int nt = snprintf(turns, sizeof turns, ",\"wx_for\":%d,\"look_for\":%d", s_turn_wx, s_turn_look);   // the weather's turns, minutes
     if (!RADAR_EPAPER) snprintf(turns + nt, sizeof turns - (size_t)nt, ",\"led_screen\":%d", s_screen_alarm);   // and ON SCREEN: paper has none
+    /* FREE SERVER, and 1 where TOUCH aligns the screen (the site's TOUCH row asks it with "touch":1). 0.18.1 on */
+    const int nu = (int)strlen(turns);
+    snprintf(turns + nu, sizeof turns - (size_t)nu, ",\"server\":%d,\"touch\":%d", s_cfg.server < FREE_SERVERS ? s_cfg.server : 0, RADAR_HAS_TOUCH);
     dim[0] = 0;
 #if RADAR_HAS_DIM
     /* only where the light turns down: the site shows them then. backlights: how many steps this firmware has, so the
@@ -1532,6 +1541,7 @@ static int set_cfg(const char *j, fr_cfg_t *c, int has_key)
     if (home && !land) c->country[0] = 0;
     if (json_str(j, "src", src, sizeof src)) c->source = !strcmp(src, "fr24") ? SRC_FR24 : SRC_FREE;
     if (c->source == SRC_FR24 && !has_key) c->source = SRC_FREE;
+    if (json_num(j, "server", &v) && v >= 0 && v < FREE_SERVERS) c->server = (uint8_t)v;   // FREE SERVER: asked first, the others back it up
     // how the screen shows it: a board without touch has no other way to these
     if (json_num(j, "up", &v)) c->up = (int16_t)((((int)lround(v)) % 360 + 360) % 360);
     if (json_num(j, "flip", &v)) c->flip = v != 0;
@@ -1853,6 +1863,7 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
     unlock();
     const int lit = set_light(j, &light);
     if (json_num(j, "led_test", &v) && v) s_light_test = 1;   // nothing kept: the screen task shows it
+    if (json_num(j, "touch", &v) && v && RADAR_HAS_TOUCH) s_align_ask = 1;   // TOUCH: the screen task starts the crosses
 #if LCD_PROFILES
     if (json_num(j, "screen", &v) && v >= 0 && v < LCD_PROFILES) s_screen_set = (int)v;   // the screen's start-up, board.h LCD_PROFILES: on the CYD 0 v1, 1 v2, 2 v3
 #endif
@@ -3417,6 +3428,10 @@ static void ui_task(void *arg)
             unlock();
             ui_set_cfg(&s_ui, &c);
             if (c.flip != was) screen_flip(c.flip);
+        }
+        if (s_align_ask) {                             // the site's TOUCH: the crosses, as SET's TOUCH row starts them
+            s_align_ask = 0;
+            ui_start_calibration(&s_ui);
         }
         if (s_turns_new) {                             // the site's: the weather's turns
             lock();

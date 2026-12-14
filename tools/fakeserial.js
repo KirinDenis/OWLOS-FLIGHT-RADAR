@@ -127,8 +127,14 @@
           if (set.flip !== undefined) {
             this.b.flip = set.flip;
           }
+          if (set.touch) {                             // TOUCH: the crosses, as a board says it; nothing kept
+            delete set.touch;
+            this.line('OWLOS ALIGN 1');
+          }
           if (set.ships_home || set.ships_lat !== undefined) {   // round home, or a point: the board says one or the other
             this.b.cfg = set;
+          } else {                                       // any other setting: kept, and said back on the next GET
+            this.b.cfg = { ...(this.b.cfg ?? {}), ...set };
           }
           this.line('OWLOS OK');
         }

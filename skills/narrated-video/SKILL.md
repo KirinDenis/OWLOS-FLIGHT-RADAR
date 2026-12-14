@@ -60,9 +60,8 @@ measurement too: when the maintainer said what was wrong, the fix is a number, a
 
 - `files/assemble.sh`: the film from its folder. The formats of the folder's files are at its top: `script.txt`,
   `subs.txt`, `beats.txt` (lead, tail, transition), `cues.txt` (effects), `places.txt` (a clip's room on its slide).
-- `files/voice.sh`: a WAV a line of `script.txt` with KokoroSay; `SLOW="01"` for a slower title, `ONLY="02 05"` for some
-  lines, `PHONEMES=1` to see what the voice will make of every line.
-- `files/KokoroSay/`: a small C# program, one line of text on stdin, one WAV out, with Kokoro through KokoroSharp.
+- `files/voice.sh`: a WAV a line of `script.txt` with your Kokoro program (voice.md says how to make it); `SLOW="01"`
+  for a slower title, `ONLY="02 05"` for some lines, `PHONEMES=1` to see what the voice will make of every line.
 - `files/measure.sh` and `files/peaks.awk`: the mix measured against itself: the voice over the music in speech, the
   music in the pauses, each effect's loudest moment.
 - `files/srt.awk`: the captions.
@@ -74,7 +73,7 @@ measurement too: when the maintainer said what was wrong, the fix is a number, a
   sidechaincompress, alimiter, loudnorm, ebur128, signalstats (an ffmpeg 8.0 build here) [measured]. The scripts take
   `FFMPEG` and `FFPROBE` from the environment, or find them on the PATH.
 - bash with awk (Git Bash on Windows here).
-- The .NET 9 SDK for KokoroSay.
+- The .NET 9 SDK and the NuGet package KokoroSharp.CPU for the voice (voice.md).
 - For music and effects: a free synthesizer and a free music program, or downloads (music.md, effects.md).
 
 Related: project-showcase (the release as a whole: slides, the board's screens drawn by its own code, the post),

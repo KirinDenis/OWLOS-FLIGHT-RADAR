@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# the voice: a WAV a line of script.txt (id|caption|spoken words), voice/<id>.wav, with KokoroSay. run it in the
+# the voice: a WAV a line of script.txt (id|caption|spoken words), voice/<id>.wav, with Kokoro. run it in the
 # film's folder. every line at SPEED (1.15), the lines named in SLOW at SLOW_SPEED (0.95), for a solemn title.
 #   ./voice.sh                 every line
 #   SLOW="01" ./voice.sh       the title slower
 #   ONLY="07 12" ./voice.sh    those lines only (keep the others as they are)
 #   PHONEMES=1 ./voice.sh      print what the g2p makes of every line, say nothing
-# KS is the KokoroSay exe (default: KokoroSay/bin/out/KokoroSay beside this script); VOICE the voice (am_michael)
+# KS is your text-to-speech program (voice.md: text on stdin, --voice, --speed, -o file.wav, --phonemes "text");
+# VOICE the voice (am_michael)
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd)
 F=$(pwd)
-KS=${KS:-$HERE/KokoroSay/bin/out/KokoroSay}
+KS=${KS:?set KS to your text-to-speech program (voice.md)}
 PROBE=${FFPROBE:-ffprobe}
 VOICE=${VOICE:-am_michael}
 SPEED=${SPEED:-1.15}

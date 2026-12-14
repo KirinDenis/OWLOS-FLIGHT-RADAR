@@ -7,7 +7,7 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
-## 0.18 (beta)
+## 0.18.1 (beta)
 
 A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four on the round touch boards: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board, and three boards people asked for.
 
@@ -264,6 +264,22 @@ A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four
   look and switch does. STABLE and BETA are told apart in a line wherever both are offered. The cable's
   USB chip left the bar, and PORT is MESSAGES. Tried in the browser against made-up boards: a 2.8" CYD
   picked again as the 1.9" HW-656 let its cable go and the flasher took the port.
+- The site's settings in the board's own tabs: VIEW, DATA, UNITS, RADAR, LED (ALARM on a board without one)
+  and BOARD, a row a setting with the board's words under its name. DATA has the WiFi, home and SHIPS that
+  were SETUP. The rows the site did not have are there now, each a `set` word in its console too: MAP UP,
+  TOUCH, LOWEST and HIGHEST, AUTOPILOT, BEAM STEPS, LOST PLANES, MAP, LABELS, ON GROUND, where the planes
+  come from, FREE SERVER, WATCH, COUNT ME, the distance and height units, and the LED's events, HOW NEAR,
+  BRIGHTNESS, HOW LONG, TEST and RED ON. A line above the tabs finds a setting by its name or the words
+  under it, in every tab at once. The window made big shows every tab side by side and the picture keeps its
+  size. Tried in the browser against made-up boards: a 2.8" CYD with its LED, a round board with ALARM, and
+  the demo.
+- The firmware says FREE SERVER and whether TOUCH aligns its screen (`server`, `touch` in GET), and takes
+  them in SET: `server` picks the free server asked first, `touch` shows the crosses, as SET's own rows do.
+  Run on the 2.8" CYD and the 1.28" round: after `server` 1 the next request went to adsb.fi, after 0 to
+  adsb.lol, and `touch` showed the crosses until SKIP.
+- FREE SERVER, the board's own row too, did nothing until a restart: the board kept asking the server that
+  answered last and read the setting only once. Now the one picked is asked at once, and when it fails the
+  other backs it up, as before.
 
 ## 0.17
 

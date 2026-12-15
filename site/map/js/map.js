@@ -3,15 +3,16 @@
 // hills), and lit by a shader: the land dark, the water darker and moving, the shores cyan, the roads amber, the
 // streets white. A ring from home reveals it. By day one green for all the land, high or low (as New York's harbour
 // has it), the sea lighter where it is shallow, the big roads a soft brick, brown contour lines over the hills.
-// The world is in km: x east, z south, y up, home at 0. 36 tiles at zoom 13 (some 22 km across at New York), 9 of
-// the relief at zoom 11, each fetched once a page; nothing fetched before it is needed.
+// The world is in km at zoom 13: x east, z south, y up, home at 0; 36 tiles (some 22 km across at New York). A board's
+// wider range takes a lower zoom (zoomFor), and its map is as big in the picture: a unit is then 2, 4 ... 32 km
+// (perKm), the ground's heights lowered by the root of that, the air's left as they are. 9 tiles of the relief two zooms
+// lower, each fetched once a page; nothing fetched before it is needed.
 import * as THREE from 'three';
 
 const TILES = 'https://tile.openstreetmap.org';
 const RELIEF = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 export const ZOOM = 13;
 const SPAN = 6;
-const RZOOM = 11;
 const EARTH = 40075.016686;
 const SEGS = 192;
 
@@ -97,6 +98,22 @@ export function kmPerPixel(lat, z) {
   return EARTH * Math.cos(lat * Math.PI / 180) / (256 * 2 ** z);
 }
 
+// the zoom for a board's range (km): the highest whose map has the range whole inside 0.7 of its edge, where things
+// are still bright (things.js fades them from 0.62 of it to 0.98): 13 for 5 km, 8 for 200
+export function zoomFor(lat, lon, km) {
+  if (!Number.isFinite(km) || km <= 0) {
+    return ZOOM;
+  }
+  for (let z = ZOOM; z > 7; z--) {
+    const hp = pixelOf(lat, lon, z), kmpx = kmPerPixel(lat, z), size = SPAN * 256 * kmpx;
+    const x0 = (Math.round(hp.x / 256 - SPAN / 2) * 256 - hp.x) * kmpx, z0 = (Math.round(hp.y / 256 - SPAN / 2) * 256 - hp.y) * kmpx;
+    if (Math.min(-x0, -z0, x0 + size, z0 + size) * 0.7 >= km) {
+      return z;
+    }
+  }
+  return 7;
+}
+
 // url: a promise of its ImageBitmap (null if it failed). The newest 200 are kept, a few places' worth; one that failed
 // is not kept, so the next look at the place asks for it again
 const pictures = new Map();
@@ -128,9 +145,12 @@ function canvasOf(w, h) {
 
 // ------------------------------------------------------------------ a place
 // all a place needs from the network, then made into the ground: { mesh, water(x, z), ground(x, z), fade, ... }
-export async function loadPlace(lat, lon, progress) {
-  const hp = pixelOf(lat, lon, ZOOM), kmpx = kmPerPixel(lat, ZOOM), n = 2 ** ZOOM;
-  const tx0 = Math.round(hp.x / 256 - SPAN / 2), ty0 = Math.round(hp.y / 256 - SPAN / 2);
+// zoom: the tiles' (13, lower for a board's wider range); mx, mz: the map's middle in the world's units, home's at
+// first, a thing's followed out to the edge after (main.js keepGround)
+export async function loadPlace(lat, lon, progress, zoom = ZOOM, mx = 0, mz = 0) {
+  const perKm = 2 ** (zoom - ZOOM), lift = Math.sqrt(perKm);   // the world's units a km; the ground's heights times its root
+  const hp = pixelOf(lat, lon, zoom), kmpx = kmPerPixel(lat, zoom) * perKm, n = 2 ** zoom;   // (units a pixel: 13's)
+  const tx0 = Math.round((hp.x + mx / kmpx) / 256 - SPAN / 2), ty0 = Math.round((hp.y + mz / kmpx) / 256 - SPAN / 2);
   const W = SPAN * 256;
   const [cv, cx] = canvasOf(W, W);
   cx.fillStyle = 'rgb(242,239,233)';                    // a tile that did not come: land
@@ -143,7 +163,7 @@ export async function loadPlace(lat, lon, progress) {
       if (ty < 0 || ty >= n) {
         continue;
       }
-      jobs.push(picture(`${TILES}/${ZOOM}/${tx}/${ty}.png`).then((bm) => {
+      jobs.push(picture(`${TILES}/${zoom}/${tx}/${ty}.png`).then((bm) => {
         if (bm) {
           cx.drawImage(bm, i * 256, j * 256);
         } else {
@@ -156,9 +176,9 @@ export async function loadPlace(lat, lon, progress) {
       }));
     }
   }
-  const relief = reliefOf(lat, lon, tx0 * 256, ty0 * 256, W);
+  const relief = reliefOf(tx0 * 256, ty0 * 256, W, zoom);
   await Promise.all(jobs);
-  const night = await nightOf(cx.getImageData(0, 0, W, W).data, W, W, 2 ** (14 - ZOOM));
+  const night = await nightOf(cx.getImageData(0, 0, W, W).data, W, W, 2 ** (14 - zoom));
   const heights = await relief;
 
   const tex = new THREE.DataTexture(night.data, W, W, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -168,7 +188,7 @@ export async function loadPlace(lat, lon, progress) {
   tex.flipY = false;
   tex.needsUpdate = true;
 
-  // the box in km, and the ground under a point
+  // the box in the world's units, and the ground under a point
   const x0 = (tx0 * 256 - hp.x) * kmpx, z0 = (ty0 * 256 - hp.y) * kmpx, size = W * kmpx;
   const lights = night.data;
   const water = (x, z) => {
@@ -179,8 +199,8 @@ export async function loadPlace(lat, lon, progress) {
     return lights[(py * W + px) * 4 + 2] > 127;
   };
   const metres = (x, z) => heights.at((x - x0) / size, (z - z0) / size);
-  const ground = (x, z) => shown(metres(x, z) / 1000);   // as the mesh has it: a river up a valley is up there too
-  const edge = Math.min(-x0, -z0, x0 + size, z0 + size);   // the nearest the map's edge comes to home
+  const ground = (x, z) => shown(metres(x, z) / 1000) * lift;   // as the mesh has it: a river up a valley is up there too
+  const edge = Math.min(mx - x0, mz - z0, x0 + size - mx, z0 + size - mz);   // the nearest the map's edge comes to its middle
 
   const geo = new THREE.PlaneGeometry(size, size, SEGS, SEGS);
   geo.rotateX(-Math.PI / 2);
@@ -189,17 +209,17 @@ export async function loadPlace(lat, lon, progress) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     elev[i] = metres(x, z);                             // the height as it is, the sea's floor too: the day map's colours
-    pos.setY(i, shown(elev[i] / 1000));
+    pos.setY(i, shown(elev[i] / 1000) * lift);
   }
   pos.needsUpdate = true;
   geo.setAttribute('elev', new THREE.BufferAttribute(elev, 1));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
 
-  const mat = nightMaterial(tex, x0, z0, size, edge);
+  const mat = nightMaterial(tex, x0, z0, size, edge, mx, mz);
   const mesh = new THREE.Mesh(geo, mat);
   return {
-    mesh, mat, tex, water, ground, metres, edge, kmpx, lat, lon,
+    mesh, mat, tex, water, ground, metres, edge, kmpx, lat, lon, zoom, perKm, cx: mx, cz: mz,
     report: { tiles: SPAN * SPAN - failed, failed, by: night.by, ms: night.ms, relief: heights.tiles },
     dispose() {
       geo.dispose();
@@ -209,11 +229,11 @@ export async function loadPlace(lat, lon, progress) {
   };
 }
 
-// the heights round home from Terrain Tiles (terrarium: metres = r * 256 + g + b / 256 - 32768), for the box of the
-// map: px0, py0 and w in zoom 13's pixels. .at(u, v) over the box 0..1, bilinear
-async function reliefOf(lat, lon, px0, py0, w) {
-  const k = 2 ** (ZOOM - RZOOM), n = 2 ** RZOOM;
-  const ax = px0 / k, ay = py0 / k, aw = w / k;         // the box in zoom 11's pixels
+// the heights round home from Terrain Tiles (terrarium: metres = r * 256 + g + b / 256 - 32768), two zooms under the
+// map's, for its box: px0, py0 and w in the map's pixels. .at(u, v) over the box 0..1, bilinear
+async function reliefOf(px0, py0, w, zoom) {
+  const rz = zoom - 2, k = 2 ** (zoom - rz), n = 2 ** rz;
+  const ax = px0 / k, ay = py0 / k, aw = w / k;         // the box in the relief's pixels
   const tx0 = Math.floor(ax / 256), ty0 = Math.floor(ay / 256), tx1 = Math.floor((ax + aw) / 256), ty1 = Math.floor((ay + aw) / 256);
   const cw = (tx1 - tx0 + 1) * 256, ch = (ty1 - ty0 + 1) * 256;
   const [, cx] = canvasOf(cw, ch);
@@ -221,7 +241,7 @@ async function reliefOf(lat, lon, px0, py0, w) {
   const jobs = [];
   for (let ty = ty0; ty <= ty1; ty++) {
     for (let tx = tx0; tx <= tx1; tx++) {
-      jobs.push(picture(`${RELIEF}/${RZOOM}/${((tx % n) + n) % n}/${ty}.png`).then((bm) => {
+      jobs.push(picture(`${RELIEF}/${rz}/${((tx % n) + n) % n}/${ty}.png`).then((bm) => {
         if (bm) {
           cx.drawImage(bm, (tx - tx0) * 256, (ty - ty0) * 256);
           tiles++;
@@ -252,7 +272,7 @@ async function reliefOf(lat, lon, px0, py0, w) {
     const deep = [];
     for (let ty = sy0; ty <= sy1; ty++) {
       for (let tx = sx0; tx <= sx1; tx++) {
-        deep.push(picture(`${RELIEF}/${RZOOM - 1}/${((tx % n10) + n10) % n10}/${ty}.png`).then((bm) => {
+        deep.push(picture(`${RELIEF}/${rz - 1}/${((tx % n10) + n10) % n10}/${ty}.png`).then((bm) => {
           if (bm) {
             sc.drawImage(bm, (tx - sx0) * 256, (ty - sy0) * 256);
             got++;
@@ -310,6 +330,7 @@ void main() {
 const FRAG = `
 uniform sampler2D light; uniform sampler2D noiseTex; uniform float noisePeriod; uniform float time; uniform float reveal; uniform float revealing; uniform float fadeA; uniform float fadeB;
 uniform float shimmer; uniform float grid; uniform float dim; uniform vec2 moonDir; uniform float moonK; uniform float look; uniform float reliefK;
+uniform vec2 mid; uniform float alpha;
 uniform vec3 dBack; uniform vec3 dMajor; uniform vec3 dMinor;
 uniform vec3 cBack; uniform vec3 cLand; uniform vec3 cWater; uniform vec3 cShore; uniform vec3 cWarm; uniform vec3 cWhite; uniform vec3 cRing;
 uniform vec3 dLand; uniform vec3 hSea[4]; uniform vec3 cIso;
@@ -350,7 +371,7 @@ void main() {
     cd += cShore * L.a * 0.35;
     c = mix(c, cd, look);
   }
-  if (grid > 0.5) {                                     // a faint wire over the land, a km a square
+  if (grid > 0.5) {                                     // a faint wire over the land, a unit a square (a km at zoom 13)
     vec2 fw = fwidth(vW);
     c += cShore * max(wire(vW.x, fw.x), wire(vW.y, fw.y)) * 0.035 * (1.0 - L.b);
   }
@@ -358,7 +379,8 @@ void main() {
   // strongly as it is full and high; flat ground as it was
   float s = dot(normalize(vN).xz, moonDir) * (1.0 - L.b) * moonK * reliefK;
   c = c * (1.0 + s * mix(2.4, 0.55, look)) + cShore * max(s, 0.0) * 0.16 * (1.0 - look);   // by day softer: the light land stays under the glow
-  // the range rings: 2, 5 and 8 km, still; a pixel draws only the one its distance is in (three were 0.57 ms more)
+  // the range rings: 2, 5 and 8 units round home (km at zoom 13), still; a pixel draws only the one its distance is in
+  // (three were 0.57 ms more)
   float rk = d < 2.5 ? 2.0 : d < 5.5 ? 5.0 : 8.0;
   c += cRing * wire(d / rk, fwidth(d) / rk) * 0.16;
   // the reveal: dark ahead of the ring, a bright edge on it, the land just passed brighter for a moment. only while it
@@ -372,12 +394,12 @@ void main() {
     c += cWater * (1.0 - lit) * L.b * shim * 0.5;        // ahead of the ring: only the water's own gleam
   }
   // far off it goes into the night the sky has: no edge to be seen
-  c = mix(mix(cBack, dBack, look), c, (1.0 - smoothstep(fadeA, fadeB, d)) * dim);
-  gl_FragColor = vec4(c, 1.0);
+  c = mix(mix(cBack, dBack, look), c, (1.0 - smoothstep(fadeA, fadeB, length(vW - mid))) * dim);   // round the map's middle
+  gl_FragColor = vec4(c, alpha);                       // (alpha under 1 only while a map left behind fades: main.js)
   #include <colorspace_fragment>
 }`;
 
-function nightMaterial(tex, x0, z0, size, edge) {
+function nightMaterial(tex, x0, z0, size, edge, cx, cz) {
   return new THREE.ShaderMaterial({
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -391,6 +413,8 @@ function nightMaterial(tex, x0, z0, size, edge) {
       revealing: { value: 1 },
       fadeA: { value: edge * 0.62 },
       fadeB: { value: edge * 0.98 },
+      mid: { value: new THREE.Vector2(cx, cz) },
+      alpha: { value: 1 },
       shimmer: { value: 1 },
       grid: { value: 1 },
       dim: { value: 1 },

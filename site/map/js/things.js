@@ -493,6 +493,7 @@ export class Sky {
       return;
     }
     const P = this.place, hp = pixelOf(P.lat, P.lon, ZOOM), k = kmPerPixel(P.lat, ZOOM), now = Date.now();
+    const U = this.ground.perKm;                        // km into the world's units (map.js: fewer on a wider map)
     const have = new Map(), heard = new Set();
     for (const t of this.things) {
       if (t.real && t.kind !== 'ship') {
@@ -505,8 +506,8 @@ export class Sky {
       }
       const q = pixelOf(p.lat, p.lon, ZOOM), gs = Number(p.gs) || 0, track = Number(p.track) || 0;
       const age = Math.min(60, Math.max(0, (Number(p.seen_pos) || 0) + (now - at) / 1000));
-      const x = (q.x - hp.x) * k + Math.sin(track * DEG) * gs * KT * age;
-      const z = (q.y - hp.y) * k - Math.cos(track * DEG) * gs * KT * age;
+      const x = ((q.x - hp.x) * k + Math.sin(track * DEG) * gs * KT * age) * U;
+      const z = ((q.y - hp.y) * k - Math.cos(track * DEG) * gs * KT * age) * U;
       const cls = planeKind(p.t, p.category), ground = p.alt_baro === 'ground', alt = ground ? 0 : Number(p.alt_baro) || 0;
       let t = have.get(p.hex);
       if (t && (t.kind === 'heli') !== (cls === 'heli')) {
@@ -521,7 +522,7 @@ export class Sky {
           this.planeParts(t);
         }
         Object.assign(t, { real: true, made: false, hex: p.hex, x, z, alt, dx: 0, dz: 0, da: 0 });
-      } else if (Math.hypot(x - t.x, z - t.z) > 3) {
+      } else if (Math.hypot(x - t.x, z - t.z) > 3 * U) {
         Object.assign(t, { x, z, alt, dx: 0, dz: 0, da: 0, trail: [], path: [] });   // far from where it was: there at once, its way new
       } else {
         Object.assign(t, { dx: x - t.x, dz: z - t.z, da: alt - t.alt });
@@ -555,7 +556,7 @@ export class Sky {
     if (!this.real || !this.place) {
       return;
     }
-    const P = this.place, hp = pixelOf(P.lat, P.lon, ZOOM), k = kmPerPixel(P.lat, ZOOM), now = Date.now();
+    const P = this.place, hp = pixelOf(P.lat, P.lon, ZOOM), k = kmPerPixel(P.lat, ZOOM), now = Date.now(), U = this.ground.perKm;
     const have = new Map(), heard = new Set();
     for (const t of this.things) {
       if (t.real && t.kind === 'ship') {
@@ -573,7 +574,7 @@ export class Sky {
       const sog = Number(s.sog) || 0, cog = Number(s.cog ?? s.heading) || 0;
       const age = Math.min(600, Math.max(0, s.seen ? (now - Date.parse(s.seen)) / 1000 : (now - at) / 1000)) || 0;
       const q = pixelOf(c[1], c[0], ZOOM);
-      const x = (q.x - hp.x) * k + Math.sin(cog * DEG) * sog * KT * age, z = (q.y - hp.y) * k - Math.cos(cog * DEG) * sog * KT * age;
+      const x = ((q.x - hp.x) * k + Math.sin(cog * DEG) * sog * KT * age) * U, z = ((q.y - hp.y) * k - Math.cos(cog * DEG) * sog * KT * age) * U;
       const info = {
         name: String(s.name ?? '').trim() || String(s.mmsi), dest: String(s.destination ?? '').trim(), flag: String(s.flag ?? '').trim() || '?',
         type: Number(s.type) || 0, nav: Number(s.nav_status ?? 0), sog, cog, len: Number(s.length) || 40, beam: Number(s.beam) || 10,
@@ -583,7 +584,7 @@ export class Sky {
       if (!t) {
         t = this.addShip(info, x, z, Math.random);
         Object.assign(t, { real: true, made: false, mmsi: s.mmsi, dx: 0, dz: 0 });
-      } else if (Math.hypot(x - t.x, z - t.z) > 2) {
+      } else if (Math.hypot(x - t.x, z - t.z) > 2 * U) {
         Object.assign(t, { x, z, dx: 0, dz: 0, path: [] });
       } else {
         Object.assign(t, { dx: x - t.x, dz: z - t.z });
@@ -632,7 +633,7 @@ export class Sky {
 
   // one frame. view: the camera's (orbit.now); reveal: how far the ring has come (km); q: the quality's step
   update(dt, time, camera, view, reveal, q, w, h, calm) {
-    const P = this.place, G = this.ground;
+    const P = this.place, G = this.ground, U = G ? G.perKm : 1;   // km into the world's units
     let nv = 0;
     const lp = this.lp, lc = this.lc, maxV = this.maxV;
     const seg = (x0, y0, z0, c0, x1, y1, z1, c1) => {
@@ -667,8 +668,8 @@ export class Sky {
           t.track = (t.track + Math.max(-2 * dt, Math.min(2 * dt, turn)) + 360) % 360;
           t.divert = Math.hypot(t.x, t.z) > 1;          // over home: on it flies, as one would to land beyond
         }
-        t.x += Math.sin(t.track * DEG) * t.gs * KT * dt;
-        t.z -= Math.cos(t.track * DEG) * t.gs * KT * dt;
+        t.x += Math.sin(t.track * DEG) * t.gs * KT * U * dt;
+        t.z -= Math.cos(t.track * DEG) * t.gs * KT * U * dt;
         if (t.real) {
           t.alt = Math.max(0, t.alt + t.vs / 60 * dt);
           if (t.rotor) {
@@ -678,7 +679,7 @@ export class Sky {
         } else {
           t.alt = Math.max(2000, Math.min(41000, t.alt + t.vs / 60 * dt));
         }
-        if (!t.real && Math.hypot(t.x, t.z) > 16.5 && t.x * Math.sin(t.track * DEG) - t.z * Math.cos(t.track * DEG) > 0) {
+        if (!t.real && t !== this.selected && Math.hypot(t.x, t.z) > 16.5 && t.x * Math.sin(t.track * DEG) - t.z * Math.cos(t.track * DEG) > 0) {
           this.launch(t, Math.random, false);
           this.drama.launched(this, t);
         }
@@ -691,8 +692,8 @@ export class Sky {
         if (!t.real && (!G.water(t.x + dx * look, t.z + dz * look) || Math.hypot(t.x, t.z) > 8.5)) {
           t.cog = (t.cog + t.turn * 22 * dt + 360) % 360;   // the shore ahead: it turns till there is water
         }
-        t.x += Math.sin(t.cog * DEG) * t.sog * KT * dt;
-        t.z -= Math.cos(t.cog * DEG) * t.sog * KT * dt;
+        t.x += Math.sin(t.cog * DEG) * t.sog * KT * U * dt;
+        t.z -= Math.cos(t.cog * DEG) * t.sog * KT * U * dt;
       } else {
         t.cog = t.base + 9 * Math.sin(time / 50 + t.phase);   // at anchor it swings
       }
@@ -708,8 +709,9 @@ export class Sky {
         }
       }
 
-      const gy = G.ground(t.x, t.z), d = Math.hypot(t.x, t.z);
-      t.alpha = 1 - smooth(G.edge * 0.62, G.edge * 0.98 + (t.kind === 'plane' ? 1.5 : 0), d);
+      const gy = G.ground(t.x, t.z), d = Math.hypot(t.x, t.z);   // (from home: the ring that shows them comes from there)
+      // faded at the map's edge, round its middle: home's, or the one gone along with a thing followed (main.js)
+      t.alpha = 1 - smooth(G.edge * 0.62, G.edge * 0.98 + (t.kind === 'plane' ? 1.5 : 0), Math.hypot(t.x - G.cx, t.z - G.cz));
       // its layer (main.js LAYERS): off, it fades out and with it its name, its rings, its track, its alerts
       t.vis += ((this.layer[t.kind === 'ship' ? 'ships' : 'planes'] && !t.gone ? 1 : 0) - t.vis) * Math.min(1, dt * 5);
       t.alpha *= t.vis;
@@ -831,7 +833,7 @@ export class Sky {
       this.drama.step(this, time);                      // the made-up planes' staged trouble, never a board's
     }
     const seen = (t) => t.seen && t.alpha * t.appear > 0.3;
-    this.conflicts = P ? conflictsOf(this.things, seen) : [];
+    this.conflicts = P ? conflictsOf(this.things, seen, this.ground.perKm) : [];
     for (const t of this.things) {
       t.conflict = null;
     }
@@ -983,14 +985,15 @@ export class Sky {
   // edge of its ring on the screen's right
   levelsAt(camera, view, w, h) {
     const a = this.place ? 1 - smooth(14 * DEG, 32 * DEG, view.pitch) : 0, R = 7, gy = this.home.position.y;
+    const mx = this.ground ? this.ground.cx : 0, mz = this.ground ? this.ground.cz : 0;   // round the map's middle
     const rx = Math.cos(view.yaw), rz = -Math.sin(view.yaw);
     for (const l of this.levels) {
       const y = Math.max(shown(l.fl * 100 * FT), gy + 0.02);
-      l.line.position.set(0, y, 0);
+      l.line.position.set(mx, y, mz);
       l.line.scale.setScalar(R);
       l.line.material.opacity = 0.22 * a;
       l.line.visible = a > 0.01;
-      const v = this.v.set(rx * R, y, rz * R).project(camera);
+      const v = this.v.set(mx + rx * R, y, mz + rz * R).project(camera);
       const x = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h, on = a > 0.05 && v.z < 1 && x > 0 && x < w - 40 && sy > 10 && sy < h - 10;
       l.el.style.opacity = on ? (0.85 * a).toFixed(2) : '0';
       if (on) {
@@ -1083,7 +1086,7 @@ export class Sky {
       links = PLANE_LINKS;
       made = 'Made up for the demo, so the links stay off. A board\'s real planes open there by their ICAO address and call sign.';
     }
-    rows.push(['FROM HOME', u.dist(Math.hypot(t.x, t.z))]);
+    rows.push(['FROM HOME', u.dist(Math.hypot(t.x, t.z) / this.ground.perKm)]);
     const sample = t.kind === 'ship' ? { mmsi: 'MMSI', name: t.name } : { hex: 'icao', call: t.call };
     const a = links.map(([name, url]) => (t.made
       ? `<a class="off" title="${esc(url(sample))}">${name}</a>`

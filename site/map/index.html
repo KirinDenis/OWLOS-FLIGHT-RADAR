@@ -67,8 +67,8 @@
   #stats dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 6px 0 0; color: var(--high); }
   #stats dt { color: var(--dim); }
   #stats dd { margin: 0; }
-  #card { position: absolute; right: 16px; top: 52px; width: 290px; padding: 14px 16px; background: rgba(5, 14, 34, 0.9); border: 1px solid rgba(92, 225, 255, 0.5);
-          border-radius: 4px; box-shadow: 0 0 24px rgba(92, 225, 255, 0.15); }
+  /* the card of a thing picked: the same cut glass as LAYERS and the weather's window (.glass below) */
+  #card { right: 16px; top: 52px; z-index: 5; width: 290px; padding: 14px 16px; }
   #card h3 { margin: 0; font-size: 17px; letter-spacing: 0.06em; }
   #card .sub { color: var(--dim); font-size: 11px; letter-spacing: 0.06em; margin-bottom: 10px; }
   #card dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 12px; font-size: 12px; }
@@ -166,7 +166,6 @@
   .wxwin.wide { width: calc(var(--dial) + 300px); }
   .wxwin .winbody { padding: 6px 12px 8px; }
   .wxwin.wide .winbody { display: grid; grid-template-columns: var(--dial) 1fr; gap: 16px; align-items: center; }
-  .wxwin.rolled .winbody { display: none; }
   #wxhour { min-height: 14px; margin: 0 0 4px; text-align: center; font-size: 9.5px; letter-spacing: 0.05em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #wxhour.on { color: var(--high); }
   #wxdial { display: block; width: var(--dial); height: var(--dial); margin: 0 auto 4px; cursor: crosshair; font-family: var(--mono); touch-action: pan-y; }
@@ -301,7 +300,7 @@
     <button type="button" id="full" aria-label="the whole window"></button>
   </div>
   <div id="hint">Press on the map, then the wheel brings it nearer. Or Ctrl + wheel, or ZOOM LOCK.</div>
-  <div id="card" hidden></div>
+  <div id="card" class="glass" hidden></div>
   <section id="wxwin" class="win wxwin" hidden aria-label="The weather">
     <header class="winbar"><i class="windot"></i><span class="wintitle">WEATHER</span><span class="winstate"></span>
       <button type="button" class="winbtn" data-act="min" title="Minimize" aria-label="minimize"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 9.5h9"/></svg></button>

@@ -45,8 +45,9 @@ export function squawkFor(rnd, visual, europe) {
   }
 }
 
-function velocity(t) {
-  const v = t.gs * KT;
+// k: the map's units a km (map.js perKm; 1 at zoom 13)
+function velocity(t, k = 1) {
+  const v = t.gs * KT * k;
   return [Math.sin(t.track * DEG) * v, -Math.cos(t.track * DEG) * v];
 }
 function altAt(t, s) {
@@ -54,14 +55,14 @@ function altAt(t, s) {
 }
 
 // their closest approach in the next LOOK seconds: when (s), how far apart (km across, ft up), and where each is then
-export function closest(a, b) {
-  const va = velocity(a), vb = velocity(b);
+export function closest(a, b, k = 1) {
+  const va = velocity(a, k), vb = velocity(b, k);
   const px = b.x - a.x, pz = b.z - a.z, vx = vb[0] - va[0], vz = vb[1] - va[1];
   const vv = vx * vx + vz * vz;
   const s = vv > 1e-9 ? Math.max(0, Math.min(LOOK, -(px * vx + pz * vz) / vv)) : 0;
   return {
     s,
-    km: Math.hypot(px + vx * s, pz + vz * s),
+    km: Math.hypot(px + vx * s, pz + vz * s) / k,
     ft: Math.abs(altAt(b, s) - altAt(a, s)),
     pa: [a.x + va[0] * s, altAt(a, s), a.z + va[1] * s],
     pb: [b.x + vb[0] * s, altAt(b, s), b.z + vb[1] * s],
@@ -69,7 +70,7 @@ export function closest(a, b) {
 }
 
 // every pair that will pass close; seen(t) says which are on the map enough to count
-export function conflictsOf(things, seen) {
+export function conflictsOf(things, seen, k = 1) {
   const air = things.filter((t) => t.kind !== 'ship' && !t.ground && !t.noAlt && seen(t));   // in the air, its height known
   const out = [];
   for (let i = 0; i < air.length; i++) {
@@ -78,7 +79,7 @@ export function conflictsOf(things, seen) {
       if (a.kind === 'heli' && b.kind === 'heli') {
         continue;
       }
-      const c = closest(a, b);
+      const c = closest(a, b, k);
       if (c.km < NEAR_KM && c.ft < NEAR_FT) {
         out.push({ a, b, ...c });
       }

@@ -144,15 +144,16 @@ export class Orbit {
     };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
-    // the wheel is the map's with Ctrl, with the lock on (ZOOM LOCK, kept), or once the hand has pressed on the map,
-    // until it leaves it; else the page's: one only passing by scrolls on, the map does not catch them
+    // the wheel is the map's with Ctrl, with the lock on (ZOOM LOCK, kept), on the whole window (no page under it to
+    // scroll), or once the hand has pressed on the map, until it leaves it; else the page's: one only passing by
+    // scrolls on, the map does not catch them
     el.addEventListener('pointerleave', (e) => {
       if (e.pointerType === 'mouse') {
         this.engaged = false;
       }
     });
     el.addEventListener('wheel', (e) => {
-      if (!e.ctrlKey && !e.metaKey && !this.lock && !this.engaged) {
+      if (!e.ctrlKey && !e.metaKey && !this.lock && !this.engaged && !this.full) {
         if (this.onWheelHint) {
           this.onWheelHint();
         }

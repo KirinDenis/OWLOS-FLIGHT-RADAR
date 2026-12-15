@@ -44,10 +44,12 @@ A board's window on the site shows its desktop and goes from app to app with the
   the board's own planes and ships, and the plane picked on the board. A click on a plane or a ship gives
   its card, and a board's real ones can be looked up from there: adsb.lol, ADS-B Exchange, Flightradar24,
   Planespotters, MarineTraffic, VesselFinder or Google. The left mouse button turns the map, the right one
-  moves it, the wheel comes nearer once the map has been clicked; on a phone a finger turns it. The
-  console's `map` command does it all too. The map steps its effects down on a slow graphics card. The
-  picture of the way from a plane to a board, that stood at the top, is under How it works. Tried in
-  Chrome on a PC and at a phone's size, with a made-up board.
+  moves it, the wheel comes nearer once the map has been clicked (on the whole window at once); on a phone
+  a finger turns it. The map is as wide as the board's range: some 8 km round home at 5 km, some 300 km
+  at 200. A plane or a ship followed out to the map's edge takes the map along with it, and a click on the
+  map brings it home again. The console's `map` command does it all too. The map steps its effects down on
+  a slow graphics card. The picture of the way from a plane to a board, that stood at the top, is under How
+  it works, a window to move. Tried in Chrome on a PC and at a phone's size, with a made-up board.
 
 ## 0.18.1
 

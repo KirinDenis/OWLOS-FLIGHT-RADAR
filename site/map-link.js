@@ -63,13 +63,13 @@ export class MapLink {
   // the board on show: its home ({ lat, lon }), or none
   board(home) {
     const now = this.last.board?.home;
-    if (home && now && home.lat === now.lat && home.lon === now.lon) {
+    if (home && now && home.lat === now.lat && home.lon === now.lon && home.range === now.range) {
       return;
     }
     if (!home && !now && this.last.board) {
       return;
     }
-    this.keep('board', { type: 'board', home: home ? { lat: home.lat, lon: home.lon } : null });
+    this.keep('board', { type: 'board', home: home ? { lat: home.lat, lon: home.lon, range: home.range } : null });   // range: km, the map as wide
     if (!home) {
       this.last.planes = this.last.ships = this.last.sel = null;
     }

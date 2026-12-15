@@ -177,6 +177,7 @@ export class Heavens {
     this.moonEl.addEventListener('click', () => this.onPick?.({ heavenly: 'moon' }));
     this.sunEl.addEventListener('click', () => this.onPick?.({ heavenly: 'sun' }));
     this.v = new THREE.Vector3();
+    this.m0 = new THREE.Vector3();                      // the ground under the camera (frame)
     this.m = null;
     this.s = null;
     this.moonPx = null;
@@ -231,7 +232,10 @@ export class Heavens {
     const m = this.m, s = this.s;
     // the moon: turned to the camera; its lit side to the sun, its north as the sky turns it
     const d = this.dirOf(m.az, shownEl(m.el), this.v);
-    this.moon.position.copy(d).multiplyScalar(DOME);
+    // on a dome round the ground under the camera, not round home: the camera goes far out with a thing followed, and the
+    // sun's glow, a plane, stood in the ground there
+    const under = this.m0.set(camera.position.x, 0, camera.position.z);
+    this.moon.position.copy(d).multiplyScalar(DOME).add(under);
     this.moon.quaternion.copy(camera.quaternion);
     this.moon.scale.setScalar(DOME * Math.tan(MOON_SIZE / 2) * 2 * 2.6);
     const th = m.chi - m.q;                              // the bright limb from straight up, through the east (left)
@@ -246,7 +250,7 @@ export class Heavens {
     // the sun: a glow along the horizon under it at dusk and dawn, the disc over it when it is up
     const lt = this.light();
     this.dirOf(s.az, Math.max(shownEl(s.el), 1.5 * RAD), this.v);
-    this.glow.position.copy(this.v).multiplyScalar(DOME);
+    this.glow.position.copy(this.v).multiplyScalar(DOME).add(under);
     this.glow.quaternion.copy(camera.quaternion);
     this.glow.scale.set(DOME * 0.95, DOME * 0.95, 1);
     this.glowMat.uniforms.alpha.value = 0.7 * Math.max(lt.dusk, 0.6 * lt.day);

@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { Post } from './post.js';
 import { Orbit } from './camera.js';
-import { loadPlace } from './map.js';
+import { loadPlace, zoomFor } from './map.js';
 import { Sky, KINDS, UNIT_SETS, UNIT_NAMES, esc } from './things.js';
 import { Heavens } from './heavens.js';
 import { emergencyOf, EMERG, CLOSE } from './alerts.js';
@@ -277,10 +277,13 @@ const size = { w: 1, h: 1 };
 new ResizeObserver(resize).observe(hero);
 
 // ------------------------------------------------------------------ a place, and its coming up
-let place = null, state = 'dark', revealT = 0, token = 0, oldMap = null;
+let place = null, state = 'dark', revealT = 0, token = 0, oldMap = null, atKey = null;
 const status = $('status');
-async function go(p) {
+// again: the same place at a new scale (the board's range changed): the camera stays where it is
+async function go(p, again = false) {
   const my = ++token;
+  atKey = p.key;
+  dropLeaving();
   for (const b of document.querySelectorAll('.places button')) {
     b.classList.toggle('on', b.dataset.place === p.key);
   }
@@ -302,7 +305,7 @@ async function go(p) {
       if (my === token) {
         status.textContent = `THE MAP OF ${p.name}: ${Math.round(f * 100)}%`;
       }
-    });
+    }, p.zoom);
   } catch (e) {
     console.warn(e);
     status.textContent = 'THE MAP DID NOT COME';
@@ -325,15 +328,10 @@ async function go(p) {
   }
   place = loaded;
   place.key = p.key;
-  const realGround = place.ground;
-  place.ground = (x, z) => realGround(x, z) * reliefNow;   // RELIEF off: the ground lies flat, and all that stands on it
-  place.mesh.scale.y = Math.max(0.001, reliefNow);
-  scene.add(place.mesh);
-  orbit.ground = place.ground;
+  install(place);
   sky.setPlace(p, place);
   sky.loading = false;
   madeUp(!sky.real);
-  place.fade0 = [place.mat.uniforms.fadeA.value, place.mat.uniforms.fadeB.value];
   wxScene.setGround(place);
   loadWeather(p, my);
   watch.trial = false;                                  // a new place: its own first frames judge, the waits begin again
@@ -352,8 +350,84 @@ async function go(p) {
   status.textContent = `${p.name}: ${r.tiles} TILES, LIT BY ${r.by.toUpperCase()} IN ${Math.round(r.ms)} MS`;
   if (calm) {
     Object.assign(orbit.goal, { pitch: orbit.goal.pitch });
-  } else {
+  } else if (!again) {
     orbit.fly(3.0);
+  }
+}
+// a map's ground put in the picture: as RELIEF has it now, the camera on it
+function install(m) {
+  const realGround = m.ground;
+  m.ground = (x, z) => realGround(x, z) * reliefNow;   // RELIEF off: the ground lies flat, and all that stands on it
+  m.mesh.scale.y = Math.max(0.001, reliefNow);
+  m.fade0 = [m.mat.uniforms.fadeA.value, m.mat.uniforms.fadeB.value];
+  m.mat.uniforms.grid.value = LEVELS[level].grid;
+  scene.add(m.mesh);
+  orbit.ground = m.ground;
+}
+
+// a thing followed out towards the map's edge: the map is made again round where it is going, and the one left
+// behind is let go (it fades over the new one, then it is gone, and all on it: the things there fade by the new
+// map's middle). nothing followed any more and the map away from home: home's map again, and the camera home
+let moving = false, leaving = null;
+function keepGround() {
+  if (!place || moving || state !== 'live') {
+    return;
+  }
+  const f = orbit.follow ? orbit.follow.t : null;
+  let cx = 0, cz = 0;
+  if (f) {
+    if (Math.hypot(f.x - place.cx, f.z - place.cz) < place.edge * 0.5) {
+      return;
+    }
+    const way = (f.kind === 'ship' ? f.cog : f.track) * Math.PI / 180;   // the new middle ahead of it, on its way
+    cx = f.x + Math.sin(way) * place.edge * 0.4;
+    cz = f.z - Math.cos(way) * place.edge * 0.4;
+  } else if ((place.cx === 0 && place.cz === 0) || orbit.drag) {
+    return;                                             // at home; or a hand on the map: when it lets go
+  } else {
+    orbit.home();
+  }
+  moveGround(cx, cz);
+}
+async function moveGround(cx, cz) {
+  moving = true;
+  const my = token, was = place;
+  let loaded = null;
+  try {
+    loaded = await loadPlace(was.lat, was.lon, null, was.zoom, cx, cz);
+  } catch (e) {
+    console.warn(e);
+  }
+  moving = false;
+  if (!loaded) {
+    return;
+  }
+  if (my !== token || place !== was) {                  // a new place came meanwhile
+    loaded.dispose();
+    return;
+  }
+  const u = loaded.mat.uniforms;
+  u.reveal.value = 1e4;                                // up already: no ring, no dark
+  u.revealing.value = 0;
+  u.time.value = time;
+  loaded.key = was.key;
+  install(loaded);
+  dropLeaving();
+  leaving = was;                                       // over the new one, fading: drawn after it, nearer by a hair
+  leaving.fadeT = 0;
+  Object.assign(was.mat, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  was.mat.needsUpdate = true;
+  was.mesh.renderOrder = -1;                           // before the things' glows, not over them
+  place = loaded;
+  sky.ground = place;
+  wxScene.setGround(place);
+  showWeather();                                       // the fog's fade, on the new map
+}
+function dropLeaving() {
+  if (leaving) {
+    scene.remove(leaving.mesh);
+    leaving.dispose();
+    leaving = null;
   }
 }
 const ringAt = (t) => (t < 0.35 ? 0 : 0.15 + 14 * (1 - Math.exp(-(t - 0.35) / 1.0)));
@@ -422,13 +496,22 @@ function frame(now) {
   if (place) {
     place.mat.uniforms.time.value = time;
   }
+  if (leaving) {
+    leaving.fadeT += step;
+    leaving.mat.uniforms.alpha.value = Math.max(0, 1 - leaving.fadeT / 0.8);
+    if (leaving.fadeT >= 0.8) {
+      dropLeaving();
+    }
+  }
   sky.update(step, time, camera, orbit.now, reveal, L, size.w, size.h, calm);   // the things move first,
   if (cardFor && cardFor.dropped) {
     showCard(null);                                     // the board lost it: its card goes, the camera stays
   }
+  keepGround();                                         // the map goes along with a thing followed, and home after
   orbit.update(step);                                   // then the camera, held to one of them if picked,
   sky.labels(camera, orbit.now, size.w, size.h);        // then the names where both are now: nothing a frame behind
   heavens.frame(camera, size.w, size.h);                // the moon and the sun, round the camera, as far as the sky
+  stars.position.set(camera.position.x, 0, camera.position.z);   // the stars too
   const sl = heavens.light();
   // day or night: the map's look goes with the sun at the place, or as the visitor chose; the stars with it
   const want = dnMode === 'auto' ? sl.day : dnMode === 'day' ? 1 : 0;
@@ -442,7 +525,7 @@ function frame(now) {
   scene.background = BG;
   const sideK = 1 - smoothstep(14 * Math.PI / 180, 32 * Math.PI / 180, orbit.now.pitch);
   wxScene.update(step, orbit.now, L, { ...sl, day: look }, sideK, calm, camera);
-  for (const m of [place, oldMap]) {
+  for (const m of [place, oldMap, leaving]) {
     if (m) {
       m.mat.uniforms.moonDir.value.copy(sl.dir);        // the relief lit from where the moon is, as bright as it is
       m.mat.uniforms.moonK.value = sl.k;
@@ -457,7 +540,7 @@ function frame(now) {
   if (place) {
     sky.home.position.y = place.ground(0, 0) + 0.003;
   }
-  if (!wxWin.hidden && !wxWin.classList.contains('rolled') && time - dialAt > 1 / 30) {
+  if (!wxWin.hidden && time - dialAt > 1 / 30) {
     dialAt = time;
     dial.draw(time);
   }
@@ -585,7 +668,7 @@ const card = $('card');
 function showCard(t) {
   cardFor = t;
   card.hidden = !t;
-  placeWx();                                             // the card over it: the weather's window rolls up to its bar
+  placeWx();                                             // the card where the weather's window lets it be
   if (t && t.heavenly) {                                // the moon or the sun: a card, the camera stays
     sky.selected = null;
     orbit.letGo();
@@ -602,10 +685,17 @@ function showCard(t) {
 }
 function fillCard() {
   card.innerHTML = cardFor.heavenly ? heavens.card(cardFor) : sky.card(cardFor);
+  placeCard();                                          // as tall as what it says now
   card.querySelector('.x').addEventListener('click', () => showCard(null));
 }
 orbit.onTap = (x, y) => {
-  showCard(sky.pick(x, y) ?? heavens.pick(x, y));
+  const hit = sky.pick(x, y) ?? heavens.pick(x, y);
+  if (!hit && orbit.follow) {
+    showCard(null);                                     // following one, a click on the map: home again, its middle
+    orbit.home();                                       // (out where the thing took it, one is lost)
+    return;
+  }
+  showCard(hit);
 };
 orbit.onLetGo = () => {                                 // the hand moved the point away: the card stays, the camera is free
   sky.selected = cardFor && !cardFor.heavenly ? cardFor : null;
@@ -784,6 +874,7 @@ function setFull(on) {
   fullBtn.innerHTML = on ? SHRINK : GROW;
   fullBtn.title = on ? 'Back into the page (Esc)' : 'The map on the whole window; then F11 for the whole screen';
   fullBtn.setAttribute('aria-pressed', String(on));
+  orbit.full = on;                                      // no page to scroll under it: the wheel is the map's
 }
 fullBtn.addEventListener('click', () => setFull(!hero.classList.contains('full')));
 setFull(false);
@@ -941,8 +1032,7 @@ function showWeather() {
 }
 // the window: open, down to its tab in the corner, or closed (LAYERS, WINDOW brings it back); dragged by its bar, and
 // where it was put kept. At first in the bottom right corner (its tab stays at the top right)
-let wxState = 'open', wxAt = null, wxFullH = 0;
-let wxKeep = false, wxMoved = false;                    // unrolled by a click on its bar; the bar dragged, not clicked
+let wxState = 'open', wxAt = null;
 try {
   wxState = ['open', 'min', 'closed'].includes(localStorage.getItem('owlos.map.wx-win')) ? localStorage.getItem('owlos.map.wx-win') : hero.clientWidth < 700 ? 'min' : 'open';
   wxAt = JSON.parse(localStorage.getItem('owlos.map.wx-at') ?? 'null');
@@ -964,6 +1054,7 @@ function setWxState(s) {
 }
 function placeWx() {
   if (wxWin.hidden) {
+    placeCard();
     return;
   }
   const W = hero.clientWidth, H = hero.clientHeight;
@@ -981,23 +1072,22 @@ function placeWx() {
       wxWin.style.bottom = `${H - tools.offsetTop + 8}px`;
     }
   }
-  // a card over it: it rolls up to its bar (in the side view no more: at the map's foot it hides no ring's name)
-  if (!wxWin.classList.contains('rolled')) {
-    wxFullH = wxWin.offsetHeight;
+  placeCard();
+}
+// the card of a thing picked stands at the top right; where the weather's window is in its way it goes to the window's
+// left, and where there is no room for that, over it. The window is never rolled up or moved for a card (it was, and
+// that it folded by itself puzzled)
+function placeCard() {
+  card.style.right = '';
+  if (card.hidden || wxWin.hidden) {
+    return;
   }
-  // where it is whole: in its corner at the map's foot (index.html .wxwin; a phone, 620 px or less, has it at the top) it
-  // stands on its foot and rolls up to a bar there, elsewhere it hangs from its top
-  const onFoot = !wxAt && !matchMedia('(max-width: 620px)').matches;
-  const x0 = wxWin.offsetLeft, x1 = x0 + wxWin.offsetWidth;
-  const y1 = onFoot ? wxWin.offsetTop + wxWin.offsetHeight : wxWin.offsetTop + wxFullH, y0 = y1 - wxFullH;
-  const c = card.hidden ? null : { x0: card.offsetLeft, x1: card.offsetLeft + card.offsetWidth, y0: card.offsetTop, y1: card.offsetTop + card.offsetHeight };
-  const under = c && x0 < c.x1 && x1 > c.x0 && y0 < c.y1 && y1 > c.y0;
-  // a click on the rolled bar opens it again, and it stays open till what rolled it is gone (it could not be opened)
-  const roll = !!under;
-  if (!roll) {
-    wxKeep = false;
+  const x0 = wxWin.offsetLeft, x1 = x0 + wxWin.offsetWidth, y0 = wxWin.offsetTop, y1 = y0 + wxWin.offsetHeight;
+  const c0 = card.offsetLeft, c1 = c0 + card.offsetWidth;
+  const meet = x0 < c1 && x1 > c0 && y0 < card.offsetTop + card.offsetHeight && y1 > card.offsetTop;
+  if (meet && x0 - card.offsetWidth - 12 >= 16) {
+    card.style.right = `${hero.clientWidth - x0 + 12}px`;
   }
-  wxWin.classList.toggle('rolled', roll && !wxKeep);
 }
 wxWin.querySelector('.winbar').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
@@ -1005,9 +1095,6 @@ wxWin.querySelector('.winbar').addEventListener('click', (e) => {
     setWxState('min');
   } else if (act === 'close') {
     setWxState('closed');
-  } else if (!act && !wxMoved && wxWin.classList.contains('rolled')) {
-    wxKeep = true;
-    placeWx();
   }
 });
 wxTab.addEventListener('click', () => setWxState('open'));
@@ -1020,8 +1107,7 @@ wxWin.querySelector('.winbar').addEventListener('pointerdown', (e) => {
     return;
   }
   e.preventDefault();
-  const bar = e.currentTarget, sx = e.clientX - wxWin.offsetLeft, sy = e.clientY - wxWin.offsetTop, px = e.clientX, py = e.clientY;
-  wxMoved = false;
+  const bar = e.currentTarget, sx = e.clientX - wxWin.offsetLeft, sy = e.clientY - wxWin.offsetTop;
   try {
     bar.setPointerCapture(e.pointerId);
   } catch (err) {
@@ -1029,9 +1115,6 @@ wxWin.querySelector('.winbar').addEventListener('pointerdown', (e) => {
   }
   wxWin.classList.add('dragging');
   const move = (m) => {
-    if (Math.abs(m.clientX - px) + Math.abs(m.clientY - py) > 4) {
-      wxMoved = true;
-    }
     wxAt = { x: m.clientX - sx, y: m.clientY - sy };
     placeWx();
   };
@@ -1107,13 +1190,14 @@ window.addEventListener('message', (e) => {
       (err) => tell({ type: 'reply', id: m.id, code: 1, lines: [[String(err?.message ?? err), 'err']] }));
   }
 });
-const homePlace = () => ({ name: 'HOME', lat: board.lat, lon: board.lon, fleet: false, board: true, key: 'home' });
+// its map as wide as the board's range (map.js zoomFor)
+const homePlace = () => ({ name: 'HOME', lat: board.lat, lon: board.lon, fleet: false, board: true, key: 'home', zoom: zoomFor(board.lat, board.lon, board.range) });
 // the board on show: its home, where the map goes and its things are its own; none (or one with no home yet): the
 // made-up ones round New York
 function takeBoard(home) {
   const ok = !!home && Number.isFinite(home.lat) && Number.isFinite(home.lon) && (home.lat !== 0 || home.lon !== 0);
   const was = board;
-  board = ok ? { lat: home.lat, lon: home.lon } : null;
+  board = ok ? { lat: home.lat, lon: home.lon, range: Number(home.range) } : null;
   $('homeplace').hidden = !board;
   if (!board) {
     sky.lastPlanes = null;
@@ -1123,6 +1207,8 @@ function takeBoard(home) {
   if (!started || (board && (!was || was.lat !== board.lat || was.lon !== board.lon)) || (!board && was)) {
     started = true;
     go(board ? homePlace() : { ...PLACES.ny, key: 'ny' });
+  } else if (board && atKey === 'home' && zoomFor(board.lat, board.lon, board.range) !== zoomFor(was.lat, was.lon, was.range)) {
+    go(homePlace(), true);                              // the board's range changed: its map at the new scale
   }
   madeUp(!sky.real);
 }

@@ -1297,6 +1297,8 @@ async function attach(link, port, who) {
       if (moved && u === skyUnit) {
         skyUnit = null;                                // a new home: the ground under it again
         pickSky();
+      } else if (u === skyUnit) {
+        mapLink.board(now);                            // its range: the map goes as wide (map-link.js: only if it changed)
       }
       const names = SCREENS[BOARDS[u.build].screens]?.names ?? [];
       desk.get(u.mac)?.body.querySelectorAll('[data-screen]').forEach((el) => {
@@ -2608,7 +2610,7 @@ let scene = null, sceneComing = null;              // scene.js and relief.js com
 function howWin() {
   let w = desk.get('how');
   if (!w) {
-    w = desk.make('how', 'How it works', { className: 'wide how', dock: $('skymapbox'), onClose: () => closeInfo() });
+    w = desk.make('how', 'How it works', { className: 'wide how', onClose: () => closeInfo() });   // a window of the page: dragged anywhere
     w.body.innerHTML = `<div class="sky"><canvas id="scene" role="img" aria-label="Planes and a helicopter send their position by radio. Volunteers' antennas catch it and pass it to the network's servers. The planes around your home come through your router and over WiFi to your board's screen."></canvas>
       <p id="hint">Click anything in the picture</p><aside id="info" hidden></aside></div>
       <ol class="legend">
@@ -2620,7 +2622,14 @@ function howWin() {
       </ol>`;
   }
   w.show($('howopen'));
+  if (!w.at && !desk.flat()) {                         // first over the map, where the picture stood; dragged from there
+    const box = $('skymapbox').getBoundingClientRect(), d = desk.el.getBoundingClientRect();
+    w.at = { x: Math.max(0, (desk.el.clientWidth - w.root.offsetWidth) / 2), y: box.top - d.top + 12 };
+    w.place();
+    desk.layout();
+  }
   w.front();
+  w.root.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   if (!sceneComing) {
     sceneComing = Promise.all([import('./scene.js'), import('./relief.js')]).then(([{ startScene }, { loadRelief }]) => {
       scene = startScene($('scene'), () => (hero.drawn ? hero.raw : null), showInfo);

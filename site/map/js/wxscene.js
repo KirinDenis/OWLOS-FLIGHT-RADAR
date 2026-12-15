@@ -36,7 +36,7 @@ const CLOUD_VERT = `varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(p
 const CLOUD_FRAG = `
 uniform float height[3]; uniform float on[3]; uniform vec2 drift[3]; uniform float cover[3]; uniform float alpha[3];
 uniform float scale[3]; uniform vec2 along[3]; uniform float squash[3]; uniform vec3 cLit[3]; uniform vec3 cDark[3];
-uniform vec3 cWarm[3]; uniform vec2 seedAt[3]; uniform vec2 target; uniform float edge; uniform float flash;
+uniform vec3 cWarm[3]; uniform vec2 seedAt[3]; uniform vec2 target; uniform float edge; uniform vec2 mid; uniform float flash;
 uniform sampler2D noiseTex; uniform float period; uniform float from;
 varying vec3 vP;
 // (each sheet called by its number written out, never by one worked out: an array read by a worked-out number is put
@@ -48,7 +48,7 @@ bool meets(int i, vec3 ray, out vec2 w) {
   return s > 0.0 && on[i] > 0.5 && float(i) >= from;
 }
 // its fade at the map's edge
-float rim(vec2 w) { return 1.0 - smoothstep(edge * 0.5, edge * 0.95, length(w)); }
+float rim(vec2 w) { return 1.0 - smoothstep(edge * 0.5, edge * 0.95, length(w - mid)); }
 // sheet i where the ray meets it (at w, faded at the edge by r): its colour, and how much of it there is (0: none)
 vec4 sheet(int i, bool met, vec2 w, float r) {
   if (!met) { return vec4(0.0); }
@@ -92,6 +92,7 @@ export class WeatherScene {
   constructor(scene) {
     this.scene = scene;
     this.w = null;
+    this.mx = this.mz = 0;                              // the map's middle (setGround)
     this.on = true;                                     // the weather in the picture: wind, rain, snow, lightning (WEATHER)
     this.cloudsOn = true;                               // the clouds, a layer of their own (CLOUDS)
     this.fogKm = 0.08;                                  // the fog's top (setGround)
@@ -110,7 +111,7 @@ export class WeatherScene {
       along: { value: three(() => new THREE.Vector2(1, 0)) }, squash: { value: [1, 1.3, 3.2] },
       cLit: { value: three(() => new THREE.Color()) }, cDark: { value: three(() => new THREE.Color()) }, cWarm: { value: three(() => new THREE.Color()) },
       seedAt: { value: three((i) => new THREE.Vector2(0.13 + i * 0.37, 0.71 + i * 0.29)) },
-      target: { value: new THREE.Vector2() }, edge: { value: 10 }, flash: { value: 0 }, noiseTex: { value: null }, period: { value: NOISE.period },
+      target: { value: new THREE.Vector2() }, edge: { value: 10 }, mid: { value: new THREE.Vector2() }, flash: { value: 0 }, noiseTex: { value: null }, period: { value: NOISE.period },
     };
     const disc = new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2);
     const carrier = (from, depthFunc, order) => {
@@ -160,6 +161,8 @@ export class WeatherScene {
   // a new place's ground, or a new weather
   setGround(g) {
     this.ground = g;
+    this.mx = g.cx;                                     // the map's middle: home's, or where it went along with a thing
+    this.mz = g.cz;
     this.streaks = [];
     this.drops = [];
     // the fog's top: 80 m over the low ground of the place (a quarter of the map lower, the sea as 0), so it fills the
@@ -169,7 +172,7 @@ export class WeatherScene {
       for (let ix = -15; ix <= 15; ix++) {
         const x = ix / 15 * g.edge * 0.9, z = iz / 15 * g.edge * 0.9;
         if (x * x + z * z <= g.edge * g.edge * 0.81) {
-          hs.push(Math.max(0, g.metres(x, z)));
+          hs.push(Math.max(0, g.metres(g.cx + x, g.cz + z)));
         }
       }
     }
@@ -242,6 +245,7 @@ export class WeatherScene {
     const u = this.cloudU;
     u.target.value.set(view.tx, view.tz);
     u.edge.value = G.edge;
+    u.mid.value.set(this.mx, this.mz);
     u.flash.value = this.flash;
     this.clouds.forEach((c, i) => {
       const fog = i === 0 && w.kind === KIND.FOG;     // fog: the low sheet lies on the ground, thin; it is the weather's (WEATHER)
@@ -294,12 +298,12 @@ export class WeatherScene {
       s.age += dt;
       s.x += wd.x * dt;
       s.z += wd.z * dt;
-      if (s.age > s.life || Math.hypot(s.x, s.z) > R) {
+      if (s.age > s.life || Math.hypot(s.x - this.mx, s.z - this.mz) > R) {
         Object.assign(s, this.spawn(s.lv, R, false));
       }
       keep.push(s);
       const life = Math.sin(Math.PI * Math.min(1, s.age / s.life));
-      const fade = 1 - smooth(R * 0.6, R, Math.hypot(s.x, s.z));
+      const fade = 1 - smooth(R * 0.6, R, Math.hypot(s.x - this.mx, s.z - this.mz));
       const strong = Math.min(1, 0.35 + wd.kt / 40);
       const a = life * fade * strong * (s.lv === 0 ? 0.32 : 0.42 * sideK);
       const y = s.lv === 0 ? G.ground(s.x, s.z) + s.dy : s.y;
@@ -327,7 +331,7 @@ export class WeatherScene {
         Object.assign(d, this.drop(R, top, false));
         continue;
       }
-      const fade = (1 - smooth(R * 0.55, R, Math.hypot(d.x, d.z))) * Math.min(1, (top - d.y) / 0.15);
+      const fade = (1 - smooth(R * 0.55, R, Math.hypot(d.x - this.mx, d.z - this.mz))) * Math.min(1, (top - d.y) / 0.15);
       if (snow) {
         this.lines.seg(d.x, d.y, d.z, 0.55 * fade, d.x + 0.006, d.y - 0.012, d.z, 0.55 * fade, 0.92, 0.95, 1.0);
       } else {
@@ -359,18 +363,18 @@ export class WeatherScene {
     const a = Math.random() * Math.PI * 2, r = R * Math.sqrt(Math.random());
     const y = lv === 0 ? 0 : shown(RINGS[lv - 1] * 100 * FT) + (Math.random() - 0.5) * 0.06;
     const life = 1.5 + Math.random() * 2.5;
-    return { lv, x: Math.sin(a) * r, z: -Math.cos(a) * r, y, dy: 0.03 + Math.random() * 0.14, age: anywhere ? Math.random() * life : 0, life };
+    return { lv, x: this.mx + Math.sin(a) * r, z: this.mz - Math.cos(a) * r, y, dy: 0.03 + Math.random() * 0.14, age: anywhere ? Math.random() * life : 0, life };
   }
 
   drop(R, top, anywhere) {
     const a = Math.random() * Math.PI * 2, r = R * 0.85 * Math.sqrt(Math.random());
-    return { x: Math.sin(a) * r, z: -Math.cos(a) * r, y: anywhere ? top * Math.random() : top, v: 0.8 + Math.random() * 0.4, ph: Math.random() * 6.28 };
+    return { x: this.mx + Math.sin(a) * r, z: this.mz - Math.cos(a) * r, y: anywhere ? top * Math.random() : top, v: 0.8 + Math.random() * 0.4, ph: Math.random() * 6.28 };
   }
 
   // a stroke from the low cloud to the ground: a jagged line and a branch, bright, a quarter of a second
   strike(R, top) {
     const G = this.ground, a = Math.random() * Math.PI * 2, r = R * 0.75 * Math.sqrt(Math.random());
-    const x = Math.sin(a) * r, z = -Math.cos(a) * r, gy = G.ground(x, z);
+    const x = this.mx + Math.sin(a) * r, z = this.mz - Math.cos(a) * r, gy = G.ground(x, z);
     const segs = [];
     const path = (x0, y0, z0, x1, y1, z1, n, wob, k) => {
       let px = x0, py = y0, pz = z0;

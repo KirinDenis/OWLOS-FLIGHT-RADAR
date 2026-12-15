@@ -1,5 +1,5 @@
 // Windows on the page: dragged by the title, on top when touched, with the usual three buttons.
-// They start like tiles under the picture, in the middle of the page, and the page grows down for
+// They start like tiles under the map on top, in the middle of the page, and the page grows down for
 // them. One that was moved stays where it was put until ARRANGE or the next visit. On a phone they
 // simply follow each other, as a page does.
 

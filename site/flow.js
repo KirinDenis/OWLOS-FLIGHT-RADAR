@@ -2,9 +2,6 @@
 // A Screen is the radar's own code built for that display; with a board on the cable it shows that
 // board's planes, and a touch on either side reaches the other.
 
-import { startScene } from './scene.js';
-import { loadRelief } from './relief.js';
-import { reliefAround } from './relief-live.js';
 import { Link } from './link.js';
 import { detect, flash as writeFirmware } from './flasher.js';
 import { Shell } from './console/shell.js';
@@ -14,11 +11,13 @@ import { Desk } from './win.js';
 import { BoardPaths, BOARD_GROUPS, boardCommands } from './board-console.js';
 import { startStats, askHelp, helpAnswer, onHelp, reportFlash, reportCable } from './stats.js';
 import { startHistory } from './history.js';
+import { MapLink } from './map-link.js';
+import { MAP_GROUPS, mapCommands } from './map-console.js';
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => n.toLocaleString('en-US');
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // led: an RGB LED on the board (core/config.h RADAR_HAS_LED). SET's LED tab is ALARM on the others, the screen alone.
 // redpin: its red on GPIO 4 or 22, nothing tells which (RADAR_LED_RED_PIN): SET's RED ON
@@ -572,6 +571,8 @@ function boardScreen(build, version) {
 
 const hero = new Screen('Twin');
 const desk = new Desk($('desk'));
+const mapLink = new MapLink($('skymap'), $('skymapbox'));   // the map on top: the board on show, its planes and ships
+mapLink.onConsole = () => $('termhead').click();   // Ctrl+` in the map, as on the page
 const app = {
   units: [],             // your boards
   cur: null,             // the one on show
@@ -588,7 +589,6 @@ const app = {
   wantsBeta: false,      // the beta for a new board: picked by the person, never by the page
   busy: null,            // { name, pct } while one is being flashed
 };
-let scene = null;
 
 function remember() {
   try {
@@ -663,27 +663,9 @@ function barState() {
   return text;
 }
 
-/* --- the picture on top: with a board on a cable its planes fly over its own ground --- */
+/* --- the map on top (map/, through map-link.js): with a board on a cable its home, its planes and ships --- */
 
-const KM_PER_UNIT = 0.12;
-const UNITS_PER_METRE = 0.12;
-let skyUnit = null;                                    // the board the picture shows
-let demoGround = null;                                 // the ground of the demo sky
-
-function toScene(a, home) {
-  const east = 111.32 * Math.cos(home.lat * Math.PI / 180);
-  const way = (a.track ?? 0) * Math.PI / 180;
-  const speed = (a.gs ?? 0) * 1.852 / 3600 / KM_PER_UNIT;
-  const feet = a.alt_baro;
-  const late = a.seen_pos ?? 0;                        // seconds since this position was heard
-  return {
-    id: a.hex, name: (a.flight ?? '').trim() || a.r || a.hex, type: a.t || 'Unknown type', level: feet >= 6000 ? `FL${Math.round(feet / 100)}` : `${fmt(feet)} ft`,
-    knots: Math.round(a.gs ?? 0), feet: `${fmt(feet)} ft`, course: String(Math.round(a.track ?? 0)).padStart(3, '0'), squawk: a.squawk ?? 'none',
-    x: (a.lon - home.lon) * east / KM_PER_UNIT + Math.sin(way) * speed * late, y: -(a.lat - home.lat) * 111.32 / KM_PER_UNIT - Math.cos(way) * speed * late,
-    z: 30 + Math.min(feet, 45000) / 45000 * 150,
-    vx: Math.sin(way) * speed, vy: -Math.cos(way) * speed, heading: Math.atan2(-Math.cos(way), Math.sin(way)), rotor: a.category === 'A7',
-  };
-}
+let skyUnit = null;                                    // the board the map shows
 
 /* which board: the one on show, or the first on a cable. none: the demo again */
 function pickSky() {
@@ -692,25 +674,43 @@ function pickSky() {
     return;
   }
   skyUnit = u;
+  mapLink.board(u ? u.cfg : null);                     // the map on top goes to its home, or back to the made-up ones
   if (u) {
     planesFrom(u);                                     // what it said last: a board answers only every 15 s
-    const { lat, lon } = u.cfg;
-    reliefAround(lat, lon, KM_PER_UNIT, UNITS_PER_METRE).then((fn) => {
-      if (skyUnit === u) {
-        scene.setRelief(fn);
-      }
-    }).catch((e) => console.warn(e));
-  } else {
-    scene.setSky(null);
-    scene.setRelief(demoGround);
+    mapLink.ships(u.sea ?? []);                         // none said yet: none, not the board before's
+    mapLink.sel(u.sel ?? null);
   }
 }
 
 /* a whole answer of a board's planes */
 function planesFrom(u) {
   if (u === skyUnit) {
-    const home = { lat: u.cfg.lat, lon: u.cfg.lon };
-    scene.setSky(u.sky.filter((p) => typeof p.lat === 'number' && typeof p.alt_baro === 'number').map((p) => toScene(p, home)));
+    mapLink.planes(u.sky);
+  }
+}
+
+/* a board's ships and the plane picked on it, for the map on top: its OWLOS SHIP lines between SEA BEGIN and SEA END,
+ * a whole answer at a time, and OWLOS SEL (its twin takes them too, in take) */
+function seaAndPick(u, line) {
+  if (line.startsWith('OWLOS SEA BEGIN ')) {
+    u.seaNext = [];
+  } else if (line.startsWith('OWLOS SHIP ') && u.seaNext) {
+    try {
+      u.seaNext.push(JSON.parse(line.slice(11)));
+    } catch (e) {
+      console.warn(e);
+    }
+  } else if (line.startsWith('OWLOS SEA END') && u.seaNext) {
+    u.sea = u.seaNext;
+    u.seaNext = null;
+    if (u === skyUnit) {
+      mapLink.ships(u.sea);
+    }
+  } else if (line.startsWith('OWLOS SEL ')) {
+    u.sel = (parseInt(line.slice(10), 16) || 0) ? line.slice(10).trim().toLowerCase() : null;
+    if (u === skyUnit) {
+      mapLink.sel(u.sel);
+    }
   }
 }
 
@@ -1063,8 +1063,8 @@ function consoleWin() {
 term = new Terminal({
   makeShell: (io) => new Shell({
     ...io,
-    commands: [...CORE_COMMANDS, ...boardCommands(boardApi)],
-    groups: [...BOARD_GROUPS, ...CORE_GROUPS],
+    commands: [...CORE_COMMANDS, ...boardCommands(boardApi), ...mapCommands(mapLink)],
+    groups: [...BOARD_GROUPS, ...MAP_GROUPS, ...CORE_GROUPS],
     paths: (shell) => new BoardPaths(shell, boardApi),
     home: '/boards',
     host: 'radar',
@@ -1158,11 +1158,11 @@ function portWin(u) {
 
 /* --- a board on a cable --- */
 
-/* connecting and flashing lie over the picture on top: the board they bring shows in it */
+/* connecting and flashing lie over the map on top: the board they bring, its home, shows in it */
 function wizard() {
   let w = desk.get('connect');
   if (!w) {
-    w = desk.make('connect', 'Connect a device', { className: 'wide', dock: $('sky') });
+    w = desk.make('connect', 'Connect a device', { className: 'wide', dock: $('skymapbox') });
     w.body.innerHTML = '<ol class="steps" id="steps"><li>1 CONNECT</li><li>2 YOUR BOARD</li><li>3 FLASH</li><li>4 LIVE</li></ol><div id="stage"></div>';
   }
   w.show();
@@ -1225,8 +1225,7 @@ function rebuild(u, build, port, version) {
   remember();
 }
 
-/* a board's screen made again, for its build and the version it runs: the window and the picture on top take it
- * at their next draw */
+/* a board's screen made again, for its build and the version it runs: its window takes it at its next draw */
 function newScreen(u, version) {
   const zoom = u.screen.zoom;
   u.screen = boardScreen(u.build, version);
@@ -1265,7 +1264,12 @@ async function attach(link, port, who) {
       link.send(`OWLOS SET ${u.screen.setJson()}`).catch((e) => console.warn(e));
     }
     if (what & 2) {
-      link.send(`OWLOS PICK ${(u.screen.m._twin_sel() >>> 0).toString(16)}`).catch((e) => console.warn(e));
+      const sel = u.screen.m._twin_sel() >>> 0;
+      link.send(`OWLOS PICK ${sel.toString(16)}`).catch((e) => console.warn(e));
+      u.sel = sel ? sel.toString(16).padStart(6, '0') : null;   // the board says no SEL for a pick it was sent: the map hears it here
+      if (u === skyUnit) {
+        mapLink.sel(u.sel);
+      }
     }
     if (what & 4) {                                    // a tap on the WEATHER look's dial or graph here: its page on the board too
       link.send(`OWLOS SET ${JSON.stringify({ wxpage: u.screen.wxPage() })}`).catch((e) => console.warn(e));
@@ -1282,6 +1286,7 @@ async function attach(link, port, who) {
       renderBar();
       showStates();
     }
+    seaAndPick(u, line);
     if (line.startsWith('OWLOS CFG ')) {
       const now = JSON.parse(line.slice(10));
       const moved = now.lat !== u.cfg?.lat || now.lon !== u.cfg?.lon;
@@ -2475,7 +2480,6 @@ function boardWin(u) {
   const id = u ? u.mac : 'demo';
   return desk.get(id) ?? desk.make(id, u ? u.name : 'The radar, a demo sky', {
     onFront() {
-      scene.mark(u?.online ? 'board' : null);
       if (app.cur !== (u ?? null)) {
         app.cur = u ?? null;
         app.view = u ? 'unit' : 'demo';
@@ -2490,7 +2494,7 @@ function boardWin(u) {
   });
 }
 
-/* top: a board just found or flashed. the page goes up to the picture, which shows that board now.
+/* top: a board just found or flashed. the page goes up to the map, which shows that board's home now.
  * background: it came by itself, its cable back in. the connect window, open about something else (a
  * board being picked or flashed, a word about another port), is then left as it is, and the page does
  * not move. one about this board or its port goes */
@@ -2570,7 +2574,64 @@ async function showAll() {
   renderBar();
 }
 
-/* --- what a click on the picture opens --- */
+/* --- start --- */
+
+/* a board's screen on the page's view now: told by an observer, so one scrolled away is not drawn. drawn till told.
+ * every board's twin was drawn at 15 frames a second while its window was open, off the view too, a 1280x800 one
+ * 4 MB a frame (the 2026-11-27 review) */
+const inSight = new WeakMap();
+const sightWatch = 'IntersectionObserver' in window
+  ? new IntersectionObserver((seen) => {
+    for (const e of seen) {
+      inSight.set(e.target, e.isIntersecting);
+    }
+  })
+  : null;
+
+function inView(canvas) {
+  if (!sightWatch) {
+    return true;
+  }
+  if (!inSight.has(canvas)) {
+    inSight.set(canvas, true);
+    sightWatch.observe(canvas);
+  }
+  return inSight.get(canvas);
+}
+
+/* --- how it works: the chain from a plane to the board (scene.js), the demo's sky over the demo's ground, in a window
+ * over the map. Its link is beside Previous page; the picture is made when the window first opens, and draws only
+ * while it is seen. A click on anything in it says what it is --- */
+
+let scene = null, sceneComing = null;              // scene.js and relief.js come when the window first opens
+
+function howWin() {
+  let w = desk.get('how');
+  if (!w) {
+    w = desk.make('how', 'How it works', { className: 'wide how', dock: $('skymapbox'), onClose: () => closeInfo() });
+    w.body.innerHTML = `<div class="sky"><canvas id="scene" role="img" aria-label="Planes and a helicopter send their position by radio. Volunteers' antennas catch it and pass it to the network's servers. The planes around your home come through your router and over WiFi to your board's screen."></canvas>
+      <p id="hint">Click anything in the picture</p><aside id="info" hidden></aside></div>
+      <ol class="legend">
+        <li><b>The plane</b> says where it is: ADS-B, 1090 MHz</li>
+        <li><b>A volunteer's antenna</b> catches the signal</li>
+        <li><b>The network</b>: adsb.lol, adsb.fi or Flightradar24</li>
+        <li><b>Your router</b>: the planes come home over WiFi</li>
+        <li><b>Your board</b> draws them on its own screen</li>
+      </ol>`;
+  }
+  w.show($('howopen'));
+  w.front();
+  if (!sceneComing) {
+    sceneComing = Promise.all([import('./scene.js'), import('./relief.js')]).then(([{ startScene }, { loadRelief }]) => {
+      scene = startScene($('scene'), () => (hero.drawn ? hero.raw : null), showInfo);
+      loadRelief().then((fn) => scene.setRelief(fn)).catch((e) => console.warn(e));
+    }).catch((e) => {
+      console.warn(e);
+      sceneComing = null;                               // not come: the next open asks again
+    });
+  }
+  return w;
+}
 
 function describe(id) {
   const { kind, thing, count } = scene.about(id);
@@ -2639,8 +2700,10 @@ let infoId = null;
 
 function closeInfo() {
   infoId = null;
-  $('info').hidden = true;
-  scene.clear();
+  if ($('info')) {
+    $('info').hidden = true;
+  }
+  scene?.clear();
 }
 
 function showInfo(id, at) {
@@ -2657,6 +2720,7 @@ function showInfo(id, at) {
   box.querySelector('.x').addEventListener('click', closeInfo);
   box.querySelector('#infogo')?.addEventListener('click', () => {
     closeInfo();
+    desk.get('how')?.hide();                           // the connect window comes where this one was
     addBoard();
   });
   const wrap = box.parentElement;
@@ -2678,41 +2742,21 @@ addEventListener('keydown', (e) => {
   }
 });
 
-/* --- start --- */
-
-/* a board's screen on the page's view now: told by an observer, so one scrolled away is not drawn. drawn till told.
- * every board's twin was drawn at 15 frames a second while its window was open, off the view too, a 1280x800 one
- * 4 MB a frame (the 2026-11-27 review) */
-const inSight = new WeakMap();
-const sightWatch = 'IntersectionObserver' in window
-  ? new IntersectionObserver((seen) => {
-    for (const e of seen) {
-      inSight.set(e.target, e.isIntersecting);
-    }
-  })
-  : null;
-
-function inView(canvas) {
-  if (!sightWatch) {
-    return true;
-  }
-  if (!inSight.has(canvas)) {
-    inSight.set(canvas, true);
-    sightWatch.observe(canvas);
-  }
-  return inSight.get(canvas);
-}
+$('howopen').addEventListener('click', (e) => {
+  e.preventDefault();
+  howWin();
+});
 
 function tickAll(now) {
   requestAnimationFrame(tickAll);
-  // the demo's: for the scene only while it shows no board's own picture
-  const heroInScene = scene.isShown() && !skyUnit?.screen.drawn;
-  if (hero.m && (heroInScene || (hero.canvas.isConnected && !desk.get('demo')?.root.hidden && inView(hero.canvas)))) {
+  // the demo's screen: in its own window, or on the board in the picture of how it works
+  const inHow = !!scene && scene.isShown();
+  if (hero.m && (inHow || (hero.canvas.isConnected && !desk.get('demo')?.root.hidden && inView(hero.canvas)))) {
     hero.frame(now);
   }
   for (const u of app.units) {
     const shown = u.screen.canvas.isConnected && !desk.get(u.mac)?.root.hidden && inView(u.screen.canvas);
-    if (u.screen.m && (shown || (u === skyUnit && scene.isShown()))) {
+    if (u.screen.m && shown) {
       u.screen.frame(now);
     }
   }
@@ -2802,13 +2846,6 @@ if ('serial' in navigator) {
   $('cablenote').textContent = 'Connecting a board needs Chrome or Edge on a computer. Here you can look around.';
 }
 
-scene = startScene($('scene'), () => (skyUnit?.screen.drawn ? skyUnit.screen.raw : hero.drawn ? hero.raw : null), showInfo);
-loadRelief().then((fn) => {
-  demoGround = fn;
-  if (!skyUnit) {
-    scene.setRelief(fn);
-  }
-}).catch((e) => console.warn(e));
 fetch('version.json').then((r) => r.json()).then(async (v) => {
   newest = v.version;
   renderBar();
@@ -2825,30 +2862,6 @@ fetch('version.json').then((r) => r.json()).then(async (v) => {
   }
 }).catch((e) => console.warn(e));
 setInterval(showStates, 10000);                        // an answer that stopped coming shows by itself
-/* the word at the top while the site is tested for 0.18 (index.html #notice): HIDE keeps it hidden in this browser.
- * it goes by itself at its data-until (UTC), on a page open then too: a word about a test is not left up for
- * months when nobody remembers to take it out (the 2026-12-14 review, L-17). one with no end is not shown */
-const notice = $('notice');
-const noticeLeft = notice ? Date.parse(notice.dataset.until ?? '') - Date.now() : NaN;
-if (notice && !(noticeLeft > 0)) {
-  notice.remove();
-} else if (notice) {
-  const NOTICE_KEY = 'owlos-notice-018';
-  try {
-    notice.hidden = localStorage.getItem(NOTICE_KEY) === '1';
-  } catch (e) {
-    console.warn(e);
-  }
-  setTimeout(() => notice.remove(), Math.min(noticeLeft, 2147483647));   // a timer holds 24.8 days at most
-  notice.querySelector('.shut').addEventListener('click', () => {
-    notice.hidden = true;
-    try {
-      localStorage.setItem(NOTICE_KEY, '1');
-    } catch (e) {
-      console.warn(e);
-    }
-  });
-}
 startStats(BOARDS, desk);                              // the boards out there, when our server answers: a window of its own
 startHistory(BOARDS, CHIP_NAME, desk);                 // how it grew: a window at the bottom, from CHANGES.md, fw/versions.json, history.txt
 setInterval(() => reportCable(here().length), 5 * 60000);   // how many are on this page's cable, when allowed

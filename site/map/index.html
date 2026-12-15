@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OWLOS Flight Radar: the map</title>
+<style>
+  :root { --night: #050e22; --wire: #5ce1ff; --radio: #ffb848; --high: #eaf7ff; --dim: #7f95ad; --mono: "Cascadia Mono", Consolas, monospace; --sos: #ff3b3b; --close: #ffe14a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--high); font: 14px/1.5 var(--mono); }
+  /* the whole of its page: in the site it is the frame on top (site/index.html .skymap), alone the browser's window */
+  #hero { position: relative; height: 100%; overflow: hidden; background: var(--night); }
+  /* the cursor says what a drag does: the left button turns (round arrows), the right grabs (a hand) */
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+  #view.grabbing { cursor: grabbing; }
+  #view, #view.turning { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cg fill='none' stroke='%23000' stroke-width='4'%3E%3Cpath d='M5 12a7 7 0 0 1 12-5M19 12a7 7 0 0 1-12 5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Cpath d='M5 12a7 7 0 0 1 12-5M19 12a7 7 0 0 1-12 5'/%3E%3C/g%3E%3Cpath d='M18 2v6h-6zM6 22v-6h6z' fill='%23fff' stroke='%23000'/%3E%3C/svg%3E") 12 12, move; }
+  #help { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(3, 8, 20, 0.55);
+          opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  #help.on { opacity: 1; pointer-events: auto; cursor: pointer; }
+  #help .box { background: rgba(5, 14, 34, 0.92); border: 1px solid rgba(92, 225, 255, 0.5); border-radius: 6px; padding: 18px 22px 14px;
+               box-shadow: 0 0 30px rgba(92, 225, 255, 0.15); max-width: 92%; }
+  #help svg { display: block; width: 560px; max-width: 100%; height: auto; }
+  #help svg text { font: 12px var(--mono); fill: var(--high); letter-spacing: 0.04em; }
+  #help svg text.k { fill: var(--radio); font-weight: 600; }
+  #help svg text.d { fill: var(--dim); font-size: 11px; }
+  #help .shut { text-align: center; font-size: 11px; color: var(--dim); letter-spacing: 0.08em; margin-top: 8px; }
+  #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .label { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 11px; letter-spacing: 0.04em; color: var(--high); opacity: 0;
+           text-shadow: 0 0 6px rgba(92, 225, 255, 0.55), 0 0 2px #000; will-change: transform; }
+  .label b { font-weight: 600; }
+  .label.ship { color: #cfe6f5; }
+  .label.sky { color: #dfe8f5; text-shadow: 0 0 6px rgba(255, 184, 72, 0.35), 0 0 2px #000; }
+  .label.sel { color: #fff; }
+  .label.sel b { color: var(--radio); }
+  .label em { font-style: normal; font-weight: 700; color: var(--sos); }
+  .label.sos { color: #ffd6d2; text-shadow: 0 0 8px rgba(255, 59, 59, 0.8), 0 0 2px #000; }
+  .label.close { font-size: 10px; color: var(--close); text-shadow: 0 0 6px rgba(255, 225, 74, 0.5), 0 0 2px #000; }
+  .label.close b { letter-spacing: 0.1em; }
+  /* what is wrong, at the top left: a row each, a tap on it goes to the plane */
+  #alerts { position: absolute; left: 16px; bottom: 84px; display: grid; gap: 4px; justify-items: start; }
+  #alerts button { font: 600 11px var(--mono); letter-spacing: 0.06em; background: rgba(5, 14, 34, 0.82); border-radius: 3px; padding: 5px 9px;
+                   cursor: pointer; text-align: left; }
+  #alerts .sos { color: var(--sos); border: 1px solid var(--sos); box-shadow: 0 0 12px rgba(255, 59, 59, 0.35); animation: beat 1.2s ease-in-out infinite; }
+  #alerts .close { color: var(--close); border: 1px solid rgba(255, 225, 74, 0.7); }
+  #alerts .sos b, #alerts .close b { color: var(--high); }
+  @keyframes beat { 50% { box-shadow: 0 0 20px rgba(255, 59, 59, 0.7); } }
+  @media (prefers-reduced-motion: reduce) { #alerts .sos { animation: none; } }
+  #card dt.sos, #card dd.sos { color: var(--sos); font-weight: 600; }
+  #card dt.close, #card dd.close { color: var(--close); }
+  .level { position: absolute; left: 0; top: 0; font-size: 10px; letter-spacing: 0.08em; color: var(--wire); opacity: 0; pointer-events: none; }
+  .picked { position: absolute; left: 0; top: 0; width: 32px; height: 32px; border: 1.5px solid var(--radio); border-radius: 50%; display: none;
+            box-shadow: 0 0 10px rgba(255, 184, 72, 0.6); }
+  .bar { position: absolute; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .places { left: 16px; top: 14px; }
+  .bar button, .bar input { font: 600 11px var(--mono); letter-spacing: 0.08em; color: var(--high); background: rgba(5, 14, 34, 0.72);
+            border: 1px solid rgba(92, 225, 255, 0.45); border-radius: 3px; padding: 6px 10px; }
+  .bar button { cursor: pointer; }
+  .bar button.on { border-color: var(--radio); color: var(--radio); }
+  .bar input { width: 190px; font-weight: 400; }
+  #status { left: 16px; top: 46px; font-size: 11px; color: var(--dim); letter-spacing: 0.06em; }
+  .tools { left: 16px; bottom: 40px; }
+  #hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px 16px; font-size: 13px; color: var(--high);
+          background: rgba(5, 14, 34, 0.82); border: 1px solid rgba(92, 225, 255, 0.4); border-radius: 4px; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+  #hint.on { opacity: 1; }
+  #stats { font-size: 11px; letter-spacing: 0.05em; color: var(--wire); background: rgba(5, 14, 34, 0.72);
+           border: 1px solid rgba(92, 225, 255, 0.3); border-radius: 3px; padding: 5px 9px; cursor: pointer; max-width: 360px; }
+  #stats dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 6px 0 0; color: var(--high); }
+  #stats dt { color: var(--dim); }
+  #stats dd { margin: 0; }
+  #card { position: absolute; right: 16px; top: 52px; width: 290px; padding: 14px 16px; background: rgba(5, 14, 34, 0.9); border: 1px solid rgba(92, 225, 255, 0.5);
+          border-radius: 4px; box-shadow: 0 0 24px rgba(92, 225, 255, 0.15); }
+  #card h3 { margin: 0; font-size: 17px; letter-spacing: 0.06em; }
+  #card .sub { color: var(--dim); font-size: 11px; letter-spacing: 0.06em; margin-bottom: 10px; }
+  #card dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 12px; font-size: 12px; }
+  #card dt { color: var(--dim); }
+  #card dd { margin: 0; }
+  #card .find { font-size: 10px; color: var(--dim); letter-spacing: 0.1em; margin-bottom: 6px; }
+  #card .links { display: flex; flex-wrap: wrap; gap: 6px; }
+  #card .links a { font-size: 10px; letter-spacing: 0.06em; color: var(--wire); border: 1px solid rgba(92, 225, 255, 0.5); border-radius: 3px; padding: 4px 7px; text-decoration: none; }
+  #card .links a:hover { background: rgba(92, 225, 255, 0.12); }
+  #card .links a.off { color: var(--dim); border-color: rgba(127, 149, 173, 0.35); cursor: default; }
+  #card .made { font-size: 11px; color: var(--dim); margin: 10px 0 0; }
+  #card .x { position: absolute; right: 8px; top: 8px; background: none; border: 0; color: var(--dim); font: 12px var(--mono); cursor: pointer; }
+  #credit { position: absolute; right: 16px; bottom: 12px; font-size: 10px; color: var(--dim); }
+  #credit .wxcredit { display: none; }
+  #credit[data-wx] .wxcredit { display: inline; }
+  .level span { color: #bfe9ff; opacity: 0.8; }
+  /* the corners' glass: the site's cut frame, a line along the shape, the glass inside it */
+  .win[hidden], .mintab[hidden] { display: none; }
+  .glass, .win { --cut: 12px; position: absolute; isolation: isolate;
+         --shape: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+         --ring: polygon(evenodd, var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut), var(--cut) 0,
+           calc(var(--cut) + .4px) 1px, 1px calc(var(--cut) + .4px), 1px calc(100% - 1px), calc(100% - var(--cut) - .4px) calc(100% - 1px),
+           calc(100% - 1px) calc(100% - var(--cut) - .4px), calc(100% - 1px) 1px, calc(var(--cut) + .4px) 1px); }
+  .glass::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: rgba(92, 225, 255, 0.4); clip-path: var(--ring); }
+  .glass::after { content: ""; position: absolute; inset: 1px; z-index: -1; background: rgba(6, 20, 44, 0.6); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); clip-path: var(--shape); }
+  /* the layers, top left */
+  #layers { left: 16px; top: 68px; width: 222px; font-size: 10px; letter-spacing: 0.08em; color: var(--dim); }
+  #layers .lhead { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 7px 12px 6px 16px; background: none; border: 0;
+                   color: var(--wire); font: 700 11px var(--mono); letter-spacing: 0.14em; cursor: pointer; }
+  #layers .lhead svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; transition: transform 0.2s; }
+  #layers.folded .lhead svg { transform: rotate(-90deg); }
+  #layers .lbody { padding: 2px 12px 10px 14px; border-top: 1px solid rgba(92, 225, 255, 0.2); }
+  #layers.folded .lbody { display: none; }
+  .lrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 7px; }
+  .lrow label { display: flex; align-items: center; gap: 8px; color: var(--high); font: 600 11px var(--mono); letter-spacing: 0.08em; cursor: pointer; }
+  .lrow input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  /* the box: its frame is its own wire-coloured face, the dark inside cut 1.5 px in, so the cut corners keep their frame too */
+  .lrow label b { flex: none; position: relative; display: grid; place-items: center; width: 13px; height: 13px; background: var(--wire);
+                  clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px); }
+  .lrow label b::before { content: ""; position: absolute; inset: 1.5px; background: #06142c; transition: opacity 0.15s;
+                          clip-path: polygon(2px 0, 100% 0, 100% calc(100% - 2px), calc(100% - 2px) 100%, 0 100%, 0 2px); }
+  .lrow input:checked + b::before { opacity: 0; }
+  .lrow input:checked + b::after { content: ""; position: relative; width: 6px; height: 3px; border-left: 2px solid #03081a; border-bottom: 2px solid #03081a; transform: translateY(-1px) rotate(-45deg); }
+  .lrow input:focus-visible + b { outline: 1px solid var(--high); outline-offset: 2px; }
+  .lrow input:not(:checked) ~ span { color: var(--dim); }
+  .lrow .demo { font: normal 600 9px var(--mono); letter-spacing: 0.08em; color: var(--radio); border: 1px solid rgba(255, 184, 72, 0.5); padding: 1px 5px; }
+  .lmini { font: 600 9px var(--mono); letter-spacing: 0.08em; color: var(--wire); background: rgba(92, 225, 255, 0.1); border: 0; padding: 3px 7px; cursor: pointer;
+           clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px); }
+  .lmini:hover { background: rgba(92, 225, 255, 0.25); }
+  .lmini.on { color: #03081a; background: var(--wire); }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 4px 0 1px 21px; font-size: 9px; transition: opacity 0.2s; }
+  .kinds.off { opacity: 0.3; }
+  .kinds i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; box-shadow: 0 0 5px currentColor; }
+  .kinds i.dash { width: 9px; height: 2px; border-radius: 0; vertical-align: 2px; }
+  #layers .note { margin: 9px 0 0; font-size: 9.5px; line-height: 1.45; letter-spacing: 0.04em; color: var(--radio); }
+  /* top right: the GPU's numbers, day or night, the whole window */
+  #corner { position: absolute; right: 16px; top: 14px; display: flex; align-items: flex-start; gap: 8px; }
+  #daynight { display: flex; }
+  #daynight button, #full { display: grid; place-items: center; min-width: 34px; height: 30px; padding: 0 9px; color: var(--dim); background: rgba(5, 14, 34, 0.8);
+                            border: 0; box-shadow: inset 0 0 0 1px rgba(92, 225, 255, 0.3); font: 600 10px var(--mono); letter-spacing: 0.1em; cursor: pointer;
+                            transition: background 0.15s, color 0.15s, box-shadow 0.15s; }
+  #daynight button + button { margin-left: -1px; }
+  #daynight button:first-child { clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px); }
+  #daynight button:last-child { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
+  #full { clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); color: var(--wire); }
+  #daynight button:hover, #full:hover { background: rgba(92, 225, 255, 0.18); color: var(--high); }
+  #daynight button.now { box-shadow: inset 0 0 0 1px rgba(92, 225, 255, 0.65); }
+  #daynight button.on { color: var(--high); background: rgba(92, 225, 255, 0.24); box-shadow: inset 0 0 0 1px var(--wire), inset 0 -2px 0 var(--wire); }
+  #daynight svg, #daynight canvas { display: block; width: 20px; height: 20px; }
+  #full svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; }
+  #full.on { background: rgba(92, 225, 255, 0.24); box-shadow: inset 0 0 0 1px var(--wire); }
+  /* the whole window: the map over the page edge to edge; F11 then makes it the whole screen */
+  #hero.full { position: fixed; inset: 0; height: 100%; z-index: 100; }
+  body.full { overflow: hidden; }
+  /* the weather's window: the site's, dragged by its bar, a dial of the day and the words under it */
+  .win { --tone: #5ce1ff; --edge: color-mix(in srgb, var(--tone) 42%, #0b2142); display: flex; flex-direction: column; }
+  .win.warn { --tone: #ffb848; }
+  .win.bad { --tone: #ff6070; }
+  .win::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: var(--tone); opacity: 0.55; clip-path: var(--ring); }
+  .win::after { content: ""; position: absolute; inset: 1px; z-index: -1; background: rgba(6, 20, 44, 0.6); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); clip-path: var(--shape); }
+  .winbar { display: flex; align-items: center; gap: 8px; padding: 3px 5px 3px 16px; border-bottom: 1px solid var(--edge); cursor: grab; touch-action: none; user-select: none; }
+  .win.dragging .winbar { cursor: grabbing; }
+  .windot { flex: none; width: 8px; height: 8px; background: var(--tone); box-shadow: 0 0 8px var(--tone); clip-path: polygon(2px 0, 100% 0, 100% 6px, 6px 100%, 0 100%, 0 2px); }
+  .wintitle { flex: none; font: 700 12px var(--mono); color: var(--wire); letter-spacing: 0.1em; }
+  .winstate { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tone); font: 400 11px var(--mono); letter-spacing: 0.05em; }
+  .winbtn { --c: 5px; flex: none; display: grid; place-items: center; width: 26px; height: 20px; padding: 0; color: var(--tone); border: 0; cursor: pointer;
+            background: color-mix(in srgb, var(--tone) 16%, transparent); clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+            transition: transform 0.1s, background 0.1s, color 0.1s; }
+  .winbtn svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: square; }
+  .winbtn:hover { color: #03081a; background: var(--tone); transform: translateY(-1px); }
+  .winbtn.close:hover { color: #fff; background: #ff4757; }
+  /* the dial a third smaller than it was (the window was too big for the map): 262 and 340 at most, now 175 and 226 */
+  .wxwin { --dial: clamp(150px, calc((var(--hero-h, 668px) - 452px) / 1.5), 175px); right: 16px; bottom: 40px; width: 292px; font-size: 11px; letter-spacing: 0.05em; }
+  .wxwin.wide { --dial: clamp(150px, calc((var(--hero-h, 668px) - 330px) / 1.5), 226px); }
+  .wxwin.wide { width: calc(var(--dial) + 300px); }
+  .wxwin .winbody { padding: 6px 12px 8px; }
+  .wxwin.wide .winbody { display: grid; grid-template-columns: var(--dial) 1fr; gap: 16px; align-items: center; }
+  .wxwin.rolled .winbody { display: none; }
+  #wxhour { min-height: 14px; margin: 0 0 4px; text-align: center; font-size: 9.5px; letter-spacing: 0.05em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #wxhour.on { color: var(--high); }
+  #wxdial { display: block; width: var(--dial); height: var(--dial); margin: 0 auto 4px; cursor: crosshair; font-family: var(--mono); touch-action: pan-y; }
+  .mintab { --tone: #5ce1ff; position: absolute; right: 16px; top: 54px; display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 12px;
+            color: var(--high); background: rgba(11, 33, 66, 0.92); border: 0; cursor: pointer; font: 600 11px var(--mono); letter-spacing: 0.05em;
+            clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); box-shadow: inset 0 0 0 1px var(--tone); }
+  .mintab.warn { --tone: #ffb848; }
+  .mintab.bad { --tone: #ff6070; }
+  .mintab b { font-size: 13px; }
+  .mintab span { color: var(--dim); margin-left: 4px; }
+  .mintab:hover { background: rgba(92, 225, 255, 0.2); }
+  #wxinfo .wxsky { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 5px; }
+  #wxinfo .wxsky b { color: var(--wire); font: 700 14px var(--mono); letter-spacing: 0.08em; }
+  #wxinfo .wxsky span { color: var(--dim); font-size: 9px; }
+  #wxinfo .cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; margin-bottom: 4px; }
+  #wxinfo .cells i { display: block; font-style: normal; font-size: 8.5px; color: var(--dim); letter-spacing: 0.08em; }
+  #wxinfo .cells b { color: var(--wire); font-weight: 600; font-size: 12px; }
+  #wxinfo .warn { border: 1px solid var(--radio); color: var(--radio); padding: 2px 7px; margin: 3px 0; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline;
+                  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+                  background: rgba(255, 184, 72, 0.08); animation: wxbreath 2.4s ease-in-out infinite; }
+  #wxinfo .warn.red { border-color: #ff6070; color: #ff6070; background: rgba(255, 96, 112, 0.1); }
+  #wxinfo .warn span { font-size: 10px; }
+  @keyframes wxbreath { 50% { background-color: rgba(255, 184, 72, 0.2); } }
+  @media (prefers-reduced-motion: reduce) { #wxinfo .warn { animation: none; } }
+  #wxinfo .inst { display: flex; justify-content: space-around; align-items: flex-start; margin: 4px 0 2px; }
+  #wxinfo .inst svg { height: 58px; width: auto; }
+  #wxinfo .inst text { font-family: var(--mono); letter-spacing: 0.04em; }
+  #wxinfo .inst text.v { font-size: 12px; font-weight: 600; }
+  #wxinfo .inst text.u, #wxinfo .inst text.s { font-size: 8.5px; }
+  #wxinfo .days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; border-top: 1px solid rgba(92, 225, 255, 0.2); padding-top: 5px; margin-top: 2px; }
+  #wxinfo .day { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 0 5px; color: var(--dim); text-align: center; }
+  #wxinfo .day span { grid-column: 1 / 3; font-size: 10px; letter-spacing: 0.1em; }
+  #wxinfo .day .ico { grid-column: 1; grid-row: 2 / 4; }
+  #wxinfo .day b { grid-column: 2; grid-row: 2; color: var(--high); font-weight: 600; text-align: left; }
+  #wxinfo .day em { grid-column: 2; grid-row: 3; font-style: normal; text-align: left; }
+  #wxinfo .wxsrc { margin-top: 5px; font-size: 8.5px; color: var(--dim); letter-spacing: 0.06em; text-align: right; }
+  #wxinfo .wxsrc a { color: var(--dim); }
+  .ico { flex: none; display: block; }
+  #credit a { color: var(--dim); }
+  .places button[hidden] { display: none; }
+  /* a phone: the corner's buttons alone on the first line (the GPU's numbers away), the places and the search under
+     them, LAYERS and the weather a line lower */
+  /* narrower: the places (HOME, NEW YORK HARBOUR, TRENČÍN and the search) must stay clear of the corner */
+  @media (max-width: 900px) { .places input { width: 120px; } }
+  @media (max-width: 780px) { #stats { display: none; } }
+  @media (max-width: 620px) {                         /* a phone, or under 620: below that the places meet the corner */
+    #stats { display: none; }
+    .places { top: 52px; right: 16px; flex-wrap: nowrap; }
+    .places form { flex: 1 1 0; min-width: 0; }      /* the search takes what the buttons leave */
+    .places .wide { display: none; }                 /* NEW YORK: HARBOUR on a wider screen */
+    .places input { width: 100%; min-width: 0; }
+    #status { top: 88px; }
+    #layers { top: 110px; }
+    .mintab { top: 142px; }
+    .wxwin { top: 142px; bottom: auto; }            /* a phone: at the top, the map's buttons take its foot */
+    .tools { right: 16px; }
+  }
+</style>
+<!-- three.js r170 as npm publishes it, minified (build/three.module.min.js of three 0.170.0) -->
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
+</head>
+<body>
+<section id="hero" aria-label="The planes and ships round home, on a night map">
+  <canvas id="view"></canvas>
+  <div id="labels"></div>
+  <div class="bar places">
+    <button type="button" data-place="home" id="homeplace" hidden title="The board's home, its own planes and ships">HOME</button>
+    <button type="button" data-place="ny">NEW YORK<span class="wide"> HARBOUR</span></button>
+    <button type="button" data-place="trencin">TRENČÍN</button>
+    <form id="find"><input id="where" type="text" autocomplete="off" placeholder="a town or a port"></form>
+  </div>
+  <div class="bar tools">
+    <button type="button" id="home" title="Back to the usual view">HOME</button>
+    <button type="button" id="side" title="Down to the side, to see the heights">SIDE</button>
+    <button type="button" id="tracks" title="Every plane's and ship's way since it was first heard">TRACKS</button>
+    <button type="button" id="conflicts" class="on" title="Two planes that will pass close in the next two minutes, if they fly on as now">CLOSE PASSES</button>
+    <button type="button" id="lock" title="The wheel brings the map nearer, without Ctrl">ZOOM LOCK</button>
+    <button type="button" id="units" title="Heights, speeds and distances in">FT KT NM</button>
+    <button type="button" id="ask" title="What the mouse and the fingers do">?</button>
+  </div>
+  <div id="layers" class="glass" aria-label="What the map shows"></div>
+  <div id="help" role="dialog" aria-label="How to move the map"><div class="box">
+    <svg id="helpMouse" viewBox="0 0 560 250" aria-hidden="true">
+      <g fill="none" stroke="#5ce1ff" stroke-width="2">
+        <path d="M230 70 a50 50 0 0 1 100 0 v70 a50 50 0 0 1 -100 0 z" fill="rgba(92,225,255,0.06)"/>
+        <path d="M230 92 h100 M280 20 v72"/>
+        <rect x="273" y="40" width="14" height="30" rx="7" fill="rgba(255,184,72,0.25)" stroke="#ffb848"/>
+        <path d="M236 60 a44 44 0 0 1 40 -38 v66 h-40 z" fill="rgba(234,247,255,0.16)" stroke="none"/>
+        <path d="M284 22 a44 44 0 0 1 40 38 v28 h-40 z" fill="rgba(181,156,255,0.16)" stroke="none"/>
+      </g>
+      <g stroke="#7f95ad" stroke-width="1" fill="none"><path d="M240 52 L170 40"/><path d="M320 52 L392 40"/><path d="M287 54 L392 120"/><path d="M280 190 L280 206"/></g>
+      <text class="k" x="10" y="30">LEFT, DRAG</text>
+      <text x="10" y="48">turns the map</text>
+      <text x="10" y="64">and tilts it</text>
+      <text class="k" x="400" y="30">RIGHT, DRAG</text>
+      <text x="400" y="48">or Shift and drag:</text>
+      <text x="400" y="64">moves the map, the</text>
+      <text x="400" y="80">ground under the hand</text>
+      <text class="k" x="400" y="112">WHEEL</text>
+      <text x="400" y="130">nearer, once you</text>
+      <text x="400" y="146">pressed on the map</text>
+      <text class="d" x="400" y="163">or Ctrl, or ZOOM LOCK</text>
+      <text class="k" x="10" y="112">CLICK</text>
+      <text x="10" y="130">a plane, a helicopter</text>
+      <text x="10" y="146">or a ship: its card, and</text>
+      <text x="10" y="162">the camera goes with it</text>
+      <text class="d" x="130" y="232" >passing by, the wheel scrolls the page on</text>
+    </svg>
+    <svg id="helpTouch" viewBox="0 0 560 200" aria-hidden="true" style="display: none">
+      <g fill="none" stroke="#5ce1ff" stroke-width="2"><circle cx="120" cy="60" r="18"/><path d="M80 60 h-24 M160 60 h24"/>
+        <circle cx="410" cy="60" r="16"/><circle cx="470" cy="60" r="16"/><path d="M396 46 l-14 -14 M484 74 l14 14"/></g>
+      <text class="k" x="40" y="112">ONE FINGER</text>
+      <text x="40" y="130">across: turns the map</text>
+      <text x="40" y="146">near: grabs it</text>
+      <text class="k" x="340" y="112">TWO FINGERS</text>
+      <text x="340" y="130">pinch: nearer, farther</text>
+      <text x="340" y="146">twist: turns; together</text>
+      <text x="340" y="162">up or down: tilts</text>
+      <text class="d" x="40" y="190">a tap on a plane or a ship: its card</text>
+    </svg>
+    <div class="shut">A CLICK ANYWHERE CLOSES IT. ? BRINGS IT BACK</div>
+  </div></div>
+  <div class="bar" id="status"></div>
+  <div id="alerts" aria-live="polite"></div>
+  <div id="corner">
+    <div id="stats"></div>
+    <div id="daynight" role="group" aria-label="Day or night">
+      <button type="button" data-mode="auto" title="As it is at the place now">AUTO</button>
+      <button type="button" data-mode="day" title="Day, whatever the time there" aria-label="day"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="4" fill="#ffcd50"/><g stroke="#ffcd50" stroke-width="1.5" stroke-linecap="round"><path d="M10 1.5v2.5M10 16v2.5M1.5 10h2.5M16 10h2.5M4 4l1.8 1.8M14.2 14.2l1.8 1.8M4 16l1.8-1.8M14.2 5.8l1.8-1.8"/></g></svg></button>
+      <button type="button" data-mode="night" title="Night, whatever the time there" aria-label="night"><canvas id="moonicon" width="40" height="40"></canvas></button>
+    </div>
+    <button type="button" id="full" aria-label="the whole window"></button>
+  </div>
+  <div id="hint">Press on the map, then the wheel brings it nearer. Or Ctrl + wheel, or ZOOM LOCK.</div>
+  <div id="card" hidden></div>
+  <section id="wxwin" class="win wxwin" hidden aria-label="The weather">
+    <header class="winbar"><i class="windot"></i><span class="wintitle">WEATHER</span><span class="winstate"></span>
+      <button type="button" class="winbtn" data-act="min" title="Minimize" aria-label="minimize"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 9.5h9"/></svg></button>
+      <button type="button" class="winbtn close" data-act="close" title="Close" aria-label="close"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></header>
+    <div class="winbody"><div class="dialbox"><canvas id="wxdial" aria-label="The next 24 hours on a dial"></canvas><div id="wxhour">POINT AT AN HOUR</div></div><div id="wxinfo"></div></div>
+  </section>
+  <button type="button" id="wxtab" class="mintab" hidden title="Bring the weather back"></button>
+  <div id="credit">Map <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">&copy; OpenStreetMap contributors</a>, relief Terrain Tiles<span class="wxcredit">, weather <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></span>.<span id="madeup"> The planes and ships here are made up.</span></div>
+</section>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

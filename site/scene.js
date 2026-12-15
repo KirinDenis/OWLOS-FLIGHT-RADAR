@@ -1178,7 +1178,11 @@ export function startScene(canvas, getRadar, onPick) {
   resize();
   if (calm) {
     draw(0);
-    setInterval(() => draw(0), 500);
+    setInterval(() => {
+      if (shown) {                                     // only while seen, as the moving picture
+        draw(0);
+      }
+    }, 500);
   } else {
     requestAnimationFrame(run);
   }

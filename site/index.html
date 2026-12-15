@@ -48,15 +48,17 @@
     text-shadow: 0 0 22px rgba(92, 225, 255, .4);
   }
   .top a { flex: none; font: 400 14px var(--mono); }
+  .top nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 20px; flex: none; }
+  /* how it works (scene.js): the chain from a plane to the board, the demo's, in a window over the map */
   #scene {
-    display: block; width: 100%; height: clamp(300px, 57vh, 580px);
+    display: block; width: 100%; height: clamp(260px, 50vh, 560px);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 7%, #000 92%, transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, #000 7%, #000 92%, transparent 100%);
   }
-
+  .win.how .winbody { padding: 0; }
   .sky { position: relative; }
   #hint {
-    position: absolute; left: max(16px, calc(50% - 574px)); top: 22px; margin: 0; padding: 2px 8px; pointer-events: none;
+    position: absolute; left: 16px; top: 14px; margin: 0; padding: 2px 8px; pointer-events: none;
     color: var(--dim); background: rgba(4, 11, 30, .7); border-radius: 4px; font: 400 13px var(--mono);
   }
   #info {
@@ -69,7 +71,19 @@
   #info .x { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; color: var(--dim); background: none; border: 0; cursor: pointer; font: 700 16px var(--mono); }
   #info .x:hover { color: var(--focus); }
   #info .btn { width: 100%; margin-top: 10px; padding: 9px 12px; font-size: 14px; }
-  .legend { display: none; margin: 0 16px 14px; padding: 0 0 0 22px; color: var(--dim); font-size: 14px; }
+  /* the map on top (map/, a page of its own in a frame: its styles and keys stay its own): home, its planes and ships;
+     the whole window when it asks (map-link.js), Esc bringing it back */
+  .skymap { position: relative; height: clamp(420px, 72vh, 820px); background: #03081a; }
+  .skymap iframe { display: block; width: 100%; height: 100%; border: 0; }
+  /* the whole window under the bar (its board chips and CONSOLE stay), and the console a drawer over the map's foot; the
+     other windows wait under it */
+  .skymap.full { position: fixed; left: 0; right: 0; bottom: 0; top: var(--barh, 0px); z-index: 14; height: auto; }
+  body.mapfull { overflow: hidden; }
+  body.mapfull #desk { z-index: 16; }
+  body.mapfull #desk > .win:not(.console) { visibility: hidden; }
+  body.mapfull #desk > .win.console { position: fixed !important; left: 12px !important; right: 12px; top: auto !important; bottom: 12px; width: auto; max-width: none; transform: none; }
+  /* in How it works, under the picture: what its numbers 1 to 5 are, on a phone only (wider, the picture names them) */
+  .legend { display: none; margin: 12px 16px 14px; padding: 0 0 0 22px; color: var(--dim); font-size: 14px; }
   .legend b { color: var(--focus); font-weight: 600; }
   .hero {
     display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); gap: 20px 44px; align-items: center;
@@ -89,17 +103,6 @@
   .btn:hover { filter: brightness(1.1); }
   .btn.quiet { color: var(--prim); background: rgba(92, 225, 255, .08); box-shadow: none; }
   .btn:disabled { opacity: .5; cursor: default; filter: none; }
-  /* a word to everyone at the top while the site is tested, small, with its picture. HIDE keeps it hidden */
-  .notice { position: relative; display: flex; gap: 16px; align-items: center; width: calc(100% - 32px); max-width: 1180px; margin: 14px auto 0; padding: 10px 70px 10px 10px; background: var(--panel); border: 1px solid var(--warn); border-radius: 6px; }
-  .notice img { flex: none; width: 240px; height: auto; border-radius: 4px; }
-  .notice h2 { margin: 0 0 6px; color: var(--warn); font: 700 15px var(--mono); letter-spacing: .04em; }
-  .notice p { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.5; }
-  .notice .shut { position: absolute; top: 8px; right: 8px; padding: 3px 8px; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 4px; font: 700 12px var(--mono); cursor: pointer; }
-  @media (max-width: 640px) {
-    .notice { flex-direction: column; align-items: stretch; width: calc(100% - 16px); padding: 10px; }
-    .notice img { width: 100%; max-width: 220px; align-self: center; }
-    .notice .shut { position: static; align-self: flex-end; }   /* under the words, off the picture */
-  }
   .plain { padding: 0; color: var(--prim); background: none; border: 0; text-decoration: underline; cursor: pointer; font-size: 14px; }
 
   .glass { scroll-margin-top: 8px; }
@@ -222,7 +225,7 @@
   .pane small { color: var(--dim); }
   .pane .wifinote { margin-top: -8px; }               /* under the WiFi's name, one with it */
 
-  /* the boards out there (stats.js): a line under the picture, the map and the table above the footer */
+  /* the boards out there (stats.js): a line under the map on top, the map of boards and the table above the footer */
   #statline { max-width: 1180px; margin: 4px auto 10px; padding: 0 16px; color: var(--dim); font: 400 14px var(--mono); text-align: center; letter-spacing: .5px; }
   #statline b { color: var(--prim); font-weight: 700; text-shadow: 0 0 12px rgba(92, 225, 255, .35); }
   #statline i { margin: 0 6px; color: var(--line); font-style: normal; }
@@ -548,9 +551,11 @@
   .zoom button.flash { color: var(--warn); background: rgba(255, 184, 72, .1); border-color: var(--warn); }
   .zoom button.flash.armed { color: #03081a; background: var(--warn); }
   .again { width: auto !important; padding: 0 12px !important; font-size: 13px !important; letter-spacing: 1px; }
-  /* connecting and flashing, over the picture: not dragged, never over the bar */
-  .sky > .win { top: 12px; left: 0; right: 0; z-index: 12 !important; margin: 0 auto; }
-  .sky > .win .winbar { cursor: default; }
+  /* connecting and flashing, over the map: not dragged, never over the bar; a long one scrolls inside */
+  .skymap > .win { top: 12px; left: 0; right: 0; z-index: 12 !important; margin: 0 auto; max-height: calc(100% - 24px); }
+  .skymap > .win.active { z-index: 13 !important; }   /* two over the map (connecting, How it works): the one touched last on top */
+  .skymap > .win .winbody { min-height: 0; overflow: auto; }
+  .skymap > .win .winbar { cursor: default; }
   /* a board's PORT window: what went along its cable */
   .win.port { width: min(720px, calc(100vw - 32px)); }
   .win.port .winbody { padding: 0 1px 1px; }
@@ -577,13 +582,12 @@
     .win { position: relative !important; left: auto !important; top: auto !important; width: auto; max-width: none; margin-bottom: 12px; }
     .win.maxed { left: auto !important; top: auto !important; }
     #history > .win.maxed { position: fixed !important; left: 6px !important; right: 6px; top: 40px !important; bottom: 6px; margin: 0; }
-    .sky > .win { margin: 0 12px 12px; }
+    .skymap > .win { position: absolute !important; top: 12px !important; left: 12px !important; right: 12px; width: auto; margin: 0; }
     .bw { flex-direction: column; }
     .bw .side { width: 100%; }
 
     .legend { display: block; }
-    #hint { top: 8px; left: 16px; }
-    #info { position: fixed; left: 8px !important; right: 8px; top: auto !important; bottom: 8px; width: auto; }
+    #info { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; width: auto; }   /* a phone: along the picture's foot */
   }
   @media (max-width: 860px) {
     .hero { grid-template-columns: minmax(0, 1fr); }
@@ -602,35 +606,16 @@
   <button class="uchip" id="termhead" aria-pressed="false" title="Ctrl+`">CONSOLE</button>
 </div>
 
+<div class="skymap" id="skymapbox">
+  <iframe id="skymap" src="map/" title="The map: home at night or by day, with the planes and ships around it" allow="fullscreen"></iframe>
+</div>
+
 <header class="top">
   <h1>OWLOS Flight Radar</h1>
-  <a href="previous/">Previous page</a>
+  <nav aria-label="More"><a href="#how" id="howopen" role="button">How it works</a><a href="previous/">Previous page</a></nav>
 </header>
 
-<aside class="notice" id="notice" aria-label="The site is being tested" data-until="2026-12-14T20:30:00Z">
-  <img src="img/hatching-018.webp" width="480" height="270" alt="A robot with an owl on its chest hatches an egg marked 0.18. Thank you for your patience">
-  <div>
-    <h2>TESTING THE SITE FOR 0.18</h2>
-    <p>For the next 4 hours we test this site for the move to 0.18, and it may stumble now and then. Thank you all
-       for supporting the project. We have no servers to fall back on, only this site: thank you for your patience.</p>
-  </div>
-  <button class="shut" type="button">HIDE</button>
-</aside>
-
-<div class="sky" id="sky">
-<canvas id="scene" role="img" aria-label="Planes and a helicopter send their position by radio. Volunteers' antennas catch it and pass it to the network's servers. The planes around your home come through your router and over WiFi to your board's screen."></canvas>
-<p id="hint">Click anything in the picture</p>
-<aside id="info" hidden></aside>
-</div>
 <p id="statline" hidden></p>
-
-<ol class="legend">
-  <li><b>The plane</b> says where it is: ADS-B, 1090 MHz</li>
-  <li><b>A volunteer's antenna</b> catches the signal</li>
-  <li><b>The network</b>: adsb.lol, adsb.fi or Flightradar24</li>
-  <li><b>Your router</b>: the planes come home over WiFi</li>
-  <li><b>Your board</b> draws them on its own screen</li>
-</ol>
 
 <section class="hero">
   <p><b>The planes around your home, on a small ESP32 board with a screen.</b> Every plane says where it is on an open
@@ -688,9 +673,11 @@
   <p>Looking for the page you know, with every firmware version and the full guide? <a href="previous/">Previous page</a>.</p>
   <p id="helpline" hidden>Counting boards for the map of boards: <b id="helpstate">off</b>. Only the country, the board type
     and the version, and only when you allow it. <button class="plain" id="helpchange">Change</button></p>
-  <p class="credits">With no board connected the planes in the picture on top are a demo. With one they are its own, over the ground around its home. Your board reads <a href="https://www.adsb.lol/">adsb.lol</a> (open data under ODbL 1.0),
+  <p class="credits">With no board connected the planes and ships on the map on top are made up, round New York's harbour. With one they are its own, round its home. Your board reads <a href="https://www.adsb.lol/">adsb.lol</a> (open data under ODbL 1.0),
     <a href="https://adsb.fi/">adsb.fi</a> or <a href="https://www.flightradar24.com/">Flightradar24</a>.
-    Map: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.
+    Map: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; places found by its <a href="https://nominatim.org/">Nominatim</a>.
+    Weather on the map: <a href="https://open-meteo.com/">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).
+    The map is drawn with <a href="https://threejs.org/">three.js</a> (MIT).
     Airlines' names: <a href="https://openflights.org/data.php">OpenFlights</a> (ODbL 1.0).
     Ships: <a href="https://openwaters.io/ais">Open Waters AIS</a>; contains information from its volunteer database, available under the Open Database License (ODbL) 1.0, and from AISHub, AISStream, BarentsWatch, Kystverket and Digitraffic.
     Stars: made from the <a href="https://codeberg.org/astronexus/hyg">HYG database</a> by David Nash (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>).

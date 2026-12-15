@@ -1,0 +1,115 @@
+// The map on top of the page (map/, in its frame): what the page tells it and what it answers. The board on show
+// gives it its home, its planes, its ships and the plane picked on it; the console's map commands go to it and come
+// back as lines. Messages only between this page and the frame, from the same origin.
+export class MapLink {
+  constructor(frame, box) {
+    this.frame = frame;
+    this.box = box;                                     // the frame's box: over the whole window while the map is full
+    this.ready = false;
+    this.last = { board: null, planes: null, ships: null, sel: null };   // said again once the map listens
+    this.asked = new Map();
+    this.n = 0;
+    this.onConsole = null;                              // Ctrl+` pressed in the map: the page's console, opened or put away
+    const bar = document.getElementById('bar');          // the page's top line: the full map starts under it, as tall as it is now
+    if (bar) {
+      new ResizeObserver(() => document.documentElement.style.setProperty('--barh', `${bar.offsetHeight}px`)).observe(bar);
+    }
+    window.addEventListener('message', (e) => this.heard(e));
+    // the map may have said ready before this page listened (its frame loads on its own): asked again now
+    frame.contentWindow?.postMessage({ type: 'hello' }, location.origin);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.box.classList.contains('full') && e.target.tagName !== 'INPUT') {
+        this.say({ type: 'full', on: false });          // Esc in the page, not in the map: the map back in the page too
+        this.setFull(false);
+      }
+    });
+  }
+
+  heard(e) {
+    const m = e.data;
+    if (e.source !== this.frame.contentWindow || e.origin !== location.origin || !m || typeof m !== 'object') {
+      return;
+    }
+    if (m.type === 'ready') {
+      this.ready = true;
+      for (const key of ['board', 'planes', 'ships', 'sel']) {
+        this.say(this.last[key] ?? (key === 'board' ? { type: 'board', home: null } : null));
+      }
+    } else if (m.type === 'full') {
+      this.setFull(!!m.on);
+    } else if (m.type === 'console') {
+      this.onConsole?.();
+    } else if (m.type === 'reply') {
+      const done = this.asked.get(m.id);
+      if (done) {
+        this.asked.delete(m.id);
+        done(m);
+      }
+    }
+  }
+
+  say(m) {
+    if (m && this.ready && this.frame.contentWindow) {
+      this.frame.contentWindow.postMessage(m, location.origin);
+    }
+  }
+
+  // kept, so a map that comes later (or again) hears it too
+  keep(key, m) {
+    this.last[key] = m;
+    this.say(m);
+  }
+
+  // the board on show: its home ({ lat, lon }), or none
+  board(home) {
+    const now = this.last.board?.home;
+    if (home && now && home.lat === now.lat && home.lon === now.lon) {
+      return;
+    }
+    if (!home && !now && this.last.board) {
+      return;
+    }
+    this.keep('board', { type: 'board', home: home ? { lat: home.lat, lon: home.lon } : null });
+    if (!home) {
+      this.last.planes = this.last.ships = this.last.sel = null;
+    }
+  }
+
+  // its planes, as its OWLOS PLANE lines said them; its ships, its OWLOS SHIP lines; the plane picked on it
+  planes(list) {
+    this.keep('planes', { type: 'planes', list, at: Date.now() });
+  }
+
+  ships(list) {
+    this.keep('ships', { type: 'ships', list, at: Date.now() });
+  }
+
+  sel(hex) {
+    this.keep('sel', { type: 'sel', hex });
+  }
+
+  // the map over the whole window but the bar: the frame's box fixed under it, the page still beneath
+  setFull(on) {
+    this.box.classList.toggle('full', on);
+    document.body.classList.toggle('mapfull', on);
+  }
+
+  // a console command: its answer { code, lines: [[text, kind]], data }, or a word that the map is not there
+  cmd(args) {
+    if (!this.ready) {
+      return Promise.resolve({ code: 1, lines: [['the map has not come yet', 'err']] });
+    }
+    const id = ++this.n;
+    return new Promise((resolve) => {
+      const late = setTimeout(() => {
+        this.asked.delete(id);
+        resolve({ code: 1, lines: [['the map did not answer', 'err']] });
+      }, 15000);
+      this.asked.set(id, (m) => {
+        clearTimeout(late);
+        resolve(m);
+      });
+      this.say({ type: 'cmd', id, args });
+    });
+  }
+}

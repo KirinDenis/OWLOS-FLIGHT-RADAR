@@ -753,6 +753,9 @@ the way a shell works on files, and a line typed there acts on the live board at
   looks on a board with the desktop, `ships home` takes it back round home.
 - `wifi` lists the networks a board keeps, `wifi add NETWORK` asks for the password, `wifi forget NETWORK`.
 - `screen V2` (or V1, V3, RGB, BGR) says which screen a board was sold with.
+- `map` works the map at the top of the site: `map night`, `map go trencin`, `map go Leuven`, `map view side`,
+  `map tracks on`, `map pick BAW123`, `map hide clouds`. `map list` lists the planes and ships it shows, `map` alone what
+  it shows and where.
 - `log` shows what the board said, `log on` as it says it, `--all` every board's.
 - `send LINE` sends one line as it is, `send OWLOS GET`; the lines are in The USB console below. One with
   JSON goes in single quotes, as a shell wants: `send 'OWLOS SET {"led_test":1}'`.

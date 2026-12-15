@@ -38,6 +38,17 @@ A board's window on the site shows its desktop and goes from app to app with the
   5" Advance, the round 1.28" and the 4.2" e-paper, tried in the browser with a made-up board, and the 7"
   CrowPanel built with it: not run on one here yet.
 
+- The site opens on a map of home: the planes, helicopters and ships round it in 3D, by night or by day,
+  with the weather in a window of its own, the sun, the moon and the stars. Without a board it shows New
+  York's harbour or Trenčín with made-up planes and ships; with one it goes to the board's home and shows
+  the board's own planes and ships, and the plane picked on the board. A click on a plane or a ship gives
+  its card, and a board's real ones can be looked up from there: adsb.lol, ADS-B Exchange, Flightradar24,
+  Planespotters, MarineTraffic, VesselFinder or Google. The left mouse button turns the map, the right one
+  moves it, the wheel comes nearer once the map has been clicked; on a phone a finger turns it. The
+  console's `map` command does it all too. The map steps its effects down on a slow graphics card. The
+  picture of the way from a plane to a board, that stood at the top, is under How it works. Tried in
+  Chrome on a PC and at a phone's size, with a made-up board.
+
 ## 0.18.1
 
 A desktop of six apps on the flat touch boards and the 4.2" e-paper, and of four on the round touch boards: ships, the stars and a WiFi scanner join the radar, the map and the weather. One more round board, and three boards people asked for.

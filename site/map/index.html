@@ -45,6 +45,11 @@
   #alerts .sos b, #alerts .close b { color: var(--high); }
   @keyframes beat { 50% { box-shadow: 0 0 20px rgba(255, 59, 59, 0.7); } }
   @media (prefers-reduced-motion: reduce) { #alerts .sos { animation: none; } }
+  /* made-up planes and ships: said under the alerts while they are on the map, and on each alert, so a made-up
+     emergency frightens no one; the dashed line says not real */
+  #alerts .demo { font: 600 11px var(--mono); letter-spacing: 0.08em; color: var(--radio); background: rgba(5, 14, 34, 0.82);
+                 border: 1px dashed rgba(255, 184, 72, 0.75); border-radius: 3px; padding: 5px 9px; }
+  #alerts i { font-style: normal; color: var(--radio); margin-right: 3px; }
   #card dt.sos, #card dd.sos { color: var(--sos); font-weight: 600; }
   #card dt.close, #card dd.close { color: var(--close); }
   .level { position: absolute; left: 0; top: 0; font-size: 10px; letter-spacing: 0.08em; color: var(--wire); opacity: 0; pointer-events: none; }
@@ -222,6 +227,7 @@
     .mintab { top: 142px; }
     .wxwin { top: 142px; bottom: auto; }            /* a phone: at the top, the map's buttons take its foot */
     .tools { right: 16px; }
+    #alerts { bottom: 112px; }                       /* over the map's buttons, two lines on a phone */
   }
 </style>
 <!-- three.js r170 as npm publishes it, minified (build/three.module.min.js of three 0.170.0) -->

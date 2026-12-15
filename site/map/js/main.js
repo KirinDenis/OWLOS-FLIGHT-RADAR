@@ -589,18 +589,23 @@ let alertThings = [];
 function showAlerts() {
   const rows = [];
   alertThings = [];
+  const demo = !!place && !sky.real;                    // made-up planes and ships: said so, here and on each alert
+  const tag = demo ? '<i>DEMO</i> ' : '';
   for (const t of sky.things) {
     const e = t.kind !== 'ship' && t.seen && t.alpha > 0.2 ? emergencyOf(t) : null;
     if (e) {
-      rows.push(`<button type="button" class="sos" data-i="${alertThings.length}">${e.code} <b>${esc(t.call)}</b> ${e.word}</button>`);
+      rows.push(`<button type="button" class="sos" data-i="${alertThings.length}">${tag}${e.code} <b>${esc(t.call)}</b> ${e.word}</button>`);
       alertThings.push(t);
     }
   }
   if (sky.showConflicts) {
     for (const c of sky.conflicts.slice(0, 3)) {
-      rows.push(`<button type="button" class="close" data-i="${alertThings.length}"><b>${esc(c.a.call)}</b> AND <b>${esc(c.b.call)}</b>: ${sky.closeWords(c)}</button>`);
+      rows.push(`<button type="button" class="close" data-i="${alertThings.length}">${tag}<b>${esc(c.a.call)}</b> AND <b>${esc(c.b.call)}</b>: ${sky.closeWords(c)}</button>`);
       alertThings.push(c.a);
     }
+  }
+  if (demo) {
+    rows.push('<div class="demo">DEMO: THE PLANES AND SHIPS HERE ARE MADE UP</div>');
   }
   const html = rows.join('');
   if (html !== alertsHtml) {

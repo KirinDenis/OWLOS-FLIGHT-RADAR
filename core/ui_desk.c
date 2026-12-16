@@ -822,10 +822,12 @@ void desk_frame(ui_t *u)
     for (int i = 0; i < u->snap.n && F.np < SKY_MAX; i++) {
         const plane_t *p = &u->snap.p[i];
         if (!p->icao) continue;
-        const float km = sqrtf(p->x * p->x + p->y * p->y);
+        float px = p->x, py = p->y;                    // km from the sky's middle. round a plane followed: from home, the tile's
+        if (u->fol_on) geo_offset(u->cfg.lat, u->cfg.lon, p->lat, p->lon, &px, &py);
+        const float km = sqrtf(px * px + py * py);
         if (km > F.range) continue;
         F.pkm[F.np] = km;
-        F.pang[F.np] = atan2f(-p->y, p->x) / D2R;
+        F.pang[F.np] = atan2f(-py, px) / D2R;
         F.np++;
     }
 

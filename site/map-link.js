@@ -1,6 +1,9 @@
 // The map on top of the page (map/, in its frame): what the page tells it and what it answers. The board on show
 // gives it its home, its planes, its ships and the plane picked on it; the console's map commands go to it and come
 // back as lines. Messages only between this page and the frame, from the same origin.
+// km in one of a board's distance units: DIST_KM, DIST_NM, DIST_MI (core/ui.c TO_KM)
+const TO_KM = [1, 1.852, 1.609344];
+
 export class MapLink {
   constructor(frame, box) {
     this.frame = frame;
@@ -10,6 +13,7 @@ export class MapLink {
     this.asked = new Map();
     this.n = 0;
     this.onConsole = null;                              // Ctrl+` pressed in the map: the page's console, opened or put away
+    this.onPick = null;                                 // a plane picked on the map by a hand (its hex), or let go (null)
     const bar = document.getElementById('bar');          // the page's top line: the full map starts under it, as tall as it is now
     if (bar) {
       new ResizeObserver(() => document.documentElement.style.setProperty('--barh', `${bar.offsetHeight}px`)).observe(bar);
@@ -39,6 +43,10 @@ export class MapLink {
       this.setFull(!!m.on);
     } else if (m.type === 'console') {
       this.onConsole?.();
+    } else if (m.type === 'pick') {
+      const hex = typeof m.hex === 'string' && /^[0-9a-f]{6}$/.test(m.hex) ? m.hex : null;
+      this.last.sel = { type: 'sel', hex };             // the board's pick now: a map that loads again hears it
+      this.onPick?.(hex);
     } else if (m.type === 'reply') {
       const done = this.asked.get(m.id);
       if (done) {
@@ -60,24 +68,26 @@ export class MapLink {
     this.say(m);
   }
 
-  // the board on show: its home ({ lat, lon }), or none
+  // the board on show: its home and range ({ lat, lon, range, dist_unit }, as its CFG line says them), or none
   board(home) {
     const now = this.last.board?.home;
-    if (home && now && home.lat === now.lat && home.lon === now.lon && home.range === now.range) {
+    const km = home && Number.isFinite(home.range) ? home.range * (TO_KM[home.dist_unit] ?? 1) : null;   // said in its unit: the map's is km
+    if (home && now && home.lat === now.lat && home.lon === now.lon && km === now.range) {
       return;
     }
     if (!home && !now && this.last.board) {
       return;
     }
-    this.keep('board', { type: 'board', home: home ? { lat: home.lat, lon: home.lon, range: home.range } : null });   // range: km, the map as wide
+    this.keep('board', { type: 'board', home: home ? { lat: home.lat, lon: home.lon, range: km } : null });   // range: km, the map as wide
     if (!home) {
       this.last.planes = this.last.ships = this.last.sel = null;
     }
   }
 
-  // its planes, as its OWLOS PLANE lines said them; its ships, its OWLOS SHIP lines; the plane picked on it
-  planes(list) {
-    this.keep('planes', { type: 'planes', list, at: Date.now() });
+  // its planes, as its OWLOS PLANE lines said them (fr24: from Flightradar24, which answers every 20 s or more); its
+  // ships, its OWLOS SHIP lines; the plane picked on it
+  planes(list, fr24 = false) {
+    this.keep('planes', { type: 'planes', list, at: Date.now(), fr24 });
   }
 
   ships(list) {

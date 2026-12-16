@@ -1,0 +1,62 @@
+/* What the map's card and its weather's window show: in the map's own page (index.html), and in the site's page,
+   where the map lends them to the page's own windows (js/main.js lendWins). Their colours and letters go with them */
+.cardin, .dialbox, #wxinfo {
+  --night: #050e22; --wire: #5ce1ff; --radio: #ffb848; --high: #eaf7ff; --dim: #7f95ad; --mono: "Cascadia Mono", Consolas, monospace;
+  --sos: #ff3b3b; --close: #ffe14a;
+  color: var(--high);
+}
+.cardin { font: 14px/1.5 var(--mono); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(92, 225, 255, 0.35) transparent; }
+.dialbox, #wxinfo { font: 11px/1.5 var(--mono); letter-spacing: 0.05em; }
+
+/* the card of a thing picked: its name, a plane's instruments (js/gauges/panel.js), its lines and where to look it up;
+   on a short map what it says scrolls in it (js/main.js fitCard) */
+.cardin dt.sos, .cardin dd.sos { color: var(--sos); font-weight: 600; }
+.cardin dt.close, .cardin dd.close { color: var(--close); }
+.cardin h3 { margin: 0; font-size: 17px; letter-spacing: 0.06em; }
+.cardin .sub { color: var(--dim); font-size: 11px; letter-spacing: 0.06em; margin-bottom: 10px; }
+.cardin dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 12px; font-size: 12px; }
+.cardin dt { color: var(--dim); }
+.cardin dd { margin: 0; }
+.cardin .find { font-size: 10px; color: var(--dim); letter-spacing: 0.1em; margin-bottom: 6px; }
+.cardin .links { display: flex; flex-wrap: wrap; gap: 6px; }
+.cardin .links a { font-size: 10px; letter-spacing: 0.06em; color: var(--wire); border: 1px solid rgba(92, 225, 255, 0.5); border-radius: 3px; padding: 4px 7px; text-decoration: none; }
+.cardin .links a:hover { background: rgba(92, 225, 255, 0.12); }
+.cardin .links a.off { color: var(--dim); border-color: rgba(127, 149, 173, 0.35); cursor: default; }
+.cardin .made { font-size: 11px; color: var(--dim); margin: 10px 0 0; }
+.cardin .x { position: absolute; right: 8px; top: 8px; background: none; border: 0; color: var(--dim); font: 12px var(--mono); cursor: pointer; }
+.cardin .gauges { margin: 2px 0 12px; }
+.cardin .six { position: relative; width: 100%; margin: 0 auto; }
+.cardin .six canvas { position: absolute; display: block; }
+.cardin .worked { font-size: 10px; line-height: 1.4; color: var(--dim); margin: 6px 0 0; }
+
+/* the weather: the next day on a dial (js/wxdial.js) and the words beside it (js/wxhud.js) */
+#wxhour { min-height: 14px; margin: 0 0 4px; text-align: center; font-size: 9.5px; letter-spacing: 0.05em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#wxhour.on { color: var(--high); }
+#wxdial { display: block; width: var(--dial); height: var(--dial); margin: 0 auto 4px; cursor: crosshair; font-family: var(--mono); touch-action: pan-y; }
+#wxinfo .wxsky { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 5px; }
+#wxinfo .wxsky b { color: var(--wire); font: 700 14px var(--mono); letter-spacing: 0.08em; }
+#wxinfo .wxsky span { color: var(--dim); font-size: 9px; }
+#wxinfo .cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; margin-bottom: 4px; }
+#wxinfo .cells i { display: block; font-style: normal; font-size: 8.5px; color: var(--dim); letter-spacing: 0.08em; }
+#wxinfo .cells b { color: var(--wire); font-weight: 600; font-size: 12px; }
+#wxinfo .warn { border: 1px solid var(--radio); color: var(--radio); padding: 2px 7px; margin: 3px 0; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline;
+                clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+                background: rgba(255, 184, 72, 0.08); animation: wxbreath 2.4s ease-in-out infinite; }
+#wxinfo .warn.red { border-color: #ff6070; color: #ff6070; background: rgba(255, 96, 112, 0.1); }
+#wxinfo .warn span { font-size: 10px; }
+@keyframes wxbreath { 50% { background-color: rgba(255, 184, 72, 0.2); } }
+@media (prefers-reduced-motion: reduce) { #wxinfo .warn { animation: none; } }
+#wxinfo .inst { display: flex; justify-content: space-around; align-items: flex-start; margin: 4px 0 2px; }
+#wxinfo .inst svg { height: 58px; width: auto; }
+#wxinfo .inst text { font-family: var(--mono); letter-spacing: 0.04em; }
+#wxinfo .inst text.v { font-size: 12px; font-weight: 600; }
+#wxinfo .inst text.u, #wxinfo .inst text.s { font-size: 8.5px; }
+#wxinfo .days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; border-top: 1px solid rgba(92, 225, 255, 0.2); padding-top: 5px; margin-top: 2px; }
+#wxinfo .day { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 0 5px; color: var(--dim); text-align: center; }
+#wxinfo .day span { grid-column: 1 / 3; font-size: 10px; letter-spacing: 0.1em; }
+#wxinfo .day .ico { grid-column: 1; grid-row: 2 / 4; }
+#wxinfo .day b { grid-column: 2; grid-row: 2; color: var(--high); font-weight: 600; text-align: left; }
+#wxinfo .day em { grid-column: 2; grid-row: 3; font-style: normal; text-align: left; }
+#wxinfo .wxsrc { margin-top: 5px; font-size: 8.5px; color: var(--dim); letter-spacing: 0.06em; text-align: right; }
+#wxinfo .wxsrc a { color: var(--dim); }
+#wxinfo .ico { flex: none; display: block; }

@@ -39,7 +39,7 @@ void list_draw(ui_t *u, canvas_t *cv)
             font_text_clip(&lc, &FONT_SMALL, PG_L + 26, y + 6, p->flight[0] ? p->flight : p->reg, C_FOCUS, 250, 58);
             fmt_alt(u, p, buf, sizeof buf, 1);
             font_text(&lc, &FONT_SMALL, PG_L + 88, y + 6, buf, col, 245);
-            fmt_dist(u, p->dist, d, sizeof d);
+            fmt_dist(u, from_home(u, p, NULL), d, sizeof d);
             char *sp = strchr(d, ' ');
             if (sp) *sp = 0;                            // the number, the unit is in the title
             font_text(&lc, &FONT_SMALL, PG_R - 6 - font_width(&FONT_SMALL, d), y + 6, d, C_DIM, 235);
@@ -51,8 +51,9 @@ void list_draw(ui_t *u, canvas_t *cv)
             font_text(&lc, &FONT_SMALL, LX(140), y + 6, buf, col, 245);
             snprintf(buf, sizeof buf, p->has_spd ? "%d KT" : "--", (int)lroundf(p->gs));
             font_text(&lc, &FONT_SMALL, LX(190), y + 6, buf, C_PRIM, 235);
-            fmt_dist(u, p->dist, d, sizeof d);
-            snprintf(buf, sizeof buf, "%s %s", d, compass8(p->brg));
+            float brg;
+            fmt_dist(u, from_home(u, p, &brg), d, sizeof d);   // from home, a plane followed or not
+            snprintf(buf, sizeof buf, "%s %s", d, compass8(brg));
             font_text(&lc, &FONT_SMALL, GFX_W - 8 - font_width(&FONT_SMALL, buf), y + 6, buf, C_DIM, 235);
         }
         if (!u->n_order) micro_text(&lc, PG_L + 12, LIST_Y0 + 24, "NOTHING IN RANGE", C_DIM, 230, RADAR_ROUND ? 1 : 2);

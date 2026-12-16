@@ -191,9 +191,11 @@ static inline int view_up(const ui_t *u) { return square_look(u) ? 0 : u->cfg.up
 #define SEA_SEL(u) 0u
 #define SEA_AWAY(u) 0
 #endif
-/* the scope's middle: home, or SHIPS' own point */
+/* the scope's middle: round a plane followed (ui_follow), SHIPS' own point, or home */
+const char *follow_name(const ui_t *u);
 static inline float mid_lat(const ui_t *u)
 {
+    if (u->fol_on) return u->fol_lat;
 #if UI_DESK
     if (SEA_AWAY(u)) return u->sea_at.lat;
 #endif
@@ -201,6 +203,7 @@ static inline float mid_lat(const ui_t *u)
 }
 static inline float mid_lon(const ui_t *u)
 {
+    if (u->fol_on) return u->fol_lon;
 #if UI_DESK
     if (SEA_AWAY(u)) return u->sea_at.lon;
 #endif
@@ -208,6 +211,7 @@ static inline float mid_lon(const ui_t *u)
 }
 static inline const char *mid_place(const ui_t *u)
 {
+    if (u->fol_on) return follow_name(u);              // round the plane followed: its name
 #if UI_DESK
     if (SEA_AWAY(u)) return u->sea_at.place;
 #endif
@@ -215,6 +219,7 @@ static inline const char *mid_place(const ui_t *u)
 }
 static inline const char *mid_country(const ui_t *u)
 {
+    if (u->fol_on) return "";
 #if UI_DESK
     if (SEA_AWAY(u)) return u->sea_at.country;
 #endif
@@ -285,6 +290,9 @@ void draw_background(canvas_t *cv, int grid_to);  /* its grid up to this pixel o
 void toast(ui_t *u, const char *s);
 int  in_box(int x, int y, int bx, int by, int bw, int bh);
 const plane_t *sel_plane(const ui_t *u);
+/* a plane's km and bearing from home: the sky's own while its middle is home; worked out from home while a plane is
+ * followed, the sky's middle then round it. brg may be NULL */
+float from_home(const ui_t *u, const plane_t *p, float *brg);
 int watched(const ui_t *u, const plane_t *p);         /* on the watch list */
 uint32_t alt_colour(const ui_t *u, const plane_t *p);
 void fmt_alt(const ui_t *u, const plane_t *p, char *buf, int sz, int short_form);
@@ -324,6 +332,7 @@ float k_px(const ui_t *u);                          /* pixels a km */
 void  to_screen(const ui_t *u, float x, float y, float *sx, float *sy);   /* km east/north of home -> the screen */
 float screen_ang(const ui_t *u, float brg);         /* a compass bearing -> the angle on the screen */
 int   in_view(const ui_t *u, float sx, float sy);
+int   home_xy(const ui_t *u, float *sx, float *sy);   /* home on the screen: the middle, or where it is while a plane is followed. 0: off what shows */
 int   overlap(box_t a, box_t b);
 int   clip_circle(float cx, float *ax, float *ay, float *bx, float *by, float r);
 int   card_a(const ui_t *u, int clear);             /* a label card's alpha: the options' CARDS */

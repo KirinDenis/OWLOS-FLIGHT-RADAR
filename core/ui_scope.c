@@ -494,6 +494,17 @@ int in_view(const ui_t *u, float sx, float sy)
     return dx * dx + (sy - SCY) * (sy - SCY) <= (float)(PR * PR);
 }
 
+int home_xy(const ui_t *u, float *sx, float *sy)
+{
+    *sx = (float)view_cx(u);
+    *sy = (float)SCY;
+    if (!u->fol_on) return 1;
+    float x, y;                                        // the middle is round the plane followed: home is off it
+    geo_offset(u->snap.home_lat, u->snap.home_lon, u->cfg.lat, u->cfg.lon, &x, &y);
+    to_screen(u, x, y, sx, sy);
+    return in_view(u, *sx, *sy);
+}
+
 static float plane_size(void) { return (float)GFX_H / 240.0f; }
 
 #if !RADAR_ROUND
@@ -779,9 +790,10 @@ int scope_boxes(const ui_t *u, box_t *used)
         if (!panel_shown(u) && update_note_box(u, &nb)) used[nu++] = (box_t){ nb.x, nb.y, nb.w, nb.h };
     }
 #endif
-    if (u->cfg.look != LOOK_RADAR) {
-        const int s = (int)(plane_size() * 8.0f);       // the pin on home: a label under it can't be read
-        used[nu++] = (box_t){ view_cx(u) - s, SCY - s * 5 / 2, s * 2, s * 5 / 2 + 2 };
+    float hx, hy;                                      // the pin on home: a label under it can't be read. off the map, none
+    if (u->cfg.look != LOOK_RADAR && home_xy(u, &hx, &hy)) {
+        const int s = (int)(plane_size() * 8.0f);
+        used[nu++] = (box_t){ (int)hx - s, (int)hy - s * 5 / 2, s * 2, s * 5 / 2 + 2 };
     }
     return nu;
 }
@@ -842,7 +854,8 @@ void scope_frame(ui_t *u)
     sea_ghost_frame(u);                                // the ships faint under the planes, when SHIPS looks round home
 #endif
     sky_t *s = &u->snap;
-    // nearest first
+    // nearest first: to home, round a plane followed too (the lists say how far from home, NEARER and FURTHER go by it)
+    static float home_km[SKY_MAX];
     u->n_order = 0;
     for (int i = 0; i < s->n; i++) {
         if (!in_band(u, &s->p[i])) {                   // as if it was not there: not drawn, not counted, not listed
@@ -850,8 +863,9 @@ void scope_frame(ui_t *u)
             u->spot[i].lw = 0;
             continue;
         }
+        home_km[i] = from_home(u, &s->p[i], NULL);
         int j = u->n_order++;
-        while (j > 0 && s->p[u->order[j - 1]].dist > s->p[i].dist) { u->order[j] = u->order[j - 1]; j--; }
+        while (j > 0 && home_km[u->order[j - 1]] > home_km[i]) { u->order[j] = u->order[j - 1]; j--; }
         u->order[j] = (uint8_t)i;
     }
     float range = range_km(&u->cfg);
@@ -1042,9 +1056,10 @@ static void ring_numbers(ui_t *u, canvas_t *cv)
  * cross say where home is, and a pin turns it from a radar into a map */
 static void home_ring(ui_t *u, canvas_t *cv)
 {
-    const float cx = (float)view_cx(u);
-    gfx_ring(cv, cx, SCY, 4.5f, 1.2f, C_FOCUS, 230);
-    gfx_disc(cv, cx, SCY, 1.5f, C_FOCUS, 255);
+    float cx, cy;
+    if (!home_xy(u, &cx, &cy)) return;                 // a plane followed: home where it is, past the rim none
+    gfx_ring(cv, cx, cy, 4.5f, 1.2f, C_FOCUS, 230);
+    gfx_disc(cv, cx, cy, 1.5f, C_FOCUS, 255);
 }
 
 /* where you are on a map: a pin, its tip on home, over the planes. a colour of its own and a dark
@@ -1052,7 +1067,9 @@ static void home_ring(ui_t *u, canvas_t *cv)
  * lost among them. the head's radius, the side and the tip to the head's middle are a 5 12 13 triangle */
 static void home(ui_t *u, canvas_t *cv)
 {
-    const float s = plane_size(), x = (float)view_cx(u), y = (float)SCY;
+    float x, y;
+    if (!home_xy(u, &x, &y)) return;                   // a plane followed: home where it is, off the map none
+    const float s = plane_size();
     const float r = 5.0f * s, hy = y - 13.0f * s;      // the head
     const float tx = 4.615f * s, ty = y - 11.077f * s; // where the sides meet it
     if (!gfx_touches(cv, (int)(hy - r - 3), (int)(y + 3))) return;
@@ -1165,12 +1182,13 @@ static void grid_frame(ui_t *u)
     s_ngrid = 0;
     const fr_cfg_t *c = &u->cfg;
     if (u->view != VIEW_MAIN || c->look == LOOK_RADAR) return;
-    const float R = range_km(c) * 1.05f, cl = cosf(c->lat * D2R);
+    const float lat0 = mid_lat(u), lon0 = mid_lon(u);   // round the scope's middle: a plane followed, as its map and planes
+    const float R = range_km(c) * 1.05f, cl = cosf(lat0 * D2R);
     const float sd = grid_step(u) / 60.0f, r = (float)PR - 1.0f;
     // parallels: a latitude is a distance north, straight across. named at the east end
     const float dla = R / 110.574f;
-    for (long n = (long)ceilf((c->lat - dla) / sd); n * sd <= c->lat + dla; n++) {
-        float la = n * sd, north = (la - c->lat) * 110.574f, ax, ay, bx, by;
+    for (long n = (long)ceilf((lat0 - dla) / sd); n * sd <= lat0 + dla; n++) {
+        float la = n * sd, north = (la - lat0) * 110.574f, ax, ay, bx, by;
         to_screen(u, -R * 1.5f, north, &ax, &ay);
         to_screen(u, R * 1.5f, north, &bx, &by);
         if (!clip_circle(SCX, &ax, &ay, &bx, &by, r)) continue;
@@ -1182,13 +1200,13 @@ static void grid_frame(ui_t *u)
     }
     // meridians: a longitude's east shrinks going north (sky.c's projection), so a few pieces. named at the north end
     const float dlo = R / (111.32f * cl);
-    for (long n = (long)ceilf((c->lon - dlo) / sd); n * sd <= c->lon + dlo; n++) {
+    for (long n = (long)ceilf((lon0 - dlo) / sd); n * sd <= lon0 + dlo; n++) {
         gline_t *g = grid_add(0);
         if (!g) return;
         float lo = n * sd, px = 0, py = 0, lx = 0, ly = 0;
         for (int s = 0; s <= 6; s++) {
-            float la = c->lat - dla + 2.0f * dla * s / 6.0f, x, y;
-            to_screen(u, (lo - c->lon) * 111.32f * cosf((c->lat + la) * 0.5f * D2R), (la - c->lat) * 110.574f, &x, &y);
+            float la = lat0 - dla + 2.0f * dla * s / 6.0f, x, y;
+            to_screen(u, (lo - lon0) * 111.32f * cosf((lat0 + la) * 0.5f * D2R), (la - lat0) * 110.574f, &x, &y);
             float ax = px, ay = py, bx = x, by = y;
             if (s && clip_circle(SCX, &ax, &ay, &bx, &by, r)) {
                 piece_add(g, ax, ay, bx, by);
@@ -2004,7 +2022,7 @@ static void panel_overview(ui_t *u, canvas_t *cv)
         if (!gfx_touches(cv, y - 1, y + NEAR_H - 2)) continue;
         int pressed = ui_pressing(u) && u->t_hit == HIT_ROW + k;
         if (pressed) gfx_fill(cv, TX - 2, y - 1, TX2 - TX + 4, NEAR_H - 1, C_PRIM, 60);
-        fmt_dist(u, p->dist, d, sizeof d);
+        fmt_dist(u, from_home(u, p, NULL), d, sizeof d);
         char *sp = strchr(d, ' ');
         if (sp) *sp = 0;                                // just the number: the unit is in the title, and over the column
         if (!wide) {
@@ -2131,8 +2149,9 @@ static void panel_plane(ui_t *u, canvas_t *cv, const plane_t *p)
         snprintf(buf, sizeof buf, "%03u\xC2\xB0 %u KT", (unsigned)p->wind_dir, (unsigned)p->wind_kt);
         y = panel_row(cv, y, "WIND", buf, C_PRIM);
     }
-    fmt_dist(u, p->dist, b2, sizeof b2);
-    snprintf(buf, sizeof buf, "%s %03d\xC2\xB0", b2, (int)lroundf(p->brg) % 360);
+    float brg;
+    fmt_dist(u, from_home(u, p, &brg), b2, sizeof b2);
+    snprintf(buf, sizeof buf, "%s %03d\xC2\xB0", b2, (int)lroundf(brg) % 360);
     y = panel_row(cv, y, "DIST", buf, C_PRIM);
     if (p->squawk) {
         snprintf(buf, sizeof buf, "%04u", (unsigned)p->squawk);
@@ -2170,8 +2189,9 @@ static void round_card(ui_t *u, canvas_t *cv, const plane_t *p)
         if (p->vrate > 0) gfx_tri(cv, ax - 3, ay + 3, ax + 3, ay + 3, ax, ay - 3, col, 240);
         else gfx_tri(cv, ax - 3, ay - 3, ax + 3, ay - 3, ax, ay + 3, col, 240);
     }
-    fmt_dist(u, p->dist, d, sizeof d);
-    snprintf(buf, sizeof buf, "%d KT  %s %s", (int)lroundf(p->gs), d, compass8(p->brg));
+    float brg;
+    fmt_dist(u, from_home(u, p, &brg), d, sizeof d);
+    snprintf(buf, sizeof buf, "%d KT  %s %s", (int)lroundf(p->gs), d, compass8(brg));
     micro_text(cv, x + 6, y + 45, buf, C_PRIM, 240, 1);
 }
 

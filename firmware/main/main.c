@@ -99,6 +99,7 @@ static uint32_t          s_said_ms;        // for how long
 static volatile int      s_said_new;
 static watchlist_t       s_watch;          // the planes to follow (core/watch.h), under s_lock
 static volatile uint32_t s_watch_pick;     // one of them just came in range: the screen picks it
+static uint32_t          s_watch_sel;      // and the one it picked so: shown, not followed (follow). the UI task's
 static uint32_t          s_watch_asked;    // ms of the last lookup of one, 0: ask now
 static light_t           s_light;          // what happened, for the LED (core/light.h), under s_lock
 static light_cfg_t       s_light_cfg;      // what lights it: the screen's and the site's, under s_lock
@@ -1043,6 +1044,9 @@ static int               s_key_n, s_key_shown;         // how many; the picture 
 #endif
 static volatile int      s_pick_new;
 static uint32_t          s_sel_told;                   // the picked plane the page knows of
+static volatile int      s_sel_again;                  // SKY ON: a page come again (a reload) knows none, told it as the middle
+static volatile int      s_mid_told = -1;              // the middle the page knows of (OWLOS MID): 1 round a plane followed,
+static float             s_mid_told_lat, s_mid_told_lon;   // 0 home, -1 tell it again
 static volatile int      s_wxpage_told = -1;           // the WEATHER look's page the page knows of, -1: tell it again (a GET)
 #if UI_DESK
 static volatile int      s_app_told = UI_APPS + 1;     // the app the page knows of (OWLOS APP), UI_APPS + 1: tell it again
@@ -1134,7 +1138,8 @@ static void skyplay_load(void)
     uint8_t on = 0;
     size_t sz = sizeof s_sky_saved;
     if (nvs_get_u8(h, "on", &on) == ESP_OK && on && nvs_get_blob(h, "sky", &s_sky_saved, &sz) == ESP_OK &&
-        sz == sizeof s_sky_saved) {
+        (sz == sizeof s_sky_saved || sz == offsetof(sky_t, keep))) {
+        s_sky_saved.keep = 0;                          // one kept before 0.18.3 ends before it: the rest reads as it was
         s_skyplay = 1;
         ESP_LOGW(TAG, "test sky: %d planes, the same each run (OWLOS SKYPLAY 0 to go back to the network)", s_sky_saved.n);
     }
@@ -1202,8 +1207,14 @@ static void fetch_task(void *arg)
     for (;;) {
 #if RADAR_OVERLAY
         if (s_skysave) {                               // asked on the console: done here, where the sky is written
-            skyplay_store(s_skysave & 1, (s_skysave >> 1) - 1);
+            const int play = (s_skysave >> 1) - 1;
+            skyplay_store(s_skysave & 1, play);
             s_skysave = 0;
+            if (play == 0) {                           // the network again, round home: a sky kept round a plane followed
+                lock();                                // kept its middle there, and the planes were asked round it after
+                sky_home(&s_sky, s_cfg.lat, s_cfg.lon);
+                unlock();
+            }
         }
         if (s_skyplay) {                               // the kept sky instead of the network's
             skyplay_show();
@@ -1218,6 +1229,9 @@ static void fetch_task(void *arg)
         home_find();                                   // first: the planes are asked round the new home
         lock();
         c = s_cfg;
+        fr_cfg_t a = c;                                // asked round the sky's middle: home, or round a plane followed (follow)
+        a.lat = s_sky.home_lat;
+        a.lon = s_sky.home_lon;
         if (c.server != chosen) {                      // FREE SERVER changed, on SET or from the site: that one now.
             chosen = c.server;                         // next kept the one that answered last and was never
             next = -1;                                 // let go, so the row did nothing till a failure or a restart
@@ -1239,8 +1253,10 @@ static void fetch_task(void *arg)
             /* SHIPS round a point of its own: the map is the ground there (ui_int.h mid_lat), home's back after */
             const float home_lat = c.lat, home_lon = c.lon;
             lock();
+            c.lat = a.lat;                             // the ground round the sky's middle, as the screen has it (ui_int.h
+            c.lon = a.lon;                             // mid_lat: a plane followed first, then SHIPS' own point)
 #if DESK_SQUARE
-            if (s_sea_shown && s_sea_at.own) {
+            if (s_sea_shown && s_sea_at.own && a.lat == home_lat && a.lon == home_lon) {
                 c.lat = s_sea_at.lat;
                 c.lon = s_sea_at.lon;
             }
@@ -1255,7 +1271,7 @@ static void fetch_task(void *arg)
             c.lat = home_lat;
             c.lon = home_lon;
 #else
-            map_service(&c);                          // first: a new look or range shows its map before the planes come
+            map_service(&a);                          // first: a new look or range shows its map before the planes come
 #endif
             busy_off(BUSY_MAP);
             s_fp = FP_OTHER;
@@ -1323,8 +1339,8 @@ static void fetch_task(void *arg)
             update_check();
         } else {
             int server = next < 0 ? (c.server < FREE_SERVERS ? c.server : 0) : next;
-            if (fr24) fr24_url(&c, url, sizeof url);
-            else free_url(&c, server, url, sizeof url);
+            if (fr24) fr24_url(&a, url, sizeof url);
+            else free_url(&a, server, url, sizeof url);
             static char said[sizeof url];
             if (strcmp(url, said)) {                   // what goes out, once each time it changes (no key in it)
                 ESP_LOGI(TAG, "asking %s", url);
@@ -1355,9 +1371,13 @@ static void fetch_task(void *arg)
                     s_fetched = now;
                     char came[40] = "";
                     uint32_t pick = 0;
-                    light_news(watch_sky(&s_watch, &s_sky, now, came, sizeof came, &pick), now);   // a watched one round home?
-                    light_hold(&s_light, LIGHT_RANGE, watch_near(&s_watch) > 0, now);
-                    light_sky(&s_light, &s_light_cfg, &s_sky, unit_km(c.dist_unit), now);   // an emergency, a plane near
+                    /* the sky round a plane followed is not home's: the watch waits for home's sky again, else one near the
+                     * followed plane came IN RANGE, and one near home went out of it and came again after */
+                    if (s_sky.home_lat == c.lat && s_sky.home_lon == c.lon) {
+                        light_news(watch_sky(&s_watch, &s_sky, now, came, sizeof came, &pick), now);   // a watched one round home?
+                        light_hold(&s_light, LIGHT_RANGE, watch_near(&s_watch) > 0, now);
+                    }
+                    light_sky(&s_light, &s_light_cfg, &s_sky, c.lat, c.lon, unit_km(c.dist_unit), ask_km(&c), now);   // an emergency, a plane near home
                     if (came[0]) {
                         say_locked(came, "A WATCHED PLANE", 10000u);
                         ESP_LOGI(TAG, "watch: %s", came);
@@ -1709,6 +1729,8 @@ static void on_line(const char *line)
 #endif
     if (!strcmp(line, "OWLOS SKY ON")) {               // the page's radar, see sky_out
         s_align_told = -1;
+        s_mid_told = -1;
+        s_sel_again = 1;
         int was = page_there();
         s_sky_until = (now_ms() + SKY_OUT_MS) | 1u;    // never 0: that is no page
         if (!was) xTaskNotifyGive(s_fetch);            // the first answer now, not in five seconds
@@ -1797,7 +1819,7 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
     /* what the SET says is put on a copy here, to check it and to log it, and again under the lock on the settings
      * as they are then (set_cfg, set_opt, set_light): written back whole, the copy taken here undid what another
      * task did meanwhile - geocode's town, the screen's WiFi page (the 2026-11-27 review) */
-    const int home = set_cfg(j, &c, sec->key[0] != 0);
+    set_cfg(j, &c, sec->key[0] != 0);
     /* a home off the Earth: nothing of this SET is taken. the check stood after the others had been put in and kept,
      * so the site heard an error for a SET that was half kept (a review of 2026-12-12) */
     if (c.lat < -90 || c.lat > 90 || c.lon < -180 || c.lon > 180) { printf("OWLOS ERR home is not on Earth\n"); return; }
@@ -1965,11 +1987,12 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
     if (wifi || keyed) s_sec = *sec;                   // the secrets only when the SET named them
     fr_cfg_t live = s_cfg;                             // the settings as they are now, the SET's fields on them
     set_cfg(j, &live, s_sec.key[0] != 0);
-    if (s_cfg.lat != live.lat || s_cfg.lon != live.lon) s_home_cc[0] = 0;   // another home: its country, geocode() asks
+    const int moved = s_cfg.lat != live.lat || s_cfg.lon != live.lon;   // another home, not the same one said again
+    if (moved) s_home_cc[0] = 0;                       // its country, geocode() asks
     s_cfg = live;
     c = live;                                          // for the log below
     s_cfg_new = 1;
-    if (home) sky_home(&s_sky, c.lat, c.lon);
+    if (moved) sky_home(&s_sky, c.lat, c.lon);         // the same home again (the site's settings) leaves a followed sky be
     if (wifi) { s_sky.n = 0; s_sky.status = SKY_CONNECTING; s_wifi_try = now_ms(); }   // the demo planes go
     if (watched) {
         watch_set(&s_watch, watch);
@@ -3289,6 +3312,46 @@ static void air_step(uint32_t now)
 }
 #endif
 
+/* the plane a person picked, followed past the rim (ui_follow): the sky's middle goes round it, the next answer is asked there
+ * and the map made there (the fetch task asks round the sky's home), and the page's twin hears it (OWLOS MID). a new home
+ * ends it: ui_task lets the plane go as it takes the settings, and the sky's home is not where it was put. the UI task's,
+ * after the snap */
+#define FOLLOW_EVERY_MS 10000u                         // the middle moved on at most this often: each time the servers are
+                                                       // asked and the map made again. a plane past 85 N stays past the rim
+static void follow(uint32_t now)
+{
+    static uint32_t moved_at, moved_for;              // when the middle last went on ahead of a plane, and of which one
+    static uint8_t picked;                            // the screen's count of picks by a hand, as last seen
+    if (s_ui.fol_on && (s_ui.snap.home_lat != s_ui.fol_lat || s_ui.snap.home_lon != s_ui.fol_lon)) s_ui.fol_on = 0;
+    if (s_ui.sel != s_watch_sel || s_ui.picked != picked) s_watch_sel = 0;   // let go, or picked by a person since: the same too
+    picked = s_ui.picked;
+    /* a watched plane the screen picked by itself, as it came on the list: shown on its card, the screen stays round home.
+     * the person's own pick is followed. none in the test builds' still sky: SKYPLAY puts its own middle back each second */
+    float lat, lon;
+    int on = !s_watch_sel && ui_follow(&s_ui, now, &lat, &lon);
+#if RADAR_OVERLAY
+    if (s_skyplay) on = 0;
+#endif
+    if (on == s_ui.fol_on && (!on || (lat == s_ui.fol_lat && lon == s_ui.fol_lon))) return;
+    if (on && s_ui.fol_on && s_ui.sel == moved_for && now - moved_at < FOLLOW_EVERY_MS) return;   // on again soon
+    moved_at = now;
+    moved_for = on ? s_ui.sel : 0;
+    lock();
+    if (!on) {
+        lat = s_cfg.lat;
+        lon = s_cfg.lon;
+    }
+    sky_home(&s_sky, lat, lon);
+    memcpy(&s_ui.snap, &s_sky, sizeof s_sky);
+    unlock();
+    s_ui.fol_on = (uint8_t)on;
+    s_ui.fol_lat = lat;
+    s_ui.fol_lon = lon;
+    if (on) ESP_LOGI(TAG, "following %06x: the sky's middle moved on ahead of it", (unsigned)s_ui.sel);
+    else ESP_LOGI(TAG, "the sky round home again");
+    xTaskNotifyGive(s_fetch);                          // the planes round the new middle now, not in five seconds
+}
+
 static void ui_task(void *arg)
 {
     (void)arg;
@@ -3509,6 +3572,10 @@ static void ui_task(void *arg)
             c = s_cfg;
             s_cfg_new = 0;
             unlock();
+            if (c.lat != s_ui.cfg.lat || c.lon != s_ui.cfg.lon) {
+                s_ui.sel = 0;                          // a new home: the plane picked is let go, and a followed one with it
+                s_watch_sel = 0;
+            }
             ui_set_cfg(&s_ui, &c);
             if (c.flip != was) screen_flip(c.flip);
         }
@@ -3651,7 +3718,7 @@ static void ui_task(void *arg)
 #if UI_DESK
             planes = planes && !s_ui.sea_on;           // and over the ships their panel came out by itself
 #endif
-            if (planes && !s_ui.sel) s_ui.sel = s_watch_pick;
+            if (planes && !s_ui.sel) s_ui.sel = s_watch_sel = s_watch_pick;
             s_watch_pick = 0;
         }
         net_scan_poll(now);
@@ -3824,14 +3891,23 @@ static void ui_task(void *arg)
         if (s_pick_new) {                              // tapped on the page: picked here too
             s_pick_new = 0;
             s_ui.sel = s_sel_told = s_pick;
+            s_watch_sel = 0;                           // a person's pick, if the screen's own before
         }
         if (page_there()) {                            // and what a finger did here goes there
             if (cmd.cfg || cmd.opt || cmd.help || cmd.bare || cmd.backlight || cmd.night || cmd.alerts || cmd.units || cmd.names ||
                 cmd.turns || cmd.screen_alarm || cmd.bl_pwm)
                 say_cfg();
-            if (s_ui.sel != s_sel_told) {
-                s_sel_told = s_ui.sel;
+            if (s_ui.sel != s_sel_told || (s_sel_again && s_ui.sel)) {   // picked or let go, or one picked and a page
+                s_sel_told = s_ui.sel;                 // that may know none (SKY ON): before the middle round it, MID
                 printf("OWLOS SEL %06x\n", (unsigned)s_ui.sel);
+            }
+            s_sel_again = 0;
+            if (s_ui.fol_on != s_mid_told || (s_ui.fol_on && (s_ui.fol_lat != s_mid_told_lat || s_ui.fol_lon != s_mid_told_lon))) {
+                s_mid_told = s_ui.fol_on;              // the middle round a plane followed, or home: the page's twin goes there too
+                s_mid_told_lat = s_ui.fol_lat;
+                s_mid_told_lon = s_ui.fol_lon;
+                if (s_ui.fol_on) printf("OWLOS MID %.5f %.5f\n", (double)s_ui.fol_lat, (double)s_ui.fol_lon);
+                else printf("OWLOS MID HOME\n");
             }
             if (s_ui.wx_page != s_wxpage_told) {       // the weather's page, turned here or asked for: the page's twin turns too
                 s_wxpage_told = s_ui.wx_page;
@@ -3869,6 +3945,7 @@ static void ui_task(void *arg)
         const int8_t rssi = (int8_t)net_rssi();        // the desktop's; asks the driver, so before the lock
 #endif
         lock();
+        s_sky.keep = s_ui.sel;                         // the picked plane stays on the list, however far
         memcpy(&s_ui.snap, &s_sky, sizeof s_sky);
         net_t *n = &s_ui.net;
         n->configured = s_sec.ssid[0] != 0;
@@ -3905,6 +3982,7 @@ static void ui_task(void *arg)
 #if DESK_SQUARE
         if (sea_gone) ESP_LOGI(TAG, "ships: their tables let go, heap %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
 #endif
+        follow(now);
         net_ip(n->ip, sizeof n->ip);
         int naps = 0;
         n->scan = (uint8_t)net_scan_get(n->aps, &naps);   // what the WiFi page shows

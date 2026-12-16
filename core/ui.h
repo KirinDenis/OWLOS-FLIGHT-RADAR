@@ -221,6 +221,12 @@ typedef struct {
     net_t    net;
     int      view, theme;
     uint32_t sel;          /* the picked plane's address, 0 none */
+    /* the picked plane followed past the rim: the scope's middle is round it (ui_follow says where; the firmware moves
+     * the sky's home there and asks round it, the twin hears it from the board). 0: the middle is home */
+    uint8_t  fol_on;
+    float    fol_lat, fol_lon;
+    uint8_t  picked;       /* a pick by a hand (a tap, a row, a key), counted: the same plane again too. the firmware tells
+                            * a person's pick from the one its watch list made (follow in main.c) */
     spot_t   spot[SKY_MAX];
     uint8_t  order[SKY_MAX];   /* nearest first */
     int      n_order;
@@ -432,6 +438,10 @@ enum { PEND_NONE, PEND_RANGE, PEND_PAGE, PEND_LOOK };
 #define PEND_MS 2000u
 int  ui_key_pend(ui_t *u, int key, uint32_t now, ui_cmd_t *cmd);
 int  ui_pend_take(ui_t *u, ui_cmd_t *cmd);
+/* the picked plane followed: where the scope's middle should be now. 0: home (none picked, or the demo sky). 1: lat lon,
+ * the middle it has while the plane is within 0.9 of the range of it, at the edge; past that half the range ahead of
+ * the plane along its track, so a board's map (slow to make) is made again only every few minutes */
+int  ui_follow(const ui_t *u, uint32_t now, float *lat, float *lon);
 /* SET's WEATHER FOR and LOOK FOR: the weather and the person's own look take turns. once a frame, after the
  * finger, BOOT and the keys; busy: one of them came this frame. 1: it turned the look (cmd->cfg says so too) */
 int  ui_turn(ui_t *u, uint32_t now, int busy, ui_cmd_t *cmd);

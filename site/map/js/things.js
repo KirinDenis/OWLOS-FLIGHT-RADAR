@@ -367,7 +367,7 @@ export class Sky {
     this.home.position.set(0, ground.ground(0, 0) + 0.003, 0);
     if (this.real) {                                    // a board's home: its own planes and ships, none made up
       if (this.lastPlanes) {
-        this.takePlanes(this.lastPlanes.list, this.lastPlanes.at);
+        this.takePlanes(this.lastPlanes.list, this.lastPlanes.at, this.lastPlanes.fr24);
       }
       if (this.lastShips) {
         this.takeShips(this.lastShips.list, this.lastShips.at);
@@ -486,9 +486,10 @@ export class Sky {
   // ------------------------------------------------------------------ a board's own
   // its planes (site/map-link.js passes its OWLOS PLANE lines on): each kept by its ICAO address and moved on from
   // where it was heard, by its speed and track, till the board's next word, which it eases to in a second and a half.
-  // one the board no longer has fades out. at: when the site had them
-  takePlanes(list, at = Date.now()) {
-    this.lastPlanes = { list, at };
+  // one the board no longer has fades out. at: when the site had them; fr24: from Flightradar24, which answers every
+  // 20 s or more (its card waits longer before it says the signal is lost, gauges/panel.js)
+  takePlanes(list, at = Date.now(), fr24 = false) {
+    this.lastPlanes = { list, at, fr24 };
     if (!this.real || !this.place) {
       return;
     }
@@ -514,6 +515,7 @@ export class Sky {
         this.drop(t);                                   // its kind came late: made again as what it is
         t = null;
       }
+      let jumped = false;
       if (!t) {
         t = this.make(cls === 'heli' ? 'heli' : 'plane', '');
         if (cls === 'heli') {
@@ -524,6 +526,7 @@ export class Sky {
         Object.assign(t, { real: true, made: false, hex: p.hex, x, z, alt, dx: 0, dz: 0, da: 0 });
       } else if (Math.hypot(x - t.x, z - t.z) > 3 * U) {
         Object.assign(t, { x, z, alt, dx: 0, dz: 0, da: 0, trail: [], path: [] });   // far from where it was: there at once, its way new
+        jumped = true;
       } else {
         Object.assign(t, { dx: x - t.x, dz: z - t.z, da: alt - t.alt });
       }
@@ -532,6 +535,29 @@ export class Sky {
       t.reg = String(p.r ?? '').trim();
       t.type = String(p.t ?? '').trim() || '?';
       t.class = cls;
+      // what its instruments show in its card (gauges/panel.js): the time of its position, how fast its track turns
+      // from one position to the next, what it says of its speed through the air, the heading set, the wind. 0 is
+      // what the board sends for what its source did not say. The turn as the board works it out (core/sky.c
+      // sky_take): from a position 2 to 60 s after the one before, as it was for one hardly newer (the same position
+      // again: its time comes a little off with each answer), none over 12.7 degrees a second (a track that came
+      // wrong, or not one flight), none for one that jumped (lost and found, made again at the edge) or with no speed
+      const fixAt = at - (Number(p.seen_pos) || 0) * 1000;
+      const flying = gs > 0 && !ground;
+      if (!t.fixAt || jumped || !flying || !t.flying) {
+        t.turn = 0;
+      } else if (fixAt - t.fixAt >= 2000) {
+        const s = (fixAt - t.fixAt) / 1000;
+        const rate = s <= 60 ? ((((track - t.track) % 360) + 540) % 360 - 180) / s : 0;
+        t.turn = Math.abs(rate) >= 0.25 && Math.abs(rate) <= 12.7 ? rate : 0;
+      }
+      t.fixAt = fixAt;
+      t.flying = flying;
+      t.fr24 = fr24;
+      t.ias = Number(p.ias) || 0;
+      t.mach = Number(p.mach) || 0;
+      t.selHdg = Number(p.nav_heading) || null;
+      t.wd = Number(p.wd) || 0;
+      t.ws = Number(p.ws) || 0;
       t.gs = gs;
       t.track = track;
       t.vs = ground ? 0 : Number(p.baro_rate) || 0;
@@ -1091,11 +1117,14 @@ export class Sky {
     const a = links.map(([name, url]) => (t.made
       ? `<a class="off" title="${esc(url(sample))}">${name}</a>`
       : `<a href="${esc(url(t))}" target="_blank" rel="noopener noreferrer">${name}</a>`)).join('');
-    return `<button class="x" type="button" aria-label="Close">X</button>
-      <h3>${esc(title)}</h3><div class="sub">${esc(sub)}</div>
-      <dl>${rows.map(([k, v, c]) => `<dt class="${c ?? ''}">${k}</dt><dd class="${c ?? ''}">${esc(v)}</dd>`).join('')}</dl>
+    // its top and the rest: a plane's instruments go between the two (main.js fillCard)
+    return {
+      head: `<button class="x" type="button" aria-label="Close">X</button>
+      <h3>${esc(title)}</h3><div class="sub">${esc(sub)}</div>`,
+      body: `<dl>${rows.map(([k, v, c]) => `<dt class="${c ?? ''}">${k}</dt><dd class="${c ?? ''}">${esc(v)}</dd>`).join('')}</dl>
       <div class="find">LOOK IT UP</div><div class="links">${a}</div>
-      ${t.made ? `<p class="made">${made}</p>` : ''}`;
+      ${t.made ? `<p class="made">${made}</p>` : ''}`,
+    };
   }
 }
 

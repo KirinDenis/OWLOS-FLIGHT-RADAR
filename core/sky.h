@@ -82,6 +82,9 @@ typedef struct {
      * answer is made somewhere in a question of 2.5 to 4 s, never at the same point of it */
     uint8_t  clk_have;
     uint32_t clk;                /* our ms clock less the server's ms, the least an answer took to come */
+    /* the plane picked on the screen: kept in the list however far it is, as if it were the nearest. followed past
+     * the rim, it would else give its place to nearer ones in a busy sky and be let go. 0: none */
+    uint32_t keep;
 } sky_t;
 
 void sky_init(sky_t *s, float lat, float lon);
@@ -101,6 +104,7 @@ typedef struct {
                                    * site's twin. sky_read_begin sets it as fr24, the twin over that */
     float    home_lat, home_lon;
     int      hide_ground;
+    uint32_t keep;               /* sky_t's keep, while it reads */
     uint32_t now;                /* the positions' time while it reads, when it came for the merge */
     uint32_t asked;              /* our ms clock when the request went out */
     uint32_t fix0;               /* FR24: the time of the answer's first position, s since 2000. 0: none */

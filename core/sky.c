@@ -63,12 +63,23 @@ void sky_hide_ground(sky_t *s, int hide)
 
 void sky_home(sky_t *s, float lat, float lon)
 {
+    float dx, dy;                                    // the new home from the old one
+    geo_offset(s->home_lat, s->home_lon, lat, lon, &dx, &dy);
     s->home_lat = lat;
     s->home_lon = lon;
+    /* the trails were measured from the old home: moved with it (a plane followed, its middle gone on ahead of it), each
+     * point kept while 10 m units in 16 bits hold it, a trail with one that does not let go */
+    const int32_t ox = (int32_t)lroundf(dx * 100.0f), oy = (int32_t)lroundf(dy * 100.0f);
     for (int i = 0; i < s->n; i++) {
-        s->p[i].tn = 0;                              // the trail was measured from the old home
-        s->p[i].gx = s->p[i].gy = 0;                 // and so was the slide
-        place(s, &s->p[i]);
+        plane_t *p = &s->p[i];
+        for (int t = 0; t < p->tn; t++) {
+            const int32_t x = p->tx[t] - ox, y = p->ty[t] - oy;
+            if (x < -32700 || x > 32700 || y < -32700 || y > 32700) { p->tn = 0; break; }
+            p->tx[t] = (int16_t)x;
+            p->ty[t] = (int16_t)y;
+        }
+        p->gx = p->gy = 0;                           // the slide: let go
+        place(s, p);
     }
 }
 
@@ -288,9 +299,9 @@ static plane_t *slot(sky_t *s, uint32_t icao, float dist)
 {
     for (int i = 0; i < s->n; i++) if (s->p[i].icao == icao) return &s->p[i];
     if (s->n < SKY_MAX) { memset(&s->p[s->n], 0, sizeof s->p[0]); return &s->p[s->n++]; }
-    int far = 0;                                       // full: a nearer one takes the farthest one's place
-    for (int i = 1; i < s->n; i++) if (s->p[i].dist > s->p[far].dist) far = i;
-    if (dist >= s->p[far].dist) return NULL;
+    int far = -1;                                      // full: a nearer one takes the farthest one's place. the picked one stays
+    for (int i = 0; i < s->n; i++) if ((!s->keep || s->p[i].icao != s->keep) && (far < 0 || s->p[i].dist > s->p[far].dist)) far = i;
+    if (far < 0 || dist >= s->p[far].dist) return NULL;
     memset(&s->p[far], 0, sizeof s->p[0]);
     return &s->p[far];
 }
@@ -300,7 +311,7 @@ static void merge(sky_t *s, const plane_t *in, uint32_t now)
 {
     float x, y;
     geo_offset(s->home_lat, s->home_lon, in->lat, in->lon, &x, &y);
-    plane_t *p = slot(s, in->icao, sqrtf(x * x + y * y));
+    plane_t *p = slot(s, in->icao, s->keep && in->icao == s->keep ? 0.0f : sqrtf(x * x + y * y));   // the picked one: as if the nearest
     if (!p) return;
     int known = p->icao == in->icao;
     /* what it had: where it is drawn now and which way it points, and its track and time, for how fast it turns */
@@ -515,6 +526,7 @@ static void keep(sky_reader_t *r, const plane_t *p)
     // one on the ground left out is kept only to say it has landed: every plane in the air goes
     // before it. 1e9 km squared is further than anywhere on Earth
     if (r->hide_ground && on_ground(p)) d += 1e9f;
+    if (r->keep && p->icao == r->keep) d = -1.0f;      // the plane picked: kept whatever comes, as if it were the nearest
     int at = r->n;
     if (r->n == SKY_MAX) {                             // full: it takes the farthest one's place
         at = 0;
@@ -536,6 +548,7 @@ void sky_read_begin(sky_reader_t *r, const sky_t *s, int fr24, uint32_t now)
     r->home_lat = s->home_lat;
     r->home_lon = s->home_lon;
     r->hide_ground = s->hide_ground;
+    r->keep = s->keep;
     r->now = r->asked = now;
     r->fix0 = 0;
     r->made = 0;

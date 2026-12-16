@@ -137,6 +137,48 @@ const plane_t *sel_plane(const ui_t *u)
     return NULL;
 }
 
+int ui_follow(const ui_t *u, uint32_t now, float *lat, float *lon)
+{
+    /* the demo's planes are placed round home, and the ships' scope (SEA_ON) stays on its sea, its table asked there:
+     * none followed */
+    const plane_t *p = u->net.demo || SEA_ON(u) ? NULL : sel_plane(u);
+    if (!p) return 0;
+    const float r = range_km(&u->cfg);
+    float x, y;
+    plane_now(&u->snap, p, now, &x, &y);               // km from the sky's home: the middle as it is now
+    *lat = u->snap.home_lat;
+    *lon = u->snap.home_lon;
+    if (x * x + y * y <= 0.81f * r * r) return u->fol_on;   // within 0.9 of the range: the middle stays
+    const float t = plane_track(&u->snap, p, now) * D2R;
+    x += sinf(t) * 0.5f * r;
+    y += cosf(t) * 0.5f * r;
+    *lat = u->snap.home_lat + y / 110.574f;             // geo_offset backwards: its east is at the two's mean latitude
+    *lon = u->snap.home_lon + x / (111.320f * cosf((u->snap.home_lat + *lat) * 0.5f * D2R));
+    if (*lat > 85.0f) *lat = 85.0f;                    // the maps end there
+    if (*lat < -85.0f) *lat = -85.0f;
+    if (*lon > 180.0f) *lon -= 360.0f;
+    if (*lon < -180.0f) *lon += 360.0f;
+    return 1;
+}
+
+const char *follow_name(const ui_t *u)
+{
+    const plane_t *p = sel_plane(u);
+    return p && p->flight[0] ? p->flight : p && p->reg[0] ? p->reg : "FOLLOWED";
+}
+
+float from_home(const ui_t *u, const plane_t *p, float *brg)
+{
+    if (!u->fol_on) {
+        if (brg) *brg = p->brg;
+        return p->dist;
+    }
+    float e, n;
+    geo_offset(u->cfg.lat, u->cfg.lon, p->lat, p->lon, &e, &n);
+    if (brg) *brg = wrap360(atan2f(e, n) / D2R);
+    return sqrtf(e * e + n * n);
+}
+
 static int emergency(const plane_t *p)
 {
     return p->squawk == 7500 || p->squawk == 7600 || p->squawk == 7700;
@@ -789,6 +831,7 @@ static int repeats(const ui_t *u, int hit)
 static void select_plane(ui_t *u, int i)
 {
     u->sel = i >= 0 ? u->snap.p[i].icao : 0;
+    u->picked++;
 }
 
 int watched(const ui_t *u, const plane_t *p)

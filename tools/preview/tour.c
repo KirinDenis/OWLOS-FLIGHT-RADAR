@@ -512,7 +512,7 @@ static void promo(void)
     caption("AN RGB LED FOR WHAT YOU PICK", "an emergency round home: it blinks red, fast");
     demo.emergency = 1;
     feed_sky();
-    light_sky(&led, &led_cfg, &sky, unit_km(ui.cfg.dist_unit), t_ms);
+    light_sky(&led, &led_cfg, &sky, sky.home_lat, sky.home_lon, unit_km(ui.cfg.dist_unit), range_km(&ui.cfg), t_ms);   // never away
     led_ev = LIGHT_SOS;
     wait(2800);
     caption("A TOUCH PUTS IT OUT", "it stays till you have seen it");

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OWLOS Flight Radar</title>
+<link rel="stylesheet" href="map/wins.css">
 <meta name="description" content="The planes around your home on a small ESP32 board with a screen.">
 <style>
   :root {
@@ -79,9 +80,12 @@
      other windows wait under it */
   .skymap.full { position: fixed; left: 0; right: 0; bottom: 0; top: var(--barh, 0px); z-index: 14; height: auto; }
   body.mapfull { overflow: hidden; }
-  body.mapfull #desk { z-index: 16; }
+  /* the desk is over the map for the console alone: its other windows are hidden, but its own box, empty and unseen, lay
+     over the map where the page put it (with a board's window open, most of the map) and took the mouse from it */
+  body.mapfull #desk { z-index: 16; pointer-events: none; }
   body.mapfull #desk > .win:not(.console) { visibility: hidden; }
-  body.mapfull #desk > .win.console { position: fixed !important; left: 12px !important; right: 12px; top: auto !important; bottom: 12px; width: auto; max-width: none; transform: none; }
+  body.mapfull #desk > .win.console { position: fixed !important; left: 12px !important; right: 12px; top: auto !important; bottom: 12px; width: auto; max-width: none; transform: none;
+                                      pointer-events: auto; }
   /* in How it works, under the picture: what its numbers 1 to 5 are, on a phone only (wider, the picture names them) */
   .legend { display: none; margin: 12px 16px 14px; padding: 0 0 0 22px; color: var(--dim); font-size: 14px; }
   .legend b { color: var(--focus); font-weight: 600; }
@@ -502,6 +506,19 @@
   .win.console { width: min(860px, calc(100vw - 32px)); }
   .win.console .winbody { height: 38.2vh; padding: 0 1px 1px; resize: vertical; overflow: hidden; }
   .win.console #termbody { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); }
+  /* the map's card and its weather, windows of the page (flow.js owlosMapDesk): what they show as in the map (map/wins.css).
+     The card as wide as the map has it, wider for a plane's instruments; its name and its close are on its bar. Made
+     big, the instruments as big as the window's height lets them (3.14 to 2.14, map/js/gauges/panel.js ASPECT) */
+  .win.mapcard { width: 290px; }
+  .win.mapcard.gauged { width: 440px; }
+  .win.mapcard .winbody { padding: 10px 16px 14px; }
+  .win.mapcard .cardin .x, .win.mapcard .cardin h3 { display: none; }
+  .win.mapcard.maxed { width: min(1100px, calc(100vw - 24px)); }
+  .win.mapcard.maxed .six { max-width: calc((100vh - 170px) * 1.467); }
+  .win.mapwx { --dial: 175px; width: 292px; }
+  .win.mapwx.wide { --dial: 226px; width: calc(var(--dial) + 300px); }
+  .win.mapwx .winbody { padding: 6px 12px 8px; }
+  .win.mapwx.wide .winbody { display: grid; grid-template-columns: var(--dial) 1fr; gap: 16px; align-items: center; }
   .winbar {
     display: flex; align-items: center; gap: 8px; padding: 3px 6px 3px 18px; border-bottom: 1px solid var(--edge);
     cursor: grab; touch-action: none; user-select: none;

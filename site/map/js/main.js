@@ -21,11 +21,15 @@ import { WeatherScene, NOISE } from './wxscene.js';
 import { hudHtml, hudLine } from './wxhud.js';
 import { WeatherDial, moonPic } from './wxdial.js';
 import { kindName } from './weather.js';
+import { Gauges, ASPECT } from './gauges/panel.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const hero = $('hero'), canvas = $('view');
 const inFrame = window.parent !== window;           // in the site's frame (the map's own page alone: none of the site)
+let host = null, cardWin = null, wxPage = null;     // the site's page holding the card and the weather's window (lendWins)
+let lendable = false;                               // till all they need is made
+let cardAt = null;                                  // where the card was dragged to in the map (placeCard), or its corner
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || params.get('calm') === '1';
 
 const PLACES = {
@@ -68,9 +72,10 @@ heavens.onPick = (which) => showCard(which);            // its name held at the 
 // the weather over the place (weather.js), in the scene (wxscene.js) and in its HUD (wxhud.js)
 const wxScene = new WeatherScene(scene);
 const wxWin = $('wxwin'), wxTab = $('wxtab'), dial = new WeatherDial($('wxdial'));
+const wxHour = $('wxhour'), wxInfo = $('wxinfo');       // held: lent to the site's page they are no longer in this one
 dial.onHour = (words) => {                              // the hour pointed at on the dial, said under it
-  $('wxhour').textContent = words ?? 'POINT AT AN HOUR';
-  $('wxhour').classList.toggle('on', !!words);
+  wxHour.textContent = words ?? 'POINT AT AN HOUR';
+  wxHour.classList.toggle('on', !!words);
 };
 let wx = null, wxFor = null;                            // the weather now, and for which place
 // the layers, the panel at the top left: each on unless the visitor turned it off, kept
@@ -296,7 +301,7 @@ async function go(p, again = false) {
     place = null;
   }
   sky.clear();                                          // the old things go at once
-  showCard(null);
+  showCard(null, true);
   status.textContent = `LOOKING ROUND ${p.name}`;
   heavens.setPlace(p.lat, p.lon);
   let loaded;
@@ -434,20 +439,40 @@ const ringAt = (t) => (t < 0.35 ? 0 : 0.15 + 14 * (1 - Math.exp(-(t - 0.35) / 1.
 
 // ------------------------------------------------------------------ the loop
 // it draws while it is seen and the tab is shown, and in one loop only: a frame asked for before is let go first (one
-// asked for before the tab was hidden comes when it is shown again, and two loops drew twice as much)
+// asked for before the tab was hidden comes when it is shown again, and two loops drew twice as much). Its windows
+// lent to the site's page and seen there (in the page's view, lentIn) keep it going with the map out of sight: then
+// only what they show goes on, the things, the card and the weather's dial, and the map waits to be seen
 let running = true, inView = true, rafId = 0, last = performance.now(), held = 0, tick = 0, time = 0;
+let rafWin = window;                                    // whose frames drive it (ask)
 const fps = { n: 0, at: performance.now(), now: 0 };
 function wake() {
   const was = running;
-  running = inView && !document.hidden;
+  running = (inView || lentSeen()) && !document.hidden;
   if (running && !was) {
-    cancelAnimationFrame(rafId);
+    rafWin.cancelAnimationFrame(rafId);
     last = performance.now();
+    ask();
+  }
+}
+// the next frame: the map's own, or with the map out of sight and its windows on the page the page's, as a browser
+// slows the frames of a frame it does not see (Firefox to one a second, Safari more) and they would crawl. this
+// frame's own clock is read then: the page's counts from another start
+function ask() {
+  if (!inView && host) {
+    rafWin = window.parent;
+    rafId = rafWin.requestAnimationFrame(() => frame(performance.now()));
+  } else {
+    rafWin = window;
     rafId = requestAnimationFrame(frame);
   }
 }
 new IntersectionObserver((list) => {
+  const was = inView;
   inView = list[list.length - 1].intersectionRatio > 0.04;   // the newest word, if two came at once
+  if (running && inView !== was) {
+    rafWin.cancelAnimationFrame(rafId);                 // the next frame from the right side at once, not after a slowed one
+    ask();
+  }
   wake();
 }, { threshold: [0, 0.04, 0.2] }).observe(hero);
 document.addEventListener('visibilitychange', wake);
@@ -456,13 +481,14 @@ function frame(now) {
   if (!running) {
     return;
   }
-  rafId = requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - last) / 1000);
+  ask();
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   held += dt;
   tick++;
-  // still: every other frame is enough for things this slow (a thing followed is never still)
-  const idle = !orbit.busy() && state === 'live' && now - orbit.handAt > 2500;
+  // still: every other frame is enough for things this slow (a thing followed is never still), and for the windows on
+  // the page with the map out of sight
+  const idle = !inView || (!orbit.busy() && state === 'live' && now - orbit.handAt > 2500);
   if (idle && tick % 2 === 1) {
     return;
   }
@@ -505,12 +531,22 @@ function frame(now) {
   }
   sky.update(step, time, camera, orbit.now, reveal, L, size.w, size.h, calm);   // the things move first,
   if (cardFor && cardFor.dropped) {
-    showCard(null);                                     // the board lost it: its card goes, the camera stays
+    showCard(null, true);                               // the board lost it: its card goes, the camera stays
+    followBoardSel();                                   // or made it again (its kind came late): picked again
   }
-  keepGround();                                         // the map goes along with a thing followed, and home after
+  if (gauges && cardFor && card.classList.contains('gauged') && cardSeen()) {   // its instruments: the night lights them
+    gauges.frame(step, cardFor, 1 - Math.max(0, look), sky.showConflicts);
+  }
+  // out of sight with its windows seen on the page, what only the map shows waits: its tiles, the names, the moon and
+  // the sun, the weather over it, its notes; the camera goes on with a thing followed, the night with the sun
+  if (inView) {
+    keepGround();                                       // the map goes along with a thing followed, and home after
+  }
   orbit.update(step);                                   // then the camera, held to one of them if picked,
-  sky.labels(camera, orbit.now, size.w, size.h);        // then the names where both are now: nothing a frame behind
-  heavens.frame(camera, size.w, size.h);                // the moon and the sun, round the camera, as far as the sky
+  if (inView) {
+    sky.labels(camera, orbit.now, size.w, size.h);      // then the names where both are now: nothing a frame behind
+    heavens.frame(camera, size.w, size.h);              // the moon and the sun, round the camera, as far as the sky
+  }
   stars.position.set(camera.position.x, 0, camera.position.z);   // the stars too
   const sl = heavens.light();
   // day or night: the map's look goes with the sun at the place, or as the visitor chose; the stars with it
@@ -523,8 +559,10 @@ function frame(now) {
   reliefNow += ((layers.relief ? 1 : 0) - reliefNow) * Math.min(1, step * 3);   // RELIEF: the hills go down, come up
   BG.lerpColors(NIGHT, DAY_BG, look);
   scene.background = BG;
-  const sideK = 1 - smoothstep(14 * Math.PI / 180, 32 * Math.PI / 180, orbit.now.pitch);
-  wxScene.update(step, orbit.now, L, { ...sl, day: look }, sideK, calm, camera);
+  if (inView) {
+    const sideK = 1 - smoothstep(14 * Math.PI / 180, 32 * Math.PI / 180, orbit.now.pitch);
+    wxScene.update(step, orbit.now, L, { ...sl, day: look }, sideK, calm, camera);
+  }
   for (const m of [place, oldMap, leaving]) {
     if (m) {
       m.mat.uniforms.moonDir.value.copy(sl.dir);        // the relief lit from where the moon is, as bright as it is
@@ -540,7 +578,7 @@ function frame(now) {
   if (place) {
     sky.home.position.y = place.ground(0, 0) + 0.003;
   }
-  if (!wxWin.hidden && time - dialAt > 1 / 30) {
+  if (wxSeen() && time - dialAt > 1 / 30) {
     dialAt = time;
     dial.draw(time);
   }
@@ -549,19 +587,21 @@ function frame(now) {
     dayNightNow(sl);
   }
   const cpu = performance.now() - t0;
-  gpu.begin();
-  if (L.post) {
-    post.render(scene, camera);
-  } else {
-    renderer.setRenderTarget(null);
-    renderer.render(scene, camera);
-  }
-  gpu.end();
-  for (const ms of gpu.read()) {
-    judge(ms, now);
-  }
-  if (!gpu.ext && !idle) {
-    judge(dt * 1000 - 4, now);                          // no clock in the GPU: the time between frames, less the page's
+  if (inView) {                                         // out of sight with its windows seen on the page: not drawn
+    gpu.begin();
+    if (L.post) {
+      post.render(scene, camera);
+    } else {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+    }
+    gpu.end();
+    for (const ms of gpu.read()) {
+      judge(ms, now);
+    }
+    if (!gpu.ext && !idle) {
+      judge(dt * 1000 - 4, now);                        // no clock in the GPU: the time between frames, less the page's
+    }
   }
   watch.cpu.push(cpu);
   if (watch.cpu.length > 60) {
@@ -572,12 +612,14 @@ function frame(now) {
     fps.now = fps.n * 1000 / (now - fps.at);
     fps.n = 0;
     fps.at = now;
-    showStats(idle);
+    if (inView) {
+      showStats(idle);
+    }
   }
   if (cardFor && tick % 30 === 0) {
     fillCard();
   }
-  if (tick % 15 === 0) {
+  if (inView && tick % 15 === 0) {
     showAlerts();
   }
 }
@@ -605,7 +647,7 @@ function showAlerts() {
     }
   }
   if (demo) {
-    rows.push('<div class="demo">DEMO: THE PLANES AND SHIPS HERE ARE MADE UP</div>');
+    rows.push('<div class="demo">DEMO: THE PLANES AND SHIPS HERE ARE MADE UP<br>YOUR OWN NEED A BOARD: A SMALL ESP32 WITH A SCREEN</div>');
   }
   const html = rows.join('');
   if (html !== alertsHtml) {
@@ -620,6 +662,7 @@ alertsEl.addEventListener('click', (e) => {
   }
 });
 let cardFor = null;                                     // the thing whose card is open (the hand, below)
+let pickTold = null;                                    // the plane picked on the board on show, as this map knows it (hex)
 // the close passes: on unless the visitor turned them off (kept)
 function setConflicts(on) {
   sky.showConflicts = on;
@@ -670,9 +713,22 @@ statsEl.addEventListener('click', () => {
 
 // ------------------------------------------------------------------ the hand
 const card = $('card');
-function showCard(t) {
+const cardIn = document.createElement('div');          // what it says, scrolled where the map is too short for all of it
+cardIn.className = 'cardin';
+const cardHead = document.createElement('div');        // its title, then a plane's instruments, then the rest
+cardHead.className = 'chead';
+const cardBody = document.createElement('div');
+cardIn.append(cardHead, cardBody);
+card.append(cardIn);
+let gauges = null;                                      // the instruments (gauges/panel.js), made with the first plane's card
+let gaugesFailed = false;                               // no WebGL for them here: the cards go on without
+// quiet: not a hand's (the board's pick, a new place, the board lost it): not told to the board
+function showCard(t, quiet = false) {
+  if (!quiet) {
+    tellPick(t);
+  }
   cardFor = t;
-  card.hidden = !t;
+  setCardShown(!!t);
   placeWx();                                             // the card where the weather's window lets it be
   if (t && t.heavenly) {                                // the moon or the sun: a card, the camera stays
     sky.selected = null;
@@ -688,10 +744,71 @@ function showCard(t) {
     orbit.letGo();
   }
 }
+/* a plane picked here by a hand, or let go (another thing picked, the card closed): the page picks it on the board on
+ * show too, which follows it past its rim (map-link.js onPick). the map's own made-up planes are no board's. called
+ * before cardFor changes: only the card of the board's own plane lets it go; a click on the map, Esc or HOME with
+ * that card shut already (the planes hidden here) leaves the board's pick as it is */
+function tellPick(t) {
+  const hex = t && t.real && !t.heavenly && t.kind !== 'ship' && t.hex ? t.hex : null;
+  if (hex) {                                            // a plane picked by a hand is told again: one the board's watch list
+    pickTold = sky.boardSel = hex;                      // picked by itself is followed once a person picks it
+    tell({ type: 'pick', hex });
+  } else if (pickTold && cardFor && cardFor.real && !cardFor.heavenly && cardFor.hex === pickTold) {
+    pickTold = sky.boardSel = null;
+    tell({ type: 'pick', hex: null });
+  }
+}
+// the plane picked on the board: picked here too, its card open and the camera with it, once it is on the map (now, or
+// with the next planes: a new scale makes the map again)
+function followBoardSel() {
+  if (!sky.boardSel || !layers.planes) {
+    return;                                             // none, or the planes hidden here: the card comes back with them
+  }
+  const t = sky.things.find((q) => q.real && q.hex === sky.boardSel && !q.gone);
+  if (t && cardFor !== t) {
+    showCard(t, true);
+  }
+}
 function fillCard() {
-  card.innerHTML = cardFor.heavenly ? heavens.card(cardFor) : sky.card(cardFor);
+  const said = cardFor.heavenly ? { head: heavens.card(cardFor), body: '' } : sky.card(cardFor);
+  cardHead.innerHTML = said.head;
+  cardBody.innerHTML = said.body;
+  showGauges(!cardFor.heavenly && cardFor.kind !== 'ship');
   placeCard();                                          // as tall as what it says now
-  card.querySelector('.x').addEventListener('click', () => showCard(null));
+  cardHead.querySelector('.x').addEventListener('click', () => showCard(null));
+  if (host) {
+    cardWin.setTitle(cardHead.querySelector('h3')?.textContent ?? '');   // its name on the window's bar
+    if (!placedOnPage.has('mapcard')) {
+      placeCardWin();
+    }
+  }
+}
+// a plane's instruments in its card, between its title and the rest: made the first time a plane's card opens (their
+// glass and paint take a moment), kept after; made again if the browser took their WebGL away, never again if they
+// could not be painted at a new size (panel.js sized)
+function showGauges(on) {
+  if (gauges && (gauges.dead || gauges.failed)) {
+    gaugesFailed = gauges.failed;
+    gauges.el.remove();
+    gauges = null;
+  }
+  if (on && !gauges && !gaugesFailed) {
+    try {
+      gauges = new Gauges();
+      gauges.setUnits(unitsBtn.dataset.set || 'aviation');
+      cardIn.insertBefore(gauges.el, cardBody);
+    } catch (err) {
+      console.warn(err);
+      gaugesFailed = true;
+      gauges = null;
+    }
+  }
+  const shown = on && !!gauges;
+  if (gauges) {
+    gauges.el.hidden = !shown;
+  }
+  card.classList.toggle('gauged', shown);
+  cardWin?.root.classList.toggle('gauged', shown);       // on the page its window as wide for them
 }
 orbit.onTap = (x, y) => {
   const hit = sky.pick(x, y) ?? heavens.pick(x, y);
@@ -723,8 +840,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape') {
     showHelp(false);
-    showCard(null);
-    setFull(false);
+    if (hero.classList.contains('full')) {
+      goFull(false);                                    // out of the whole window first, as Esc in the page does: the card stays
+    } else {
+      showCard(null);                                   // then the card, its plane let go on the board too
+    }
   } else if (e.key === 'f' || e.key === 'F') {
     statsOpen = !statsOpen;
     showStats(false);
@@ -803,8 +923,9 @@ layersEl.addEventListener('change', (e) => {
   if (key === 'planes' || key === 'ships') {
     sky.layer[key] = layers[key];
     if (cardFor && !cardFor.heavenly && !layers[cardFor.kind === 'ship' ? 'ships' : 'planes']) {
-      showCard(null);                                   // its card goes with it
+      showCard(null, true);                             // its card goes with it. the board keeps its plane, the card is back with them
     }
+    followBoardSel();
   } else if (key === 'weather' || key === 'clouds') {
     wantWx();
     showWeather();
@@ -877,11 +998,38 @@ function setFull(on) {
   document.body.classList.toggle('full', on);
   fullBtn.classList.toggle('on', on);
   fullBtn.innerHTML = on ? SHRINK : GROW;
-  fullBtn.title = on ? 'Back into the page (Esc)' : 'The map on the whole window; then F11 for the whole screen';
+  if (inFrame) {
+    fullBtn.title = on ? 'Back into the page (Esc)' : 'The map on the whole window; then F11 for the whole screen';
+  } else {
+    fullBtn.title = on ? 'Back into the window (Esc)' : 'The map on the whole screen';
+  }
   fullBtn.setAttribute('aria-pressed', String(on));
   orbit.full = on;                                      // no page to scroll under it: the wheel is the map's
+  lendWins();                                           // over the whole window its windows are its own again
 }
-fullBtn.addEventListener('click', () => setFull(!hero.classList.contains('full')));
+// the map's own page is the whole window from the start: there the button asks the browser for the whole screen,
+// and follows the browser however that is left (Esc, the button); a browser with no whole screen for a page (a
+// phone's) shows no button there
+function followScreen() {
+  setFull(!!document.fullscreenElement);
+}
+function goFull(on) {
+  if (inFrame) {
+    setFull(on);
+  } else if (on && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(followScreen);
+  } else if (!on && document.fullscreenElement) {
+    document.exitFullscreen().catch(followScreen);
+  } else {
+    followScreen();
+  }
+}
+if (!inFrame) {
+  document.addEventListener('fullscreenchange', followScreen);
+  fullBtn.hidden = !document.fullscreenEnabled;
+  fullBtn.setAttribute('aria-label', 'the whole screen');
+}
+fullBtn.addEventListener('click', () => goFull(!hero.classList.contains('full')));
 setFull(false);
 // the wheel is the map's: kept
 const lockBtn = $('lock');
@@ -904,6 +1052,9 @@ function setUnits(set) {
   }
   unitsBtn.textContent = UNIT_NAMES[set];
   unitsBtn.dataset.set = set;
+  if (gauges) {
+    gauges.setUnits(set);
+  }
   if (cardFor) {
     fillCard();
   }
@@ -1021,8 +1172,8 @@ function showWeather() {
     u.fadeB.value = far;
   }
   if (wx) {
-    $('wxinfo').innerHTML = hudHtml(wx, sky.u);
-    const warn = $('wxinfo').querySelector('.warn.red') ? 'bad' : $('wxinfo').querySelector('.warn') ? 'warn' : '';
+    wxInfo.innerHTML = hudHtml(wx, sky.u);
+    const warn = wxInfo.querySelector('.warn.red') ? 'bad' : wxInfo.querySelector('.warn') ? 'warn' : '';
     for (const el of [wxWin, wxTab]) {
       el.classList.remove('warn', 'bad');
       if (warn) {
@@ -1030,6 +1181,7 @@ function showWeather() {
       }
     }
     wxWin.querySelector('.winstate').textContent = `${sky.u.temp(wx.temp)} ${kindName(wx.kind)}`;
+    wxPage?.setState(warn, `${sky.u.temp(wx.temp)} ${kindName(wx.kind)}`);   // on the site's page: its window's bar
     wxTab.innerHTML = `<i class="windot"></i>${hudLine(wx, sky.u)}`;
     dial.set(wx, sky.u);
   }
@@ -1046,8 +1198,11 @@ try {
 }
 function setWxState(s) {
   wxState = s;
-  wxWin.hidden = !(wx && s === 'open');
-  wxTab.hidden = !(wx && s === 'min');
+  wxWin.hidden = !(wx && s === 'open') || !!host;
+  wxTab.hidden = !(wx && s === 'min') || !!host;          // lent to the site's page: its tab is in the page's tray
+  if (host) {
+    showWxPage(s);
+  }
   $('wxopen').classList.toggle('on', s === 'open');
   $('credit').toggleAttribute('data-wx', !!wx && needWx());   // Open-Meteo named while something shows its weather
   try {
@@ -1056,8 +1211,13 @@ function setWxState(s) {
     console.warn(e);
   }
   placeWx();
+  wake();
 }
 function placeWx() {
+  if (host) {
+    wxPage.root.classList.toggle('wide', hero.clientWidth >= 1100);   // on the page it stands where it was put
+    return;
+  }
   if (wxWin.hidden) {
     placeCard();
     return;
@@ -1081,10 +1241,21 @@ function placeWx() {
 }
 // the card of a thing picked stands at the top right; where the weather's window is in its way it goes to the window's
 // left, and where there is no room for that, over it. The window is never rolled up or moved for a card (it was, and
-// that it folded by itself puzzled)
+// that it folded by itself puzzled). Dragged by its head, it stays where it was put (cardAt, below); on the site's
+// page its window stands where the page has it
 function placeCard() {
-  card.style.right = '';
-  if (card.hidden || wxWin.hidden) {
+  if (host) {
+    return;
+  }
+  card.style.right = card.style.left = card.style.top = '';
+  if (cardAt && !card.hidden) {
+    const rim = card.offsetHeight - cardIn.offsetHeight;   // no lower than its frame and fitCard's least, 120 px, fit
+    card.style.left = `${Math.max(8, Math.min(hero.clientWidth - card.offsetWidth - 8, cardAt.x))}px`;
+    card.style.top = `${Math.max(8, Math.min(hero.clientHeight - rim - 132, cardAt.y))}px`;
+    card.style.right = 'auto';
+  }
+  fitCard();
+  if (card.hidden || wxWin.hidden || cardAt) {
     return;
   }
   const x0 = wxWin.offsetLeft, x1 = x0 + wxWin.offsetWidth, y0 = wxWin.offsetTop, y1 = y0 + wxWin.offsetHeight;
@@ -1094,6 +1265,73 @@ function placeCard() {
     card.style.right = `${hero.clientWidth - x0 + 12}px`;
   }
 }
+// the card no taller than the map has room for: a plane's instruments shrink first, to some 300 px wide, then what the
+// card says scrolls in it
+function fitCard() {
+  if (card.hidden) {
+    return;
+  }
+  const room = hero.clientHeight - card.offsetTop - 12 - (card.offsetHeight - cardIn.offsetHeight);
+  cardIn.style.maxHeight = `${Math.max(120, room)}px`;
+  if (gauges && card.classList.contains('gauged')) {
+    gauges.six.style.maxWidth = '';
+    const over = cardIn.scrollHeight - room;
+    if (over > 0) {
+      gauges.six.style.maxWidth = `${Math.max(300, gauges.six.offsetWidth - over * ASPECT)}px`;
+    }
+  }
+}
+// the card dragged by its head, as the weather's window by its bar, and where it was put kept; a double click on its
+// head brings it back to its corner. Its buttons and links are pressed, not dragged
+try {
+  cardAt = JSON.parse(localStorage.getItem('owlos.map.card-at') ?? 'null');
+} catch (e) {
+  console.warn(e);
+}
+cardHead.addEventListener('pointerdown', (e) => {
+  if (host || e.button !== 0 || e.target.closest('button, a')) {
+    return;                                             // on the site's page its window's bar drags it
+  }
+  e.preventDefault();
+  const sx = e.clientX - card.offsetLeft, sy = e.clientY - card.offsetTop;
+  try {
+    cardHead.setPointerCapture(e.pointerId);
+  } catch (err) {
+    console.warn(err);                                  // a pointer the browser no longer has: dragged without it
+  }
+  card.classList.add('dragging');
+  const move = (m) => {
+    cardAt = { x: m.clientX - sx, y: m.clientY - sy };
+    placeCard();
+  };
+  const up = () => {
+    cardHead.removeEventListener('pointermove', move);
+    cardHead.removeEventListener('pointerup', up);
+    cardHead.removeEventListener('pointercancel', up);
+    card.classList.remove('dragging');
+    try {
+      if (cardAt) {
+        localStorage.setItem('owlos.map.card-at', JSON.stringify(cardAt));
+      }
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+  cardHead.addEventListener('pointermove', move);
+  cardHead.addEventListener('pointerup', up);
+  cardHead.addEventListener('pointercancel', up);
+});
+cardHead.addEventListener('dblclick', (e) => {
+  if (!host && !e.target.closest('button, a')) {
+    cardAt = null;
+    try {
+      localStorage.removeItem('owlos.map.card-at');
+    } catch (err) {
+      console.warn(err);
+    }
+    placeCard();
+  }
+});
 wxWin.querySelector('.winbar').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'min') {
@@ -1149,7 +1387,159 @@ wxWin.querySelector('.winbar').addEventListener('dblclick', (e) => {
     placeWx();
   }
 });
-new ResizeObserver(() => placeWx()).observe(hero);
+
+// ------------------------------------------------------------------ its windows on the site's page
+// In the site's page the card and the weather's window are windows of the page (site/flow.js owlosMapDesk): at first
+// over the map where the map has them, then dragged anywhere on the page, put in its tray or made big, as the page's
+// own are. What they show is lent to them, and taken back while the map is over the whole window (the page's windows
+// are not seen then) or the page is a phone's (its windows follow each other down the page). They go when the map goes
+const wxBody = wxWin.querySelector('.winbody');        // the map's own window keeps its bar: the dial and its words go
+const placedOnPage = new Set();                         // the windows put where the map has them once: after, the page's
+const lentIn = new Set();                               // those of them in the page's view now: shown and not scrolled away
+let lentEyes = null;                                    // what says it (the page's IntersectionObserver)
+function pageDesk() {
+  try {
+    return inFrame ? window.parent.owlosMapDesk ?? null : null;
+  } catch (e) {
+    return null;                                        // a page of another site: they stay in the map
+  }
+}
+function lendWins() {
+  if (!lendable) {
+    return;
+  }
+  const desk = pageDesk();
+  const want = !!desk && !desk.flat() && !hero.classList.contains('full');
+  if (want === !!host) {
+    return;
+  }
+  if (want) {
+    host = desk;
+    cardWin = host.make('mapcard', 'PLANE', 'mapcard', (act) => {
+      if (act !== 'min') {
+        showCard(null);                                 // closed there: let go, as by its X here
+      }
+      wake();
+    });
+    wxPage = host.make('mapwx', 'WEATHER', 'mapwx', (act) => setWxState(act === 'min' ? 'min' : 'closed'), () => {
+      if (wxState !== 'open' && !wxPage.root.hidden) {
+        setWxState('open');                             // brought back from the page's tray
+      }
+    });
+    cardWin.body.append(cardIn);
+    wxPage.body.append(...wxBody.children);
+    if (!lentEyes) {
+      lentEyes = new window.parent.IntersectionObserver((list) => {
+        for (const e of list) {
+          if (e.isIntersecting) {
+            lentIn.add(e.target);
+          } else {
+            lentIn.delete(e.target);
+          }
+        }
+        wake();                                         // one seen again, from the tray too: the loop goes on
+      });
+    }
+    lentEyes.observe(cardWin.root);
+    lentEyes.observe(wxPage.root);
+  } else {
+    card.append(cardIn);
+    wxBody.append(...wxPage.body.children);
+    cardWin.hide();                                     // kept, hidden: back where they were when lent again
+    wxPage.hide();
+    lentEyes.disconnect();
+    lentIn.clear();
+    host = cardWin = wxPage = null;
+  }
+  cardIn.style.maxHeight = '';                          // the map's card fits the map again, the page's its window
+  if (gauges) {
+    gauges.six.style.maxWidth = '';
+  }
+  setCardShown(!!cardFor);
+  if (cardFor) {
+    fillCard();
+  }
+  showWeather();
+}
+// whether its windows are on the page and seen there, and each of them, where it is now: on the page, shown and in its
+// view, not scrolled away
+function lentSeen() {
+  return !!host && (cardSeen() || wxSeen());
+}
+function cardSeen() {
+  return host ? !cardWin.root.hidden && lentIn.has(cardWin.root) : !card.hidden;
+}
+function wxSeen() {
+  return host ? !wxPage.root.hidden && lentIn.has(wxPage.root) : !wxWin.hidden;
+}
+// the card shown or put away: the map's own, or on the site's page its window
+function setCardShown(on) {
+  card.hidden = !on || !!host;
+  if (host) {
+    if (!on) {
+      cardWin.hide();
+    } else {
+      if (cardWin.root.hidden) {
+        cardWin.show();
+      }
+      cardWin.front();
+    }
+  }
+  wake();
+}
+// the card's window, the first time it shows something (fillCard), put where the map would have the card: at the top
+// right, at the weather's window's left where that is in its way
+function placeCardWin() {
+  placedOnPage.add('mapcard');
+  const w = cardWin.root.offsetWidth, h = cardWin.root.offsetHeight;
+  let x = hero.clientWidth - w - 16;
+  if (!wxPage.root.hidden) {
+    const f = frameElement.getBoundingClientRect(), r = wxPage.root.getBoundingClientRect();
+    const x0 = r.left - f.left;
+    if (x0 < x + w && r.right - f.left > x && r.top - f.top < 52 + h && r.bottom - f.top > 52 && x0 - w - 12 >= 16) {
+      x = x0 - w - 12;
+    }
+  }
+  host.place(cardWin, x, 52);
+}
+// the weather's window on the site's page as the map would have it: open (the first time where the map has it), its tab
+// in the page's tray, or closed
+function showWxPage(s) {
+  wxPage.root.classList.toggle('wide', hero.clientWidth >= 1100);
+  if (!wx || s === 'closed') {
+    wxPage.hide();
+  } else if (s === 'min') {
+    if (!wxPage.mintab) {
+      wxPage.minimize();                                // and it says min, as by its own button
+    }
+  } else {
+    if (wxPage.root.hidden) {
+      wxPage.show();
+    }
+    if (!placedOnPage.has('mapwx')) {                   // (first shown from the page's tray, as it was kept there)
+      placedOnPage.add('mapwx');
+      const W = hero.clientWidth, H = hero.clientHeight, w = wxPage.root.offsetWidth, h = wxPage.root.offsetHeight;
+      host.place(wxPage, wxAt ? Math.min(W - w - 8, wxAt.x) : W - w - 16, wxAt ? Math.min(H - h - 8, wxAt.y) : H - h - 40);
+    }
+  }
+}
+// the map goes (its frame loaded again): its windows with it. Kept for Back with the page round it (persisted) they
+// stay as they are: the page comes back with them, lent
+addEventListener('pagehide', (e) => {
+  if (e.persisted) {
+    return;
+  }
+  lentEyes?.disconnect();
+  const desk = pageDesk();
+  desk?.drop('mapcard');
+  desk?.drop('mapwx');
+});
+lendable = true;
+lendWins();
+new ResizeObserver(() => {
+  lendWins();                                           // a page narrowed to a phone's, or widened again
+  placeWx();
+}).observe(hero);
 setInterval(() => {                                     // its words' clock and "by when" each minute
   if (wx) {
     showWeather();
@@ -1164,7 +1554,8 @@ function smoothstep(a, b, x) {
 // In the site's frame the map hears the page (site/map-link.js) by messages from the same origin only: board, the home
 // of the board on show (null: none); planes and ships, its lines as the site has them; sel, the plane picked on the
 // board; full, the whole window from the site's side (Esc there); cmd, a console command, answered with its lines. It
-// says ready once it listens, full when its own button or Esc changes it
+// says ready once it listens, full when its own button or Esc changes it. Its windows are no message: they go to the
+// page's own desk, a page of the same origin (lendWins)
 let board = null;                                       // { lat, lon }: the board's home
 let started = false;
 function tell(m) {
@@ -1179,14 +1570,21 @@ window.addEventListener('message', (e) => {
   }
   if (m.type === 'hello') {
     tell({ type: 'ready' });                            // the page listens only now: ready again
+    lendWins();                                         // and has its windows now
   } else if (m.type === 'board') {
     takeBoard(m.home);
   } else if (m.type === 'planes') {
-    sky.takePlanes(Array.isArray(m.list) ? m.list : [], m.at);
+    sky.takePlanes(Array.isArray(m.list) ? m.list : [], m.at, m.fr24 === true);
+    followBoardSel();
   } else if (m.type === 'ships') {
     sky.takeShips(Array.isArray(m.list) ? m.list : [], m.at);
-  } else if (m.type === 'sel') {
-    sky.boardSel = m.hex || null;
+  } else if (m.type === 'sel') {                       // picked on the board, or on its twin in the page: not told back
+    pickTold = sky.boardSel = m.hex || null;
+    if (sky.boardSel) {
+      followBoardSel();
+    } else if (cardFor && cardFor.real && !cardFor.heavenly && cardFor.kind !== 'ship') {
+      showCard(null, true);                             // let go there: here too
+    }
   } else if (m.type === 'full') {
     setFull(!!m.on);
   } else if (m.type === 'cmd') {

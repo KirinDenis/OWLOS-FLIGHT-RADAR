@@ -420,6 +420,10 @@ class Screen {
       return true;
     } else if (line.startsWith('OWLOS SEL ')) {
       m._twin_pick(parseInt(line.slice(10), 16) || 0);
+    } else if (line.startsWith('OWLOS MID ') && m._twin_follow) {   // the board's middle: round a plane it follows, or HOME
+      const [lat, lon] = line.slice(10).trim().split(/\s+/).map(Number);
+      const on = Number.isFinite(lat) && Number.isFinite(lon);
+      m._twin_follow(on ? 1 : 0, on ? lat : 0, on ? lon : 0);
     } else if (line.startsWith('OWLOS APP ') && m._twin_app) {
       held(line.slice(10).trim(), (at) => m._twin_app(at));
     } else if (line.startsWith('OWLOS NET ') && m._twin_net) {
@@ -571,8 +575,33 @@ function boardScreen(build, version) {
 
 const hero = new Screen('Twin');
 const desk = new Desk($('desk'));
+/* the map's card of a thing picked and its weather's window, windows of this page: the map makes them here and lends
+ * them what they show (map/js/main.js lendWins), a page of the same origin. At first over the map where the map has
+ * them, then dragged anywhere, put in the tray and made big as the page's own. x, y: from the map's top left */
+window.owlosMapDesk = {
+  make: (id, title, className, onClose, onFront) => desk.get(id) ?? desk.make(id, title, { className: `mapwin ${className}`, onClose, onFront }),
+  drop: (id) => desk.remove(id),
+  flat: () => desk.flat(),
+  place(w, x, y) {
+    const box = $('skymapbox').getBoundingClientRect(), d = desk.el.getBoundingClientRect();
+    w.at = { x: box.left - d.left + Math.max(0, x), y: box.top - d.top + Math.max(0, y) };
+    w.place();
+    desk.layout();
+  },
+};
 const mapLink = new MapLink($('skymap'), $('skymapbox'));   // the map on top: the board on show, its planes and ships
 mapLink.onConsole = () => $('termhead').click();   // Ctrl+` in the map, as on the page
+/* a plane picked on the map by a hand, or let go: picked on the board the map shows too, and on its twin here. the board
+ * follows it past the rim then, its planes round it: on the map it no longer goes when it leaves the board's range */
+mapLink.onPick = (hex) => {
+  const u = skyUnit;
+  if (!u?.link) {
+    return;
+  }
+  u.sel = hex;
+  u.link.send(`OWLOS PICK ${hex ?? '0'}`).catch((e) => console.warn(e));
+  u.screen.m?._twin_pick(hex ? parseInt(hex, 16) : 0);
+};
 const app = {
   units: [],             // your boards
   cur: null,             // the one on show
@@ -682,10 +711,11 @@ function pickSky() {
   }
 }
 
-/* a whole answer of a board's planes */
+/* a whole answer of a board's planes, and whether Flightradar24 gave it: it answers every 20 s or more, so the map's
+ * card waits longer before it says a plane's signal is lost */
 function planesFrom(u) {
   if (u === skyUnit) {
-    mapLink.planes(u.sky);
+    mapLink.planes(u.sky, u.server === 'FLIGHTRADAR24');
   }
 }
 
@@ -1262,6 +1292,13 @@ async function attach(link, port, who) {
   u.screen.onChange = (what) => {
     if (what & 1) {
       link.send(`OWLOS SET ${u.screen.setJson()}`).catch((e) => console.warn(e));
+      /* the board says no CFG for a SET it was sent: the range zoomed here is the page's to know, and the map's (it
+       * went as wide only after a reload). the rest stays as the board said it: an older board has fewer settings */
+      const { range, dist_unit } = u.screen.cfg();
+      u.cfg = { ...u.cfg, range, dist_unit };
+      if (u === skyUnit) {
+        mapLink.board(u.cfg);
+      }
     }
     if (what & 2) {
       const sel = u.screen.m._twin_sel() >>> 0;

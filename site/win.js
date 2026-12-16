@@ -161,7 +161,10 @@ class Win {
     return this;
   }
 
+  /* closed: its tab out of the tray too, if it was there */
   hide() {
+    this.mintab?.remove();
+    this.mintab = null;
     this.root.hidden = true;
     if (this.maxed) {
       this.toggleMax();
@@ -211,8 +214,11 @@ export class Desk {
     return w;
   }
 
+  /* gone: its tab out of the tray too, if it was there */
   remove(id) {
-    this.wins.get(id)?.root.remove();
+    const w = this.wins.get(id);
+    w?.mintab?.remove();
+    w?.root.remove();
     this.wins.delete(id);
     this.layout();
   }

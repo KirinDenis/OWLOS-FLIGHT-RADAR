@@ -7,6 +7,54 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
+## 0.18.3 (beta)
+
+A picked plane is followed past the edge of the screen; on the site's map its card has a cockpit's instruments, and the card and the weather are windows of the page.
+
+- A picked plane is followed past the edge of the screen. It went off the board's list once it flew farther
+  than the board asks its servers about, and its card went with it, on the board and on the site's map. Now
+  the picked plane stays on the list however far it flies, and when it gets to the edge of the screen, nine
+  tenths of the range from the middle, the board moves the middle half a range ahead of it, at most every 10
+  seconds: it asks for the planes round there and makes its map there, which takes a few seconds. Home stays
+  home: the distances and bearings shown are from home and the lists go from the nearest to home, home's mark
+  is where home is, and the LED's plane near is near home and its emergency round home. What the LED lit for
+  them stays lit while the middle is far from home. The watch list waits for home's sky meanwhile, so a
+  watched plane near the followed one does not come IN RANGE. A plane picked on the site's map is picked on
+  the board too, one picked on the board is followed on the map, and the board's window on the site goes where
+  the board goes, on a page opened or opened again meanwhile too. Let go, or a new home set, and the screen is
+  round home again. A watched plane that the board picks by itself as it comes is shown, not followed, till a
+  person picks it. On the map Esc leaves the whole window first and closes the card after. Hiding the planes
+  there leaves the board's pick as it is, and so does a click on the map, Esc or HOME after that. Tried on the
+  core on the PC and in the browser with a made-up board, the boards built with it: not run on one here yet.
+
+- A setting changed on the board, a zoom or a look, no longer lets its picked plane go while the site is open.
+  The board's window on the site emptied its sky each time the board said its settings, found the picked plane
+  gone and told the board to let it go.
+
+- A plane's card on the map has its instruments, as a cockpit's panel has them: the airspeed, the attitude,
+  the altitude, the heading and the vertical speed, with warning lights in the sixth place. They show what the
+  board sends of the plane: its altitude, its climb, its track and its speed, and its airspeed and Mach where
+  its source has them. No source the board reads sends a plane's bank or pitch, so the card works them out
+  from its turn and its climb, as it works out the airspeed from the ground speed where that is not sent, and
+  says so under them. The lights show an emergency code, a close pass, a plane on the ground and a signal
+  lost: a red one lights MASTER WARNING and an amber one MASTER CAUTION till it is pressed. Half a minute with
+  no word of a board's plane drops the instruments' red flags, a minute where the board reads Flightradar24,
+  which answers every 20 seconds or more. They follow the map's units and its night, when their marks are lit
+  from behind. On a short map they shrink and the card scrolls. Tried in Chrome on a PC and at a phone's size,
+  with the made-up planes and a made-up board's.
+
+- On the site a picked plane's card and the weather are windows of the page, as its other windows are. They
+  open over the map where the map has them, are dragged anywhere on the page by their bar, put away in the
+  corner or made big, and made big the instruments fill the window. Scrolled out of sight, the map keeps them
+  going and does nothing else meanwhile. With the map over the whole window, and on a phone, they are the
+  map's own again. On the map alone the card is dragged by its head, and a double click there takes it back to
+  its corner. The map alone is the whole window already, so its button for the whole window did nothing there:
+  now it takes the whole screen, and Esc gives it back. The instruments are drawn on the screen's own pixels,
+  one for one, their figures on whole pixels and those of the airspeed and the climb a size bigger, so they
+  stay sharp at any size of the card and any zoom of the page, and a closed card no longer leaves them drawing
+  for no plane. With no board the map says that a board is what shows one's own planes. Tried in Chrome on a
+  PC and at a phone's size, the whole screen with the browser's side of it made up.
+
 ## 0.18.2 (beta)
 
 A board's window on the site shows its desktop and goes from app to app with the board, both ways.

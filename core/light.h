@@ -46,8 +46,11 @@ int  light_red_gpio(const light_cfg_t *c);                    /* 4 or 22 */
 int  light_red_index(int gpio);                               /* and back: -1 for neither */
 void light_event(light_t *l, int ev, uint32_t now);           /* it happened now */
 void light_hold(light_t *l, int ev, int on, uint32_t now);    /* a state: lights it when it begins */
-/* the sky after an answer: an emergency squawk in it, a plane in the air within near_km of home */
-void light_sky(light_t *l, const light_cfg_t *c, const sky_t *s, float unit_km, uint32_t now);
+/* the sky after an answer: an emergency squawk in it, a plane in the air within near_km of home. round a plane followed
+ * (the sky's middle not home_lat lon) home may be out of it: what was near stays, an emergency counts within ask_km of
+ * home, what is asked round home */
+void light_sky(light_t *l, const light_cfg_t *c, const sky_t *s, float home_lat, float home_lon, float unit_km, float ask_km,
+               uint32_t now);
 void light_touch(light_t *l);                                 /* the screen was touched: all of it goes out */
 void light_test(light_t *l, uint32_t now);                    /* red, green, blue in turn */
 void light_expire(light_t *l, uint32_t now);                  /* each frame: what is over is forgotten */

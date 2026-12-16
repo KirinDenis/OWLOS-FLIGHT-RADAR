@@ -39,6 +39,7 @@ static sky_reader_t s_rd;
 static int        s_planes;                            /* in the answer coming in */
 static int        s_changed;                           /* what a finger here changed: TWIN_* */
 static uint32_t   s_sel_told;                          /* the picked plane the board knows of */
+static uint8_t    s_picked_told;                       /* and the picks by a hand here it was told of (ui_t.picked) */
 
 enum { TWIN_CFG = 1, TWIN_SEL = 2, TWIN_PAGE = 4, TWIN_APP = 8 };
 #if UI_DESK
@@ -154,6 +155,7 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
 #endif
     ui_cmd_t cmd;
     memset(&cmd, 0, sizeof cmd);
+    s_sky.keep = s_ui.sel;                             // the picked plane stays on the list, however far: the board's too
     s_ui.snap = s_sky;
     if (!RADAR_EPAPER) {                               // the e-paper has keys, not a touch: a finger does nothing there
         ui_touch(&s_ui, down, x * GFX_W / GFX_PW, y * GFX_H / GFX_PH, 0, 0, now, &cmd);
@@ -167,10 +169,11 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
     }
     s_ui.net.fetched = s_answered;
     ui_frame(&s_ui, now);
-    if (s_ui.sel != s_sel_told) {
-        s_sel_told = s_ui.sel;
+    if (s_ui.sel != s_sel_told || (s_ui.sel && s_ui.picked != s_picked_told)) {   // the same plane picked again by a hand:
+        s_sel_told = s_ui.sel;                         // told too, the board follows a person's pick, not its watch list's
         s_changed |= TWIN_SEL;
     }
+    s_picked_told = s_ui.picked;
 #if UI_DESK
     const int app = ui_app_now(&s_ui);
     if (app < UI_APPS && app != s_app_told) {          // a tap here opened the desk or another app: the board too
@@ -205,11 +208,18 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
 
 EMSCRIPTEN_KEEPALIVE void twin_board(int on)
 {
+    const int came = on != s_board;                    // a board come or gone, not one saying its settings again (CFG)
     s_board = on;
 #if UI_DESK
     s_ui.desk.demo_home = !on;                         // a board's own New York is its SET YOUR HOME, as on its glass
 #endif
-    s_sky.n = 0;
+    if (came) {
+        /* its planes from its next SKY, or the made-up ones, round home: a plane it followed is let go. not on every CFG:
+         * the sky emptied there let the picked plane go here, and the board with it (OWLOS PICK 0) */
+        s_ui.fol_on = 0;
+        s_sky.n = 0;
+        sky_home(&s_sky, s_ui.cfg.lat, s_ui.cfg.lon);
+    }
 #if UI_DESK
     memset(s_ui.net.src, 0, sizeof s_ui.net.src);      // the desk's lines are the board's, or none
 #endif
@@ -253,8 +263,22 @@ EMSCRIPTEN_KEEPALIVE void twin_cfg(double lat, double lon, const char *place, co
     s_app_told = ui_app_now(&s_ui);                    // another look from the board: not told back to it
 #endif
     if (moved) {
+        s_ui.fol_on = 0;                               // another home: a plane followed is let go there too
         sky_init(&s_sky, c.lat, c.lon);
     }
+}
+
+/* OWLOS MID: the board's middle, round a plane it follows (ui_follow), or home again (on 0). the board works it out,
+ * the twin goes there: its planes placed round it, its map made there */
+EMSCRIPTEN_KEEPALIVE void twin_follow(int on, double lat, double lon)
+{
+    if (on ? s_ui.fol_on && s_ui.fol_lat == (float)lat && s_ui.fol_lon == (float)lon : !s_ui.fol_on) {
+        return;                                        // said again, to a page come back: as it is (its planes' slides kept)
+    }
+    s_ui.fol_on = (uint8_t)(on != 0);
+    s_ui.fol_lat = on ? (float)lat : s_ui.cfg.lat;
+    s_ui.fol_lon = on ? (float)lon : s_ui.cfg.lon;
+    sky_home(&s_sky, s_ui.fol_lat, s_ui.fol_lon);
 }
 
 /* --- the desk: the app the board is on, its servers' lines, its ships --- */
@@ -562,12 +586,14 @@ EMSCRIPTEN_KEEPALIVE int twin_map_wanted(void)
         return 0;
     }
     const float kpx = ui_ground_kpx(c);
+    const float lat = s_ui.fol_on ? s_ui.fol_lat : c->lat;   // round a plane the board follows: the ground there
+    const float lon = s_ui.fol_on ? s_ui.fol_lon : c->lon;
     int w, h, disc;
     ui_ground_size(c, &w, &h, &disc);
-    if (s_map.ready && s_map.lat == c->lat && s_map.lon == c->lon && s_map.kpx == kpx && s_map.w == w && s_map.h == h) {
+    if (s_map.ready && s_map.lat == lat && s_map.lon == lon && s_map.kpx == kpx && s_map.w == w && s_map.h == h) {
         return 0;
     }
-    map_plan(&s_plan, c->lat, c->lon, kpx, w, h, disc);
+    map_plan(&s_plan, lat, lon, kpx, w, h, disc);
     if (!map_alloc(&s_map, w, h, disc)) {
         return 0;
     }

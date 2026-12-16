@@ -1,5 +1,6 @@
 // the LED's events, see light.h
 #include "light.h"
+#include <math.h>
 #include <string.h>
 
 /* each event's colour and blink: lit on_ms of every period_ms. an emergency blinks fast, the no data
@@ -57,19 +58,34 @@ void light_hold(light_t *l, int ev, int on, uint32_t now)
     l->holds[ev] = (uint8_t)(on != 0);
 }
 
-void light_sky(light_t *l, const light_cfg_t *c, const sky_t *s, float unit_km, uint32_t now)
+void light_sky(light_t *l, const light_cfg_t *c, const sky_t *s, float home_lat, float home_lon, float unit_km, float ask_km,
+               uint32_t now)
 {
     const float near_km = (float)light_near_units(c) * unit_km;
-    int sos = 0, n = 0;
+    /* the sky round a plane followed (away): its dist is from there, and home may be out of it. the planes near home and an
+     * emergency stay as they were, and what it has round home is added: a plane near home, one squawking within ask_km of
+     * home, as far as the sky round home goes. round home again, all is as its sky says */
+    const int away = s->home_lat != home_lat || s->home_lon != home_lon;
+    int sos = away && l->holds[LIGHT_SOS], n = 0;
     uint32_t close[SKY_MAX] = { 0 };
+    if (away) {
+        n = l->n_close;
+        memcpy(close, l->close, sizeof close[0] * (size_t)n);
+    }
     for (int i = 0; i < s->n; i++) {
         const plane_t *p = &s->p[i];
-        sos |= p->squawk == 7500 || p->squawk == 7600 || p->squawk == 7700;   // hijack, radio, emergency
-        if (p->ground || p->kind == KIND_GROUND || p->dist > near_km) continue;
-        close[n++] = p->icao;
+        float d = p->dist;
+        if (away) {                                      // from home, not from the middle
+            float e, nn;
+            geo_offset(home_lat, home_lon, p->lat, p->lon, &e, &nn);
+            d = sqrtf(e * e + nn * nn);
+        }
+        if (!away || d <= ask_km) sos |= p->squawk == 7500 || p->squawk == 7600 || p->squawk == 7700;   // hijack, radio, emergency
+        if (p->ground || p->kind == KIND_GROUND || d > near_km) continue;
         int known = 0;                                   // near last time too: it lit the LED then
         for (int k = 0; k < l->n_close; k++) known |= l->close[k] == p->icao;
         if (!known) light_event(l, LIGHT_NEAR, now);
+        if (!(away && known) && n < SKY_MAX) close[n++] = p->icao;   // away, one known is on the list already
     }
     memcpy(l->close, close, sizeof close[0] * (size_t)n);
     l->n_close = n;

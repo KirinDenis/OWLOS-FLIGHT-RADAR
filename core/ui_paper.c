@@ -62,7 +62,7 @@ static int rd_free_x(const ui_t *u, int y0, int y1);   /* the radar's column: wh
 static float alt_shadow(const plane_t *p);             /* the radar's plane's shadow: how far off it falls */
 
 static const char *plane_name(const plane_t *p) { return p->flight[0] ? p->flight : p->reg[0] ? p->reg : "------"; }
-static const char *home_name(const ui_t *u) { return u->net.demo ? "DEMO SKY" : u->cfg.place[0] ? u->cfg.place : "HOME"; }
+static const char *home_name(const ui_t *u) { return u->net.demo ? "DEMO SKY" : u->fol_on ? follow_name(u) : u->cfg.place[0] ? u->cfg.place : "HOME"; }
 static int emergency(const plane_t *p) { return p->squawk == 7500 || p->squawk == 7600 || p->squawk == 7700; }
 
 /* the map, when it is this look's, this range's and this home's. a range just turned on the dial keeps
@@ -73,7 +73,7 @@ static const map_t *sheet_map(const ui_t *u)
     if (!m || !m->ready || !m->tiles || !u->cfg.map) return NULL;
     int w, h, disc;
     ui_ground_size(&u->cfg, &w, &h, &disc);
-    if (m->lat != u->cfg.lat || m->lon != u->cfg.lon || m->w != w || m->h != h) return NULL;
+    if (m->lat != mid_lat(u) || m->lon != mid_lon(u) || m->w != w || m->h != h) return NULL;   // round a plane followed: there
     const float k = ui_ground_kpx(&u->cfg);
     return fabsf(m->kpx - k) <= k * 0.01f ? m : NULL;
 }
@@ -283,7 +283,8 @@ void paper_frame(ui_t *u)
         ring_text(u, r, b, sizeof b);
         used[nu++] = ring_label(u, r, b);
     }
-    used[nu++] = (pbox_t){ (int)paper_cx(u) - 8, GFX_H / 2 - 8, 16, 16 };   // home
+    float hx = paper_cx(u), hy = GFX_H / 2.0f;         // home, where home() puts it: round a plane followed, off the sheet none
+    if (!u->fol_on || home_xy(u, &hx, &hy)) used[nu++] = (pbox_t){ (int)hx - 8, (int)hy - 8, 16, 16 };
     const sky_t *s = &u->snap;
     for (int i = 0; i < s->n; i++) {
         s_lab[i].w = 0;
@@ -485,7 +486,8 @@ static void rings(ui_t *u, canvas_t *cv)
 // home: a circle with a dot in a white ground, the chart's sign for a place you stand on
 static void home(const ui_t *u, canvas_t *cv)
 {
-    const float cx = paper_cx(u), cy = GFX_H / 2.0f;
+    float cx = paper_cx(u), cy = GFX_H / 2.0f;
+    if (u->fol_on && !home_xy(u, &cx, &cy)) return;   // a plane followed: home where it is, off the sheet none
     if (!gfx_touches(cv, (int)cy - 9, (int)cy + 9)) return;
     gfx_disc(cv, cx, cy, 8.0f, P_WHITE, 255);
     gfx_ring(cv, cx, cy, 5.5f, 1.8f, P_BLACK, 255);
@@ -648,7 +650,7 @@ static void draw_pick_card(ui_t *u, canvas_t *cv)
     snprintf(t, sizeof t, "%s%s", p->type[0] ? p->type : kind_name(p->kind), watched(u, p) ? "  WATCHED" : "");
     font_text_clip(cv, &FONT_PAPER_S, x + 6, b.y + 10, t, P_BLACK, 255, b.x + b.w - x - 12);
     fmt_alt(u, p, a, sizeof a, 1);
-    fmt_dist(u, p->dist, d, sizeof d);
+    fmt_dist(u, from_home(u, p, NULL), d, sizeof d);
     if (p->has_spd) snprintf(t, sizeof t, "%s  %d KT  %s", a, (int)lroundf(p->gs), d);
     else snprintf(t, sizeof t, "%s  %s", a, d);
     font_text_clip(cv, &FONT_PAPER_M, b.x + 7, b.y + 26, t, P_BLACK, 255, b.w - 14);
@@ -835,7 +837,7 @@ static void rd_column(ui_t *u, canvas_t *cv)
         font_text_clip(cv, &FONT_PAPER_M, x0 + 12, y, plane_name(p), fg, 255, x1 - x0 - 12);
         if (emergency(p)) snprintf(alt, sizeof alt, "%04u", (unsigned)p->squawk);
         else fmt_alt(u, p, alt, sizeof alt, 1);
-        fmt_dist(u, p->dist, d, sizeof d);
+        fmt_dist(u, from_home(u, p, NULL), d, sizeof d);
         font_text(cv, &FONT_PAPER_S, x0, y + 14, alt, fg, 255);          // under the swatch: the narrow rows hold both
         font_text(cv, &FONT_PAPER_S, x1 - font_width(&FONT_PAPER_S, d), y + 14, d, fg, 255);
     }

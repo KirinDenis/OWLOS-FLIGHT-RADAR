@@ -22,6 +22,10 @@
 #   PUSH=1     a slow push in on slides with no clip
 #   NAME=...   the film's file name (default: film)
 #   VOICE_LUFS (-16), MUSIC_LUFS (-30), FINAL_LUFS (-14), LIMIT (0.56): the levels, mix.md says why
+#   DUCK_FROM=s  the music is ducked under the voice only from s on (default 0). before it, a run of short words
+#                would pump the music down and up on each one: write the music quiet there in the score instead
+#   DUCK_THR (0.035), DUCK_RATIO (4), DUCK_ATTACK (20 ms), DUCK_RELEASE (800 ms): the duck. ratio 2, attack 250,
+#                release 1500 with the music 2 dB lower is the gentle one: the music leans back, it does not fall
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 F=$(cd "${1:-.}" && pwd)
@@ -34,6 +38,11 @@ VOICE_LUFS=${VOICE_LUFS:--16}
 MUSIC_LUFS=${MUSIC_LUFS:--30}
 FINAL_LUFS=${FINAL_LUFS:--14}
 LIMIT=${LIMIT:-0.56}
+DUCK_FROM=${DUCK_FROM:-0}
+DUCK_THR=${DUCK_THR:-0.035}
+DUCK_RATIO=${DUCK_RATIO:-4}
+DUCK_ATTACK=${DUCK_ATTACK:-20}
+DUCK_RELEASE=${DUCK_RELEASE:-800}
 XF=0.5                                                 # the crossfade between beats
 FPS=30
 SRT=$HERE/srt.awk
@@ -119,7 +128,11 @@ for id in $IDS; do
   fi
   k=$((k+1))
 done
-FG="$FG${prev}fade=t=out:st=$(calc "$TOTAL-1.5"):d=1.5,format=yuv420p[v]"
+# the film leaves in the usual colours, tv range BT.709, tagged so, whatever came in (JPG frames are full range
+# BT.601). without the accurate flags this one step darkened the picture by 2 levels; setparams writes the tags
+CS="scale=out_range=tv:out_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp,format=yuv420p"
+CS="$CS,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
+FG="$FG${prev}fade=t=out:st=$(calc "$TOTAL-1.5"):d=1.5,$CS[v]"
 VN=$k
 
 # the voice: each line delayed to its place; every input padded to the whole length BEFORE amix (apad after amix hung)
@@ -172,8 +185,8 @@ fi
 GV=$(calc "$VOICE_LUFS-($(lufs -i mix/voice.wav))")
 echo "voice ${GV} dB, music ${GM} dB"
 $FF -i mix/voice.wav -i mix/music.wav -i mix/sfx.wav -filter_complex \
-  "[0:a]volume=${GV}dB,asplit=2[vo][sc];[1:a]volume=${GM}dB[mu];
-   [mu][sc]sidechaincompress=threshold=0.035:ratio=4:attack=20:release=800[duck];
+  "[0:a]volume=${GV}dB,asplit=2[vo][sc0];[sc0]volume=0:enable='lt(t,$DUCK_FROM)'[sc];[1:a]volume=${GM}dB[mu];
+   [mu][sc]sidechaincompress=threshold=$DUCK_THR:ratio=$DUCK_RATIO:attack=$DUCK_ATTACK:release=$DUCK_RELEASE[duck];
    [vo][duck][2:a]amix=inputs=3:normalize=0:duration=first,aresample=192000,alimiter=limit=$LIMIT:attack=3:release=60:level=disabled,aresample=48000[a]" \
   -map "[a]" -c:a pcm_s24le mix/premix.wav
 LN="I=$FINAL_LUFS:TP=-1.5:LRA=20"

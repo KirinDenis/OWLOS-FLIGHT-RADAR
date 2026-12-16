@@ -34,7 +34,20 @@ The levels are variables of the script: `VOICE_LUFS` (-16), `MUSIC_LUFS` (-30), 
   the ears.
 - **The duck.** The voice is the key: while it speaks the music goes down 4:1. Threshold 0.035 (about -29 dBFS, so every
   word triggers it), attack 20 ms, release 800 ms, so the music comes back slowly between sentences and does not pump
-  in every comma's gap.
+  in every comma's gap. All four are settings of `assemble.sh` (`DUCK_THR`, `DUCK_RATIO`, `DUCK_ATTACK`,
+  `DUCK_RELEASE`), these are their defaults.
+- **No duck under a run of short words.** A list said word by word ("Planes. Helicopters. Ships.") pulls a ducked
+  music down on every word and lets it up in every gap. The maintainer heard it as the music falling away whenever the
+  voice spoke, and loud all the same [his word, 2026-12-16, the map film's first cut]. So write that part of the score
+  quiet (the map film's list sits about 22 dB under the voice) and start the duck after it: `DUCK_FROM=28.2` silences
+  the duck's key before 28.2 s (`volume=0:enable='lt(t,28.2)'` on the key). Put the time in a gap of the voice, or the
+  duck grabs the music in the middle of a word.
+- **A gentle duck.** After a held chord the 4:1 duck with a 20 ms attack dropped the music 15 dB within 0.3 s on the
+  first word [measured, the map film]. Ratio 2, attack 250 ms, release 1500 ms, with the music 2 dB lower than before:
+  the music under the voice -42.5 LUFS momentary and -38.4 in the pauses (a swing of 4.1 dB), against -44.3 and -36.2
+  (8.1 dB) for 4:1; the dip after the held chord 7 dB over half a second [measured, the map film's second cut; the
+  maintainer heard it in the opening check and called it brilliant, 2026-12-16]. The music leans back under the voice
+  instead of falling.
 - **The limiter before loudness.** See below. 192 kHz around it so it also catches the peaks between samples [reasoned].
 - **loudnorm in two passes.** The first prints the premix's loudness, peak, range and threshold as JSON; the second
   applies them with `linear=true`. The script reads "Normalization Type" from the second pass and stops if it is not
@@ -62,13 +75,18 @@ The levels are variables of the script: `VOICE_LUFS` (-16), `MUSIC_LUFS` (-30), 
 `files/measure.sh MUSIC_LUFS THRESHOLD RATIO` (run in the film's folder after `assemble.sh` made `mix/`) makes the voice
 and the ducked music as they sit in the mix, then compares their momentary loudness every 100 ms: frames where the voice
 speaks (over -30 LUFS momentary) give the voice over the music; frames where it does not (under -45) give the bed's
-level in the pauses. It also writes the effects' meter for `awk -f peaks.awk mix/st/sfx.m`.
+level in the pauses. It also writes the effects' meter for `awk -f peaks.awk mix/st/sfx.m`. It takes the duck's
+`DUCK_FROM`, `DUCK_ATTACK` and `DUCK_RELEASE` as `assemble.sh` does, and `FROM=s TO=s` measure one stretch of the film:
+the opening, the list, the calm part, each by itself.
 
 What came out [measured]:
 
 - The 0.17 film after the fix (bed -30, release 800 ms, limiter, Linear): the voice 24.9 dB over the music while it
   speaks, the music at -34.5 LUFS momentary in the pauses. The maintainer was content.
 - The 0.18 film: the voice 29.8 dB over the music while it speaks (the worst tenth 19.8), the music -37.3 in the pauses.
+- The map film's second cut, part by part (the voice at -16): the old page 25.0 dB over the music, no duck; "And now"
+  24.4; the list 21.5, the music -38.0 under the words and -40.0 between them, so nothing pumps; the calm part with the
+  gentle duck 26.5, the music -38.4 in the pauses.
 
 measure.sh brings the whole music file to the given loudness, its opening included; for a score with a loud opening
 read its numbers as a comparison between mixes, not as the film's own gains.

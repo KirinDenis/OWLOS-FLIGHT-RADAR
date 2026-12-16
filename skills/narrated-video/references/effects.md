@@ -72,6 +72,16 @@ In `cues.txt`, one line a sound: the beat, the seconds after that beat's picture
   fixed it.
 - In the meter (`peaks.awk` over `measure.sh`'s output) the taps sit near -37 LUFS momentary and the horn near -24,
   while the voice speaks at about -15 [measured, 0.18 mix]: an effect is heard, never louder than the voice.
+- **A page recorded by a script gives its own times.** When a script drives the page a frame at a time, its list of
+  cues already says when every press, key and Enter happens: read the times from it and write `cues.txt` from them,
+  each under the beat whose picture starts last before it [built, the map film].
+- **A moving part sounds where it lands.** A part on a spring starts at the switch and reaches its stop a few frames
+  later: a flag with a natural frequency of 18 rad/s and damping 0.45 of critical gets there in 0.13 s, then
+  overshoots. Put frames around it side by side and place the clack on the landing frame [measured].
+- **Typing**: three key sounds a little apart in pitch, taken in turn, so a word does not sound like one key struck
+  again; keys at -19 dB, Enter at -15 [built].
+- In the map film a tap at -13 dB sat at -37.5 LUFS momentary, as in the 0.18 film, but a flag's clack at -11 only at
+  -36.3: a sound the film names (the flags drop) went to -9 [measured].
 
 ## The ffmpeg trap
 

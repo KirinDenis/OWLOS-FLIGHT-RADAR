@@ -82,6 +82,40 @@ with `lead` 0 for that beat, so its voice starts with its picture. Things met ma
 - A program that writes a film says "exit 0" even when it drew only part of what was asked: check each clip's length
   with ffprobe, not the exit code.
 
+## A page recorded frame by frame
+
+The map film was recorded from the site itself: a script set the page's clock to the film's time, drew a frame, saved
+it, and went on. What made that work [built, the map film, 2026-12-16]:
+
+- **A frame is named by its film time** (the time times 30), not by its take. Any take can cover any stretch, a take
+  made again writes over its own frames, and a beat's clip is cut by the timeline: frames `round(T*30)` to
+  `round(T*30) + round(D*30) - 1`, each from the first take that holds it, a missing frame holding the one before; an
+  ffconcat list with `duration 1/30` a frame, encoded at crf 10.
+- **One timeline for both.** The recording script and `assemble.sh` read the same times: when a beat's tail changes,
+  the take is made again to the new length from the same file.
+- **A click on a moving thing**: a press whose pointer moves before the release is a drag to the page, so the card did
+  not open. Hold the pointer still from the press to the release, even while the thing moves on [measured].
+- **The end card over the last take**: when the film ends on the live product, the card is drawn over it: a dark veil
+  rising over 0.7 s, then the title, the QR code drawn module by module from an encoder's rows, the links and the
+  credits, one after another, held to the end (a 6 s tail).
+- **A site shown as a site**: the page drawn inside a plain browser window of the film's own making (one tab with the
+  site's name, back, forward and reload, a lock, the address, the window's buttons; no real browser's look or name),
+  86 px of it over the 1920x1080 page, the page scaled 0.84 in it at frame 0, then the camera gliding in over 2.8 s
+  until the window's frame has left the picture [built, the map film's second cut].
+- **A circle opening in the old picture**: the new scene drawn full, the old picture's last frame over it with a round
+  hole cut in it (a clip with the even-odd rule), the hole's radius 1130 px times an ease of the time over 1.3 s, a
+  thin rim of the product's colour on its edge fading out over the last third [built].
+- **A ring on a thing as it is named**: the thing's screen place read from the page every frame, so the ring follows
+  it; the rings chosen once, when their word comes, from what is on screen then (the nearest in the open middle,
+  apart from each other), not from a list written before [built].
+- **The page's clock and the sun**: a day and night made by the site's own sun can be driven by the take, the page's
+  time set so the sun climbs from -14 to 4 degrees over 1.3 s while the words are said [built].
+- **A longer opening moves everything after it.** When the opening grows by S seconds, every later frame's name and
+  every later time moves by S: one small script renames the later takes' frames (from the last frame down, so none
+  is written over), adds S to the timeline's later beats in both copies, and writes a mark into the timeline so it
+  never runs twice. The sound effects' times written in film time move by S too (a second pass, the old list kept).
+  The old frames of the opening go to a folder of their own first [built, the map film: 5.2 s, 156 frames].
+
 ## Running it again
 
 ```bash

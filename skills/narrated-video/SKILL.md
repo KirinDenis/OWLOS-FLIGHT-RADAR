@@ -40,7 +40,10 @@ measurement too: when the maintainer said what was wrong, the fix is a number, a
   [measured with Kokoro].
 - **The levels that worked**: the voice at -16 LUFS, the music at -30 LUFS under it and ducked 4:1 while the voice
   speaks, effects at -13 to -21 dB from a -6 dBFS peak, the whole at -14 LUFS integrated, true peak -1.5 dB. The last
-  loudness pass must say **Linear** (mix.md says why).
+  loudness pass must say **Linear** (mix.md says why). Under a run of short words the music is written quiet and not
+  ducked (`DUCK_FROM`), and a gentle duck keeps it from falling away under the voice (mix.md).
+- **One scene, one camera** for a list of features, each thing marked where it is as it is named; the camera moves only
+  for a reason the viewer saw or heard first (scenario.md).
 - **The first frame is a full picture**, never black: the networks take it as the thumbnail [measured].
 - **Every sound has a licence that allows it**, noted in the film's folder: where it came from, under what, and the
   credit when the licence asks for one. Sounds whose licence forbids handing them on are never committed to a public

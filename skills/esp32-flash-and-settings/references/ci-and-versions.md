@@ -324,6 +324,11 @@ idf_build_set_property(COMPILE_DEFINITIONS "FLIGHT_BETA=${FLIGHT_BETA}" APPEND)
    `CMAKE_CONFIGURE_DEPENDS` is what makes a new number reach an old build folder. `file(STRINGS)` sits after
    `include(project.cmake)` and before `project()`.
 
+   It reaches only the next build: a binary built before the new `## ` line was written still carries the old
+   number, and a board flashed with it says the old version. Before flashing one by hand, look for the number in
+   the binary: `grep -a -c '0\.18\.4' build_epd400/owlos-flight-radar.bin` says 0 for a build made too early
+   [measured 2026-12-16: an e-paper build made 16 minutes before the line said 0.18.3; built again, 0.18.4].
+
 2. **The PC preview** (`tools/preview/BUILD.BAT`) with findstr, and **the web twin** (`web/BUILD.BAT`, the web
    job's `sed`):
 

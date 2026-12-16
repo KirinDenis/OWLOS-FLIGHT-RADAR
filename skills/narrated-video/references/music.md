@@ -60,10 +60,31 @@ What worked in the radar films:
 - **Sound from the first frame**: a drone or a pad already there at 0 s, so the film does not open on silence.
 - **A colour a section**: the bed changes where the film's sections start, a soft stroke and a bell on the change.
 - **The stop before the reveal**: all music silent for about 160 ms, then the big chord on the word ("Ships!"). The
-  silence makes the hit.
+  silence makes the hit. It worked as one stroke at the end of a short release opening (the 0.18 film); a tape slowing
+  to a stop under a freezing, greying picture did not (the map film, below).
 - **Loud where the picture is big, quiet under the voice**: the opening was the loud part; the bed under the voice was a
   third of its level before the mix even touched it.
 - **The end on a major chord that rings out** with the film's last frame.
+- **The turn, "before, then now"** (the map film, scenario.md). The first cut: the old picture under a polite bed in C
+  (C, Am, F, G, a mallet in eighths, a quiet tick); where the voice was cut off, the tape slowed to a stop (the dull
+  part read back at a rate falling from 1 to 0 over 0.35 s), 0.18 s of nothing, a drum hit on "But now", then a driven
+  list in D (a kick a beat, a bass in eighths, plucks in sixteenths, a stroke on every cut). The maintainer rejected it
+  [his word, 2026-12-16]: the first bed too loud and lying on the voice (its mallets sat in the voice's range), the
+  stop and the hit sickening, the list's drums on top of everything, and under the duck the list's music kept falling
+  away. The second cut, which he called brilliant [his word on the opening check, 2026-12-16]:
+  - the old page: the same chords on low strings and a soft pad, a tick a chord, nothing in the voice's range, half as
+    loud (about 25 dB under the voice) and not ducked;
+  - "And now": the chords lift (A with its fourth, then A) and a soft rise draws the air in, no stop and no silence;
+  - the circle opening: D blooms, strings, a choir and a harp running up, two quiet bells as it is fully open; the
+    loudest part of the opening, and no voice over it;
+  - the list: one chord every few items (D, Bm, G, Em, D, A), a pad and a slow high harp in quarters, a bell on each
+    thing the voice names, no drums, written quiet (about 22 dB under the voice) and not ducked (mix.md, DUCK_FROM);
+  - "Now, slowly": D held at the bed's level, the harp coming down; the bed after it under a gentle duck.
+- **The levels inside the score**, the second cut, before the mix touches it [measured, the map film, the score
+  normalised to a peak of 0.82]: the old page -23.8 LUFS, the lift -21.0, the circle -13.9, the list -20.4, the landing
+  -16.1, the bed -17.4. With the music's one gain (`MUSIC_LUFS=-35.5`) that puts the old page at -42, the list at -38.7,
+  the circle at -32 and the bed at -35.7 against the voice at -16.
+- **The end card's chime**: two bells a fourth apart as the card comes up, over the last chord still ringing [built].
 
 ## Hearing without ears
 

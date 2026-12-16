@@ -42,11 +42,11 @@ rem the map's tiles from OpenStreetMap, fetched once by curl (ground.inc)
 if not exist tiles mkdir tiles
 cl /nologo /O2 /W3 /utf-8 /std:c11 /D_CRT_SECURE_NO_WARNINGS /DRADAR_DISPLAY=%NUM% %EXTRA% ^
    /Fobuild\tour_%DISP%\ /Febuild\tour_%DISP%\tour.exe ^
-   tour.c ..\..\core\sky.c ..\..\core\demo.c ..\..\core\gfx.c ..\..\core\font.c ^
-   ..\..\core\ui.c ..\..\core\ui_scope.c ..\..\core\ui_pages.c ..\..\core\ui_wifi.c ..\..\core\ui_about.c ^
-   ..\..\core\ui_weather.c ..\..\core\wx_alert.c ..\..\core\sun.c ^
+   tour.c ..\..\core\sky.c ..\..\core\sea.c ..\..\core\demo.c ..\..\core\gfx.c ..\..\core\font.c ^
+   ..\..\core\ui.c ..\..\core\ui_scope.c ..\..\core\ui_pages.c ..\..\core\ui_wifi.c ..\..\core\ui_about.c ..\..\core\ui_desk.c ..\..\core\ui_sea.c ..\..\core\desk_icons.c ^
+   ..\..\core\ui_dome.c ..\..\core\astro.c ..\..\core\stars.c ..\..\core\air.c ..\..\core\ui_air.c ..\..\core\ui_weather.c ..\..\core\wx_alert.c ..\..\core\sun.c ^
    ..\..\core\qr_site.c ..\..\core\map.c ..\..\core\png_decode.c ..\..\core\watch.c ..\..\core\light.c ^
-   ..\..\core\airlines.c %FONTS%
+   ..\..\core\airlines.c ..\..\core\paper.c ..\..\core\ui_paper.c %FONTS%
 if errorlevel 1 exit /b 1
 if not exist %OUT% mkdir %OUT%
 build\tour_%DISP%\tour.exe "%FFMPEG%" %OUT%\tour.mp4 %OUT%\tour.png %OUT%\tour.vtt

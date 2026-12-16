@@ -122,6 +122,17 @@ export function boardCommands(api) {
     return [u];
   };
   const on = { all: 'on every connected board', board: 'on this board, not the one on show' };
+  /* settings to a board, its settings asked for after them, and true when it took them. what it said otherwise is
+   * the command's error: it returned 0 whatever the board said (a review of 2026-12-16) */
+  const told = async (ctx, u, json) => {
+    const said = await api.sendSet(u, json);
+    await api.send(u, 'OWLOS GET');
+    if (said === 'OWLOS OK') {
+      return true;
+    }
+    ctx.err(said ? `${api.short(u)} did not take it: ${said.slice(10)}` : `${api.short(u)} said nothing back`);
+    return false;
+  };
   return [
     {
       name: 'boards', group: 'boards', summary: 'your boards, connected or not', usage: 'boards', where: 'here', effect: 'reads', data: '[{ name, kind, version, connected }]',
@@ -186,12 +197,24 @@ export function boardCommands(api) {
         const [how, ...rest] = ctx.args;
         const network = rest.join(' ');
         if (how === 'add' && network) {
+          const wrong = api.wifiWrong(network, '');
+          if (wrong) {
+            ctx.err(wrong);
+            return 1;
+          }
           const pass = await ctx.ask(`password for ${network}: `, { secret: true });
-          await api.send(u, `OWLOS SET ${JSON.stringify({ ssid: network, pass })}`);
-          await api.send(u, 'OWLOS GET');
+          const weak = api.wifiWrong(network, pass);
+          if (weak) {
+            ctx.err(weak);
+            return 1;
+          }
+          if (!(await told(ctx, u, { ssid: network, pass }))) {
+            return 1;
+          }
         } else if (how === 'forget' && network) {
-          await api.send(u, `OWLOS SET ${JSON.stringify({ forget: network })}`);
-          await api.send(u, 'OWLOS GET');
+          if (!(await told(ctx, u, { forget: network }))) {
+            return 1;
+          }
         } else if (how) {
           ctx.err('wifi add NETWORK, or wifi forget NETWORK');
           return 1;
@@ -214,8 +237,9 @@ export function boardCommands(api) {
           ctx.err(`OpenStreetMap does not know "${ctx.args.join(' ')}"`);
           return 1;
         }
-        await api.send(u, `OWLOS SET ${JSON.stringify(found)}`);
-        await api.send(u, 'OWLOS GET');
+        if (!(await told(ctx, u, found))) {
+          return 1;
+        }
         ctx.data(found);
         return 0;
       },
@@ -239,8 +263,9 @@ export function boardCommands(api) {
           ctx.err(`OpenStreetMap does not know "${text}"`);
           return 1;
         }
-        await api.send(u, `OWLOS SET ${JSON.stringify(set)}`);
-        await api.send(u, 'OWLOS GET');
+        if (!(await told(ctx, u, set))) {
+          return 1;
+        }
         ctx.data(set);
         return 0;
       },

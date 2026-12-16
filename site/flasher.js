@@ -74,13 +74,15 @@ export async function detect(port, say) {
 
 /* the build's parts and the chip it is for (the manifest's chipFamily, as esptool names chips: ESP32, ESP32-S3..) */
 async function parts(dir) {
-  const got = await fetch(`${dir}/manifest.json`);
+  /* asked of the site each time, not the browser's copy: the site's files are kept 10 minutes, and a beta built
+   * again under the same number could have come as an old manifest with new parts (a review of 2026-12-16) */
+  const got = await fetch(`${dir}/manifest.json`, { cache: 'no-cache' });
   if (!got.ok) {                                       // a board the site has no build of: say so, not "Unexpected token <"
     throw new Error(`${dir}/manifest.json: the site answered ${got.status}`);
   }
   const build = (await got.json()).builds[0];
   const fileArray = await Promise.all(build.parts.map(async (p) => {
-    const answer = await fetch(`${dir}/${p.path}`);
+    const answer = await fetch(`${dir}/${p.path}`, { cache: 'no-cache' });
     if (!answer.ok) {
       throw new Error(`${p.path}: the site answered ${answer.status}`);
     }

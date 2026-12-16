@@ -1,10 +1,12 @@
 # Real files
 
 So a new repository can start from them with none of the old repos at hand. The `flight-radar/` copies were taken
-again on 2026-11-23 from OWLOS Flight Radar as it stood then (0.16.2 beta), and `console.c`, `console.h`,
-`store.c`, `store.h` once more on 2026-12-12 (0.18 beta), with the fixes of two code reviews in them;
-`web-flasher/` is as it was on 2026-11-04 (it has not changed since). The arrow says where each goes. LF line ends
-here: `BUILD.BAT` wants CRLF in a repository, the `.gitattributes` copy does that.
+again on 2026-12-16 from OWLOS Flight Radar as it stood then (after the 0.18.3 beta), with the fixes of its code
+reviews up to that day in them: `link.js` checks the shape of what READY says, `flasher.js` writes nothing for the
+wrong chip, `console.c` runs a SET only when its line came whole. The copies of 2026-11-23 had neither of the first
+two. `archive-seed.txt` stays the comment only. `web-flasher/` is as it was on 2026-11-04 (it has not changed
+since). The arrow says where each goes. LF line ends here: `BUILD.BAT` wants CRLF in a repository, the
+`.gitattributes` copy does that.
 
 ## flight-radar/ (OWLOS Flight Radar: ESP-IDF, a build per board, channels, the archive)
 

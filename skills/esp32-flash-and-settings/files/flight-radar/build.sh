@@ -13,10 +13,13 @@ case "$DISP" in
   crow70) NUM=14 ;;
   jc8012) NUM=17 ;;
   crow50) NUM=18 ;;
-  *) echo "this script knows wave7 wave7b crow70 jc8012 crow50; the rest: BUILD.BAT"; exit 1 ;;
+  fnk0104n) NUM=21 ;;
+  2424s012c) NUM=22 ;;
+  *) echo "this script knows wave7 wave7b crow70 jc8012 crow50 fnk0104n 2424s012c; the rest: BUILD.BAT"; exit 1 ;;
 esac
 TARGET=esp32s3
 [ "$NUM" = 17 ] && TARGET=esp32p4
+[ "$NUM" = 22 ] && TARGET=esp32c3
 if [ -z "$IDF_PATH" ]; then
   for d in "$HOME/esp/esp-idf" "$HOME/espidf5.5/esp-idf"; do [ -f "$d/export.sh" ] && IDF_PATH=$d && break; done
 fi

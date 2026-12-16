@@ -122,6 +122,17 @@ export function boardCommands(api) {
     return [u];
   };
   const on = { all: 'on every connected board', board: 'on this board, not the one on show' };
+  /* settings to a board, its settings asked for after them, and true when it took them. what it said otherwise is
+   * the command's error: it returned 0 whatever the board said (a review of 2026-12-16) */
+  const told = async (ctx, u, json) => {
+    const said = await api.sendSet(u, json);
+    await api.send(u, 'OWLOS GET');
+    if (said === 'OWLOS OK') {
+      return true;
+    }
+    ctx.err(said ? `${api.short(u)} did not take it: ${said.slice(10)}` : `${api.short(u)} said nothing back`);
+    return false;
+  };
   return [
     {
       name: 'boards', group: 'boards', summary: 'your boards, connected or not', usage: 'boards', where: 'here', effect: 'reads', data: '[{ name, kind, version, connected }]',
@@ -154,7 +165,7 @@ export function boardCommands(api) {
       },
     },
     {
-      name: 'set', group: 'boards', summary: 'settings: theme, look, range, vectors, clock, block, conflict, flip, backlight, night, alerts, names, temp, pressure, wind, rain, wxpage', usage: 'set NAME=VALUE [NAME=VALUE...] [--all] [--board NAME]', where: 'here',
+      name: 'set', group: 'boards', summary: 'settings: theme, look, range, map_up, map, names, labels, cards, flip, backlight, night, dimming, touch, wxpage, wx_for, look_for, source, server, ground, watch, count_me, alerts, distance, altitude, temp, pressure, wind, rain, lowest, highest, type, block, autopilot, vectors, sweep, beam_step, clock, lost, conflict, led, led_near, led_screen, led_level, led_hold, led_test, led_red', usage: 'set NAME=VALUE [NAME=VALUE...] [--all] [--board NAME]', where: 'here',
       options: on, valued: ['board'], effect: 'writes', data: '[{ name, value, boards }]',
       complete: (word) => api.settings.filter((s) => s.startsWith(word)),
       run(ctx) {
@@ -186,12 +197,24 @@ export function boardCommands(api) {
         const [how, ...rest] = ctx.args;
         const network = rest.join(' ');
         if (how === 'add' && network) {
+          const wrong = api.wifiWrong(network, '');
+          if (wrong) {
+            ctx.err(wrong);
+            return 1;
+          }
           const pass = await ctx.ask(`password for ${network}: `, { secret: true });
-          await api.send(u, `OWLOS SET ${JSON.stringify({ ssid: network, pass })}`);
-          await api.send(u, 'OWLOS GET');
+          const weak = api.wifiWrong(network, pass);
+          if (weak) {
+            ctx.err(weak);
+            return 1;
+          }
+          if (!(await told(ctx, u, { ssid: network, pass }))) {
+            return 1;
+          }
         } else if (how === 'forget' && network) {
-          await api.send(u, `OWLOS SET ${JSON.stringify({ forget: network })}`);
-          await api.send(u, 'OWLOS GET');
+          if (!(await told(ctx, u, { forget: network }))) {
+            return 1;
+          }
         } else if (how) {
           ctx.err('wifi add NETWORK, or wifi forget NETWORK');
           return 1;
@@ -214,9 +237,36 @@ export function boardCommands(api) {
           ctx.err(`OpenStreetMap does not know "${ctx.args.join(' ')}"`);
           return 1;
         }
-        await api.send(u, `OWLOS SET ${JSON.stringify(found)}`);
-        await api.send(u, 'OWLOS GET');
+        if (!(await told(ctx, u, found))) {
+          return 1;
+        }
         ctx.data(found);
+        return 0;
+      },
+    },
+    {
+      name: 'ships', group: 'boards', summary: 'where a desk board\'s SHIPS looks: round home, or a port, a town or a point of its own', usage: 'ships [home|PLACE] [--board NAME]', where: 'here',
+      options: { board: on.board }, valued: ['board'], effect: 'writes', data: '{ ships_home } or { ships_lat, ships_lon, ships_place, ships_country }',
+      async run(ctx) {
+        const [u] = chosen(ctx);
+        if (!api.hasShips(u)) {
+          ctx.err(`${api.short(u)} has no SHIPS`);
+          return 1;
+        }
+        const text = ctx.args.join(' ').trim();
+        if (!text) {                                   // where it looks now
+          ctx.out(api.shipsNow(u));
+          return 0;
+        }
+        const set = await api.shipsSet(text);
+        if (!set) {
+          ctx.err(`OpenStreetMap does not know "${text}"`);
+          return 1;
+        }
+        if (!(await told(ctx, u, set))) {
+          return 1;
+        }
+        ctx.data(set);
         return 0;
       },
     },

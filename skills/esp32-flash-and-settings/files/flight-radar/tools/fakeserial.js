@@ -145,7 +145,12 @@
           try {
             set = JSON.parse(l.slice(10));
           } catch (e) {
-            continue;                                  // a line typed wrong in a PORT window: the board lets it pass
+            this.line('OWLOS ERR the settings came cut short, send them again');   // as a board now says it
+            continue;
+          }
+          if ((set.lat !== undefined && !(Math.abs(set.lat) <= 90)) || (set.lon !== undefined && !(Math.abs(set.lon) <= 180))) {
+            this.line('OWLOS ERR home is not on Earth');   // and nothing of it is kept
+            continue;
           }
           if (set.screen !== undefined) {
             this.b.screen = set.screen;

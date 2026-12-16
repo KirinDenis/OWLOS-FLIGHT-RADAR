@@ -858,6 +858,32 @@ const logLines = (u) => boardLog.filter((l) => (l.dir === 'in' || l.dir === 'pag
 /* a line the page sends, as the PORT window shows it: a password or a key never */
 const secretless = (line) => line.replace(/"(pass|key)":"(?:[^"\\]|\\.)*(?:"|\\?$)/g, '"$1":"***"');
 
+/* a CFG line's settings, or null for one not whole: JSON.parse threw out of the line's handler, and the line was
+ * lost from the console and the PORT window too (a review of 2026-12-16) */
+function cfgOf(line) {
+  try {
+    const cfg = JSON.parse(line.slice(10));
+    return cfg && typeof cfg === 'object' ? cfg : null;
+  } catch (e) {
+    console.warn('a settings line not whole', e);
+    return null;
+  }
+}
+
+/* what WiFi takes: a name of 32 bytes at most, a password of 63 letters at most or 64 hex digits. the board cut a
+ * longer one where it fell, in the middle of a letter too, and joined with what was left (a review of 2026-12-16).
+ * a short one stays: a router with WEP alone takes 5 or 13. '' when both are fine */
+function wifiWrong(ssid, pass) {
+  const bytes = (text) => new TextEncoder().encode(text).length;
+  if (bytes(ssid) > 32) {
+    return `a network name is 32 bytes at most, "${ssid}" is ${bytes(ssid)}`;
+  }
+  if (bytes(pass) > 64 || (bytes(pass) === 64 && !/^[0-9a-f]{64}$/i.test(pass))) {
+    return 'a WiFi password is 63 letters at most, or 64 hex digits';
+  }
+  return '';
+}
+
 function heard(port, text, dir) {
   if (!port) {
     return;
@@ -1069,6 +1095,14 @@ const boardApi = {
     }
     await u.link.send(line);
   },
+  // a SET and what the board said to it: 'OWLOS OK', 'OWLOS ERR why', or null for nothing (link.js sendSet)
+  async sendSet(u, json) {
+    if (!u.link) {
+      throw new Error(`${short(u)} is not connected`);
+    }
+    return u.link.sendSet(json);
+  },
+  wifiWrong,
   findHome: (text) => findHome(text),
   hasShips,
   shipsNow,
@@ -1325,23 +1359,25 @@ async function attach(link, port, who) {
     }
     seaAndPick(u, line);
     if (line.startsWith('OWLOS CFG ')) {
-      const now = JSON.parse(line.slice(10));
-      const moved = now.lat !== u.cfg?.lat || now.lon !== u.cfg?.lon;
-      u.wifi = now.ssid || null;
-      u.nets = now.nets ?? [];
-      u.cfg = now;
-      u.screen.fromBoard(now);
-      if (moved && u === skyUnit) {
-        skyUnit = null;                                // a new home: the ground under it again
-        pickSky();
-      } else if (u === skyUnit) {
-        mapLink.board(now);                            // its range: the map goes as wide (map-link.js: only if it changed)
+      const now = cfgOf(line);                         // null: a line the UART garbled, the next GET brings it whole
+      if (now) {
+        const moved = now.lat !== u.cfg?.lat || now.lon !== u.cfg?.lon;
+        u.wifi = now.ssid || null;
+        u.nets = now.nets ?? [];
+        u.cfg = now;
+        u.screen.fromBoard(now);
+        if (moved && u === skyUnit) {
+          skyUnit = null;                              // a new home: the ground under it again
+          pickSky();
+        } else if (u === skyUnit) {
+          mapLink.board(now);                          // its range: the map goes as wide (map-link.js: only if it changed)
+        }
+        const names = SCREENS[BOARDS[u.build].screens]?.names ?? [];
+        desk.get(u.mac)?.body.querySelectorAll('[data-screen]').forEach((el) => {
+          el.setAttribute('aria-pressed', String(names[now.screen] === el.dataset.screen));
+        });
+        drawPane(u);
       }
-      const names = SCREENS[BOARDS[u.build].screens]?.names ?? [];
-      desk.get(u.mac)?.body.querySelectorAll('[data-screen]').forEach((el) => {
-        el.setAttribute('aria-pressed', String(names[now.screen] === el.dataset.screen));
-      });
-      drawPane(u);
     } else if (line.startsWith('OWLOS WXPAGE ')) {     // the WEATHER look's page, turned on the board: here too
       u.screen.m._twin_wxpage?.(parseInt(line.slice(13), 10) || 0);
       drawPane(u);
@@ -1882,9 +1918,28 @@ function liveNote(u) {
   return `<p class="note"><b>On "${esc(u.wifi)}".</b></p>`;
 }
 
+/* OpenStreetMap's search: its list, or an Error that says why there is none. it takes a search a second and answers
+ * 429 past that; no answer, or one that was no JSON, threw on with nothing said (a review of 2026-12-16) */
+async function osmSearch(url) {
+  let r;
+  try {
+    r = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  } catch (e) {
+    throw new Error('OpenStreetMap did not answer');   // no network, a blocker, or 10 s gone
+  }
+  if (!r.ok) {
+    throw new Error(`OpenStreetMap answered ${r.status}${r.status === 429 ? ', too many searches for now' : ''}`);
+  }
+  try {
+    return await r.json();
+  } catch (e) {
+    throw new Error('OpenStreetMap answered with no list');
+  }
+}
+
 async function findHome(text) {
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q=${encodeURIComponent(text)}`;
-  const list = await (await fetch(url)).json();
+  const list = await osmSearch(url);
   return list[0] ? { lat: Number(list[0].lat), lon: Number(list[0].lon) } : null;
 }
 
@@ -1898,7 +1953,7 @@ async function findPlace(text) {
     return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, place: '', country: '' } : null;
   }
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&accept-language=en&q=${encodeURIComponent(text)}`;
-  const list = await (await fetch(url)).json();
+  const list = await osmSearch(url);
   if (!list[0]) {
     return null;
   }
@@ -2155,37 +2210,62 @@ function secData(u, el) {
       el.addEventListener('click', () => term.run(`wifi forget --board ${short(u)} -- ${quoted}`));
     });
     el.querySelector('.save').addEventListener('click', async () => {
+      const saved = el.querySelector('.saved');
       const set = {};
       const ssid = el.querySelector('.ssid').value.trim();
       const town = el.querySelector('.home').value.trim();
       if (ssid) {
+        const wrong = wifiWrong(ssid, el.querySelector('.pass').value);
+        if (wrong) {
+          saved.textContent = `Not sent: ${wrong}.`;
+          return;
+        }
         set.ssid = ssid;
         set.pass = el.querySelector('.pass').value;
         say(`wifi add ${ssid}`, 'cmd');
       }
-      if (town) {
-        const found = await findHome(town);
-        if (!found) {
-          el.querySelector('.saved').textContent = `OpenStreetMap does not know "${town}".`;
-          return;
+      /* the places are looked up first and all of it goes at once. OpenStreetMap away, slow or saying "no more for
+       * now" threw out of here: nothing said, and the WiFi held back with them (a review of 2026-12-16) */
+      try {
+        if (town) {
+          const found = await findHome(town);
+          if (!found) {
+            saved.textContent = `OpenStreetMap does not know "${town}".`;
+            return;
+          }
+          Object.assign(set, found);
+          say(`home ${town}`, 'cmd');
         }
-        Object.assign(set, found);
-        say(`home ${town}`, 'cmd');
-      }
-      const ships = el.querySelector('.ships')?.value.trim() ?? '';
-      if (ships) {
-        const at = await shipsSet(ships);
-        if (!at) {
-          el.querySelector('.saved').textContent = `OpenStreetMap does not know "${ships}".`;
-          return;
+        const ships = el.querySelector('.ships')?.value.trim() ?? '';
+        if (ships) {
+          const at = await shipsSet(ships);
+          if (!at) {
+            saved.textContent = `OpenStreetMap does not know "${ships}".`;
+            return;
+          }
+          Object.assign(set, at);
+          say(`ships ${ships}`, 'cmd');
         }
-        Object.assign(set, at);
-        say(`ships ${ships}`, 'cmd');
+      } catch (e) {
+        saved.textContent = `Nothing sent: ${e.message}. Try again in a minute${ssid ? ', or with no place to send the WiFi alone' : ''}.`;
+        return;
       }
       if (Object.keys(set).length && u.link) {
-        await u.link.send(`OWLOS SET ${JSON.stringify(set)}`);
-        await u.link.send('OWLOS GET');
-        el.querySelector('.saved').textContent = 'Sent. The console says how it goes: log on.';
+        let said;
+        try {
+          said = await u.link.sendSet(set);
+          await u.link.send('OWLOS GET');
+        } catch (e) {
+          saved.textContent = `Not sent: ${e.message}.`;   // the cable out meanwhile
+          return;
+        }
+        if (said === 'OWLOS OK') {
+          saved.textContent = 'The board took it. The console says how it goes: log on.';
+        } else if (said) {
+          saved.textContent = `The board did not take it: ${said.slice(10)}.`;
+        } else {
+          saved.textContent = 'Sent, but the board said nothing back. The console says what it does: log on.';
+        }
       }
     });
   if (!u) {

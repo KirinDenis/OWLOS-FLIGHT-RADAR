@@ -7,6 +7,9 @@ const SGR = {
   90: '#7f9bb5', 91: '#ff6070', 92: '#7dffa8', 93: '#ffb848', 94: '#6aa8ff', 95: '#e08cff', 96: '#5ce1ff', 97: '#ffffff',
 };
 const HISTORY = 'owlos.history';
+/* a line with a password or a key in it, send OWLOS SET {"pass":..} as man send shows it: kept nowhere, so history
+ * shows no secret, as it says. it was kept in the browser's storage for good (a review of 2026-12-16) */
+const secretIn = (line) => /"(pass|key)"\s*:/.test(line);
 const KEEP_LINES = 2000;
 
 export class Terminal {
@@ -30,7 +33,7 @@ export class Terminal {
     this.shell.exit = () => this.toggle(false);
     this.shell.saveHistory = () => this.saveHistory();
     try {
-      this.shell.history = JSON.parse(localStorage.getItem(HISTORY) ?? '[]').slice(-500);
+      this.shell.history = JSON.parse(localStorage.getItem(HISTORY) ?? '[]').filter((l) => !secretIn(l)).slice(-500);
     } catch (e) {
       this.shell.history = [];
     }
@@ -239,7 +242,7 @@ export class Terminal {
         return;
       }
       if (line.trim()) {
-        if (!line.startsWith(' ')) {
+        if (!line.startsWith(' ') && !secretIn(line)) {
           this.shell.history.push(line);
           this.saveHistory();
         }

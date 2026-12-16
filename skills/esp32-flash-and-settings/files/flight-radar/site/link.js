@@ -66,7 +66,9 @@ export class Link {
           text += decoder.decode(value, { stream: true });
           let i;
           while ((i = text.indexOf('\n')) >= 0) {
-            const line = text.slice(0, i).replace(/\r$/, '').replace(/\x1b\[[0-9;]*m/g, '');
+            /* the board's colours out, every other control sequence too, and the control letters but the tab: a line
+             * with ESC [2J in it cleared the console, the errors being read in it too (a review of 2026-12-16) */
+            const line = text.slice(0, i).replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
             text = text.slice(i + 1);
             try {
               this.take(line);
@@ -74,9 +76,13 @@ export class Link {
               console.warn('a line the page could not take', e);   // the page's fault, not the cable's
             }
           }
+          if (text.length > 16384) {                    // no line end for 16 KB: not a line of ours, let go
+            text = '';
+          }
         }
       } catch (e) {
         if (LINE_ERRORS.includes(e.name)) {
+          text = '';                                   // what came before the break is not the start of the next line
           this.take(`(${e.name} on the line)`);
         } else {
           console.warn('the port went away', e);
@@ -125,15 +131,25 @@ export class Link {
   }
 
   async expect(prefix, ms) {
+    const prefixes = Array.isArray(prefix) ? prefix : [prefix];   // the first line that starts with any of them
     const until = Date.now() + ms;
     while (Date.now() < until) {
-      const i = this.lines.findIndex((l) => l.startsWith(prefix));
+      const i = this.lines.findIndex((l) => prefixes.some((p) => l.startsWith(p)));
       if (i >= 0) {
         return this.lines.splice(i, 1)[0];
       }
       await new Promise((r) => setTimeout(r, 60));
     }
     return null;
+  }
+
+  /* settings, and what the board said to them: 'OWLOS OK', 'OWLOS ERR why', or null when nothing came in time (a
+   * board restarting). the page said "Sent" whatever came back, an ERR or nothing (a review of 2026-12-16). an
+   * answer to an earlier SET that nobody waited for is not taken for this one's */
+  async sendSet(json, ms = 5000) {
+    this.lines = this.lines.filter((l) => l !== 'OWLOS OK' && !l.startsWith('OWLOS ERR'));
+    await this.send(`OWLOS SET ${JSON.stringify(json)}`);
+    return this.expect(['OWLOS OK', 'OWLOS ERR'], ms);
   }
 
   /* who is on the cable: { version, build, mac }, build and mac only from 0.8 on. null: no Flight Radar */
@@ -143,16 +159,32 @@ export class Link {
       const line = await this.expect('OWLOS READY', 800);
       if (line) {
         const [, , what, version, build, mac] = line.split(' ');
-        return what === 'flight-radar' ? { version, build, mac } : null;
+        /* each in its own shape, or it is not ours: they go into the page and the mac into localStorage, and a
+         * device that said `"><svg onload=...>` ran it there at every visit (the 2026-11-27 review) */
+        const shaped = /^\d+(\.\d+)*$/.test(version ?? '') && (build === undefined || /^[a-z0-9_]+$/.test(build)) &&
+          (mac === undefined || /^[0-9a-f]{12}$/i.test(mac));
+        return what === 'flight-radar' && shaped ? { version, build, mac } : null;
       }
     }
     return null;
   }
 
+  /* the board's settings, or null. a settings line the UART garbled (noise while the board starts) is asked for once
+   * more: JSON.parse threw, and the page let the board go (a review of 2026-12-16) */
   async config() {
-    await this.send('OWLOS GET');
-    const line = await this.expect('OWLOS CFG ', 3000);
-    return line ? JSON.parse(line.slice(10)) : null;
+    for (let t = 0; t < 2; t++) {
+      await this.send('OWLOS GET');
+      const line = await this.expect('OWLOS CFG ', 3000);
+      if (!line) {
+        return null;
+      }
+      try {
+        return JSON.parse(line.slice(10));
+      } catch (e) {
+        console.warn('a settings line not whole', e);
+      }
+    }
+    return null;
   }
 
   async close() {

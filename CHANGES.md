@@ -7,6 +7,37 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
+## 0.18.4 (beta)
+
+Settings cut short on their way to the board are refused, and the site says what the board answered to them.
+
+- Fixes from a code review of the 0.18.3 beta. Settings cut short on their way to the board are refused: a
+  tab closed or a cable pulled while the site sent them left their front on the board, and the next page to
+  connect ran it as it was, so a password cut to its first letters was kept and joined with, or a new home
+  took a new latitude with the old longitude. The board now takes settings only when they came whole, and
+  answers ERR otherwise. A network name over 32 bytes, a password over 64 or a key longer than the board
+  keeps is refused too, where it was cut and kept; a name cut to its field ends at the end of a letter, and
+  the control letters JSON writes as `\b`, `\f` and `\r` come in as they are. The line of settings, its
+  password with it, is wiped from the board's memory once read, and a line too long is answered ERR. A plane
+  whose callsign, registration or type has a quote in it is no longer dropped from the site, and an LED
+  setting out of range is checked before it is read. Run on the PC with the board's own code for the line of
+  settings; the boards are built with it, not run on one here yet.
+
+- The site waits for the board's answer to settings and shows it. The form under a board, and the console's
+  wifi, home and ships, said "Sent" whatever the board answered, an error too; now they say what it said, or
+  that it said nothing. They check a network name and a password before they go. A town that OpenStreetMap
+  does not answer for (it takes one search a second) no longer stops the form with nothing said: it says that
+  nothing was sent, and why. A line from a board can no longer clear the console, a garbled settings line no
+  longer drops the board, and a line typed with a password in it is no longer kept in the console's history,
+  where the browser kept it for good. The firmware's parts are asked of the site each time, so a beta built
+  again under the same number cannot come as an old list with new parts. Tried in the browser with a made-up
+  board.
+
+- TOUR.BAT, which makes the how-to film, builds again: it lacked the files of the desktop, the dome, the air
+  and the e-paper. The skills' copies of the site's and the firmware's files are taken again: those of the
+  site's link and flasher were from before two fixes of 2026-11-27. The skill on WiFi joins at WPA2 first, as
+  the firmware has since 0.18.1; it still taught WEP for every network.
+
 ## 0.18.3 (beta)
 
 A picked plane is followed past the edge of the screen; on the site's map its card has a cockpit's instruments, and the card and the weather are windows of the page.

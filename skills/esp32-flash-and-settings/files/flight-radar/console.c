@@ -1,6 +1,7 @@
 #include "console.h"
 #include <ctype.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "driver/uart.h"
@@ -26,6 +27,13 @@ static SemaphoreHandle_t s_one;                        // one line at a time, wh
 
 typedef struct { char line[1024]; int n, drop; } line_t;   // drop: a line too long, thrown away up to its end
 
+/* a wipe the compiler keeps, each byte through a volatile pointer (main.c's wipe says why) */
+static void wipe(void *p, size_t n)
+{
+    volatile unsigned char *b = p;
+    while (n--) *b++ = 0;
+}
+
 static void take(line_t *l, uint8_t ch)
 {
     if (ch == '\r') return;
@@ -44,6 +52,9 @@ static void take(line_t *l, uint8_t ch)
             s_fn(at ? at : l->line);
             xSemaphoreGive(s_one);
         }
+        /* a SET's password and key no longer stay here till a longer line comes over them (a review of 2026-12-16).
+         * the UART driver's own ring is not ours to wipe */
+        wipe(l->line, (size_t)l->n);
         l->n = 0;
         return;
     }
@@ -51,10 +62,12 @@ static void take(line_t *l, uint8_t ch)
     if (l->n < (int)sizeof l->line - 1) l->line[l->n++] = (char)ch;
     else {
         /* too long for anything we know: all of it goes, to its end. only the front was dropped before, and the
-         * rest of the same line came in as a line of its own and was run (a review of 2026-12-12) */
+         * rest of the same line came in as a line of its own and was run (a review of 2026-12-12). said as an ERR:
+         * the site waits for an OK or an ERR after a SET (a review of 2026-12-16) */
+        wipe(l->line, (size_t)l->n);
         l->n = 0;
         l->drop = 1;
-        ESP_LOGW(TAG, "a line longer than %d bytes: thrown away", (int)sizeof l->line - 1);
+        printf("OWLOS ERR a line longer than %d bytes, not read\n", (int)sizeof l->line - 1);
     }
 }
 
@@ -157,12 +170,13 @@ static const char *field(const char *json, const char *key)
     return NULL;
 }
 
+/* 1: found. 2: found, longer than cap, cut at the end of a letter. 0: not there, or never closed (a text cut short) */
 int json_str(const char *json, const char *key, char *out, int cap)
 {
     const char *p = field(json, key);
     if (!p || *p != '"') return 0;
     p++;
-    int n = 0;
+    int n = 0, cut = 0;
     while (*p && *p != '"') {
         char ch = *p++;
         if (ch == '\\' && *p == 'u') {                 // č: a letter written as its number, back to UTF-8
@@ -199,18 +213,41 @@ int json_str(const char *json, const char *key, char *out, int cap)
                 u8[0] = (char)(0xF0 | cp >> 18); u8[1] = (char)(0x80 | (cp >> 12 & 63));
                 u8[2] = (char)(0x80 | (cp >> 6 & 63)); u8[3] = (char)(0x80 | (cp & 63));
             }
-            if (n + len < cap) { memcpy(out + n, u8, (size_t)len); n += len; }
+            /* and nothing after one that did not fit: a shorter letter that fitted after it left a hole */
+            if (!cut && n + len < cap) { memcpy(out + n, u8, (size_t)len); n += len; }
+            else cut = 1;
             continue;
         }
         if (ch == '\\' && *p) {
             ch = *p++;
             if (ch == 'n') ch = '\n';
             else if (ch == 't') ch = '\t';
+            else if (ch == 'r') ch = '\r';                 // as JSON.stringify writes them: a network's name may hold
+            else if (ch == 'b') ch = '\b';                 // any byte, and these came as the letters r, b and f
+            else if (ch == 'f') ch = '\f';
         }
-        if (n < cap - 1) out[n++] = ch;
+        if (!cut && n < cap - 1) out[n++] = ch;
+        else cut = 1;
+    }
+    /* no closing quote: a text cut short is not a value. it was taken as it came, a password cut short in a SET too
+     * (a review of 2026-12-16) */
+    if (*p != '"') {
+        out[0] = 0;
+        return 0;
+    }
+    /* cut where a letter of two to four bytes falls: none of it, not its first bytes. a network's name 33 bytes
+     * long ended in half a letter (a review of 2026-12-16) */
+    if (cut) {
+        int i = n;
+        while (i > 0 && ((unsigned char)out[i - 1] & 0xC0) == 0x80) i--;   // back over the bytes that go on a letter
+        if (i > 0 && ((unsigned char)out[i - 1] & 0x80)) {                    // its first byte says how long it is
+            const unsigned lead = (unsigned char)out[i - 1];
+            const int len = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+            if (n - (i - 1) < len) n = i - 1;
+        }
     }
     out[n] = 0;
-    return 1;
+    return cut ? 2 : 1;
 }
 
 int json_num(const char *json, const char *key, double *out)
@@ -224,4 +261,28 @@ int json_num(const char *json, const char *key, double *out)
     if (end == p) return 0;
     for (const char *q = p; q < end; q++) if (*q == 'x' || *q == 'X') return 0;
     return isfinite(*out);                             // not -nan or -inf: a NaN home passed every range check and was kept
+}
+
+/* the whole of an object: every string and bracket closed, nothing but spaces after the last one. the reader above
+ * takes a field wherever it stands, so a SET cut short was run as if whole (a review of 2026-12-16) */
+int json_whole(const char *json)
+{
+    const char *p = json;
+    while (*p == ' ') p++;
+    if (*p != '{') return 0;
+    int depth = 0;
+    for (; *p; p++) {
+        if (*p == '"') {                               // a string, to its closing quote, past \" and \\ in it
+            p++;
+            while (*p && *p != '"') { if (*p == '\\' && p[1]) p++; p++; }
+            if (!*p) return 0;
+        } else if (*p == '{' || *p == '[') {
+            depth++;
+        } else if ((*p == '}' || *p == ']') && --depth == 0) {
+            p++;
+            while (*p == ' ') p++;
+            return *p == 0;
+        }
+    }
+    return 0;
 }

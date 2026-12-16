@@ -51,7 +51,8 @@ static int apply(int at)
     // the driver's fields need no ending zero when full: a 32 letter name fills all 32
     memcpy(wc.sta.ssid, n->ssid, strnlen(n->ssid, sizeof wc.sta.ssid));
     memcpy(wc.sta.password, n->pass, strnlen(n->pass, sizeof wc.sta.password));
-    wc.sta.threshold.authmode = n->pass[0] ? WIFI_AUTH_WEP : WIFI_AUTH_OPEN;
+    /* WPA2 and up first; WEP or the first WPA only for a network whose router said it has nothing better */
+    wc.sta.threshold.authmode = !n->pass[0] ? WIFI_AUTH_OPEN : s_weak[at] ? WIFI_AUTH_WEP : WIFI_AUTH_WPA2_PSK;
     /* a network served by several access points: look on every channel and join the strongest.
      * ESP-IDF's default takes the first it hears, the lowest channel */
     wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
@@ -70,7 +71,15 @@ Things to keep:
   too. `net_start` with an empty name does nothing visible.
 - `WIFI_STORAGE_RAM`: the driver writes nothing to flash, we own the settings.
 - `memcpy` with `strnlen`, not `snprintf`: a 32-letter SSID would lose its last letter.
-- The auth threshold is set low on purpose: the user's network may be old. Open only with no password.
+- The auth threshold is WPA2 first, and set low only for a network whose router asks for it. Until 0.18.1 it
+  was WEP for every network with a password, "the user's network may be old": that let in any access point of
+  the same name with weaker security, one set up beside the router too (a code review, 2026-12-12). Now a
+  network with a password is asked for WPA2; when the join fails with `WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD`
+  or `WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY`, the router is there with older security: that network gets
+  a flag (`s_weak[at]`, kept till restart or a new list), WEP as its threshold, and one more try. Open only with
+  no password. Run on the round C3: it joined at WPA2, and a build made to ask a WPA2 router for WPA3 heard the
+  refusal, let the router in at what it has and joined [measured]. Flight Radar's `firmware/main/net.c` has it;
+  `code/net.c` here is the 2026-11-04 copy and has the old line.
 - All-channel scan and join by signal: a contributor's network had one access point at -85 dBm on a low channel
   and another at -47 dBm a few metres away, and the default joined the far one [docs, FORK-NOTES.md]. It is on for
   every board. An A/B on the round C3 with it taken out changed nothing for that board's drops (265 against 315 in

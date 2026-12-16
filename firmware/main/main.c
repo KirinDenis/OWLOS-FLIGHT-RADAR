@@ -1090,6 +1090,8 @@ static int page_there(void)
     return 0;
 }
 
+static const char *json_esc(const char *s, char *out, int cap);   // with the settings, below
+
 static void sky_out(void)
 {
     static const char *const CATEGORY[KINDS] = {
@@ -1113,10 +1115,16 @@ static void sky_out(void)
         char alt[16];
         if (p.ground) snprintf(alt, sizeof alt, "\"ground\"");
         else snprintf(alt, sizeof alt, "%d", (int)p.alt);
+        /* as JSON wants them, as the settings line has them: a quote or a backslash a server sent in a callsign, a
+         * registration or a type ended the string early, and the site dropped the plane (a review of 2026-12-16) */
+        static char flight[24], reg[24], type[24];   // only this task, as p
+        json_esc(p.flight, flight, sizeof flight);
+        json_esc(p.reg, reg, sizeof reg);
+        json_esc(p.type, type, sizeof type);
         printf("OWLOS PLANE {\"hex\":\"%06x\",\"flight\":\"%s\",\"r\":\"%s\",\"t\":\"%s\",\"category\":\"%s\",\"lat\":%.5f,\"lon\":%.5f,"
                "\"alt_baro\":%s,\"gs\":%.1f,\"track\":%.1f,\"baro_rate\":%d,\"squawk\":\"%04d\",\"seen_pos\":%.1f,"
                "\"nav_altitude_mcp\":%d,\"nav_heading\":%d,\"ias\":%d,\"mach\":%.3f,\"wd\":%d,\"ws\":%d}\n",
-               (unsigned)p.icao, p.flight, p.reg, p.type, CATEGORY[p.kind < KINDS ? p.kind : KIND_JET], (double)p.lat, (double)p.lon,
+               (unsigned)p.icao, flight, reg, type, CATEGORY[p.kind < KINDS ? p.kind : KIND_JET], (double)p.lat, (double)p.lon,
                alt, (double)p.gs, (double)p.track, (int)p.vrate, (int)p.squawk, (double)(now_ms() - p.seen) / 1000.0,
                p.sel_fl * 100, (int)p.sel_hdg, (int)p.ias, (double)p.mach / 1000.0, (int)p.wind_dir, (int)p.wind_kt);
     }
@@ -1671,8 +1679,9 @@ static int set_light(const char *j, light_cfg_t *l)
     }
     if (json_num(j, "led_level", &v) && v >= 0 && v < LIGHT_LEVELS) { l->level = (uint8_t)v; lit = 1; }
     if (json_num(j, "led_hold", &v) && v >= 0 && v < LIGHT_HOLDS) { l->hold = (uint8_t)v; lit = 1; }
-    if (json_num(j, "led_near", &v) && (k = light_near_index((int)v)) >= 0) { l->near = (uint8_t)k; lit = 1; }   // 1, 2, 5 or 10
-    if (json_num(j, "led_red", &v) && (k = light_red_index((int)v)) >= 0) { l->red = (uint8_t)k; lit = 1; }      // GPIO 4 or 22
+    /* in range before (int): a number past an int's, 1e300, made the cast undefined (a review of 2026-12-16) */
+    if (json_num(j, "led_near", &v) && v >= 0 && v <= 100 && (k = light_near_index((int)v)) >= 0) { l->near = (uint8_t)k; lit = 1; }   // 1, 2, 5 or 10
+    if (json_num(j, "led_red", &v) && v >= 0 && v <= 48 && (k = light_red_index((int)v)) >= 0) { l->red = (uint8_t)k; lit = 1; }      // GPIO 4 or 22
     return lit;
 }
 
@@ -1789,6 +1798,13 @@ static void on_line(const char *line)
         return;
     }
     if (strncmp(line, "OWLOS SET ", 10)) return;
+    /* all of it or none of it: a SET cut short (a tab closed or the cable pulled while it went) waited in the
+     * console's buffer, and the next page's first line end ran it, a password "corr" kept and joined with, or a new
+     * lat with the old lon (a review of 2026-12-16) */
+    if (!json_whole(line + 10)) {
+        printf("OWLOS ERR the settings came cut short, send them again\n");
+        return;
+    }
     /* sec and nets are 1.2 KB: off the console task's 4 KB stack, where a GET's printf runs on top of this frame
      * (the 2026-11-27 review), and from the heap only while a SET is read: static, they were the 2.8" CYD's heap
      * for good, which its map tiles need (2026-12-01). wiped before they go back, whatever way the SET ended */
@@ -1811,11 +1827,18 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
     unlock();
     double v;
     int wifi = 0;
-    if (json_str(j, "ssid", sec->ssid, sizeof sec->ssid)) wifi = 1;
-    if (json_str(j, "pass", sec->pass, sizeof sec->pass)) wifi = 1;
+    const int ssid_got = json_str(j, "ssid", sec->ssid, sizeof sec->ssid);
+    const int pass_got = json_str(j, "pass", sec->pass, sizeof sec->pass);
+    if (ssid_got || pass_got) wifi = 1;
     char forget[33] = "";
     json_str(j, "forget", forget, sizeof forget);
     const int keyed = json_str(j, "key", sec->key, sizeof sec->key);
+    /* longer than WiFi or the field takes: nothing of this SET is kept. a name or a password was cut where it fell,
+     * OK said, and the board joined with what was left (a review of 2026-12-16) */
+    if (ssid_got == 2 || pass_got == 2 || keyed == 2) {
+        printf("OWLOS ERR too long: a network name is 32 bytes at most, a password 64, a key %d\n", (int)sizeof sec->key - 1);
+        return;
+    }
     /* what the SET says is put on a copy here, to check it and to log it, and again under the lock on the settings
      * as they are then (set_cfg, set_opt, set_light): written back whole, the copy taken here undid what another
      * task did meanwhile - geocode's town, the screen's WiFi page (the 2026-11-27 review) */

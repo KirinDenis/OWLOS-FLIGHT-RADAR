@@ -17,6 +17,8 @@
 typedef void (*console_line_fn)(const char *line);
 void console_start(console_line_fn fn);
 
-/* flat JSON fields, for what the site sends. 1 = found */
+/* flat JSON fields, for what the site sends. 1 = found; json_str 2 = found and cut to cap, at the end of a letter */
 int json_str(const char *json, const char *key, char *out, int cap);
 int json_num(const char *json, const char *key, double *out);
+/* 1 = an object whole: its strings and brackets all closed, nothing but spaces after it */
+int json_whole(const char *json);

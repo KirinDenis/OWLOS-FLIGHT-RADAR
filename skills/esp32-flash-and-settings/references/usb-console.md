@@ -129,15 +129,17 @@ static void take(line_t *l, uint8_t ch)
             s_fn(at ? at : l->line);
             xSemaphoreGive(s_one);
         }
+        wipe(l->line, (size_t)l->n);                   // a SET's password and key not left here (volatile, kept)
         l->n = 0;
         return;
     }
     if (l->drop) return;
     if (l->n < (int)sizeof l->line - 1) l->line[l->n++] = (char)ch;
     else {                                             // too long for anything we know: all of it goes, to its end
+        wipe(l->line, (size_t)l->n);
         l->n = 0;
         l->drop = 1;
-        ESP_LOGW(TAG, "a line longer than %d bytes: thrown away", (int)sizeof l->line - 1);
+        printf("OWLOS ERR a line longer than %d bytes, not read\n", (int)sizeof l->line - 1);   // the page waits for OK or ERR
     }
 }
 ```
@@ -149,7 +151,9 @@ static void take(line_t *l, uint8_t ch)
   no longer hide the first command, even from a page that sends no `\n` first.
 - 1023 bytes a line. A longer one is dropped to its end, with a line in the log. Until 0.18 only its front went,
   and the rest of the same line came in as a line of its own and was run (a code review, 2026-12-12; reasoned,
-  and run on the PC). The FR24 key is up to 590: watch the sum when adding fields.
+  and run on the PC). The FR24 key is up to 590: watch the sum when adding fields. Since 2026-12-16 a line too
+  long is answered `OWLOS ERR`, and the buffer is wiped after every line: a SET's password stayed in it till a
+  longer line came over it (a code review; run on the PC).
 
 **UART0**: install the driver with an RX buffer only. The log keeps writing as it always did:
 
@@ -218,7 +222,7 @@ strings. `\uXXXX` goes back to UTF-8 (a letter written as its number), `\n \t \\
 SET, for `version.json` and for OpenStreetMap's answers. Fine for what we send, not a general parser. The
 other way, `json_esc()` in `main.c` escapes `"` and `\` and turns control characters into `?`.
 
-Four fixes it needed, all from the code:
+Seven fixes it needed, all from the code:
 
 - `\u` reads up to four hex digits and no further. A text cut short after `\u` (Nominatim's answer is cut at
   2 KB) was read past its end, and a short one like `\u12"` took the closing quote with it. `\u` with no digit
@@ -230,6 +234,15 @@ Four fixes it needed, all from the code:
   would end the text there, are left out (0.18, a code review; run on the PC).
 - `json_num` wants a digit, and in tens: `-` alone read as 0 and took a home to the equator, and `strtod` reads
   `0x10` as 16 (0.18, the same review; run on the PC).
+- `json_str` wants the closing quote: a string with none is not a value. It read to the end of the buffer and
+  answered "found", so a SET cut inside a password kept the front of it (2026-12-16, a code review; run on the
+  PC).
+- Cut to its field, a string ends at a letter's end and `json_str` answers 2, not 1: a 33-byte network name
+  ended in half a letter, and a letter as its number that did not fit was skipped while a shorter one after it
+  went in, a hole. The handler answers ERR for a name, a password or a key cut so (the same review; run on the
+  PC).
+- `\r \b \f` go back to their bytes, as `JSON.stringify` writes them: they came in as the letters r, b and f,
+  and a network's name may hold any byte (the same review; run on the PC).
 
 ### The handler, in order
 
@@ -241,6 +254,8 @@ static void on_line(const char *line)
     if (!strcmp(line, "OWLOS SKIP")) { s_skip_align = 1; return; }
     /* SKY ON / OFF, PICK, and the test lines */
     if (strncmp(line, "OWLOS SET ", 10)) return;
+    /* all of it or none: json_whole() says every string and bracket is closed, nothing after the last one */
+    if (!json_whole(line + 10)) { printf("OWLOS ERR the settings came cut short, send them again\n"); return; }
     const char *j = line + 10;
     /* copy the current settings under the lock, overwrite what the line has */
     /* range-check each field: bad values are skipped, one that matters answers: */
@@ -266,7 +281,8 @@ static void say_ready(void)
 }
 ```
 
-Save, then apply, then OK: OK means it is in flash.
+Save, then apply, then OK: OK means it is in flash. Every way out of the handler says OK or ERR once, and the
+page waits for one of them (`sendSet` below).
 
 ## The page side since 0.8: class Link
 
@@ -283,9 +299,11 @@ can pick a port, but a port the browser allowed before comes back with `navigato
   a dark screen until the cable came out. (Read from source: the fix and its note in `link.js`. The older
   measurement, that opening a port restarts a CYD even with DTR and RTS off, was made with both dropped at
   once, and by .NET's SerialPort, which opens with both up; it still holds for those.)
-- `pump()`: a reader loop. `\r` and ANSI colours are stripped (IDF's log is coloured). A line that starts
-  `OWLOS ` and is not a PLANE or SKY line goes to a queue of 64 for `expect`; every line goes to `onLine` for
-  the log. A `BreakError`, `BufferOverrunError`, `FramingError` or `ParityError` breaks only the read: a new
+- `pump()`: a reader loop. `\r` and ANSI colours are stripped (IDF's log is coloured), and since 2026-12-16
+  every other control sequence and control letter but the tab: a board's line with `ESC [2J` in it cleared the
+  site's console, as its own clear does, the errors being read in it too (a code review; read from the code).
+  A line that starts `OWLOS ` and is not a PLANE or SKY line goes to a queue of 64 for `expect`; every line goes
+  to `onLine` for the log. A `BreakError`, `BufferOverrunError`, `FramingError` or `ParityError` breaks only the read: a new
   reader carries on. A restarting board is full of them; a CP210x reports them, a CH340 hardly ever. Any other
   error is the port going away.
 - `send(line)`: a newline first, `\n` + line + `\n` (bytes garbled while the board restarts would otherwise
@@ -295,12 +313,18 @@ can pick a port, but a port the browser allowed before comes back with `navigato
 - `hello(tries = 8)`: HELLO, then 800 ms for READY, up to eight times; returns `{ version, build, mac }`, or
   null for another firmware.
 - `config()`: GET, 3 s for CFG, `JSON.parse` of it. So `json_esc` on the board has to be right for odd network
-  names.
+  names. A CFG line that does not parse (noise while the board starts) is asked for once more: the throw let
+  the board go (2026-12-16, a code review).
+- `sendSet(json)`: SET, then up to 5 s for `OWLOS OK` or `OWLOS ERR why`, null for nothing. An answer to an
+  earlier SET nobody waited for is dropped first. Without it the form said "Sent" over an ERR or over silence
+  (the same review). The settings form and the console's `wifi`, `home`, `ships` show what the board said.
 - `close()`: SKY OFF if the board was sending planes, every write done or dropped, the reader cancelled within
   1 s, the port closed within 2 s. One link per port (a `WeakMap`): a port left open by a try that failed is let
   go before the next try.
 
-The page's own log of what it sent masks the secrets: `"pass"` and `"key"` values show as `***`.
+The page's own log of what it sent masks the secrets: `"pass"` and `"key"` values show as `***`. The console's
+history keeps no line with them at all, not even in the page: `history` said it held no secret, and a typed
+`send OWLOS SET {"pass":..}` stayed in it and in `localStorage` for good (2026-12-16, a code review).
 
 ## The settings form (the 0.4 page, now at previous/)
 
@@ -375,6 +399,13 @@ connect. And such a board's port vanishes on each restart: the read loop ends wi
 CONNECT again, or (the new page) finds it again by its MAC when the browser's `connect` event comes.
 
 **A NaN home was kept**, and **a cut `\u` read past the end**: the JSON reader fixes above.
+
+**A SET cut short was run whole, by the next page.** The line buffer outlives a page: a tab closed, or the
+cable pulled, while a SET went leaves its front in it. The page sends a newline first, and that newline ran
+what was there. The reader takes a field wherever it stands and took a string with no closing quote, so
+`{"ssid":"HomeNet","pass":"corr` saved the password `corr`, joined with it and said OK, and `{"lat":48.1` moved
+home with the old longitude. Fix: `json_whole()` before a SET, the closing quote in `json_str`. Read in a code
+review of 2026-12-16 and run on the PC with the reader as it is; not seen on a board.
 
 ## A test rig with no browser
 

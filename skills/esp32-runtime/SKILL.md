@@ -30,7 +30,8 @@ decisions, the numbers, the stories in a line. The copyable detail is in `refere
   bench session, and each rig of `files/bench/` (settings, looks, logs, soak, e-paper) with what it found.
 - [references/traps.md](references/traps.md): about 120 traps: symptom, cause, fix.
 - `references/code/`: whole files to copy, as they were on 2026-11-04: `net.c`, `tiles.c`, `histstore.c`,
-  `png_decode.c` (the older 4 KB-piece version, see memory.md), `radio.c`, `i2c_bus.c`.
+  `png_decode.c` (the older 4 KB-piece version, see memory.md), `radio.c`, `i2c_bus.c`. `net.c`'s auth threshold
+  is the old WEP one: take network.md's WPA2-first lines in its place.
 
 Other skills in this collection: [esp32-lcd-touch](../esp32-lcd-touch/SKILL.md) has the panels, the strip and DMA
 driver and e-paper; [esp32-flash-and-settings](../esp32-flash-and-settings/SKILL.md) the flasher, the console

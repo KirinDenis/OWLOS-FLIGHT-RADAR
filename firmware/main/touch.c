@@ -331,6 +331,9 @@ int tp_read(int *rx, int *ry) { return s_gt ? gt_read(rx, ry) : 0; }
 #else
 #define TOUCH_ADDR CST816_ADDR
 #define TOUCH_CHIP "CST816"
+#if CST816_RESET
+#include "driver/gpio.h"
+#endif
 #endif
 
 static i2c_master_dev_handle_t s_dev;
@@ -349,6 +352,15 @@ void tp_init(void)
     vTaskDelay(pdMS_TO_TICKS(10));
     gpio_set_level(PIN_T_RST, 1);
     vTaskDelay(pdMS_TO_TICKS(300));
+#elif CST816_RESET
+    // its reset on a GPIO of its own (the Waveshare 1.28): low a moment, then up. the chip answers after
+    // about 50 ms, Waveshare's and Zephyr's drivers wait that; twice that here
+    gpio_config_t rst = { .pin_bit_mask = 1ULL << PIN_T_RST, .mode = GPIO_MODE_OUTPUT };
+    gpio_config(&rst);
+    gpio_set_level(PIN_T_RST, 0);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    gpio_set_level(PIN_T_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(100));
 #else
     // the expander let the touch out of reset in disp_init, give it a moment to wake
     vTaskDelay(pdMS_TO_TICKS(50));

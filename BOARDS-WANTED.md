@@ -389,6 +389,43 @@ on the site; none of the built ones here has been run on that board yet unless i
   chip's 240, the backlight on 32. A twin of its size on the site.
 - Missing: the backlight pin confirmed, the flash size, and whether the asker wants the radar on it.
 
+## Waveshare ESP32-S3-Touch-LCD-1.28: built 2026-12-17 as `wave128` in the 0.18.5 beta, not run on one yet
+
+- Looked up for the bench here: a round 1.28" on an ESP32-S3, sold in the EU. Two boards under one
+  name, without touch (ESP32-S3-LCD-1.28) and with it (ESP32-S3-Touch-LCD-1.28); the -B of each is the
+  same board in a metal case. The one with touch is built.
+- Both: ESP32-S3R2 (2 MB of PSRAM on four lines, in the chip), 16 MB flash, a GC9A01A 240x240 round IPS
+  on SPI, a QMI8658 6-axis IMU, a Li-ion charger with the battery's voltage on GPIO 1 (200K over 100K),
+  BOOT on GPIO 0, and a CH343P USB serial chip on UART0 (TX 43, RX 44): the site and the flashing work
+  as on the CYDs.
+- ESP32-S3-LCD-1.28, no touch: screen DC 8, CS 9, SCLK 10, MOSI 11, reset 12, backlight 40. The IMU on
+  I2C SDA 6, SCL 7, its interrupts on 47 and 48. Two 2x10 1.27 mm headers bring out 32 GPIOs.
+- ESP32-S3-Touch-LCD-1.28: screen DC 8, CS 9, SCLK 10, MOSI 11, MISO 12, reset 14, backlight 2. A CST816S
+  touch and the IMU on one I2C, SDA 6, SCL 7; the touch's interrupt 5, its reset 13; the IMU's
+  interrupts 4 and 3. Waveshare's table gives 4 and 5 a second use too, two MOSFET lines to the battery
+  holder for a motor or the like.
+- Sources: Waveshare's pages (docs.waveshare.com/ESP32-S3-LCD-1.28 and /ESP32-S3-Touch-LCD-1.28) and
+  NuttX's page for both (nuttx.apache.org, boards esp32s3-ws-lcd128), which reads the schematics. For the
+  touch board also Zephyr's board file (zephyrproject-rtos/zephyr, boards/waveshare/esp32s3_touch_lcd_1_28):
+  the same pins, the backlight by PWM with high lit, the touch at 0x15 with its reset on 13, the screen's
+  colours inverted. They agree on every pin. NuttX warns that the plain board's pinout picture numbers
+  one header the wrong way round; its signal names are right.
+- Built with the `2424s012c`'s chips: the GC9A01 with its start-up and inversion, MADCTL 0x68 as on both
+  round boards, strips of 16 rows, the CST816 asked at 0x15 every frame (its INT on 5 is not used). New
+  for it: the touch's reset on 13 pulled at the start, as Waveshare's and Zephyr's drivers do (board.h
+  `CST816_RESET`, off for the other boards); the screen's reset on 14 (`LCD_HW_RESET`, as `ili9488s3`);
+  the light by PWM on 2. SPI at 40 MHz: SCLK 10 is not the S3's own SPI pin, so it goes through the GPIO
+  matrix. The S3 LCD sdkconfig with the PSRAM on four lines: `sdkconfig.defaults.wt32s3` is now
+  `sdkconfig.defaults.s3quad`, for both. It has the round desk, as the other round boards.
+- Not driven: the QMI8658, the battery's voltage, the MOSFET lines.
+- The plain board is not built. Its screen's reset is on 12 and its light on 40, and with BOOT alone it
+  would be the first round build without touch: no desk, BOOT steps through the planes and held turns the
+  range, as on the RPi LCD and the HW-656. The touch build on it most likely shows nothing, and drives only
+  free header pins there (2, 13, 14).
+- To learn from the first one run: a picture and light; the colours (a negative is the inversion); which
+  way is up against the USB (SET's upside down turns it over, a quarter turn would be another MADCTL); the
+  touch ("CST816 at 0x15" in the log at start) and the 5 crosses; no stripes at 40 MHz.
+
 ## Others on sale, nobody asked yet
 
 Looked up 2026-11-03 to see what else people build things like this on. Pins are in the board JSONs

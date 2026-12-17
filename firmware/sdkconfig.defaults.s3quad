@@ -1,0 +1,4 @@
+# the S3 boards with an LCD and their 2 MB of PSRAM on four lines, not the eight of the other S3 boards: the
+# Wireless-Tag WT32S3-28S PRO (ESP32-S3-WROOM-1-N8R2) and the Waveshare ESP32-S3-Touch-LCD-1.28 (ESP32-S3R2). read
+# after sdkconfig.defaults.s3lcd, whose 4 MB layout runs on their 8 and 16 MB as it is
+CONFIG_SPIRAM_MODE_QUAD=y

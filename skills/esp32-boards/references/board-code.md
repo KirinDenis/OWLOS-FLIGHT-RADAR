@@ -31,7 +31,8 @@ The rest, with their defaults:
 - Touch, one of: `TOUCH_XPT_BITBANG`, `TOUCH_XPT_SPI`, `TOUCH_CST816`, `TOUCH_FT6336`, `TOUCH_GT911`, `TOUCH_BSP` (the
   board package's `esp_lcd_touch`), `TOUCH_JC8012`; or none. `TOUCH_GT911_TOO`: ask for a GT911 first, then the XPT2046.
 - `PIN_T_CLK`, `_MOSI`, `_MISO`, `_CS`, `_IRQ`, `_RST`, `_INT`; `PIN_T_IRQ_PULLUP` (0: the yellow boards pull it up on the
-  board).
+  board). `CST816_RESET` (0): touch.c pulls the CST816's `PIN_T_RST` before the probe (the Waveshare 1.28); 0 where an
+  expander or the board lets it out (the round CrowPanel, the ESP32-2424S012C).
 - `PIN_I2C_SDA`, `PIN_I2C_SCL`, `I2C_BUS_HZ` (400000); `GT911_STOP` (a stop between the register and the read);
   `TOUCH_PCA9557_BOOT` and `TOUCH_RESET_PCA9557` (a PCA9557 holds the GT911's reset, below); `IOEX_ADDR` and its bits (an
   expander holds the LCD's reset and backlight, the round board).

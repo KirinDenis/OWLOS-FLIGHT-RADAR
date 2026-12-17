@@ -126,6 +126,11 @@ on a PC and in a web page.
 - **1.28" round ESP32-2424S012C**: ESP32-C3, GC9A01 240x240, capacitive touch (CST816), its light on a
   PWM pin. Experimental, brought in by johntheweegie (pull request #24), who wrote it and runs it on one:
   the picture, the touch, the WiFi and the planes work. Not run on one here.
+- **1.28" round Waveshare ESP32-S3-Touch-LCD-1.28**: ESP32-S3 with 2 MB of PSRAM, GC9A01 240x240,
+  capacitive touch (CST816S), its USB-C through a USB serial chip. Experimental, new in the 0.18.5 beta,
+  never run on one here: the pins come from Waveshare's pages, and the NuttX and Zephyr board files for
+  it agree with them. The one without touch, the ESP32-S3-LCD-1.28, has its screen on other pins and is
+  not in this build.
 - **3.5" RPi LCD** (Waveshare RPi LCD (A) on the OWLOSAirQuality board): ESP32, ILI9486 480x320, no touch.
 - **1.9" ESP32 board with HW-656 on its back**: ESP32, ST7789 170x320 IPS lying down as 320x170, no touch.
   Experimental, new in 0.18, never run on one here: the screen's pins are printed on the board,
@@ -250,7 +255,7 @@ New in 0.18, on the flat touch boards: the 2.8", 3.2" and 3.5" CYD, the ES3C28P,
 Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2, and the 5", 7" and 10.1" boards: the CrowPanel
 Advance 5.0, the CrowPanel 5" and 7", the Guition JC8048W550 and JC8012P4A1C, the M5Stack Tab5 and the Waveshare 7 and
 7B (new: not run on one here yet), the 4.2" e-paper, printed, and the round 1.28" CrowPanel and ESP32-2424S012C. The
-WT32S3-28S PRO and the ILI9488 on an S3 have it too. The 5.79" e-paper, the RPi LCD, the 1.9" board, and all of them on
+WT32S3-28S PRO, the ILI9488 on an S3 and the round Waveshare ESP32-S3-Touch-LCD-1.28 have it too. The 5.79" e-paper, the RPi LCD, the 1.9" board, and all of them on
 the stable version, start on the radar.
 
 - **Six apps** stand round the owl: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. **Tap one** and it opens over the
@@ -653,6 +658,7 @@ and a PC preview.
   `ili9341` (2.8" CYD, the default), `st7796` (3.5" CYD), `esp2432s032` (3.2" CYD), `gc9a01` (round), `2424s012c` (round, ESP32-2424S012C), `ili9486` (RPi LCD),
   `es3c28p`, `nmcydc5`, `zlx2`, `fnk0104n`, `crowadv28`, `crowadv50`, `crow50`, `jc8048w550`, `tab5`, `esp4827s043`, `crow70`,
   `wave7`, `wave7b`, `jc8012`, `ili9488s3` (an ILI9488 by hand on an S3), `wt32s3`, `hw656` (1.9"),
+  `wave128` (round, Waveshare ESP32-S3-Touch-LCD-1.28),
   `epd400` (4.2" e-paper), `epd792` (5.79" e-paper, not run on one yet and not on
   the site). Each screen has its own build folder and sdkconfig.
 - `firmware/build.sh <screen> [port]` does the same on macOS and Linux for `wave7`, `wave7b`, `jc8012`,

@@ -39,6 +39,9 @@ mostly be a board.h block.
   lcd_rgb.c.
 - 19 ZLX-ESP32-2. New: three switches, `PIN_AMP_EN`, `PIN_T_IRQ_PULLUP`, `NO_CHIP_USB` on a C5. Reused: the NM-CYD-C5's
   chip and screen settings, the 2.8" CYD's bit-banged touch. Pins only.
+- 26 Waveshare ESP32-S3-Touch-LCD-1.28. New: one switch, `CST816_RESET`, and the WT32S3's quad-PSRAM file renamed
+  `.s3quad` for its second board. Reused: the round layout and desk, the GC9A01 and the CST816 of the round C3 boards, the
+  screen's reset on a GPIO. Pins from three sources that agree (the maker, NuttX, Zephyr).
 
 ## 0. Is it a new board at all?
 

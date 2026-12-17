@@ -86,6 +86,8 @@ Flight Radar's builds, by `RADAR_DISPLAY` number (core/config.h; WiFi Radar uses
   sharing the screen's reset. Built, experimental.
 - 25 [hw656](references/boards/hw656.md): an ESP32 board with a 1.9" ST7789 320x170, no touch, the smallest layout.
   Built, experimental.
+- 26 [wave128](references/boards/wave128.md): Waveshare ESP32-S3-Touch-LCD-1.28, S3, round GC9A01, CST816S with its reset
+  on a GPIO (`CST816_RESET`). Built, experimental.
 
 Boards without a build of their own:
 

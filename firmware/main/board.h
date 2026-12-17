@@ -199,6 +199,35 @@
 #define TOUCH_CST816   1
 #define CST816_ADDR    0x15
 #define PIN_BUTTON     9        // BOOT on the C3
+
+#elif RADAR_DISPLAY == DISPLAY_WAVE128_240x240
+/* Waveshare ESP32-S3-Touch-LCD-1.28, and its -B, the same in a metal case: ESP32-S3R2 (2 MB of PSRAM on four
+ * lines), 16 MB flash, GC9A01A 240x240 round IPS, CST816S touch, USB-C through a CH343P to UART0. pins from
+ * Waveshare's pages; NuttX's esp32s3-ws-lcd128 (read from the schematics) and Zephyr's esp32s3_touch_lcd_1_28
+ * say the same. NOT run on one here. the 2424S012C's chips on other pins. its QMI8658, its battery on GPIO 1 and
+ * the two MOSFET lines on 4 and 5 are left alone. the one without touch, ESP32-S3-LCD-1.28, has the screen's
+ * reset on 12 and its light on 40: not this build */
+#define DISP_LCD_SPI   1
+#define LCD_CHIP_GC9A01 1
+#define PIN_LCD_SCLK  10
+#define PIN_LCD_MOSI  11
+#define PIN_LCD_MISO  (-1)      // its SDO is on 12: written only
+#define PIN_LCD_DC     8
+#define PIN_LCD_CS     9
+#define PIN_LCD_RST   14
+#define LCD_HW_RESET   1        // lcd_spi.c pulls it low a moment at the start
+#define PIN_LCD_BL     2        // high = lit, PWM (Zephyr drives it so)
+#define LCD_SPI_HZ    (40 * 1000 * 1000)   // SCLK 10 is not the S3's own SPI pin: through the GPIO matrix
+#define LCD_MADCTL    0x68      // MV|MX|BGR, the other two round boards'. which way is up against its USB: not known yet
+#define DISP_STRIP    16        // as on the other two round boards
+#define PIN_I2C_SDA    6        // its QMI8658 is on this bus too, left alone
+#define PIN_I2C_SCL    7
+#define TOUCH_CST816   1
+#define CST816_ADDR    0x15     // its INT is 5: touch.c asks the chip instead
+#define PIN_T_RST     13
+#define CST816_RESET   1        // touch.c pulls it, as Waveshare's and Zephyr's drivers do
+#define PIN_BUTTON     0        // BOOT
+
 #elif RADAR_DISPLAY == DISPLAY_ES3C28P_320x240
 /* LCDWIKI ES3C28P, 2.8": ESP32-S3 N16R8, ILI9341V 240x320 IPS, FT6336G capacitive touch. pins
  * from LCDWIKI's pin table and schematic (lcdwiki.com/2.8inch_ESP32-S3_Display), the same in
@@ -737,6 +766,12 @@
 #ifndef LCD_RGB_V_FRONT
 #define LCD_RGB_V_FRONT 8
 #endif
+#endif
+
+/* the CST816's reset on a GPIO touch.c pulls (the Waveshare 1.28). 0: something else lets it out, the round
+ * CrowPanel's expander or the board itself (the ESP32-2424S012C) */
+#ifndef CST816_RESET
+#define CST816_RESET 0
 #endif
 
 // raw touch units across the screen, for the sanity check of a stored alignment

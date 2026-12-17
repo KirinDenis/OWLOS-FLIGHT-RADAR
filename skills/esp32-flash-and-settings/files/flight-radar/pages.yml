@@ -69,6 +69,7 @@ jobs:
           - { disp: ili9488s3, num: 23, target: esp32s3 }
           - { disp: wt32s3, num: 24, target: esp32s3 }
           - { disp: hw656, num: 25, target: esp32 }
+          - { disp: wave128, num: 26, target: esp32s3 }
     # a run by hand for one board: the other boards' jobs pass over every step and end at once
     steps:
       - uses: actions/checkout@v4

@@ -9,7 +9,7 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.18.5 (beta)
 
-The 4.2" e-paper's keys on the site; a plane's card that reads at any size, with its airline.
+The 4.2" e-paper's keys on the site; a plane's card that reads at any size, with its airline; the round Waveshare 1.28" with touch.
 
 - The 4.2" e-paper can be worked from the site. Its keys stand beside its picture, where they are on the
   board: MENU at the top, the dial turned up, pressed and turned down in the middle, EXIT at the bottom. OK
@@ -35,6 +35,12 @@ The 4.2" e-paper's keys on the site; a plane's card that reads at any size, with
   painted big and brought down they were thin and grey. On a small dial the glow at night is off and the window
   in the glass by day fainter: the glow filled the holes of 0, 6 and 8, and the window took the figures' contrast.
   At night a figure's edge stays lit, so it keeps its shape. The warning lights take the face's narrow cut.
+- A build for the round Waveshare ESP32-S3-Touch-LCD-1.28 (`wave128`): ESP32-S3 with 2 MB of PSRAM, GC9A01
+  240x240, CST816S touch, the desktop as a watch face as on the other round boards. Experimental, never run on
+  one here: the pins come from Waveshare's pages, and the NuttX and Zephyr board files for it agree with them.
+  Its touch's reset is on a pin of its own, which the firmware now pulls at the start on this board only. The
+  one without touch, the ESP32-S3-LCD-1.28, has its screen on other pins and is not in it. Nothing changes for
+  the other boards.
 
 ## 0.18.4 (beta)
 

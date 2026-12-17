@@ -1604,6 +1604,8 @@ static const char *board_name(void)
     return "wt32s3";
 #elif RADAR_DISPLAY == DISPLAY_HW656_320x170
     return "hw656";
+#elif RADAR_DISPLAY == DISPLAY_WAVE128_240x240
+    return "wave128";
 #else
     return "other";
 #endif

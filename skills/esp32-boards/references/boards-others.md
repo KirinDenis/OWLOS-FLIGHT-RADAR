@@ -36,6 +36,13 @@ except the 2.8" CYD, which has its own pins.
 - ESP32-2424S012C: round 1.2", ESP32-C3, 4 MB, GC9A01 at 80 MHz, BGR, SCLK 6, MOSI 7, CS 10, DC 2, no MISO. Backlight is plain
   GPIO 3, no expander, so it is near the CrowPanel 1.28 without the hard part ([gc9a01](boards/gc9a01.md)). CST816S at 0x15
   on SDA 4, SCL 5, RST 1, INT 0.
+- Waveshare ESP32-S3-LCD-1.28 and ESP32-S3-Touch-LCD-1.28 (the -B of each in a metal case): round 1.28", ESP32-S3R2
+  (2 MB quad PSRAM in the chip), 16 MB, GC9A01A on SPI, QMI8658 IMU, Li-ion charger (battery on GPIO 1, 200K/100K),
+  BOOT 0, a CH343P to UART0. Plain: DC 8, CS 9, SCLK 10, MOSI 11, RST 12, BL 40, no touch, IMU on SDA 6 SCL 7 with
+  INT 47/48. Touch: DC 8, CS 9, SCLK 10, MOSI 11, MISO 12, RST 14, BL 2, CST816S on SDA 6 SCL 7 with the IMU, TP INT
+  5, TP RST 13, IMU INT 4/3 [docs: Waveshare's pages and NuttX's esp32s3-ws-lcd128, read from the schematics; they
+  agree; Zephyr's board file for the touch one too]. Two builds: RST, BL and pin 12 differ. The touch one is built as
+  [wave128](boards/wave128.md) (2026-12-17); the plain one is not.
 - WT32-SC01: 3.5" ST7796, FT6336, ESP32 with PSRAM. Pins on its maker's pages.
 - LilyGO T-Deck: S3, ST7789 320x240, keyboard. Bruce has boards/lilygo-t-deck.
 - ESP32-4827S043R and N: the 4.3" 480x272 with a resistive XPT2046 on its own SPI, or no touch. The C is built

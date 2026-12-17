@@ -310,6 +310,18 @@ EMSCRIPTEN_KEEPALIVE const char *twin_app_word(void)
 #endif
 }
 
+// OWLOS FOCUS n: the e-paper's desk, the card its dial is on (ui_desk.c A_*), framed here too
+EMSCRIPTEN_KEEPALIVE void twin_focus(int app)
+{
+#if UI_DESK && RADAR_EPAPER
+    if (app >= 0 && app < UI_APPS) {
+        s_ui.desk.focus = (uint8_t)app;
+    }
+#else
+    (void)app;
+#endif
+}
+
 /* OWLOS NET's numbers, past the words: the WiFi, the bytes, and each server's last question and answer as how long
  * ago, placed on this clock (now). main.c say_net writes them */
 EMSCRIPTEN_KEEPALIVE void twin_net(uint32_t now, const char *line)

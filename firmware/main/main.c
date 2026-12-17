@@ -1039,6 +1039,7 @@ static volatile uint32_t s_tap_to;                     // OWLOS DRAG: where it g
 #endif
 #if DISP_EPD
 static volatile int      s_key_said;                   // OWLOS KEY: a key as if pressed, the next pass takes it
+static volatile int      s_key_site;                   // that key taken: the page waits for the picture that answers it
 static uint8_t           s_key_wait[4];                // keys pressed, their third of the strip printed black first
 static int               s_key_n, s_key_shown;         // how many; the picture with them black is out
 #endif
@@ -1052,6 +1053,9 @@ static volatile int      s_wxpage_told = -1;           // the WEATHER look's pag
 static volatile int      s_app_told = UI_APPS + 1;     // the app the page knows of (OWLOS APP), UI_APPS + 1: tell it again
 static volatile int      s_app_ask;                    // the page's twin opened one: 2 + ui_app_of's, 0 none
 static volatile int      s_net_tell;                   // a GET: the desk's lines again at once
+#if DISP_EPD
+static volatile int      s_focus_told = -1;            // the desk's card the dial is on, as the page knows it (OWLOS FOCUS)
+#endif
 #define NET_EVERY_MS 5000u                             // the desk's lines told this often when nothing changed
 
 /* the desk's lines to the site's twin (OWLOS NET): the WiFi, the bytes, and each server's last question and answer as
@@ -1706,11 +1710,19 @@ static void on_line(const char *line)
 #if UI_DESK
         s_app_told = UI_APPS + 1;                      // a page came: where the screen is, its lines, its ships
         s_net_tell = 1;
+#if DISP_EPD
+        s_focus_told = -1;
+#endif
 #endif
 #if DESK_SQUARE
         s_sea_tell = 1;
 #endif
         say_cfg();
+#if DISP_EPD
+        /* the page's keys go one at a time (site/flow.js pressKey): this board says when a picture answered one. said
+         * here too, so a page knows from the start that it will be told; a board before this says nothing */
+        if (!s_key_said && !s_key_site) printf("OWLOS KEY READY\n");
+#endif
         return;
     }
 #if UI_DESK
@@ -3522,6 +3534,7 @@ static void ui_task(void *arg)
         if (!key && s_key_said) {                      // or one said on the console
             key = s_key_said;
             s_key_said = 0;
+            s_key_site = 1;
         }
 #endif
 #if DISP_EPD
@@ -3946,6 +3959,12 @@ static void ui_task(void *arg)
                 s_app_told = app;
                 if (app < UI_APPS) printf("OWLOS APP %s\n", ui_app_word(app));
             }
+#if DISP_EPD
+            if (s_ui.desk.focus != s_focus_told) {     // the desk's card the dial is on: the page's twin frames the same one
+                s_focus_told = s_ui.desk.focus;
+                printf("OWLOS FOCUS %d\n", s_focus_told);
+            }
+#endif
             say_net(now);
 #endif
         }
@@ -4104,6 +4123,12 @@ static void ui_task(void *arg)
         frames++;
 #if DISP_EPD
         if (s_key_n && !hold) s_key_shown = 1;       // the keys' thirds went out black: the next pass takes them
+        /* the page's key answered on the glass: its third printed (the dial and MENU, gathered), or the screen it
+         * opened printed whole. the next one may come: one said during a print would take this one's place */
+        if (s_key_site && !s_key_n && !hold) {
+            s_key_site = 0;
+            printf("OWLOS KEY READY\n");
+        }
 #endif
         /* the weather's warnings: one that came or got worse this frame (ui_frame worked them out) lights the
          * LED, which stays lit as SET's HOW LONG says; "while it lasts" is while any is up */

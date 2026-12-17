@@ -34,6 +34,10 @@ written and read, the chips that follow it): measured in the browser, not with a
   the history), `wifi forget NETWORK`.
 - `screen V2` (or V1, V3, RGB, BGR) says which screen a board was sold with.
 - `skip` leaves the touch alignment on a board's screen (`OWLOS SKIP`).
+- `key down` (or menu, up, ok, exit) presses a key of a board with keys and no touch (the 4.2" e-paper),
+  `--hold` holds ok or menu (`OWLOS KEY n`). The board window's key buttons are this command. One key at a
+  time: the next is refused until the board says `OWLOS KEY READY` (its picture is out), or a fixed wait for
+  a board that never says it (`../../esp32-boards/references/boards/epd400.md`, Keys from a page).
 - `log` shows what the board said, `log on` as it says it, `--all` every board's.
 - `send LINE` sends one line as it is, `send OWLOS GET`. One with JSON goes in single quotes, as a shell wants:
   `send 'OWLOS SET {"led_test":1}'`.

@@ -306,6 +306,19 @@ export function boardCommands(api) {
       },
     },
     {
+      name: 'key', group: 'boards', summary: 'a key of the e-paper pressed, as on the board: menu, up, ok, down or exit', usage: 'key menu|up|ok|down|exit [--hold] [--board NAME]', where: 'here',
+      options: { hold: 'held a second: ok the watch list, menu the version', board: on.board }, valued: ['board'], effect: 'writes', data: 'none',
+      complete: (word) => ['menu', 'up', 'ok', 'down', 'exit'].filter((k) => k.startsWith(word)),
+      async run(ctx) {
+        const said = await api.key(chosen(ctx)[0], (ctx.args[0] ?? '').toLowerCase(), !!ctx.opts.hold);
+        if (said) {
+          ctx.err(said);
+          return 1;
+        }
+        return 0;
+      },
+    },
+    {
       name: 'send', group: 'boards', summary: 'one line to a board as it is: send OWLOS GET', usage: 'send LINE', where: 'here',
       options: { board: on.board }, valued: ['board'], effect: 'writes', data: 'none',
       async run(ctx) {

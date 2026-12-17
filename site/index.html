@@ -151,6 +151,31 @@
   }
   .zoom button:disabled { opacity: .35; cursor: default; }
   #livenote { text-align: center; }
+  /* the e-paper's keys beside its picture, where they are on the board: a third of the glass each (flow.js paperKeys) */
+  .glrow { display: flex; justify-content: center; align-items: stretch; gap: 14px; max-width: 100%; }
+  .glrow .glass { margin: 0; }
+  .pkeys { flex: none; display: grid; grid-template-rows: 1fr 1fr 1fr; width: 66px; }
+  .pkeys .third { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 0; }
+  .pk {
+    height: 24px; padding: 0 4px; color: var(--prim); background: rgba(92, 225, 255, .08); border: 1px solid var(--prim); border-radius: 6px;
+    font: 700 12px var(--mono); letter-spacing: 1px; cursor: pointer;
+  }
+  .pkeys .dial .pk { border-radius: 4px; }
+  .pkeys .dial .pk:first-child { border-radius: 12px 12px 4px 4px; }
+  .pkeys .dial .pk:last-child { border-radius: 4px 4px 12px 12px; }
+  .pk:hover:not(:disabled) { background: rgba(92, 225, 255, .22); }
+  .pk:active:not(:disabled) { transform: translateY(1px); }
+  .pk:disabled { opacity: .35; cursor: default; }
+  .pk.held { color: #03081a; background: var(--warn); border-color: var(--warn); }
+  .pk.sent, .pk.sent:disabled { opacity: 1; color: #03081a; background: var(--prim); box-shadow: 0 0 14px var(--prim); animation: printing 1.2s ease-in-out infinite; }
+  @keyframes printing { 50% { box-shadow: 0 0 2px var(--prim); } }
+  @media (prefers-reduced-motion: reduce) { .pk.sent { animation: none; } }
+  @media (max-width: 600px) {
+    .glrow { flex-direction: column; align-items: center; }
+    .pkeys { display: flex; width: auto; gap: 10px; }
+    .pkeys .third { flex-direction: row; }
+    .pk { padding: 0 8px; }
+  }
   .glass.round .screen { border-radius: 50%; }
 
   .common { padding-top: 6px; }

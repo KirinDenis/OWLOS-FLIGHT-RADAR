@@ -7,6 +7,21 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
+## 0.18.5 (beta)
+
+The 4.2" e-paper's keys are on the site too, beside its picture, one press at a time.
+
+- The 4.2" e-paper can be worked from the site. Its keys stand beside its picture, where they are on the
+  board: MENU at the top, the dial turned up, pressed and turned down in the middle, EXIT at the bottom. OK
+  and MENU held for a second are held on the board too. Before, its picture here took no clicks and its keys
+  were on the board only. Paper takes a second to print a key and six seconds to print a new screen, and a
+  key sent meanwhile took the place of the one before it, so the site sends one at a time: its keys are off,
+  the one sent lit, until the board says its picture is out. On the desktop the card the dial is on is framed
+  in the site's picture as on the board. The console has them too: `key down`, `key ok --hold`. A board on
+  an older version takes the keys as well, eight seconds apart. Run on the 4.2" board over its cable: a step of
+  the dial is out in two seconds, a new screen in nine; the site's side tried in the browser with a made-up board.
+  The board's free memory and its frame time are as on 0.18.4.
+
 ## 0.18.4 (beta)
 
 Settings cut short on their way to the board are refused, and the site says what the board answered to them.

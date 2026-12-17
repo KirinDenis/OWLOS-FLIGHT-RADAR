@@ -426,6 +426,8 @@ class Screen {
       m._twin_follow(on ? 1 : 0, on ? lat : 0, on ? lon : 0);
     } else if (line.startsWith('OWLOS APP ') && m._twin_app) {
       held(line.slice(10).trim(), (at) => m._twin_app(at));
+    } else if (line.startsWith('OWLOS FOCUS ') && m._twin_focus) {   // the e-paper's desk: the card its dial is on
+      m._twin_focus(parseInt(line.slice(12), 10) || 0);
     } else if (line.startsWith('OWLOS NET ') && m._twin_net) {
       held(line.slice(10), (at) => m._twin_net(this.now(), at));
     } else if (line.startsWith('OWLOS SEA BEGIN ') && m._twin_sea_begin) {
@@ -1109,6 +1111,7 @@ const boardApi = {
   shipsSet,
   screens: (u) => SCREENS[BOARDS[u.build].screens]?.names ?? [],
   flash: (u) => updateThen(u),
+  key: (u, name, hold) => pressKey(u, name, hold),
   follow(on, u) {
     following = on ? (u ?? true) : false;
   },
@@ -1378,6 +1381,9 @@ async function attach(link, port, who) {
         });
         drawPane(u);
       }
+    } else if (line.startsWith('OWLOS KEY READY')) {  // the e-paper printed what its key asked for: the next may go
+      u.keysTell = true;
+      keyDone(u);
     } else if (line.startsWith('OWLOS WXPAGE ')) {     // the WEATHER look's page, turned on the board: here too
       u.screen.m._twin_wxpage?.(parseInt(line.slice(13), 10) || 0);
       drawPane(u);
@@ -1400,6 +1406,7 @@ async function attach(link, port, who) {
       u.desk = true;                                   // a board with the desk: a tap on the twin's tiles opens them there too
       u.screen.take(line);
     } else if (line.startsWith('OWLOS READY')) {
+      keyDone(u);                                      // a key it was printing went with the start
       /* the board started again on this cable (another colour order on the 5" CrowPanels, a crash): its planes and
        * its settings asked for at once. it said READY to nobody, and sent nothing till the next SKY ON, up to 30 s
        * on (the review of 2026-12-02) */
@@ -1838,7 +1845,8 @@ async function updateAll() {
 function fit(el, screen, maxed = false) {
   const photo = el.classList.contains('yellow');
   const dpr = devicePixelRatio || 1;
-  const wide = innerWidth - (maxed ? 60 : 100);
+  const keys = el.parentElement?.querySelector('.pkeys') && innerWidth > KEYS_UNDER ? PKEYS_W : 0;   // the e-paper's keys beside it
+  const wide = innerWidth - (maxed ? 60 : 100) - keys;
   const aroundX = photo ? (PHOTO.left + PHOTO.right) / PHOTO.w : 0;
   const aroundY = photo ? (PHOTO.top + PHOTO.bottom) / PHOTO.w * (screen.w / screen.h) : 0;
   const room = wide * dpr / (1 + aroundX);
@@ -2527,13 +2535,14 @@ function fillBoard(u) {
   // the e-paper has keys, not a touch: its picture here does not take one (web/twin.c)
   // a board with the desktop (0.18 on) may show another app: the radar here has no desktop, SHIPS, SKY or WIFI SCAN
   const apps = hasShips(u);
-  const reach = u && BOARDS[u.build].keys ? 'Its keys are on the board, SETTINGS here changes it too'
-    : apps ? 'The desktop, SHIPS, SKY and WIFI SCAN are on the board only' : 'Touch it here and the board moves too';
+  const paper = u && BOARDS[u.build].keys;
+  const reach = paper ? KEYS_WORDS : apps ? 'The desktop, SHIPS, SKY and WIFI SCAN are on the board only' : 'Touch it here and the board moves too';
   // its version's radar, or the nearest the site keeps: then said
   const other = u?.version && u.screen.twinOf && u.screen.twinOf !== u.version ? `<small>The picture is ${esc(u.screen.twinOf)}'s, the site has no radar of ${esc(u.version)}</small>` : '';
-  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>${apps ? 'your board\'s radar, with its own planes' : 'your board\'s own screen, right now'}</span></p><small>${reach}</small>${other}</div>`
+  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>${apps ? 'your board\'s radar, with its own planes' : 'your board\'s own screen, right now'}</span></p><small class="reach">${reach}</small>${other}</div>`
     : '<div class="onair demo"><p><b>DEMO</b><span>a radar in this page, no board on it</span></p></div>';
-  w.body.innerHTML = `<div class="bw"><div class="main">${onair}<div class="gl glass"></div>
+  const glass = paper ? `<div class="glrow"><div class="gl glass"></div>${paperKeys()}</div>` : '<div class="gl glass"></div>';
+  w.body.innerHTML = `<div class="bw"><div class="main">${onair}${glass}
     <div class="zoom"><button class="zo" aria-label="smaller">-</button><span class="zw"></span><button class="zi" aria-label="bigger">+</button>
     <button class="again settings">SETTINGS</button>${u ? '<button class="again port">MESSAGES</button><button class="again flash">FLASH AGAIN</button>' : ''}</div>
     <div class="livenote">${liveNote(u)}</div>${u ? screenWords(u) : ''}</div>
@@ -2551,6 +2560,35 @@ function fillBoard(u) {
   w.q('.zo').addEventListener('click', () => zoomBy(u, -1));
   w.q('.zi').addEventListener('click', () => zoomBy(u, 1));
   w.q('.port')?.addEventListener('click', () => portWin(u));
+  /* the e-paper's keys: a click a key, as a line in the console. OK and MENU held a second are held there too */
+  w.body.querySelectorAll('.pk').forEach((b) => {
+    const long = KEY_HELD[b.dataset.key] !== undefined;
+    const lift = () => {
+      clearTimeout(b.heldShow);
+      b.classList.remove('held');
+    };
+    b.addEventListener('pointerdown', () => {
+      b.downAt = performance.now();
+      if (long) {
+        b.heldShow = setTimeout(() => b.classList.add('held'), KEY_HOLD_MS);
+      }
+    });
+    for (const name of ['pointerleave', 'pointercancel']) {
+      b.addEventListener(name, () => {
+        lift();
+        b.downAt = 0;
+      });
+    }
+    b.addEventListener('click', () => {
+      const held = long && b.downAt > 0 && performance.now() - b.downAt >= KEY_HOLD_MS;
+      lift();
+      b.downAt = 0;
+      term.run(`key ${b.dataset.key}${held ? ' --hold' : ''} --board ${short(u)}`);
+    });
+  });
+  if (paper) {
+    keysShow(u);
+  }
   /* flashing is not a click to make by accident: the first one only asks */
   const flash = w.q('.flash');
   flash?.addEventListener('click', () => {
@@ -2593,6 +2631,77 @@ function fillBoard(u) {
     }
   });
   refit(u);
+}
+
+/* the e-paper's keys beside its picture, where they are on the board: MENU, the dial (up, pressed, down) and EXIT,
+ * a third of the glass each, as the strip printed at its edge (core/ui_paper.c). a key takes the board a second or
+ * more to print, a new screen six and the map it waits for, and a key said meanwhile would take the place of the one
+ * before it (firmware/main/main.c s_key_said): so one at a time, the next when the board says its picture is out
+ * (OWLOS KEY READY). a board that never says it, one from before these keys, gets KEY_WAIT_OLD_MS a key */
+const KEY_CODES = { up: 1, down: 2, ok: 3, menu: 5, exit: 7 };   // core/ui.h KEY_*
+const KEY_HELD = { ok: 4, menu: 6 };                   // held: the watch list, the version
+const KEY_HOLD_MS = 700;                               // firmware/main/keys.c LONG_MS
+const KEY_WAIT_MS = 30000;                             // a READY the cable lost: the keys come back anyway
+const KEY_WAIT_OLD_MS = 8000;
+const KEYS_WORDS = 'Its keys are on the board and beside it here, SETTINGS changes it too';
+const KEYS_BUSY_WORDS = 'The board is printing: the keys wait for it';
+const PKEYS_W = 80;                                    // the keys' column and the gap before it, index.html .pkeys
+const KEYS_UNDER = 600;                                // a window narrower: the keys under the picture, a row
+
+function paperKeys() {
+  const key = (name, title) => `<button class="pk" data-key="${name}" title="${title}">${name.toUpperCase()}</button>`;
+  return `<div class="pkeys" role="group" aria-label="the board's keys"><div class="third">${key('menu', 'MENU: back to the desktop, on it ABOUT. Held: ABOUT')}</div>
+    <div class="third dial">${key('up', 'The dial turned up')}${key('ok', 'The dial pressed: opens, picks. Held: the watch list')}${key('down', 'The dial turned down')}</div>
+    <div class="third">${key('exit', 'EXIT: lets go what is picked, then back to the desktop')}</div></div>`;
+}
+
+/* a key to the board, from its window or the console: '' sent, else why not */
+async function pressKey(u, name, hold) {
+  if (!BOARDS[u.build]?.keys) {
+    return `${short(u)} has no keys: its screen takes a finger`;
+  }
+  const k = hold ? KEY_HELD[name] : KEY_CODES[name];
+  if (!k) {
+    return hold ? 'only ok and menu are held' : 'key takes menu, up, ok, down or exit';
+  }
+  if (!u.link) {
+    return `${short(u)} is not connected`;
+  }
+  if (u.keyBusy) {
+    return `${short(u)} is still printing the key before: wait for it`;
+  }
+  u.keyBusy = name;
+  u.keyCalm = setTimeout(() => keyDone(u), u.keysTell ? KEY_WAIT_MS : KEY_WAIT_OLD_MS);
+  keysShow(u);
+  try {
+    await u.link.send(`OWLOS KEY ${k}`);
+  } catch (e) {
+    keyDone(u);
+    return e.message;
+  }
+  return '';
+}
+
+function keyDone(u) {
+  clearTimeout(u.keyCalm);
+  u.keyBusy = null;
+  keysShow(u);
+}
+
+/* the keys while the board prints: all of them off, the one sent lit */
+function keysShow(u) {
+  const w = winOf(u);
+  if (!w || !BOARDS[u.build]?.keys) {
+    return;
+  }
+  w.body.querySelectorAll('.pk').forEach((b) => {
+    b.disabled = !!u.keyBusy;
+    b.classList.toggle('sent', u.keyBusy === b.dataset.key);
+  });
+  const reach = w.q('.onair .reach');
+  if (reach) {
+    reach.textContent = u.keyBusy ? KEYS_BUSY_WORDS : KEYS_WORDS;
+  }
 }
 
 function boardWin(u) {

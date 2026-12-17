@@ -166,6 +166,7 @@ on a PC and in a web page.
   the range, the page or the look are gathered: the screen is printed once, two seconds after the last
   press. No sweep, no LED, no backlight. From 0.18 it opens on [the desktop](#the-desktop), printed: the dial
   goes from card to card, a press opens one, MENU and EXIT come back to it (new: not run on one here yet).
+  On the site its keys stand beside its picture and work it from there, one press at a time.
   The 5.79" one is built too (`epd792`) but not run on one yet, so the site does not offer it.
 
 ## Flash it
@@ -753,6 +754,8 @@ the way a shell works on files, and a line typed there acts on the live board at
   looks on a board with the desktop, `ships home` takes it back round home.
 - `wifi` lists the networks a board keeps, `wifi add NETWORK` asks for the password, `wifi forget NETWORK`.
 - `screen V2` (or V1, V3, RGB, BGR) says which screen a board was sold with.
+- `key down` (or menu, up, ok, exit) presses a key of the 4.2" e-paper, `key ok --hold` holds it. One at a
+  time: the next goes when the board has printed what the last one asked for, as its keys beside its picture.
 - `map` works the map at the top of the site: `map night`, `map go trencin`, `map go Leuven`, `map view side`,
   `map tracks on`, `map pick BAW123`, `map hide clouds`. `map list` lists the planes and ships it shows, `map` alone what
   it shows and where.

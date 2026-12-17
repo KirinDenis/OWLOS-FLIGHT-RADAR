@@ -2,7 +2,7 @@
 // airspeed indicator's Mach (panel.js). One paint for all of them, the windows cut in the dial, the GLSL that draws
 // the drums as the deep layer under the glass, and the red bar a failure drops across a window.
 
-import { PAL, FONT, letters } from './glass.js';
+import { PAL, FIGURES, letters, leastPx } from './glass.js';
 
 export const SHOW = 0.36;           // a window shows this much of a drum's radius above and below its middle
 export const DRUM_HALF = 0.19635;   // a drum's half width per unit of its radius: its cells keep the shape they are painted in
@@ -30,12 +30,13 @@ function stripes(g, x, y, w, h) {
   g.restore();
 }
 
-// the drums' paint: two strips side by side, each 128 pixels wide, ten cells up a height of 2048, 0 at the bottom.
-// The left strip is plain digits, the right one the ten-thousands drum's: stripes where its 0 would be
-export function paintDigits() {
-  const W = 128;
-  const H = 2048;
-  const cell = H / 10;
+// the drums' paint: two strips side by side, ten cells of cell pixels each up them, 0 at the bottom. The left strip
+// is plain digits, the right one the ten-thousands drum's: stripes where its 0 would be. Painted as big as a drum
+// shows it: the screen draws the digits at their own size, sharp and as bright as the dial's figures. Painted big and
+// brought down twenty times, as they once were, their strokes came out thin and grey
+export function paintDigits(cell) {
+  const W = Math.round(cell * 0.625);         // a cell's shape on the drum: 2 x DRUM_HALF wide for 2 sin 18 high
+  const H = 10 * cell;
   const cv = document.createElement('canvas');
   cv.width = 2 * W;
   cv.height = H;
@@ -45,7 +46,7 @@ export function paintDigits() {
   g.fillStyle = PAL.high;
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
-  g.font = `600 ${Math.round(cell * 0.92)}px ${FONT}`;
+  g.font = `600 ${Math.round(cell * 0.92)}px ${FIGURES}`;
   const m = g.measureText('0');
   const lift = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
   for (let strip = 0; strip < 2; strip++) {
@@ -54,7 +55,7 @@ export function paintDigits() {
       if (strip === 1 && k === 0) {
         stripes(g, W, top + cell * 0.1, W, cell * 0.8);   // short of the cell's ends: no sliver of it shows under a 1
       } else {
-        g.fillText(String(k), strip * W + W / 2, top + cell / 2 + lift);
+        g.fillText(String(k), strip * W + W / 2, Math.round(top + cell / 2 + lift));
       }
     }
   }
@@ -77,6 +78,12 @@ export function windowOf(x0, y, specs) {
 }
 
 // a window's width for drums of these radii, to centre it
+// a drum's radius, made big enough that its digits read (glass.js LEAST): a digit's paint is 0.92 of its cell, and a
+// cell, 36 degrees of the drum, shows 2 sin 18 = 0.618 of its radius high in the window's middle
+export function drumAtLeast(r, Rg) {
+  return Math.max(r, leastPx() / (0.92 * 0.618 * Rg));
+}
+
 export function widthOf(radii) {
   let w = 0;
   for (const r of radii) {
@@ -159,7 +166,8 @@ export function drawBarFlag(g, a, w, px, Rg, text) {
   g.strokeStyle = 'rgba(60, 0, 0, 0.85)';
   g.lineWidth = 1.2 * px;
   g.strokeRect(reach - 0.02, -h, len, 2 * h);
-  letters(g, text, reach - 0.02 + len / 2, 0, Rg, Math.min(h * 1.25, 0.1), PAL.high);
+  // its word no smaller than LEAST where the bar has room for it
+  letters(g, text, reach - 0.02 + len / 2, 0, Rg, Math.min(1.6 * h, Math.max(Math.min(h * 1.25, 0.1), leastPx() / Rg)), PAL.high);
   g.restore();
 }
 
@@ -177,8 +185,8 @@ vec3 deep(vec2 q) {
     if (d.w > 0.0 && abs(l.x) < d.z && abs(l.y) < 0.92 * d.w) {
       float v = l.y / d.w;
       float s = uTurn[i].x + asin(v) * 10.0 / (2.0 * PI);
-      vec2 uv = vec2((uTurn[i].y + 0.5 + 0.5 * l.x / d.z) * 0.5, (s + 0.5) / 10.0);
-      vec3 c = texture2D(uDigits, uv, -0.5).rgb;   // a little sharper than its mipmaps: the digits read
+      vec2 uv = vec2((uTurn[i].y + 0.5 + 0.5 * l.x / d.z) * 0.5, fract((s + 0.5) / 10.0));   // round: its 9 meets its 0
+      vec3 c = texture2D(uDigits, uv).rgb;
       // the drum turns away from the eye above and below its middle, and its rims are in the shade
       float face = sqrt(1.0 - v * v);
       float rim = smoothstep(0.75, 1.0, abs(l.x) / d.z);
@@ -191,23 +199,35 @@ vec3 deep(vec2 q) {
 
 // a set of drums on one glass: the digits' paint, where each drum is, and each frame what they show
 export class DrumSet {
-  constructor(glass, digits) {
+  constructor(glass) {
     this.glass = glass;
-    const gl = glass.gl;
-    glass.texture(0, 'uDigits', digits, true);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);   // a drum goes round: its 9 meets its 0
+    this.cell = 0;
     this.drums = [];
     this.turns = new Float32Array(24);
   }
 
-  // the windows' drums, in the order their values will come
+  // the windows' drums, in the order their values will come. The digits painted for the biggest drum, as many pixels
+  // high as its cell shows in the window's middle (the dome magnifies it by 1 / deepK[0]): a smaller drum takes them a
+  // little smaller. No mipmaps for a paint seen at its own size, so its sides need not be powers of two, and a drum
+  // goes round in the GLSL (fract)
   place(windows) {
     this.glass.use();
     this.drums = [];
+    let biggest = 0;
     for (const w of windows) {
       for (const d of w.drums) {
         this.drums.push(d);
+        biggest = Math.max(biggest, d.r);
       }
+    }
+    const cell = Math.max(8, Math.round((2 * Math.sin(18 * Math.PI / 180) * biggest * this.glass.Rg) / this.glass.deepK[0]));
+    if (cell !== this.cell) {
+      this.cell = cell;
+      const gl = this.glass.gl;
+      if (this.glass.tex[0]) {
+        gl.deleteTexture(this.glass.tex[0]);
+      }
+      this.glass.texture(0, 'uDigits', paintDigits(cell), false);
     }
     const place = new Float32Array(48);
     for (let i = 0; i < this.drums.length; i++) {

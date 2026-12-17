@@ -4,7 +4,7 @@
 // instrument: fewer marks on the ball, thicker, bigger numbers.
 // ADS-B sends no pitch and, from the board, no bank: panel.js works them out from the plane's turn and climb.
 
-import { PAL, FONT, DEG, letters, Glass, drawPennant } from './glass.js';
+import { PAL, FIGURES, DEG, letters, leastPx, readable, Glass, drawPennant } from './glass.js';
 
 const WINDOW = 0.74;                    // the mask's round window, in glass radii
 const BALL = 1.22;                      // the ball's radius in glass radii: 37 degrees each way show through the window
@@ -13,8 +13,8 @@ export const FLAG_SHOWN = 215 * DEG;    // the flag across the window
 const FLAG_PIVOT = [0.80, 0.62];        // where it turns, under the mask, high right
 export const REST = { pitch: -7, roll: 21 };   // where a ball with no data comes to rest
 
-// the ball's paint: x is longitude -90..90, y latitude 90..-90, N pixels each way
-function paintBall(N) {
+// the ball's paint: x is longitude -90..90, y latitude 90..-90, N pixels each way; its numbers least degrees high or more
+function paintBall(N, least) {
   const ppd = N / 180;
   const B = 1.8 * N / 2048;
   const cv = document.createElement('canvas');
@@ -42,7 +42,7 @@ function paintBall(N) {
   g.fillRect(0, Y(0) - 3 * B, N, 6 * B);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = `600 ${Math.round(3.4 * ppd * 1.6)}px ${FONT}`;
+  g.font = `600 ${Math.round(Math.max(3.4 * 1.6, least) * ppd)}px ${FIGURES}`;
   const gap = 6.8;
   const end = 16;
   for (let lat = -60; lat <= 60; lat += 5) {
@@ -147,7 +147,7 @@ function paintFace(g, S, Rg, roll, flag) {
       g.moveTo(Math.sin(t) * 0.77, -Math.cos(t) * 0.77);
       g.lineTo(Math.sin(t) * r2, -Math.cos(t) * r2);
       g.stroke();
-      if (big) {
+      if (big && readable(0.12, Rg)) {          // at the rim, with no room to grow: on a small dial they go
         letters(g, String(a), Math.sin(t) * 0.935, -Math.cos(t) * 0.935, Rg, 0.12, PAL.high);
       }
     }
@@ -207,7 +207,8 @@ vec3 deep(vec2 q) {
 export class Adi {
   constructor(gl, S) {
     this.glass = new Glass(gl, S, BALL_CODE, [0.92, 0.24]);
-    this.glass.texture(0, 'uBall', paintBall(1024), true);
+    // a degree near the middle shows BALL * Rg * DEG pixels: the numbers no smaller than LEAST
+    this.glass.texture(0, 'uBall', paintBall(1024, leastPx() / (BALL * this.glass.Rg * DEG)), true);
     gl.uniform1f(this.glass.loc('uBallR'), BALL);
   }
 

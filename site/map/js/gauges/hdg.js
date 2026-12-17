@@ -3,15 +3,16 @@
 // tick every 5. The crew's selected heading is a cyan bug on the card's edge. The card lies deeper than the aeroplane:
 // the glass bends it more. The board sends the track over the ground, not the heading: the card turns to that.
 
-import { PAL, DEG, letters, Glass, drawPennant } from './glass.js';
+import { PAL, DEG, letters, leastPx, Glass, drawPennant } from './glass.js';
 
 const CARD = 0.9;                   // the card's radius in glass radii; the fixed ring with its marks lies over the rest
+const BEND = [0.93, 0.22];          // how the dome bends the card (glass.js deepK)
 const FLAG_PIVOT = [0.80, 0.62];
 export const FLAG_HIDDEN = 125 * DEG;
 export const FLAG_SHOWN = 215 * DEG;
 
-// the card's paint: N pixels across, its own radius 1, y up
-function paintCard(N) {
+// the card's paint: N pixels across, its own radius 1, y up; its figures no smaller than least of its radius
+function paintCard(N, least) {
   const cv = document.createElement('canvas');
   cv.width = N;
   cv.height = N;
@@ -42,7 +43,7 @@ function paintCard(N) {
     g.save();
     g.rotate(-d * DEG);                       // the numeral's top towards the card's edge
     const s = names[d] || String(d / 10);
-    letters(g, s, 0, 0.64, R, names[d] ? 0.22 : 0.18, PAL.high);
+    letters(g, s, 0, 0.64, R, Math.max(names[d] ? 0.22 : 0.18, least), PAL.high);
     g.restore();
   }
   return cv;
@@ -195,8 +196,15 @@ function drawPlane(g, px, Rg) {
 
 export class Hdg {
   constructor(gl, S) {
-    this.glass = new Glass(gl, S, CARD_CODE, [0.93, 0.22]);
-    this.glass.texture(0, 'uCard', paintCard(1024), true);
+    this.glass = new Glass(gl, S, CARD_CODE, BEND);
+    // its figures read (LEAST): on the screen a figure is CARD * Rg of the card's radius, less what the dome squeezes
+    // where they stand, its scale's growth there (glass.js under: the deep point is p (k0 + k1 p^2))
+    const at = 0.64 * CARD;
+    const squeeze = BEND[0] + 3 * BEND[1] * at * at;
+    // painted some twice as big as the screen shows it, not more: its figures drawn near their own size stay sharper
+    // than ones brought down from a big paint
+    const N = Math.min(1024, 2 ** Math.ceil(Math.log2(4 * CARD * this.glass.Rg)));
+    this.glass.texture(0, 'uCard', paintCard(N, leastPx() * squeeze / (CARD * this.glass.Rg)), true);
     gl.uniform1f(this.glass.loc('uCardR'), CARD);
     this.ring = paintRing(this.glass.S, this.glass.Rg);
   }

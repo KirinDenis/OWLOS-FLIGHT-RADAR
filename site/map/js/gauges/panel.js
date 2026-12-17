@@ -18,7 +18,6 @@ import { Asi, limitAt } from './asi.js';
 import { Hdg, FLAG_HIDDEN as HDG_HIDDEN, FLAG_SHOWN as HDG_SHOWN } from './hdg.js';
 import { Vsi } from './vsi.js';
 import { Annunciator } from './lamps.js';
-import { paintDigits } from './drums.js';
 import { STD, casFromMach, machFromCas, soundAt } from './air.js';
 import { emergencyOf } from '../alerts.js';
 
@@ -169,7 +168,6 @@ export class Gauges {
       e.preventDefault();
       this.dead = true;                         // the card goes on without them; main.js makes them again
     });
-    this.digits = paintDigits();
     this.units = 'aviation';
     this.lamps = null;
     this.list = null;
@@ -210,9 +208,9 @@ export class Gauges {
     this.S = S;
     paintPlate(this.plate, Math.round((3 + 2 * PAD) * S), Math.round((2 + 2 * PAD) * S), window.devicePixelRatio || 1);
     const gl = this.gl;
-    this.asi = new Asi(gl, S, this.digits);
+    this.asi = new Asi(gl, S);
     this.adi = new Adi(gl, S);
-    this.alt = new Altimeter(gl, S, this.digits);
+    this.alt = new Altimeter(gl, S);
     this.hdg = new Hdg(gl, S);
     this.vsi = new Vsi(gl, S);
     if (!this.lamps) {

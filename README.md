@@ -699,7 +699,8 @@ and a PC preview.
 - `tools/AirlineBake` (.NET 8) writes `core/airlines.h` and `.c`, the airlines by the first three letters of a
   callsign, from OpenFlights' `data/airlines.dat` (ODbL 1.0): `dotnet run -- airlines.dat ../../core`. Only the
   ones it marks as flying, a few out of date codes set right by hand in the tool, no Russian airlines, the names
-  in English letters (AEROMEXICO, WIDEROE).
+  in English letters (AEROMEXICO, WIDEROE). Then `dotnet run -- --json ../../core ../../site/map/airlines.json`
+  writes the same table for the plane card on the site's map, which names the airline as the board does.
 - `web/BUILD.BAT` (Emscripten in `C:\emsdk`) builds `core/` for WebAssembly: `web/index.html` is the radar
   in a web page, the 5" layout. A demo sky till a board is connected over Web Serial, then the board's
   planes, and what a finger does on either side goes to the other. Serve that folder with any web server.

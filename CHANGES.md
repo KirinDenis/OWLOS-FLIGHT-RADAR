@@ -9,7 +9,7 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.18.5 (beta)
 
-The 4.2" e-paper's keys are on the site too, beside its picture, one press at a time.
+The 4.2" e-paper's keys on the site; a plane's card that reads at any size, with its airline.
 
 - The 4.2" e-paper can be worked from the site. Its keys stand beside its picture, where they are on the
   board: MENU at the top, the dial turned up, pressed and turned down in the middle, EXIT at the bottom. OK
@@ -21,6 +21,20 @@ The 4.2" e-paper's keys are on the site too, beside its picture, one press at a 
   an older version takes the keys as well, eight seconds apart. Run on the 4.2" board over its cable: a step of
   the dial is out in two seconds, a new screen in nine; the site's side tried in the browser with a made-up board.
   The board's free memory and its frame time are as on 0.18.4.
+- A plane's card on the map reads in a small window too. Its instruments draw no word or figure smaller than
+  9 pixels of the page: the warning lights' legends grow and are no longer squeezed (a light too small for two
+  lines says one: 7700, CLOSE, LOST), the drums grow, and what has no room to grow, MACH, the bank's figures and
+  the pressure window, waits for a bigger window. Under the instruments two columns: what the plane is (call
+  sign, airline, type, registration, ICAO address, squawk) and how it flies. Before, its call sign was only on
+  the window's bar, its address nowhere and its airline only on the board. The airline comes from the call sign
+  as on the board, from the same OpenFlights table: `site/map/airlines.json`, written from `core/airlines.c`
+  by `tools/AirlineBake --json`.
+- The card's figures are sharp as the page's own letters. They are in a face made to be read small (DIN on
+  Windows, its cousins on other systems), whose 0 is plain: the site's own letters put a dot in the 0, and at
+  ten pixels 400 read as 488. The drums' digits are painted at the size they are seen, as bright as the dial's;
+  painted big and brought down they were thin and grey. On a small dial the glow at night is off and the window
+  in the glass by day fainter: the glow filled the holes of 0, 6 and 8, and the window took the figures' contrast.
+  At night a figure's edge stays lit, so it keeps its shape. The warning lights take the face's narrow cut.
 
 ## 0.18.4 (beta)
 

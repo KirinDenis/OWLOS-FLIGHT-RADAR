@@ -5,29 +5,43 @@
 // light lights MASTER WARNING, an amber one MASTER CAUTION, until pressed or until its lights go out; a new one lights
 // them again.
 
-import { PAL, FONT, panelScrew } from './glass.js';
+import { PAL, FIGURES, panelScrew, leastPx } from './glass.js';
 
-// each light: its name, its legend's two lines, its colour, which master light it calls
+// each light: its name, its legend's two lines and the one line it keeps on a lens too small for two, its colour,
+// which master light it calls
 const LIGHTS = [
-  { id: 'emergency', lines: ['EMERGENCY', '7700'], color: PAL.sos, master: 'warning' },
-  { id: 'unlawful', lines: ['UNLAWFUL', '7500'], color: PAL.sos, master: 'warning' },
-  { id: 'radio', lines: ['NO RADIO', '7600'], color: PAL.radio, master: 'caution' },
-  { id: 'traffic', lines: ['TRAFFIC', 'CLOSE'], color: PAL.close, master: null },
-  { id: 'signal', lines: ['SIGNAL', 'LOST'], color: PAL.radio, master: 'caution' },
-  { id: 'ground', lines: ['ON', 'GROUND'], color: PAL.good, master: null },
+  { id: 'emergency', lines: ['EMERGENCY', '7700'], short: '7700', color: PAL.sos, master: 'warning' },
+  { id: 'unlawful', lines: ['UNLAWFUL', '7500'], short: '7500', color: PAL.sos, master: 'warning' },
+  { id: 'radio', lines: ['NO RADIO', '7600'], short: '7600', color: PAL.radio, master: 'caution' },
+  { id: 'traffic', lines: ['TRAFFIC', 'CLOSE'], short: 'CLOSE', color: PAL.close, master: null },
+  { id: 'signal', lines: ['SIGNAL', 'LOST'], short: 'LOST', color: PAL.radio, master: 'caution' },
+  { id: 'ground', lines: ['ON', 'GROUND'], short: 'GROUND', color: PAL.good, master: null },
 ];
 
 const MASTERS = [
-  { id: 'warning', lines: ['MASTER', 'WARNING'], color: PAL.sos },
-  { id: 'caution', lines: ['MASTER', 'CAUTION'], color: PAL.radio },
+  { id: 'warning', lines: ['MASTER', 'WARNING'], short: 'WARNING', color: PAL.sos },
+  { id: 'caution', lines: ['MASTER', 'CAUTION'], short: 'CAUTION', color: PAL.radio },
 ];
 
-// where each lens sits, in parts of the unit's square: the two master lights across the top, the six in two columns
+// where each lens sits, in parts of the unit's square: the two master lights across the top, the six in two columns.
+// On a small unit, where a legend as the lens is drawn would be under LEAST (glass.js), the lenses take the room of
+// the gaps between them: wider, their words need not be squeezed
 const MASTER_BOX = [[0.12, 0.12, 0.36, 0.14], [0.52, 0.12, 0.36, 0.14]];
 const GRID = { x0: 0.12, y0: 0.31, w: 0.36, h: 0.155, dx: 0.40, dy: 0.185 };
+const MASTER_WIDE = [[0.08, 0.12, 0.40, 0.14], [0.52, 0.12, 0.40, 0.14]];
+const GRID_WIDE = { x0: 0.08, y0: 0.31, w: 0.40, h: 0.155, dx: 0.44, dy: 0.185 };
 
-function boxOf(i) {
-  return [GRID.x0 + (i % 2) * GRID.dx, GRID.y0 + Math.floor(i / 2) * GRID.dy, GRID.w, GRID.h];
+function small(S) {
+  return Math.round(S * GRID.h * 0.32) < leastPx();
+}
+
+function masterBox(i, wide) {
+  return (wide ? MASTER_WIDE : MASTER_BOX)[i];
+}
+
+function boxOf(i, wide) {
+  const k = wide ? GRID_WIDE : GRID;
+  return [k.x0 + (i % 2) * k.dx, k.y0 + Math.floor(i / 2) * k.dy, k.w, k.h];
 }
 
 function rounded(g, x, y, w, h, r) {
@@ -65,7 +79,7 @@ function hot(hex) {
 }
 
 // the unit's plate, painted once: its face, the four screws, a dark well and a metal frame round every lens
-function paintUnit(S) {
+function paintUnit(S, wide) {
   const cv = document.createElement('canvas');
   cv.width = S;
   cv.height = S;
@@ -95,7 +109,7 @@ function paintUnit(S) {
   for (const [x, y] of [[k, k], [S - k, k], [k, S - k], [S - k, S - k]]) {
     panelScrew(g, x, y, S * 0.026);
   }
-  const boxes = MASTER_BOX.concat(LIGHTS.map((l, i) => boxOf(i)));
+  const boxes = MASTERS.map((m, i) => masterBox(i, wide)).concat(LIGHTS.map((l, i) => boxOf(i, wide)));
   for (const [bx, by, bw, bh] of boxes) {
     const x = bx * S;
     const y = by * S;
@@ -114,16 +128,23 @@ function paintUnit(S) {
     g.stroke();
   }
   g.fillStyle = PAL.dim;
-  g.font = `600 ${Math.round(S * 0.034)}px ${FONT}`;
+  g.font = `600 ${Math.max(Math.round(S * 0.034), Math.ceil(leastPx()))}px ${FIGURES}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText('ALERTS', S * 0.5, S * 0.9);
   return cv;
 }
 
+// a lens's legend: the instruments' face, bold, in its own narrow cut where it has one (Bahnschrift's semi-condensed), as
+// annunciators' legends are cut: a narrow design, not wide letters squeezed. A face without such a cut stays as it is
+function legend(g, size) {
+  g.font = `700 ${size}px ${FIGURES}`;
+  g.fontStretch = 'semi-condensed';
+}
+
 // one lens: dark glass with the legend in it. Lit, the legend shines in its colour and the light fills the glass.
 // At night (night 1) a dark lens is darker still and the room's light is gone from its glass
-function drawLens(g, S, box, lines, color, lit, night) {
+function drawLens(g, S, box, say, color, lit, night) {
   const x = box[0] * S;
   const y = box[1] * S;
   const w = box[2] * S;
@@ -144,19 +165,34 @@ function drawLens(g, S, box, lines, color, lit, night) {
     g.fillStyle = wash;
     g.fillRect(x, y, w, h);
   }
-  // the legend as big as the lens takes, narrowed a little if a word is long, as engraved legends are
+  // the legend as big as the lens takes, narrowed a little if a word is long, as engraved legends are. A lens too
+  // small for that (LEAST, glass.js): its legend at LEAST and not narrowed, a narrowed letter smears; in one line, its
+  // short word, where two lines do not fit
   let size = Math.round(h * 0.32);
-  g.font = `700 ${size}px ${FONT}`;
-  const widest = Math.max(g.measureText(lines[0]).width, g.measureText(lines[1]).width);
-  let squeeze = Math.min(1, (w * 0.88) / widest);
-  if (squeeze < 0.74) {
-    size = Math.floor(size * squeeze / 0.74);
-    squeeze = 0.74;
-    g.font = `700 ${size}px ${FONT}`;
+  let lines = say.lines;
+  let squeeze = 1;
+  const widest = (list) => Math.max(...list.map((s) => g.measureText(s).width));
+  legend(g, size);
+  if (size >= leastPx()) {
+    squeeze = Math.min(1, (w * 0.88) / widest(lines));
+    if (squeeze < 0.74) {
+      size = Math.floor(size * squeeze / 0.74);
+      squeeze = 0.74;
+      legend(g, size);
+    }
+  } else {
+    size = Math.ceil(leastPx());
+    legend(g, size);
+    if (2.1 * size > h || widest(lines) > w * 0.92) {
+      lines = [say.short];
+      squeeze = Math.min(1, (w * 0.92) / widest(lines));
+    }
   }
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  const gap = size * 1.12;
+  const gap = lines.length > 1 ? Math.round(size * 1.12) : 0;
+  const cx = Math.round(x + w / 2);           // on whole pixels: the screen draws them sharp
+  const cy = Math.round(y + h / 2);
   for (let pass = 0; pass < (lit ? 2 : 1); pass++) {
     if (lit && pass === 0) {
       g.shadowColor = color;
@@ -165,17 +201,21 @@ function drawLens(g, S, box, lines, color, lit, night) {
       g.shadowColor = 'transparent';
     }
     if (!lit) {
-      g.fillStyle = mixHex('#45556d', '#1c2533', night);   // dark, the legend can still be read in daylight
+      g.fillStyle = mixHex('#5d6f8a', '#2b3850', night);   // dark, the legend can still be read in daylight
     } else if (pass === 0) {
       g.fillStyle = color;                    // the glow round the letters
     } else {
       g.fillStyle = hot(color);               // the letters themselves, hotter
     }
     g.save();
-    g.translate(x + w / 2, y + h / 2);
+    g.translate(cx, cy);
     g.scale(squeeze, 1);
-    g.fillText(lines[0], 0, -gap / 2);
-    g.fillText(lines[1], 0, gap / 2);
+    if (lines.length > 1) {
+      g.fillText(lines[0], 0, -Math.floor(gap / 2));
+      g.fillText(lines[1], 0, Math.ceil(gap / 2));
+    } else {
+      g.fillText(lines[0], 0, 0);
+    }
     g.restore();
   }
   g.shadowColor = 'transparent';
@@ -206,7 +246,7 @@ export class Annunciator {
       const u = (((ev.clientX - rect.left) / rect.width) * canvas.width - this.ox) / this.S;
       const v = (((ev.clientY - rect.top) / rect.height) * canvas.height - this.oy) / this.S;
       MASTERS.forEach((m, i) => {
-        const [x, y, w, h] = MASTER_BOX[i];
+        const [x, y, w, h] = masterBox(i, this.wide);
         if (u >= x && u <= x + w && v >= y && v <= y + h) {
           this.masters[m.id] = false;           // pressed: the crew has seen it
         }
@@ -220,7 +260,8 @@ export class Annunciator {
     const S = Math.min(W, H);
     if (S !== this.S) {
       this.S = S;
-      this.unit = paintUnit(S);
+      this.wide = small(S);
+      this.unit = paintUnit(S, this.wide);
     }
     if (this.canvas.width !== W || this.canvas.height !== H) {
       this.canvas.width = W;
@@ -276,10 +317,10 @@ export class Annunciator {
       g.restore();
     }
     MASTERS.forEach((m, i) => {
-      drawLens(g, S, MASTER_BOX[i], m.lines, m.color, this.masters[m.id], n);
+      drawLens(g, S, masterBox(i, this.wide), m, m.color, this.masters[m.id], n);
     });
     LIGHTS.forEach((l, i) => {
-      drawLens(g, S, boxOf(i), l.lines, l.color, this.on[l.id], n);
+      drawLens(g, S, boxOf(i, this.wide), l, l.color, this.on[l.id], n);
     });
     g.restore();
   }

@@ -44,3 +44,11 @@ VRS standing data (`vradarserver/standing-data`, `airlines/schema-01/airlines.cs
 last change 2026-09-28): Code, Name, ICAO, IATA and two flight-number patterns. Fresher and with no share-alike, but it has no
 country column, so the Russian airlines would have to be left out by a list of codes. See also
 [vrs-standing-data.md](vrs-standing-data.md) for its routes.
+
+## In a web page too (Flight Radar's site, 2026-12-17)
+
+The board's table as JSON for the page's plane card: `AirlineBake --json <core folder> <site/map/airlines.json>` reads
+the generated `airlines.c` back (each name line carries its code in a comment) and writes `{"licence": ..., "airlines":
+{"DLH": "LUFTHANSA", ...}}`, 966 names, 23 KB. Made from the C table, not from airlines.dat again, so the board and the
+page always name the same airline. The page asks for it once, when the first card needs a name, and applies the same
+callsign rule (three letters, then a digit). The page's credits name OpenFlights (ODbL 1.0), as the README does.

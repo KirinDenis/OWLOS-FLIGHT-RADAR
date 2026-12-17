@@ -9,8 +9,28 @@
 // program and its own square of the panel's canvas. Shared too: the white pointer and the red failure flags.
 
 export const PAL = { night: '#050e22', wire: '#5ce1ff', radio: '#ffb848', high: '#eaf7ff', dim: '#7f95ad', sos: '#ff3b3b', close: '#ffe14a', good: '#7dffa8' };
-export const FONT = '"Cascadia Mono", Consolas, ui-monospace, monospace';
+// the instruments' own letters: a face made to be read small, as instruments' figures are (DIN on Windows, its
+// cousins on the Mac, on Android and elsewhere). Its 0 is plain and its 3, 6 and 8 open: the site's mono writes its 0
+// with a dot inside, which at 10 px fills in and reads as an 8 (400 as 488)
+export const FIGURES = 'Bahnschrift, "DIN Alternate", Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
 export const DEG = Math.PI / 180;
+
+// the least a word or a figure is drawn at: 9 px of the page, in the screen's own pixels. Smaller, the letters smear
+// into one another at the screen's scale (a card 440 px wide shows its instruments some 136 px each)
+export const LEAST = 9;
+export function leastPx() {
+  return LEAST * (window.devicePixelRatio || 1);
+}
+
+// a size in glass radii (letters) made no smaller than that
+export function atLeast(size, Rg) {
+  return Math.max(size, leastPx() / Rg);
+}
+
+// whether a size in glass radii is that big already: a word with no room to grow goes where it is not
+export function readable(size, Rg) {
+  return size * Rg >= leastPx() - 0.5;
+}
 
 // letters upright at x, y in glass radii (an instrument's own transform has y up). On a face, at the screen's own
 // scale, they stand on whole pixels, their middle at x, y: the screen draws them sharp. Turned (a flag's), as they come
@@ -18,7 +38,7 @@ export function letters(g, s, x, y, Rg, size, color) {
   g.save();
   g.translate(x, y);
   g.scale(1 / Rg, -1 / Rg);
-  g.font = `600 ${Math.round(size * Rg)}px ${FONT}`;
+  g.font = `600 ${Math.round(size * Rg)}px ${FIGURES}`;
   g.fillStyle = color;
   const m = g.getTransform();
   if (m.b === 0 && m.c === 0 && Math.abs(m.a - 1) < 1e-6 && Math.abs(m.d - 1) < 1e-6) {
@@ -128,20 +148,26 @@ uniform vec2 uDeepK;          // how the dome bends the deepest layer: the scale
 uniform sampler2D uFace;
 uniform sampler2D uCase;
 uniform float uNight;         // 0 by day .. 1 at night: the cockpit dark, the instrument's own lamps lighting its marks
+uniform float uLarge;         // 0 on a small dial .. 1 on a big one: how much the glow and the mirrored window may cost
 const float PI = 3.14159265;
 `;
 
 const GLASS_MAIN = `
 // at night only the bright paints are lit, from behind the dial by the instrument's own lamps: white, amber, red and cyan
 // glow in their own colours, the plate round them falls dark
+// The plate is darker than 0.25 and a paint brighter than 0.6, so the step lies just above the plate: a letter's soft
+// edge, half paint half plate, stays lit and the letter keeps its shape (a step in the middle cut its edges off)
 float litFace(vec4 f) {
   vec3 c = f.rgb / max(f.a, 0.001);
-  return smoothstep(0.32, 0.72, max(c.r, max(c.g, c.b)));
+  return smoothstep(0.2, 0.45, max(c.r, max(c.g, c.b)));
 }
 
-// the deep layer (a ball, drums, a card) is lit inside the case: its white marks stand out, its colours fall dim
+// the deep layer (a ball, drums, a card) is lit inside the case: its white marks stand out, its colours fall dim.
+// White by how grey it is, not how bright: a digit's soft edge or a digit seen small is a darker grey, still white
+// paint, and stays lit; the sky's blue and the earth's brown are coloured, and fall dim
 vec3 nightDeep(vec3 d) {
-  float w = smoothstep(0.55, 0.85, min(d.r, min(d.g, d.b)));
+  float hi = max(d.r, max(d.g, d.b));
+  float w = smoothstep(0.55, 0.8, min(d.r, min(d.g, d.b)) / max(hi, 0.02));
   return d * mix(1.0, 0.3 + 0.7 * w, uNight);
 }
 
@@ -180,8 +206,10 @@ void main() {
     return;
   }
   vec3 col = under(p);
-  if (uNight > 0.0) {
-    col += glowAt() * vec3(0.8, 0.95, 1.0) * 0.6 * uNight;
+  // the glow spreads a figure by one or two pixels: on a big dial a halo round it, on a small one it fills the holes
+  // of its 0, 6 and 8 and the figures blur. So only where the figures are big
+  if (uNight * uLarge > 0.0) {
+    col += glowAt() * vec3(0.8, 0.95, 1.0) * 0.6 * uNight * uLarge;
   }
   // the bezel's lip shades the edge, most on the side the light comes from
   vec2 dir = r > 0.0001 ? p / r : vec2(0.0, 1.0);
@@ -208,7 +236,9 @@ void main() {
   float spark = pow(max(dot(R, normalize(vec3(0.5, 0.68, 0.53))), 0.0), 900.0);
   float sheen = 0.06 * (1.0 - smoothstep(0.0, 1.1, length(p - vec2(-0.3, 0.42))));
   float broad = 0.11 * smoothstep(0.80, 0.985, dot(R, normalize(vec3(-0.42, 0.72, 0.55))));
-  float day = 1.0 - uNight;                     // the window and the sun in it: only by day
+  // the window and the sun in it: only by day. On a small dial fainter: the light it lays over the dark plate round the
+  // figures takes their contrast, and small figures have the least to give
+  float day = (1.0 - uNight) * mix(0.55, 1.0, uLarge);
   col += (vec3(0.80, 0.93, 1.0) * (win * 0.38 + sheen + broad) + vec3(1.0) * spark * 0.7) * day;
   // a thin rim of light where the glass meets the bezel
   float rim = smoothstep(0.95, 0.985, r) * (1.0 - smoothstep(0.985, 1.0, r));
@@ -246,6 +276,7 @@ export class Glass {
     this.gl = gl;
     this.S = S;
     this.Rg = S * 0.4;
+    this.deepK = deepK;
     this.x = 0;
     this.y = 0;
     this.face = document.createElement('canvas');
@@ -277,6 +308,11 @@ export class Glass {
     gl.uniform1f(this.loc('uRg'), this.Rg);
     gl.uniform2f(this.loc('uDeepK'), deepK[0], deepK[1]);
     gl.uniform1f(this.loc('uNight'), 0);
+    // big: its figures some 16 px of the page or more (0.18 of a glass radius 90 px). The page's pixels, not the
+    // screen's: the glow's reach and a figure's strokes grow together with the screen's density
+    const page = this.Rg / (window.devicePixelRatio || 1);
+    const t = Math.min(1, Math.max(0, (page - 80) / 40));
+    gl.uniform1f(this.loc('uLarge'), t * t * (3 - 2 * t));
     this.night = 0;                             // 0 by day .. 1 at night, set before draw
     this.nightSent = 0;
   }
@@ -433,6 +469,8 @@ function drawHub(g, px, Rg, r) {
 // the failure flag of a gyro instrument: red, spring-loaded, it swings out from behind the dial on its pivot when the
 // data cannot be trusted. Shown it points to the left, so its letters are turned to read
 export function drawPennant(g, a, pivot, px, Rg, text, size) {
+  const big = atLeast(size, Rg);
+  const half = Math.max(0.085, big * 0.71);   // as wide as its letters want: at a small size they grow (LEAST)
   g.save();
   g.translate(pivot[0], pivot[1]);
   g.rotate(a);
@@ -441,13 +479,13 @@ export function drawPennant(g, a, pivot, px, Rg, text, size) {
   g.shadowOffsetX = 0.012 * Rg;
   g.shadowOffsetY = 0.02 * Rg;
   g.beginPath();
-  g.moveTo(0, -0.085);
-  g.lineTo(0.6, -0.085);
+  g.moveTo(0, -half);
+  g.lineTo(0.6, -half);
   g.lineTo(0.72, 0);
-  g.lineTo(0.6, 0.085);
-  g.lineTo(0, 0.085);
+  g.lineTo(0.6, half);
+  g.lineTo(0, half);
   g.closePath();
-  const paint = g.createLinearGradient(0, 0.085, 0, -0.085);
+  const paint = g.createLinearGradient(0, half, 0, -half);
   paint.addColorStop(0, '#ff6b5e');
   paint.addColorStop(1, '#c41e28');
   g.fillStyle = paint;
@@ -458,7 +496,7 @@ export function drawPennant(g, a, pivot, px, Rg, text, size) {
   g.stroke();
   g.translate(0.5, 0);
   g.rotate(Math.PI);
-  letters(g, text, 0, 0, Rg, size, PAL.high);
+  letters(g, text, 0, 0, Rg, big, PAL.high);
   g.restore();
 }
 

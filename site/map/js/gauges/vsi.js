@@ -3,7 +3,7 @@
 // (or 30 m/s). ADS-B sends the rate of climb from the barometer. A servo instrument: when its data fails a red flag
 // shows in the small window.
 
-import { PAL, DEG, letters, Glass, drawPointer } from './glass.js';
+import { PAL, DEG, letters, atLeast, readable, Glass, drawPointer } from './glass.js';
 import { windowOf, cutWindow, drawBarFlag } from './drums.js';
 import { MS } from './air.js';
 
@@ -69,17 +69,20 @@ function paintDial(S, Rg, scale, flagWin) {
       tick(v, majors.includes(v));
     }
   }
-  letters(g, '0', Math.sin(rateAngle(0)) * 0.64, 0, Rg, 0.19, PAL.high);
+  letters(g, '0', Math.sin(rateAngle(0)) * 0.64, 0, Rg, atLeast(0.19, Rg), PAL.high);
   for (const [v, s] of scale.labels) {
     for (const sign of [1, -1]) {
       const t = rateAngle(sign * v * scale.k);
-      letters(g, s, Math.sin(t) * 0.64, Math.cos(t) * 0.64, Rg, 0.18, PAL.high);
+      letters(g, s, Math.sin(t) * 0.64, Math.cos(t) * 0.64, Rg, atLeast(0.18, Rg), PAL.high);
     }
   }
-  letters(g, 'UP', -0.36, 0.25, Rg, 0.09, PAL.dim);
-  letters(g, 'DN', -0.36, -0.25, Rg, 0.09, PAL.dim);
-  letters(g, 'V/S', 0.3, 0.13, Rg, 0.1, PAL.dim);
-  letters(g, scale.unit, 0.3, -0.13, Rg, 0.075, PAL.dim);
+  // the words grow to be read (glass.js LEAST); a unit too long to grow there goes
+  letters(g, 'UP', -0.36, 0.25, Rg, atLeast(0.09, Rg), PAL.dim);
+  letters(g, 'DN', -0.36, -0.25, Rg, atLeast(0.09, Rg), PAL.dim);
+  letters(g, 'V/S', 0.3, 0.13, Rg, atLeast(0.1, Rg), PAL.dim);
+  if (readable(0.075, Rg) || scale.unit.length <= 4) {
+    letters(g, scale.unit, 0.3, -0.13, Rg, atLeast(0.075, Rg), PAL.dim);
+  }
   return cv;
 }
 

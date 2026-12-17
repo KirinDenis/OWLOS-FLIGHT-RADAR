@@ -1,6 +1,8 @@
 // AirlineBake - the airline a plane flies for, by the first three letters of its callsign (issue #14), for the
 // panel of the picked plane
 //   AirlineBake <airlines.dat> <core folder>
+//   AirlineBake --json <core folder> <site/map/airlines.json>
+// the second the same table for the site's plane card, made from the airlines.c the first wrote: run it after
 // airlines.dat is OpenFlights' airline database: https://github.com/jpatokal/openflights, data/airlines.dat,
 // under the Open Database License 1.0. writes airlines.h and airlines.c: the ICAO designators of the airlines it
 // marks as flying, sorted for a binary search, and their names in capitals and English letters. none Russian. the table
@@ -12,6 +14,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 static class Program
 {
@@ -46,6 +50,9 @@ static class Program
 
     static int Main(string[] args)
     {
+        if (args.Length == 3 && args[0] == "--json") {
+            return Json(args[1], args[2]);
+        }
         if (args.Length < 2) {
             Console.WriteLine("AirlineBake <airlines.dat> <core folder>");
             return 1;
@@ -225,6 +232,47 @@ static class Program
     }
 
     // a C string's inside: ASCII as it is, any other byte in octal, so the source stays ASCII
+    /* the site's copy of the table: airlines.c read back, each name with its code (the comment after it), the
+     * escapes Escape wrote undone. the licence goes with it, as a field: JSON has no comments */
+    static int Json(string dir, string output)
+    {
+        Regex line = new Regex(@"^\s*""(.*)\\0""\s*/\* ([A-Z0-9]{3}) \*/\s*$");
+        SortedDictionary<string, string> table = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (string text in File.ReadLines(Path.Combine(dir, "airlines.c"), Encoding.UTF8)) {
+            Match m = line.Match(text);
+            if (m.Success) {
+                table[m.Groups[2].Value] = Unescape(m.Groups[1].Value);
+            }
+        }
+        if (table.Count == 0) {
+            Console.WriteLine("no airlines in airlines.c");
+            return 1;
+        }
+        Dictionary<string, object> json = new Dictionary<string, object> {
+            ["licence"] = "Made from OpenFlights' airline database (https://openflights.org/data.php) under the Open Database License 1.0 " +
+                "(https://opendatacommons.org/licenses/odbl/1-0/), and so under it too. Written by tools/AirlineBake --json from core/airlines.c.",
+            ["airlines"] = table,
+        };
+        File.WriteAllText(output, JsonSerializer.Serialize(json) + "\n", new UTF8Encoding(false));
+        Console.WriteLine($"wrote {output}, {table.Count} airlines");
+        return 0;
+    }
+
+    // a C string as Escape wrote it: \ooo is a byte in octal, all else as it stands
+    static string Unescape(string s)
+    {
+        List<byte> bytes = new List<byte>();
+        for (int i = 0; i < s.Length; i++) {
+            if (s[i] == '\\' && i + 3 < s.Length) {
+                bytes.Add(Convert.ToByte(s.Substring(i + 1, 3), 8));
+                i += 3;
+            } else {
+                bytes.Add((byte)s[i]);
+            }
+        }
+        return Encoding.UTF8.GetString(bytes.ToArray());
+    }
+
     static string Escape(string s)
     {
         StringBuilder b = new StringBuilder();

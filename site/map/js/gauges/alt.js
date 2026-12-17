@@ -5,8 +5,8 @@
 // inches of mercury for FT MPH MI. ADS-B sends the pressure altitude, the height on the standard 1013.25 hPa; the
 // board sends no setting, so the dial reads that height, as a crew's does above the transition level.
 
-import { PAL, DEG, letters, Glass, drawPointer } from './glass.js';
-import { DRUM_CODE, DrumSet, windowOf, widthOf, cutWindow, drawBarFlag, odometer } from './drums.js';
+import { PAL, DEG, letters, atLeast, readable, Glass, drawPointer } from './glass.js';
+import { DRUM_CODE, DrumSet, windowOf, widthOf, drumAtLeast, cutWindow, drawBarFlag, odometer } from './drums.js';
 import { INHG, FT } from './air.js';
 
 export const FLAG_UP = 45 * DEG;    // the failure flag tipped up under the dial
@@ -27,14 +27,28 @@ function baroWindows(kind, x, y, r) {
   return { list: [{ w: w, what: 'hpa' }], dot: null, label: 'hPa' };
 }
 
-// where everything sits, in glass radii with y up, for a set of units: the counter low, one pressure window high left
-function layoutFor(set) {
+// where everything sits, in glass radii with y up, for a set of units: the counter low, one pressure window high left.
+// On a small dial (glass.js LEAST) the counter's drums grow till their digits read, round the same middle; the
+// pressure window, with no room for drums that read, goes with its word (the board sends no setting: it is always
+// the standard one), and ALT too, the unit growing in its place
+function layoutFor(set, Rg) {
   const feet = set !== 'metric';
-  const counter = windowOf(-0.2855, -0.28, [{ r: 0.34, kind: feet ? 1 : 0 }, { r: 0.34 }, { r: 0.25 }]);
-  const baro = baroWindows(set === 'imperial' ? 'inhg' : 'hpa', -0.317, 0, 0.22);
+  const big = drumAtLeast(0.34, Rg);
+  const small = drumAtLeast(0.25, Rg);
+  const counter = windowOf(-0.088 - widthOf([big, big, small]) / 2, -0.28, [{ r: big, kind: feet ? 1 : 0 }, { r: big }, { r: small }]);
+  const roomy = drumAtLeast(0.22, Rg) === 0.22;
+  const baro = roomy ? baroWindows(set === 'imperial' ? 'inhg' : 'hpa', -0.317, 0, 0.22) : { list: [], dot: null };
+  const labels = [];
+  if (roomy) {
+    labels.push([baro.label, -0.317, 0.14, 0.085]);
+  }
+  if (readable(0.11, Rg)) {
+    labels.push(['ALT', 0.31, 0.05, 0.11], [feet ? 'FT' : 'M', 0.31, -0.075, 0.1]);
+  } else {
+    labels.push([feet ? 'FT' : 'M', 0.31, -0.01, atLeast(0.1, Rg)]);
+  }
   return {
-    feet: feet, counter: counter, windows: [{ w: counter, what: 'alt' }].concat(baro.list), dots: baro.dot ? [baro.dot] : [],
-    labels: [[baro.label, -0.317, 0.14, 0.085], ['ALT', 0.31, 0.05, 0.11], [feet ? 'FT' : 'M', 0.31, -0.075, 0.1]],
+    feet: feet, counter: counter, windows: [{ w: counter, what: 'alt' }].concat(baro.list), dots: baro.dot ? [baro.dot] : [], labels: labels,
   };
 }
 
@@ -71,10 +85,11 @@ function paintDial(S, Rg, lay) {
   }
   for (let k = 0; k < 10; k++) {
     const t = k * 36 * DEG;
-    letters(g, String(k), Math.sin(t) * 0.63, Math.cos(t) * 0.63, Rg, 0.21, PAL.high);
+    letters(g, String(k), Math.sin(t) * 0.63, Math.cos(t) * 0.63, Rg, atLeast(0.21, Rg), PAL.high);
   }
   const c = lay.counter;
-  letters(g, '00', c.x1 + 0.02 + 0.13 * 0.6, c.y, Rg, 0.13, PAL.high);
+  const zeros = atLeast(0.13, Rg);
+  letters(g, '00', c.x1 + 0.02 + zeros * 0.6, c.y, Rg, zeros, PAL.high);
   g.fillStyle = PAL.high;
   for (const [x, y] of lay.dots) {
     g.beginPath();
@@ -88,15 +103,15 @@ function paintDial(S, Rg, lay) {
 }
 
 export class Altimeter {
-  constructor(gl, S, digits) {
+  constructor(gl, S) {
     this.glass = new Glass(gl, S, DRUM_CODE, [0.94, 0.2]);
-    this.drums = new DrumSet(this.glass, digits);
+    this.drums = new DrumSet(this.glass);
     this.setUnits('aviation');
   }
 
   // the map's units: things.js UNITS
   setUnits(set) {
-    this.lay = layoutFor(set);
+    this.lay = layoutFor(set, this.glass.Rg);
     this.dial = paintDial(this.glass.S, this.glass.Rg, this.lay);
     this.drums.place(this.lay.windows.map((x) => x.w));
   }

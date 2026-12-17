@@ -202,6 +202,28 @@ export const PLANE_LINKS = [
   ['PLANESPOTTERS', (p) => `https://www.planespotters.net/hex/${encodeURIComponent(p.hex.toUpperCase())}`],
   ['GOOGLE', (p) => `https://www.google.com/search?q=${encodeURIComponent(`${p.call} flight`)}`],
 ];
+// ------------------------------------------------------------------ the airline a callsign is flown for
+// as the board says it (core/ui.c airline_name): its first three letters are ICAO's designator when a digit follows
+// them, DLH4AB is LUFTHANSA; a registration has a letter there. The names: airlines.json, OpenFlights' airlines as
+// tools/AirlineBake --json writes them from core/airlines.c. Asked for when the first card needs one; in the card
+// from the next time it is filled (main.js, every second)
+let airlines = null;
+export function airlineOf(call) {
+  if (!/^[A-Z]{3}[0-9]/.test(call ?? '')) {
+    return null;
+  }
+  if (!airlines) {
+    airlines = {};
+    fetch(new URL('../airlines.json', import.meta.url))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        airlines = j?.airlines ?? {};
+      })
+      .catch((err) => console.warn(err));
+    return null;
+  }
+  return airlines[call.slice(0, 3)] ?? null;
+}
 export const SHIP_LINKS = [
   ['MARINETRAFFIC', (s) => `https://www.marinetraffic.com/en/ais/details/ships/mmsi:${encodeURIComponent(s.mmsi)}`],
   ['VESSELFINDER', (s) => `https://www.vesselfinder.com/vessels/details/${encodeURIComponent(s.mmsi)}`],
@@ -1076,7 +1098,7 @@ export class Sky {
   }
 
   card(t) {
-    const rows = [], u = this.u;
+    const rows = [], plane = [], flight = [], u = this.u;
     let title = t.name, sub = '', links = [], made = '';
     if (t.kind === 'ship') {
       const s = t.info;
@@ -1089,8 +1111,10 @@ export class Sky {
       links = SHIP_LINKS;
       made = 'Made up for the demo, so the links stay off. A board\'s real ships open there by their MMSI.';
     } else {
+      // a plane: an emergency or a close pass across the top, then two columns, what the plane is (its call sign,
+      // airline, type, registration, address, squawk) and how it flies
       title = t.call;
-      sub = `${KINDS[t.class].name}, ${t.type}`;
+      sub = KINDS[t.class].name;
       const e = emergencyOf(t);
       if (e) {
         rows.push(['SQUAWK', `${e.code} ${e.word}`.trim(), 'sos']);
@@ -1099,29 +1123,41 @@ export class Sky {
         const c = t.conflict, other = c.a === t ? c.b : c.a;
         rows.push(['CLOSE TO', `${other.call}: ${this.closeWords(c)}`, 'close']);
       }
-      rows.push(['ALTITUDE', t.ground ? 'ON THE GROUND' : u.alt(t.alt)], ['SPEED', u.speed(t.gs)], ['HEADING', course(t.track)]);
-      if (t.reg) {
-        rows.push(['REGISTRATION', t.reg]);
+      plane.push(['CALL SIGN', t.call]);
+      const airline = airlineOf(t.call);
+      if (airline) {
+        plane.push(['AIRLINE', airline]);
       }
-      if (Math.abs(t.vs) > 100) {
-        rows.push([t.vs > 0 ? 'CLIMBING' : 'DESCENDING', u.rate(Math.abs(t.vs))]);
+      plane.push(['TYPE', t.type]);
+      if (t.reg) {
+        plane.push(['REGISTRATION', t.reg]);
+      }
+      if (t.hex) {
+        plane.push(['ICAO ADDRESS', t.hex.toUpperCase()]);
       }
       if (!e) {
-        rows.push(['SQUAWK', t.squawk]);
+        plane.push(['SQUAWK', t.squawk]);
+      }
+      flight.push(['ALTITUDE', t.ground ? 'ON THE GROUND' : u.alt(t.alt)], ['SPEED', u.speed(t.gs)], ['HEADING', course(t.track)]);
+      if (Math.abs(t.vs) > 100) {
+        flight.push([t.vs > 0 ? 'CLIMBING' : 'DESCENDING', u.rate(Math.abs(t.vs))]);
       }
       links = PLANE_LINKS;
       made = 'Made up for the demo, so the links stay off. A board\'s real planes open there by their ICAO address and call sign.';
     }
-    rows.push(['FROM HOME', u.dist(Math.hypot(t.x, t.z) / this.ground.perKm)]);
+    (t.kind === 'ship' ? rows : flight).push(['FROM HOME', u.dist(Math.hypot(t.x, t.z) / this.ground.perKm)]);
     const sample = t.kind === 'ship' ? { mmsi: 'MMSI', name: t.name } : { hex: 'icao', call: t.call };
     const a = links.map(([name, url]) => (t.made
       ? `<a class="off" title="${esc(url(sample))}">${name}</a>`
       : `<a href="${esc(url(t))}" target="_blank" rel="noopener noreferrer">${name}</a>`)).join('');
+    const dl = (list) => `<dl>${list.map(([k, v, c]) => `<dt class="${c ?? ''}">${k}</dt><dd class="${c ?? ''}">${esc(v)}</dd>`).join('')}</dl>`;
+    const cols = plane.length ? `<div class="cols"><section><div class="col">PLANE</div>${dl(plane)}</section>
+      <section><div class="col">FLIGHT</div>${dl(flight)}</section></div>` : '';
     // its top and the rest: a plane's instruments go between the two (main.js fillCard)
     return {
       head: `<button class="x" type="button" aria-label="Close">X</button>
       <h3>${esc(title)}</h3><div class="sub">${esc(sub)}</div>`,
-      body: `<dl>${rows.map(([k, v, c]) => `<dt class="${c ?? ''}">${k}</dt><dd class="${c ?? ''}">${esc(v)}</dd>`).join('')}</dl>
+      body: `${rows.length ? dl(rows) : ''}${cols}
       <div class="find">LOOK IT UP</div><div class="links">${a}</div>
       ${t.made ? `<p class="made">${made}</p>` : ''}`,
     };

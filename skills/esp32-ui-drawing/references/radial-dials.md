@@ -290,3 +290,55 @@ The printed dial was first brought to the colour screens literally, through pale
 a sheet beside the dial. It was taken out: "not so literal". The colour dial kept its sky colours, stars, wind streaks,
 rain and snow, sun and moon, and took from the printed one its puff clouds and its column. Bring what a design does well,
 not its literal picture.
+
+## Dials in a web page, at any size (Flight Radar's plane card on the site, P)
+
+A page's instruments (`site/map/js/gauges/`: airspeed, attitude, altitude, heading, climb, warning lights) are drawn
+for the canvas's own device pixels, so they stay sharp at any card width. Sharp is not readable: words sized as a part
+of the dial's radius fell to 4 to 7 px in a card 440 px wide (each dial some 136 px), and the owner said the figures
+were not seen "although there are pixels enough". What fixed it (2026-12-17, checked in 1:1 shots of the page):
+- A floor: no word or figure under 9 px of the page (9 x devicePixelRatio device pixels). One helper says the size
+  in the dial's units (`atLeast(size, Rg)`), one whether a size is that big already (`readable`).
+- Each word is one of two kinds. One that must be read (the figures, the unit, V/S, UP, DN) grows to the floor. One
+  with no room to grow (MACH over its window, the bank figures at the rim, a long unit like 1000 FT/MIN) is left out
+  till the dial is big enough. A window of drums too small to read (the pressure setting) goes with its word.
+- Drums: a digit is about 0.57 x drum radius x dial radius pixels high (a cell is 36 degrees, 2 sin 18 = 0.618 of
+  the radius, the paint 0.92 of the cell). Grow the radius to the floor and centre the window where it was.
+- Under a lens (a dome that bends a deep layer by p (k0 + k1 p^2)) a figure at radius p is squeezed by
+  k0 + 3 k1 p^2 along the radius: 1.15 for a compass card's figures. Count it in the floor.
+- Text that turns (a compass card): paint its texture about twice the size it shows, not 1024 always: figures drawn
+  near their own size and brought down once stay sharper than ones brought down through many mipmaps.
+- Warning lights: below the floor, the lenses take the gaps between them (wider), the legend is set at the floor and
+  never squeezed sideways (a squeezed letter smears), and a lens too small for two lines shows one short word
+  (7700, CLOSE, LOST, WARNING). Letters on whole pixels. Unlit legends a little lighter than looked right at first.
+- Big dials stay as designed: every change starts only below the floor.
+
+A second take, the same day: the owner said the figures still "swim", the page's letters are sharp and the dials'
+like failing eyesight. Big enough was not sharp enough. What made them sharp (P, 1:1 shots enlarged 4x, before
+and after):
+- The face. A mono with a dotted or slashed 0 (Cascadia, Consolas) fills the dot in at 10 px: 400 reads 488, 00 reads
+  88. Instruments take a face made for small figures with a plain 0 and open 3, 6, 8: `Bahnschrift` (DIN, on every
+  Windows 10+), `"DIN Alternate"` (Mac, iOS), `Roboto` (Android), then Segoe UI, Helvetica Neue, Arial. A system face:
+  a canvas can draw it at once, no web font to wait for.
+- Legends in a box (warning lights): the face's own narrow cut, `ctx.fontStretch = 'semi-condensed'` after setting
+  `ctx.font` (setting the font puts it back to normal). Bahnschrift has the cut, EMERGENCY goes from 57 to 47 px at
+  10 px, and fits; never `scale(x, 1)` a word, squeezed letters smear.
+- Effects that spread light spread the letters. A night glow sampled 1 to 2 px round each figure fills the holes of
+  0, 6, 8; a mirrored window laid over the dark plate takes the contrast. Give them a size gate: full only where the
+  figures are some 16 page px or more (the glass radius in page px, `Rg / devicePixelRatio`, from 80 to 120), the
+  glow off below and the glare at 0.55. Gate in page px, not screen px: on a dense screen both the glow and the
+  strokes grow together.
+- Night lighting by a threshold on brightness (`smoothstep(0.32, 0.72, max(rgb))`) cuts a letter's soft edge, half
+  paint half plate, so the letter thins and jags. Put the step just above the plate (`0.2 .. 0.45` for a plate under
+  0.25), and on a deep layer judge white by how grey a texel is (`min / max` of rgb), not how bright: a small or soft
+  digit is a darker grey, still white paint.
+- Text in a texture: paint it at the size it is seen. Drum digits painted 200 px high and brought down 20 times
+  through mipmaps came out thin and grey (averaging white on dark in sRGB loses the stroke). Painted at the cell's
+  shown height (`2 sin 18 x r x Rg / k0`, whole pixels, baselines on whole pixels), no mipmaps, so any size will do
+  in WebGL 1 (CLAMP_TO_EDGE; the drum's wrap done in GLSL with `fract`, its cells' ends are background so the seam
+  never shows), they are as bright as the face's figures.
+- Not the cause, measured: a canvas at a fractional CSS place and size, its bitmap from `device-pixel-content-box`,
+  is drawn 1:1 by Chromium (a 1 px checker stayed 100% pure black and white). Rule it out with that probe first.
+
+How to check: set the browser pane to its own width so a shot is 1:1 (a shot scaled down to fit looks soft for
+nothing), crop the dials, enlarge 3 to 4 times with no smoothing and compare before and after side by side.

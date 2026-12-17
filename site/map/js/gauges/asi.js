@@ -4,8 +4,8 @@
 // under the dial. The board sends the indicated airspeed and the Mach when its source has them; where it does not,
 // panel.js works them out from the ground speed and the wind.
 
-import { PAL, DEG, letters, Glass, drawPointer } from './glass.js';
-import { DRUM_CODE, DrumSet, windowOf, widthOf, cutWindow, drawBarFlag, odometer } from './drums.js';
+import { PAL, DEG, letters, atLeast, readable, Glass, drawPointer } from './glass.js';
+import { DRUM_CODE, DrumSet, windowOf, widthOf, drumAtLeast, cutWindow, drawBarFlag, odometer } from './drums.js';
 import { KMH, MPH, casFromMach } from './air.js';
 
 // the scale: one angle for a speed in knots, whatever units are painted on it. 40 kt sits a little right of the top,
@@ -76,10 +76,13 @@ function paintDial(S, Rg, scale, mach) {
   }
   for (const v of scale.labels) {
     const t = speedAngle(v / scale.k);
-    letters(g, String(v), Math.sin(t) * 0.62, Math.cos(t) * 0.62, Rg, 0.18, PAL.high);
+    letters(g, String(v), Math.sin(t) * 0.62, Math.cos(t) * 0.62, Rg, atLeast(0.18, Rg), PAL.high);
   }
-  letters(g, scale.unit, 0, 0.3, Rg, 0.11, PAL.dim);
-  letters(g, 'MACH', mach.x0 + (mach.x1 - mach.x0) / 2, mach.y1 + 0.065, Rg, 0.08, PAL.dim);
+  // the unit grows to be read (glass.js LEAST); MACH over its window has no room to: on a small dial it goes
+  letters(g, scale.unit, 0, 0.3, Rg, atLeast(0.11, Rg), PAL.dim);
+  if (readable(0.08, Rg)) {
+    letters(g, 'MACH', mach.x0 + (mach.x1 - mach.x0) / 2, mach.y1 + 0.065, Rg, 0.08, PAL.dim);
+  }
   g.fillStyle = PAL.high;
   g.beginPath();
   g.arc(mach.x0 - 0.03, mach.y0 + 0.022, 0.015, 0, Math.PI * 2);
@@ -109,10 +112,10 @@ function drawLimit(g, a, px) {
 }
 
 export class Asi {
-  constructor(gl, S, digits) {
+  constructor(gl, S) {
     this.glass = new Glass(gl, S, DRUM_CODE, [0.94, 0.2]);
-    this.drums = new DrumSet(this.glass, digits);
-    const r = 0.24;
+    this.drums = new DrumSet(this.glass);
+    const r = drumAtLeast(0.24, this.glass.Rg);
     this.mach = windowOf(0.03 - widthOf([r, r, r]) / 2, -0.35, [{ r: r }, { r: r }, { r: r }]);
     this.drums.place([this.mach]);
     this.setUnits('aviation');

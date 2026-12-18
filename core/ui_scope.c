@@ -130,10 +130,17 @@ static void phi_frame(const ui_t *u)
 {
     if (u->view == VIEW_MAIN && (u->cfg.look == LOOK_RADAR || RADAR_ROUND)) {   // the round glass keeps its disc in every look
         if (!s_phi8) phi_make();                       // no memory: the scope without its disc, tried the next frame
-    } else if (s_phi8 && (u->view == VIEW_MAIN || u->view == VIEW_DESK || u->view == VIEW_SKY)) {
+        return;
+    }
+#if !RADAR_OVERLAY
+    /* the boards whose second core draws the background on its own keep them: that core may still be drawing the
+     * disc from a frame before when the desk opens, and read them freed under it (a 7" on WiFi, 2026-12-18: core 1
+     * in disc_pass, s_phi8 NULL, 2 restarts in 120 apps opened). their PSRAM holds them for good, as the desk's picture */
+    if (s_phi8 && (u->view == VIEW_MAIN || u->view == VIEW_DESK || u->view == VIEW_SKY)) {
         free(s_phi8);
         s_phi8 = NULL;
     }
+#endif
 }
 #endif
 

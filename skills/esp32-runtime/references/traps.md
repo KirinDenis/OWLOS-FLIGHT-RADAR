@@ -61,6 +61,10 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
   drawing on the second core. That core draws the background from a copy of the ui taken a frame before and takes
   longer than a frame; the ui task freed the desktop's picture as the app opened. A buffer another core may still be
   drawing from is freed only when that core is known to be done; on these boards (PSRAM) it is kept.
+  The next day, on WiFi, the same with the radar disc's table of angles, freed by the ui task as the desktop came
+  back (`disc_pass`, a NULL table): 2 restarts in 120 apps opened, none in 160 the day before without WiFi, where
+  no map is drawn under the disc and its pass is short. Look at every free a per-frame function makes by view, not
+  only the one that crashed, and run the test with the network on: DEMO hides it.
 - **The screen stands still 5 s in every 7 on a P4 board** [read from an owner's log, FR issue #23]. A WiFi driver
   call (`esp_wifi_sta_get_ap_info` for the signal bars) made from the UI task: on the P4 it is an RPC to the C6, and
   a quiet C6 holds it 5 s. Ask from the network task, keep the answer: esp32-boards chips/esp32-p4.md.

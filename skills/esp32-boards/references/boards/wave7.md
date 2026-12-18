@@ -141,10 +141,20 @@ the WiFi started; lcd_wave7.c now refuses to build with them (`#error` on the ol
   [measured]: the background task draws from a copy of a frame before and takes ~300 ms; the ui freed the desktop's
   picture under it. On the boards whose second core draws the background on its own the picture is kept now. 160 apps
   opened and closed at uneven gaps over the console's `OWLOS APP`: no restart.
+- On WiFi (2026-12-18), the same fault going back to the desktop: the radar disc's table of angles freed under
+  the second core (`disc_pass`), 2 restarts in 120 apps opened; kept on these boards now, 200 apps, no restart.
+  A crash shows on the panel as stripes from the buffers left standing, then the restart. On WiFi the radar
+  19 fps, 22 ms a frame with 12 planes; internal RAM 68 KB free, 33 KB at the least (WiFi takes its share; 69 KB
+  at the least in DEMO).
+- Opening the port can restart the board [measured]: a port opened the way Chrome's Web Serial does it (DTR and
+  RTS on) after one that left both off (esptool, a monitor) resets it through the auto-reset circuit, every time;
+  the other way round too. The CH343 driver seems to raise the lines one after the other. The board answers
+  READY some 5.5 s after.
 - With both: the desk 330 ms a frame (3 fps, it is mostly still), the radar 16 to 19 fps, 25 to 31 ms; PSRAM heap
   2.07 MB on the desk, 1.96 MB on the radar; internal RAM 74 KB free, 31 KB in one piece, 69 KB at the least. Panel
   34.1 Hz at 14 MHz, no fill dropped, no layer row late.
-- A night with both (11 hours, the radar on WiFi, 12 planes) [measured]: no restart; 19 fps, 25 ms a frame; PSRAM
+- A night with both (11 hours, the radar in DEMO, no WiFi set yet, 12 made-up planes) [measured]: no restart;
+  19 fps, 25 ms a frame; PSRAM
   heap 1.96 MB, internal RAM 74 KB free and 69 KB at the least, the same as in the first minutes; 3 layer rows late
   in all, no fill dropped.
 

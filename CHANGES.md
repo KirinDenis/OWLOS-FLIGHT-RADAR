@@ -60,14 +60,19 @@ The 4.2" e-paper's keys on the site; a plane's card that reads at any size; the 
   stop, dashes under the words, coming and going and changing when another screen opened. The panel is fed
   through two buffers of 10 rows, one filled while the other goes out. One fill late by a millisecond, at the
   start or under load, and the driver went on asking for the buffer that was going out, so the start of every
-  band showed rows from 10 rows away. The display library finds that and fills the other buffer, but it was
-  built without it here; it is on now, and the log's desyncs count it. Run on a 7": one fill late in the first
-  10 seconds, every fill after it turned, the picture clean; the frame time and the free memory as before. The
-  7B and the 5" CrowPanels with the moving layer use the same library: built, not run here.
+  band showed rows from 10 rows away. chipguyhere's display library finds that and fills the other buffer,
+  but it was built without it here; it is on now, and the log's desyncs count it. Run on a 7": one fill late
+  in the first 10 seconds, every fill after it turned, the picture clean; the frame time and the free memory
+  as before. The 7B and the 5" CrowPanels with the moving layer use the same library: built, not run here.
 - The 7" could restart when an app opened from the desktop, since 0.18. On the boards whose background the
   second core draws on its own (the 7", the 7B, the JC8012, the 5" CrowPanels with the moving layer) that core
   may still be drawing the desktop from a frame before when an app opens, and the desktop's picture was freed
   under it. These boards keep it now. Run on a 7": 160 apps opened and closed at uneven gaps, no restart.
+  Going back to the desktop from the radar had the same fault with the radar's table of angles, freed while
+  that core was still drawing the disc: rare without WiFi, where the disc alone is drawn quickly, and 2
+  restarts in 120 apps opened on WiFi, where the map under it makes the pass long. These boards keep it too.
+  Run on a 7" on WiFi: 200 apps opened and closed, no restart; the radar 19 fps with 12 planes, the free
+  memory as before.
 - The Previous page has a card for every board again (issue #14): 13 boards that came after 0.10 had none
   there, so their older versions could not be flashed from the site.
 - A build for the round Waveshare ESP32-S3-Touch-LCD-1.28 (`wave128`): ESP32-S3 with 2 MB of PSRAM, GC9A01

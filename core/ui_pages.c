@@ -83,7 +83,7 @@ enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN
 #if RADAR_BL_GPIO6
        S_DIMMING,                                     /* the Waveshare 7's backlight mod (config.h) */
 #endif
-       S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_CARDS,
+       S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_CARDS, S_FRAMES,
        S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_SWEEP, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
        S_SOURCE, S_SERVER, S_HOME,
 #if DESK_SQUARE
@@ -144,6 +144,9 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     /* issue #20: ui.h scope_opt_t cards. paper draws its own cards, black on white (ui_paper.c): there the row
      * changed nothing (the review of 2026-12-02) */
     { "CARDS",       "under labels: solid or clear", K_BTN, RADAR_EPAPER ? -1 : T_VIEW },
+    /* issue #21: the desk boards' buttons and corners, burning or thin as up to 0.17. the boards without touch have
+     * only the thin ones; paper prints its own in its four greys */
+    { "FRAMES",      "buttons, corners: glow or plain", K_BTN, UI_DESK && !RADAR_EPAPER ? T_VIEW : -1 },
     { "LOWEST",      "planes under this are hidden", K_NUM, T_RADAR },
     { "HIGHEST",     "planes over this are hidden",  K_NUM, T_RADAR },
     { "TYPE",        "labels: the type, not the height", K_BTN, T_RADAR },   /* issue #12 */
@@ -292,6 +295,7 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     }
     case S_TYPE:      snprintf(b, (size_t)sz, u->opt.type ? "ON" : "OFF"); break;
     case S_CARDS:     snprintf(b, (size_t)sz, u->opt.cards ? "CLEAR" : "SOLID"); break;
+    case S_FRAMES:    snprintf(b, (size_t)sz, u->opt.frames ? "PLAIN" : "GLOW"); break;
     case S_BLOCK:     snprintf(b, (size_t)sz, u->opt.block ? "ON" : "OFF"); break;
     case S_AUTOPILOT: snprintf(b, (size_t)sz, u->opt.autopilot ? "ON" : "OFF"); break;
     case S_VECTORS:   snprintf(b, (size_t)sz, u->opt.vectors ? "ON" : "OFF"); break;
@@ -525,6 +529,12 @@ static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
         gfx_fill(cv, (int)cx - 7, (int)cy - 4, 15, 9, C_BG0, u->opt.cards ? 110 : 255);
         ic_box(cv, cx - 7.5f, cy - 4.5f, cx + 7.5f, cy + 4.5f, c);
         ic(cv, cx - 4.0f, cy, cx + 3.5f, cy, hi);
+        return 1;
+    case S_FRAMES:                                     // a corner with its cut, burning or plain
+        if (!u->opt.frames) gfx_glow(cv, cx - 4.0f, cy - 4.0f, 6.0f, c, 120);
+        ic(cv, cx - 7.0f, cy + 8.0f, cx - 7.0f, cy - 1.0f, u->opt.frames ? c : hi);
+        ic(cv, cx - 7.0f, cy - 1.0f, cx - 1.0f, cy - 7.0f, u->opt.frames ? c : hi);
+        ic(cv, cx - 1.0f, cy - 7.0f, cx + 8.0f, cy - 7.0f, u->opt.frames ? c : hi);
         return 1;
     case S_TOUCH:                                      // the alignment's cross
         gfx_ring(cv, cx, cy, 5.5f, IC_W, c, 235);
@@ -1022,6 +1032,7 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
         return;
     case S_TYPE:      u->opt.type ^= 1; cmd->opt = 1; return;
     case S_CARDS:     u->opt.cards ^= 1; cmd->opt = 1; return;
+    case S_FRAMES:    u->opt.frames ^= 1; cmd->opt = 1; return;
     case S_BLOCK:     u->opt.block ^= 1; cmd->opt = 1; return;
     case S_AUTOPILOT: u->opt.autopilot ^= 1; cmd->opt = 1; return;
     case S_VECTORS:   u->opt.vectors ^= 1; cmd->opt = 1; return;

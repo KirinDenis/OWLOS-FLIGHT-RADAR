@@ -9,7 +9,7 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.18.5 (beta)
 
-The 4.2" e-paper's keys on the site; a plane's card that reads at any size, with its airline; the round Waveshare 1.28" with touch.
+The 4.2" e-paper's keys on the site; a plane's card that reads at any size; the round Waveshare 1.28"; a board starts where it was left; the Tab5's screen no longer stalls; the 7"'s picture is clean.
 
 - The 4.2" e-paper can be worked from the site. Its keys stand beside its picture, where they are on the
   board: MENU at the top, the dial turned up, pressed and turned down in the middle, EXIT at the bottom. OK
@@ -35,6 +35,41 @@ The 4.2" e-paper's keys on the site; a plane's card that reads at any size, with
   painted big and brought down they were thin and grey. On a small dial the glow at night is off and the window
   in the glass by day fainter: the glow filled the holes of 0, 6 and 8, and the window took the figures' contrast.
   At night a figure's edge stays lit, so it keeps its shape. The warning lights take the face's narrow cut.
+- A board with the desktop starts where it was left: switched on again it opens the app it was on, with
+  its panel in or out as it was, and on the desktop only when it was left there (issue #21). 0.18 always came
+  up on the desktop, and the radar with its list needed two taps after every power cut. The board keeps where
+  it is once it has stayed there three seconds, so an app passed through on the way is not kept. A board
+  still on its first home starts on the desktop, where SET YOUR HOME is.
+- The panel's tab no longer sits over the scope (issue #21). While the panel is out, a tap on it shows a
+  cross beside the house for four seconds, and the cross slides the panel away; the three dots at the right
+  edge bring it back, as before. On the 2.8" the panel's title steps aside for the cross those seconds.
+- SET's VIEW has FRAMES (issue #21): GLOW, the corners of the buttons and of the screen burning white as 0.18
+  came, or PLAIN, thin lines as up to 0.17. GLOW at first. The site's settings and console have it too
+  (`set frames=plain`). On the boards with the desktop; not on e-paper.
+- The radar with its panel out has its height legend again (issue #21). Since 0.18 it showed only where its
+  row cleared the scope's rim, which beside the panel it never does; there it is now in the small letters
+  along the bottom edge, as up to 0.17.
+- The Tab5's screen stood still 5 seconds in every 7 once its WiFi chip went quiet, and taps were lost (issue
+  #23). The desktop's WiFi bars asked the WiFi chip from the screen's task each 2 seconds; on the P4 boards
+  that chip is an ESP32-C6 reached over SDIO, and a quiet one held the question 5 seconds. The bars now take
+  what the tasks that ask the servers heard last. The JC8012 reaches its C6 the same way and had the same
+  stall. And a C6 with an older firmware, which says no version, sent the P4 reads longer than it was ready
+  for, and the link fell out of step: the P4 now takes reads of up to 21 KB from such a C6. Built, not run on
+  a Tab5 here.
+- The 7"'s screen showed pieces of its rows in the wrong place: a bar across a letter, a second dot over a full
+  stop, dashes under the words, coming and going and changing when another screen opened. The panel is fed
+  through two buffers of 10 rows, one filled while the other goes out. One fill late by a millisecond, at the
+  start or under load, and the driver went on asking for the buffer that was going out, so the start of every
+  band showed rows from 10 rows away. The display library finds that and fills the other buffer, but it was
+  built without it here; it is on now, and the log's desyncs count it. Run on a 7": one fill late in the first
+  10 seconds, every fill after it turned, the picture clean; the frame time and the free memory as before. The
+  7B and the 5" CrowPanels with the moving layer use the same library: built, not run here.
+- The 7" could restart when an app opened from the desktop, since 0.18. On the boards whose background the
+  second core draws on its own (the 7", the 7B, the JC8012, the 5" CrowPanels with the moving layer) that core
+  may still be drawing the desktop from a frame before when an app opens, and the desktop's picture was freed
+  under it. These boards keep it now. Run on a 7": 160 apps opened and closed at uneven gaps, no restart.
+- The Previous page has a card for every board again (issue #14): 13 boards that came after 0.10 had none
+  there, so their older versions could not be flashed from the site.
 - A build for the round Waveshare ESP32-S3-Touch-LCD-1.28 (`wave128`): ESP32-S3 with 2 MB of PSRAM, GC9A01
   240x240, CST816S touch, the desktop as a watch face as on the other round boards. Experimental, never run on
   one here: the pins come from Waveshare's pages, and the NuttX and Zephyr board files for it agree with them.

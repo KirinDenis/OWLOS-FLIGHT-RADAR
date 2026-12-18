@@ -1397,10 +1397,12 @@ void panel_dots(ui_t *u, canvas_t *cv, int x, int y, int w)
 /* the desk boards' panel is a drawer: its tab in the middle of the right edge, under the edge as if it went on
  * past it, or on the drawer's edge while it is out. lit while out, as the three dots were. the dots are small,
  * the finger's room is a wide band down the edge, from under the way home's corner to over the radar's gear:
- * no need to hit them. out, the band is the drawer's edge, not into its rows */
+ * no need to hit them. out, the touch boards have no tab: it sat across the scope's edge (issue #21), a tap on
+ * the panel shows its close beside the way home (ui_int.h close_shown). paper's keys keep it, the band the drawer's edge */
 int drawer_hit(const ui_t *u, int x, int y)
 {
     if (u->view != VIEW_MAIN || desk_covering(u) || y < DESK_HOME_ZY || y >= GEAR_Y(u) - 8) return 0;
+    if (RADAR_HAS_TOUCH && panel_shown(u)) return 0;  // out: no tab, its close beside the way home (main_hit)
     return panel_shown(u) ? x >= drawer_x(u) - 12 && x < TX : x >= GFX_W - DRAWER_FAT;   // out: a finger wider than its tab
 }
 
@@ -1408,6 +1410,7 @@ void drawer_tab(ui_t *u, canvas_t *cv)
 {
     if (!gfx_touches(cv, DRAWER_Y - 1, DRAWER_Y + DRAWER_H + 2)) return;
     const int in = panel_shown(u), pressed = ui_pressing(u) && u->t_hit == HIT_DOTS;
+    if (in && RADAR_HAS_TOUCH) return;                 // out: no tab over the scope's edge, its close beside the way home
     const int x = drawer_x(u), y = DRAWER_Y, w = DRAWER_W + (in ? 0 : 8), h = DRAWER_H;   // in: on past the screen's edge
     uint32_t dot;
     int dy = 0;
@@ -1757,8 +1760,14 @@ static void demo_card(ui_t *u, canvas_t *cv)
 void bracket(canvas_t *cv, float x, float y, float sx, float sy)
 {
 #if UI_DESK
-    // the desk's corners: a hot line round the cut, the cut glowing, as its tiles' are
+    // the desk's corners: a hot line round the cut, the cut glowing, as its tiles' are. SET's FRAMES PLAIN: 0.17's
     const float k = HUD_BIG ? 4.0f / 3.0f : 1.0f, a = 20 * k, c = 6 * k;
+    if (FRAMES_PLAIN) {
+        gfx_line(cv, x, y + sy * a, x, y + sy * c, 1.2f * k, C_PRIM, 170);
+        gfx_line(cv, x, y + sy * c, x + sx * c, y, 1.2f * k, C_PRIM, 170);
+        gfx_line(cv, x + sx * c, y, x + sx * a, y, 1.2f * k, C_PRIM, 170);
+        return;
+    }
     const uint32_t hot = gfx_mix(C_PRIM, RGB(255, 255, 255), 150);
     gfx_line(cv, x, y + sy * a, x, y + sy * c, 1.5f * k, hot, 255);
     gfx_line(cv, x, y + sy * c, x + sx * c, y, 1.5f * k, hot, 255);
@@ -1862,7 +1871,11 @@ static void corners(ui_t *u, canvas_t *cv)
             end = x + (HUD_BIG ? 9 : 7) + hud_width(L[i]);   // where the last one's word ends
             x += (HUD_BIG ? 15 : 9) + hud_width(L[i]) + (HUD_BIG ? 6 : 4);
         }
-        const int hy = y0 - HUD_ROW;                   // the legend whole or not at all: beside the panel its rows say it
+        const int hy = y0 - HUD_ROW;                   // the legend whole or not at all
+        /* beside the panel the scope's rim takes that row: 0.17's legend then, the pixel font on the screen's
+         * lowest line, under the ring (issue #21: with the list out the radar had none) */
+        const int py = GFX_H - (HUD_BIG ? 12 : 10), pend = HUD_L + 3 * 13 + 7 + micro_width(L[0], 1) + micro_width(L[1], 1) +
+                       micro_width(L[2], 1) + micro_width(L[3], 1);
         if (end <= rim_left(u, HUD_TOP(y0), HUD_BOT(y0)) && HUD_L + hud_width(cap) <= rim_left(u, HUD_TOP(hy), HUD_BOT(hy))) {
             x = HUD_L;
             for (int i = 0; i < 4; i++) {
@@ -1871,6 +1884,15 @@ static void corners(ui_t *u, canvas_t *cv)
                 x += (HUD_BIG ? 15 : 9) + hud_width(L[i]) + (HUD_BIG ? 6 : 4);
             }
             hud_text(cv, HUD_L, hy, cap, C_QUIET, 220);
+        } else if ((py > SCY + SR + 1 || pend <= rim_left(u, py, py + 5)) && pend < view_right(u) - 4 &&
+                   HUD_L + micro_width(cap, 1) <= rim_left(u, py - 7, py - 2)) {
+            x = HUD_L;
+            for (int i = 0; i < 4; i++) {
+                gfx_disc(cv, (float)x + 2, py + 2.5f, 2.2f, C[i], 255);
+                micro_text(cv, x + 7, py, L[i], C_DIM, 220, 1);
+                x += 13 + micro_width(L[i], 1);
+            }
+            micro_text(cv, HUD_L, py - 7, cap, C_QUIET, 220, 1);
         }
         char d[16];
         fmt_dist(u, range_km(&u->cfg), d, sizeof d);
@@ -1894,8 +1916,7 @@ static void corners(ui_t *u, canvas_t *cv)
 static int title_end(const ui_t *u)
 {
 #if UI_DESK
-    (void)u;
-    return DESK_HOME_X - 4;
+    return title_room_end(u);
 #else
     return !square_look(u) && RADAR_HAS_TOUCH ? RDOTS_X - 4 : TX2;
 #endif
@@ -1919,6 +1940,12 @@ void panel_title(const ui_t *u, canvas_t *cv, const char *title, const char *rig
         w = rw;
         right = NULL;
     }
+#if UI_DESK
+    if (title_gives_way(u, TX + w)) {
+        gfx_hline(cv, TX, end, 15, C_QUIET, 150);
+        return;
+    }
+#endif
     title_text(cv, TX, title, C_FOCUS);
     if (right) title_text(cv, end - rw, right, C_DIM);
     const int hx = TX + w + 4, hw = end - (right ? rw + 4 : 0) - hx;
@@ -2655,6 +2682,9 @@ int main_hit(const ui_t *u, int x, int y)
     return HIT_SCOPE;
 #else
     const int lx = look_x(u), ly = LOOK_Y + LOOK_H + 12;
+#if DESK_SQUARE
+    if (close_shown(u) && x >= CLOSE_X - 8 && x < DESK_HOME_ZX && y < DESK_HOME_Y + CLOSE_H + 10) return HIT_DOTS;   // the panel's close
+#endif
     if (u->cfg.look == LOOK_WEATHER) {   // the three dots, the look's button, the panel's three; the dial or the graph turns its page
         const int panel = panel_shown(u);
 #if RADAR_HAS_TOUCH && !UI_DESK                        // the desk boards: no dots, no look button (the drawer's tab: hit_at)
@@ -2662,7 +2692,7 @@ int main_hit(const ui_t *u, int x, int y)
 #endif
         if (!UI_DESK && y < ly && x >= lx - 12 && x < (panel ? PX - 2 : RDOTS_X - 4)) return look_hit(u, x);
         if (!panel || x < PX - 2) return HIT_WXPAGE;
-        return y >= BTN_Y - 2 ? (UI_DESK ? HIT_BTN + 1 : btn_hit(x, 0)) : HIT_NONE;   // the desk boards: LIST alone
+        return y >= BTN_Y - 2 ? (UI_DESK ? HIT_BTN + 1 : btn_hit(x, 0)) : UI_DESK ? HIT_PANEL : HIT_NONE;   // the desk boards: LIST alone
     }
     const int sx = x - view_cx(u), sy = y - SCY;
     const int on_scope = !square_look(u) && sx * sx + sy * sy <= (SR + 6) * (SR + 6);

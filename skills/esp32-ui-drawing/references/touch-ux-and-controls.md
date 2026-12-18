@@ -166,6 +166,22 @@ keeps running the cycle"). `ui_turn(u, now, busy, cmd)` runs once a frame, after
 - Tested on the PC frame by frame, 100 ms a frame: the turns at their minutes, a touch at 2:30 moving the turn to
   5:30, each hold, the clock's wrap after 49.7 days (P).
 
+## Start where it was left
+
+A device with a launcher (Flight Radar's desktop, 0.18) came up on the launcher at every power on. Owners wanted
+their screen back: "the radar picked, restarted, the radar again" was agreed when the desktop was first talked over
+and shipped without it; an owner asked again (issue #21: the radar with its list needed two taps after every power
+cut). From 0.18.5:
+
+- What is kept: the app and its panel in or out as the person left it (`ui_start_now`: 0 the launcher, 1 + the app,
+  `START_PANEL` added), -1 for pages that are not a place to start (SET, ABOUT, WiFi, the crosses, an app opening).
+  The panel by the person's choice (`bare`, `panel_open`), not one a picked plane brought.
+- Kept only once it has stayed 3 s: an app passed through on the way is not written, and the flash is not worn.
+- Given back once, in the screen loop's first pass, as the tile's tap would open it (`ui_start_at` calls the same
+  `desk_open`): the store, the site and the twin hear it the usual way. Not over the touch crosses, and not on the
+  first home: the launcher is where SET YOUR HOME is.
+- Tested on the PC: the radar with its panel out, the launcher, `ui_start_at`, the radar with its panel out again.
+
 ## A light out of sight, on the screen
 
 Flight Radar 0.17, SET, LED, ON SCREEN (an owner: the CYD's LED is on the back, "use the color of the text of the
@@ -236,6 +252,14 @@ another chip (Tab5) have none: the pages do not say "PRESS BOOT" there.
 - **A palm on a dark screen (P).** The first touch on a dimmed screen changed the setting under it. The first touch
   only wakes it.
 - **Held + writes flash twenty times (M).** Mark dirty, save 3 s after the last change.
+- **A tab across the content's edge (P, issue #21).** The drawer's three dots sat on the panel's edge while it was
+  out, over the scope's rim; an owner found it in the way. Out, the touch boards draw no tab: a tap on the panel shows
+  a close beside the house for 4 s (`close_shown`), the panel away the tab at the screen's edge brings it back. On the
+  2.8"'s narrow panel the close is shorter, clear of the count under it, and the title steps aside those seconds.
+- **Bright frames are taste (P, issue #21).** The desktop's buttons and screen corners burn white at their cuts; an
+  owner liked 0.17's thin lines better, others like the glow. An option, as the colour themes are (SET FRAMES, GLOW or
+  PLAIN): one global read where the frames are drawn (`FRAMES_PLAIN`, set in `ui_frame` as `TH` is), not a second
+  path in every widget.
 - **Turning the screen breaks the touch (P).** A screen mounted upside down is one MADCTL bit, and the alignment must
   turn with it or every tap lands mirrored: `a = -a, b = -b, c = W-1-c` and the same for y, no new crosses needed.
 - **Small targets next to each other (M, feedback).** On FusionEdge's screen on the 2.8" CYD, taps missed the volume

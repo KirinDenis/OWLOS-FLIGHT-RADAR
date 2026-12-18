@@ -93,6 +93,8 @@ static volatile int      s_sea_at_new;     // the site or the fetch task changed
 #if UI_DESK
 static uint8_t           s_map_light;      // the desk's MAP light or dark: store_load_map_light. the screen task's
 static int16_t           s_dome_up;        // SKY's dome turned this far: store_load_dome_up. the screen task's
+static int               s_start;          // the app it starts in (core/ui.h ui_start_now): store_load_start. the screen task's
+#define START_SETTLE_MS 3000               /* kept once it has stayed this long: an app passed through is not written */
 #endif
 static char              s_said[40];       // what the fetch task tells the screen: a home found, a watched plane
 static uint32_t          s_said_ms;        // for how long
@@ -1507,7 +1509,7 @@ static void say_cfg(void)
     cfg_line(line, CFG_LINE, "OWLOS CFG {\"ssid\":\"%s\",\"nets\":[%s],\"lat\":%.5f,\"lon\":%.5f,\"place\":\"%s\",\"country\":\"%s\",\"src\":\"%s\",\"key\":%s,"
            "\"up\":%d,\"flip\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"watch\":\"%s\","
            "\"vectors\":%d,\"beam_step\":%d,\"clock\":%d,\"block\":%d,\"autopilot\":%d,\"lost\":%d,\"conflict\":%d,\"type\":%d,\"cards\":%d,"
-           "\"sweep\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
+           "\"sweep\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
            "\"led\":%d,\"led_level\":%d,\"led_hold\":%d,\"led_near\":%d,\"led_red\":%d,\"version\":\"%s\",\"newest\":\"%s\","
            "\"uptime\":%u,\"ran\":%u,\"reset\":\"%s\",\"screen\":%d,"
            "\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,\"labels\":%d,\"help\":%d,\"bare\":%d,\"alerts\":%d,\"names\":%d%s%s%s}\n",
@@ -1515,7 +1517,7 @@ static void say_cfg(void)
            json_esc(s_cfg.place, place, sizeof place), json_esc(s_cfg.country, country, sizeof country),
            s_cfg.source == SRC_FR24 ? "fr24" : "free", s_sec.key[0] ? "true" : "false", s_cfg.up, s_cfg.flip,
            s_cfg.theme, s_cfg.look, s_cfg.map, s_cfg.ground, watch, s_opt.vectors, s_opt.beam_step, s_opt.clock,
-           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.fl_lo, s_opt.fl_hi,
+           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
            (unsigned)net_utc(), led, s_light_cfg.level, s_light_cfg.hold,
            light_near_units(&s_light_cfg), light_red_gpio(&s_light_cfg), FLIGHT_VERSION, s_newest,
            (unsigned)(esp_timer_get_time() / 1000000), (unsigned)s_ran_s, s_reset, s_screen,   // uptime past 49.7 days too
@@ -1665,6 +1667,7 @@ static int set_opt(const char *j, scope_opt_t *o)
         { "vectors", &o->vectors }, { "beam_step", &o->beam_step }, { "clock", &o->clock }, { "block", &o->block },
         { "autopilot", &o->autopilot }, { "lost", &o->lost }, { "conflict", &o->conflict }, { "type", &o->type },
         { "cards", &o->cards },                        // 1 CLEAR, 0 SOLID (issue #20)
+        { "frames", &o->frames },                      // 1 PLAIN, 0 GLOW (issue #21)
     };
     for (size_t i = 0; i < sizeof SWITCHES / sizeof SWITCHES[0]; i++)
         if (json_num(j, SWITCHES[i].name, &v)) { *SWITCHES[i].on = v != 0; opted = 1; }
@@ -3485,6 +3488,11 @@ static void ui_task(void *arg)
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
 
     uint32_t frames = 0, t_stat = now_ms(), busy_us = 0, dirty = 0;
+#if UI_DESK
+    int start_at = s_start;                            // the app it was on: opened in the first pass, as a tap would
+    int start_seen = -1;                               // where it is now, and since when, for s_start
+    uint32_t start_since = 0;
+#endif
     int light = 0;
     int dark = 0;                                      // the sun is down at home: SET's NIGHT light, if it is on
     uint32_t sun_at = 0;                               // when the sun was last worked out, 0: never
@@ -3622,6 +3630,10 @@ static void ui_task(void *arg)
             ui_start_calibration(&s_ui);
         }
 #if UI_DESK
+        if (start_at >= 0) {                           // power on: the app it was on, as its tile opens it
+            ui_start_at(&s_ui, &cmd, start_at);
+            start_at = -1;
+        }
         if (s_app_ask) {                               // the site's twin opened the desk or an app: as a tap on its tile
             const int app = s_app_ask - 2;
             s_app_ask = 0;
@@ -3907,6 +3919,17 @@ static void ui_task(void *arg)
         }
 #endif
 #if UI_DESK
+        {   // where it is, kept once it has stayed there START_SETTLE_MS: it starts there again
+            const int at = ui_start_now(&s_ui);
+            if (at < 0 || at != start_seen) {
+                start_seen = at;
+                start_since = now;
+            } else if (at != s_start && now - start_since >= START_SETTLE_MS) {
+                s_start = at;
+                store_save_start(at);
+                ESP_LOGI(TAG, "it starts on %s%s", at ? ui_app_word((at & ~START_PANEL) - 1) : "DESK", at & START_PANEL ? " with its panel" : "");
+            }
+        }
         if (s_ui.map_light != s_map_light) {           // MAP's DARK and LIGHT, or the site's look: what the tile opens
             s_map_light = s_ui.map_light;
             store_save_map_light(s_map_light);
@@ -3986,7 +4009,7 @@ static void ui_task(void *arg)
         led_set(rgb);
 
 #if UI_DESK
-        const int8_t rssi = (int8_t)net_rssi();        // the desktop's; asks the driver, so before the lock
+        const int8_t rssi = (int8_t)net_rssi();        // the desktop's: the last net_get heard (net.c), no driver call
 #endif
         lock();
         s_sky.keep = s_ui.sel;                         // the picked plane stays on the list, however far
@@ -4369,6 +4392,7 @@ void app_main(void)
 #endif
 #if UI_DESK
     s_dome_up = (int16_t)store_load_dome_up();
+    s_start = store_load_start();
     const int light = store_load_map_light();          // never kept: CLASSIC left up was the light map
     s_map_light = (uint8_t)(light < 0 ? s_cfg.look == LOOK_CLASSIC : light);
 #endif

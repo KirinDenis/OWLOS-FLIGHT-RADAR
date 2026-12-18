@@ -25,6 +25,7 @@ const theme_t UI_THEME[UI_THEMES] = {
                   RGB(255, 190, 80), RGB(255, 90, 130), RGB(130, 255, 60) },
 };
 const theme_t *TH = &UI_THEME[0];
+uint8_t FRAMES_PLAIN;
 
 static const float NICE[] = { 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250 };
 static const float BOOT_RANGES[] = { 5, 10, 25, 50, 100, 200 };
@@ -651,6 +652,7 @@ static void alerts_frame(ui_t *u)
 void ui_frame(ui_t *u, uint32_t now)
 {
     fling_step(u, now);
+    FRAMES_PLAIN = UI_DESK && u->opt.frames == 1;      // global as TH: the buttons and corners read it as they draw
     if (RADAR_EPAPER && u->cfg.look == LOOK_MAP) u->cfg.look = LOOK_CLASSIC;   // paper has no flat map, CLASSIC is its map
 #if UI_DESK
     // the map dark or light, however it came (its button, the site, the looks taking turns): the MAP tile opens it
@@ -1194,6 +1196,12 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
             }
             return;
         }
+#if DESK_SQUARE
+        if (hit == HIT_PANEL && RADAR_HAS_TOUCH && !u->sel && !SEA_SEL(u)) {   // a tap on the panel: its close, a while
+            u->close_until = u->now + CLOSE_SHOW_MS ? u->now + CLOSE_SHOW_MS : 1u;
+            return;
+        }
+#endif
         if ((hit == HIT_BTN + 0 || hit == HIT_PANEL) && u->sel) {   // picked: the next nearest (round: its card)
             int at = 0;
             for (int k = 0; k < u->n_order; k++) if (u->snap.p[u->order[k]].icao == u->sel) at = k;
@@ -1644,6 +1652,7 @@ void ui_strip(ui_t *u, canvas_t *cv)
     if (u->view == VIEW_SKY) paper_keys(u, cv);       // the keys' strip beside it, as on the paper's own
 #endif
     if (!desk) desk_tab(u, cv);                        // the way home, on an app's screen
+    if (!desk) desk_close(u, cv);                      // and the panel's close beside it, after a tap on the panel
     if (!desk) desk_map_buttons(u, cv);                // and on the map its DARK and LIGHT, its planes and ships
 #endif
     if (ui_until(u->toast_until, u->now) && !desk_covering(u)) {   // an app opening says its name on its own screen

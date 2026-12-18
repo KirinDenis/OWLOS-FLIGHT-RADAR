@@ -35,6 +35,22 @@ Boards here on this chip: [tab5](../boards/tab5.md), [jc8012](../boards/jc8012.m
   JC8012's 2.1.10 logs "major version mismatch" against Hosted 3.1.0 and nothing failed so far.
 - TLS handshakes on the JC8012 still fail sometimes (`-0x7280` after 20 to 30 s) with 110 KB free: not the RAM; the
   link (SDIO at 40 MHz) or the servers are what is left to look at.
+- **Every `esp_wifi_*` call is a question to the C6, never ask one from the screen's task** [read from an owner's
+  log, FR issue #23]. `esp_wifi_sta_get_ap_info` for the desktop's WiFi bars ran in the UI task every 2 s. Once the C6
+  went quiet each call waited out the RPC's timeout: `eh_host_feat_rpc: request: no response uid=N msg_id=294 (5000
+  ms)` every 7 s (294 is `RPC_ID__Req_WifiStaGetApInfo`, gen_v2.h), and the screen stood still 5 s in every 7, its
+  taps lost (the touch is read once a frame, nothing queued). Ask in the task that already waits on the network
+  (net.c `net_get`, at most every 2 s) and let the screen read the kept value. The WiFi page's scan calls the driver
+  from the screen too: on a quiet C6 that page would stall the same way.
+- **A C6 with an older co-processor firmware tells no version** [read from an owner's log, FR issue #23]. Three Tab5s
+  logged `coprocessor 0.0.0`, then `SDIO RX read (2560 bytes) exceeds staging target (1536 bytes)`, then RPCs with no
+  answer and DNS failing (`getaddrinfo` 202). Hosted 3.1.0 in SDIO streaming mode stages reads in a buffer of
+  `MAX_SDIO_BUFFER_SIZE` (1536) when the slave sent no SDIO mode; a longer read is dropped and the link falls out of
+  step. Do not switch the host to packet mode (`CONFIG_ESP_HOSTED_HOST_SDIO_RX_NONE`): it asserts when the slave
+  streams. After `esp_wifi_start` (the C6 has said who it is by then) the radar asks
+  `eh_host_mcu_transport_get_fw_version()`, and on 0 calls `eh_host_bus_sdio_set_rx_staging_target(14 * 1536)`, which
+  grows the buffer under the driver's lock (net.c `old_c6_room`, both declared `extern`, guarded by
+  `CONFIG_ESP_HOSTED_HOST_SDIO_RX_STREAMING_MODE`). Built, not run on such a C6 yet.
 
 ## Memory
 

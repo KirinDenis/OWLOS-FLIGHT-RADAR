@@ -662,9 +662,37 @@ static void desk_shots(void)
     desk_tap(GFX_W - 20, GFX_H / 2 + 40);            // the edge's band, well off the drawer's dots: out
     t_ms += 200u;
     shot("d08b-radar-drawer-out");
-    desk_tap(PX - 4, GFX_H / 2 - 40);                // the drawer's edge, off its tab: in again
+    ui.opt.frames = 1;                               // SET's FRAMES PLAIN: the buttons and corners thin, as up to 0.17
+    shot("d08f-radar-frames-plain");
+    ui.opt.frames = 0;
+    {   // a power cut and back: it starts where it was, the radar with its panel out (issue #21)
+        const int at = ui_start_now(&ui);
+        ui_cmd_t c;
+        memset(&c, 0, sizeof c);
+        desk_home(&ui);                              // the board comes up on the desk, then the loop gives it this
+        ui_start_at(&ui, &c, at);
+        printf("it starts on %s%s: view %s, the panel %s\n", ui_app_word((at & ~START_PANEL) - 1), at & START_PANEL ? " with its panel" : "",
+               ui.view == VIEW_MAIN ? "MAIN" : "other", panel_shown(&ui) ? "out" : "in");
+        shot("d08g-radar-started-where-left");
+    }
+    desk_tap(TX + 20, 30);                           // a tap on the panel: its close beside the way home
     t_ms += 200u;
-    shot("d08c-radar-drawer-in");
+    shot("d08c-radar-close");
+    printf("the panel's close: %s\n", close_shown(&ui) ? "shown" : "not shown");
+    desk_tap(CLOSE_X + DESK_HOME_W / 2, DESK_HOME_Y + CLOSE_H / 2);   // the close: in again
+    t_ms += 200u;
+    printf("after the close: %s\n", panel_shown(&ui) ? "the panel still out" : "the panel in");
+    shot("d08d-radar-drawer-in");
+    t_ms += 5000u;                                   // its close gone by itself, the panel out again a while
+    desk_tap(GFX_W - 20, GFX_H / 2 + 40);
+    desk_tap(TX + 20, 30);
+    t_ms += 5000u;
+    shot("d08e-radar-close-gone");
+    printf("the close a while after: %s\n", close_shown(&ui) ? "still shown" : "gone");
+    desk_tap(CLOSE_X + DESK_HOME_W / 2, DESK_HOME_Y + CLOSE_H / 2);   // where it was: the radar's scope under it, nothing
+    printf("a tap where it was: %s\n", panel_shown(&ui) ? "the panel stays" : "the panel went");
+    desk_tap(TX + 20, 30);
+    desk_tap(CLOSE_X + DESK_HOME_W / 2, DESK_HOME_Y + CLOSE_H / 2);
     desk_tap(GFX_W - 30, 34);                        // the corner, off the way home's button: home
     t_ms += 200u;
     shot("d09-home");
@@ -741,7 +769,8 @@ static void desk_shots(void)
     shot("d12d-ship-next");
     desk_tap(TX - 3 + BTN2_W + 3 + 20, BTN_Y + BTN_H / 2);   // X: the list again
     t_ms += 200u;
-    desk_tap(PX - 4, GFX_H / 2 - 40);                // the drawer in
+    desk_tap(TX + 20, 30);                           // the drawer in: a tap on it, then its close
+    desk_tap(CLOSE_X + DESK_HOME_W / 2, DESK_HOME_Y + CLOSE_H / 2);
     t_ms += 200u;
     {   // a ship picked on the scope itself: the moving tanker, a finger on its mark
         const float was = ui.cfg.range;
@@ -947,6 +976,11 @@ static void desk_shots(void)
         shot("d41-ships-at-keyboard");
         press_bar(1, 3);                             // CANCEL: back to SET
         printf("after cancel: %s\n", ui.view == VIEW_SETUP ? "SET" : "?");
+        press_bar(0, tabs + 1);                      // VIEW, its last rows: CARDS, FRAMES (issue #21)
+        t_ms += 400u;
+        for (int k = 0; k < 4; k++) drag(GFX_W / 2, GFX_H - 60, GFX_W / 2, 60);
+        t_ms += 400u;
+        shot("d40c-set-view-frames");
         press_bar(tabs, tabs + 1);                   // BACK
         t_ms += 800u;
     }

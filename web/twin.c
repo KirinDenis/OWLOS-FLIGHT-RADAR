@@ -444,10 +444,10 @@ EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
     const scope_opt_t *o = &s_ui.opt;
     snprintf(b, sizeof b, "{\"up\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,"
                           "\"labels\":%d,\"vectors\":%d,\"beam_step\":%d,\"clock\":%d,\"block\":%d,\"autopilot\":%d,\"lost\":%d,"
-                          "\"conflict\":%d,\"type\":%d,\"cards\":%d,\"sweep\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"bare\":%d,\"names\":%d}",
+                          "\"conflict\":%d,\"type\":%d,\"cards\":%d,\"sweep\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"bare\":%d,\"names\":%d}",
              c->up, c->theme, c->look, c->map, c->ground, (double)c->range, c->dist_unit, c->alt_unit, c->labels,
              o->vectors, o->beam_step, o->clock, o->block, o->autopilot, o->lost, o->conflict, o->type, o->cards, o->sweep,
-             o->fl_lo, o->fl_hi, s_ui.bare, s_ui.names);
+             o->frames, o->fl_lo, o->fl_hi, s_ui.bare, s_ui.names);
     return b;
 }
 
@@ -539,7 +539,7 @@ EMSCRIPTEN_KEEPALIVE void twin_pick(uint32_t icao)
 }
 
 EMSCRIPTEN_KEEPALIVE void twin_opt(int vectors, int beam_step, int clock, int block, int autopilot, int lost, int conflict,
-                                   int fl_lo, int fl_hi, int type, int cards, int sweep)
+                                   int fl_lo, int fl_hi, int type, int cards, int sweep, int frames)
 {
     scope_opt_t *o = &s_ui.opt;
     o->vectors = (uint8_t)vectors;
@@ -554,6 +554,7 @@ EMSCRIPTEN_KEEPALIVE void twin_opt(int vectors, int beam_step, int clock, int bl
     o->type = (uint8_t)(type != 0);                    // a board before 0.17 does not say: off
     o->cards = (uint8_t)(cards != 0);                  // CLEAR (issue #20); a board before 0.17 does not say: SOLID
     o->sweep = (uint8_t)(sweep > 0 && sweep < SWEEPS ? sweep : SWEEP_FULL);   // DIM, OFF (issue #14); none said: FULL
+    o->frames = (uint8_t)(frames == 1);                // PLAIN (issue #21); a board before 0.18.5 does not say: GLOW
 }
 
 EMSCRIPTEN_KEEPALIVE void twin_sky_begin(uint32_t now, const char *server)

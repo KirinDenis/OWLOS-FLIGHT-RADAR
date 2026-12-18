@@ -207,10 +207,11 @@ _Static_assert(SCOPE_OPT_KEPT == 12, "the \"scope\" blob is 12 bytes in every ve
 void store_load_opt(scope_opt_t *o)
 {
     if (!load_blob(NS, "scope", o, SCOPE_OPT_KEPT) || o->version != SCOPE_OPT_VERSION) scope_opt_defaults(o);
-    uint8_t type = 0, cards = 0, sweep = 0;
+    uint8_t type = 0, cards = 0, sweep = 0, frames = 0;
     o->type = load_blob(NS, "labeltype", &type, sizeof type) && type <= 1 ? type : 0;
     o->cards = load_blob(NS, "cards", &cards, sizeof cards) && cards <= 1 ? cards : 0;   // never set: SOLID
     o->sweep = load_blob(NS, "sweep", &sweep, sizeof sweep) && sweep < SWEEPS ? sweep : SWEEP_FULL;
+    o->frames = load_blob(NS, "frames", &frames, sizeof frames) && frames <= 1 ? frames : 0;   // never set: GLOW
 }
 
 void store_save_opt(const scope_opt_t *o)
@@ -219,6 +220,7 @@ void store_save_opt(const scope_opt_t *o)
     save_blob("labeltype", &o->type, sizeof o->type);
     save_blob("cards", &o->cards, sizeof o->cards);
     save_blob("sweep", &o->sweep, sizeof o->sweep);
+    save_blob("frames", &o->frames, sizeof o->frames);
 }
 
 int store_load_help(void)
@@ -406,6 +408,18 @@ void store_save_map_ships(int ships)
 {
     const uint8_t v = ships ? 1 : 0;
     save_blob("mapships", &v, sizeof v);
+}
+
+int store_load_start(void)
+{
+    uint8_t v = 0;
+    return load_blob(NS, "start", &v, sizeof v) ? v : 0;
+}
+
+void store_save_start(int start)
+{
+    const uint8_t v = (uint8_t)start;
+    save_blob("start", &v, sizeof v);
 }
 
 uint32_t store_load_ran(void)

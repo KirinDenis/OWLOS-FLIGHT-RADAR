@@ -164,6 +164,26 @@ static void retry(void *arg)
     xSemaphoreGive(s_lock);
 }
 
+#if CONFIG_IDF_TARGET_ESP32P4 && CONFIG_ESP_HOSTED_HOST_TRANSPORT_BUS_SDIO && CONFIG_ESP_HOSTED_HOST_SDIO_RX_STREAMING_MODE
+/* the P4 boards' WiFi is a C6 over SDIO, ESP-Hosted 3.x on our side. a C6 with an older firmware tells no version at
+ * the start (coprocessor=0.0.0: lenswerks' three Tab5s out of the box, issue #23) and does not say how it sends
+ * either. the host then takes one frame, 1536 bytes, for the most a read brings, and holds to it. that C6 sends
+ * several frames at once: its first read of 2560 bytes was thrown away, and from then on it answered nothing, the
+ * WiFi up and no DNS, no data. so a C6 that tells no version gets room for what ESP-Hosted's own C6 firmware keeps in
+ * flight, 14 frames: two buffers of 21 KB of the internal RAM. a C6 that tells its version is left as it is.
+ * not run here: no such Tab5. the two are ESP-Hosted's own, not in its public headers */
+extern uint32_t eh_host_mcu_transport_get_fw_version(void);
+extern void eh_host_bus_sdio_set_rx_staging_target(uint32_t target_size);
+#define OLD_C6_READ (14u * 1536u)
+
+static void old_c6_room(void)
+{
+    if (eh_host_mcu_transport_get_fw_version() != 0) return;
+    eh_host_bus_sdio_set_rx_staging_target(OLD_C6_READ);
+    ESP_LOGW(TAG, "the C6 tells no version, an older firmware: reads of up to %u bytes taken from it", OLD_C6_READ);
+}
+#endif
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -290,6 +310,9 @@ void net_start(const nets_t *l)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     apply(0);
     ESP_ERROR_CHECK(esp_wifi_start());
+#if CONFIG_IDF_TARGET_ESP32P4 && CONFIG_ESP_HOSTED_HOST_TRANSPORT_BUS_SDIO && CONFIG_ESP_HOSTED_HOST_SDIO_RX_STREAMING_MODE
+    old_c6_room();                                     // the C6 has said who it is by now: the WiFi could not start without it
+#endif
 #if RADAR_OVERLAY || RADAR_DISPLAY == DISPLAY_TAB5_1280x720
     /* the Waveshare 7/7B (chipguyhere): no modem sleep. their antenna sits behind a 7" panel and its
      * backlight, the signal is weak (-77 to -85 dBm seen), and a radio that sleeps between beacons there
@@ -638,17 +661,24 @@ void net_sources(nsrc_t *src, uint32_t *in, uint32_t *out)
     *out = s_bytes_out;
 }
 
+/* the signal of the network it is on: asked of the driver every 2 s at most, by the tasks that ask the servers
+ * (net_get), never by the screen's. on the P4 boards the driver is ESP-Hosted and each question goes to the C6 over
+ * SDIO: a C6 gone quiet held it 5 s, and the Tab5's screen stood still 5 s in every 7, its taps lost (issue #23) */
+static volatile int8_t s_rssi;
+static uint32_t s_rssi_at;
+
+static void rssi_refresh(void)
+{
+    const uint32_t now = ms_now();
+    if (s_rssi_at && now - s_rssi_at < 2000u) return;
+    s_rssi_at = now ? now : 1u;
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) s_rssi = ap.rssi;
+}
+
 int net_rssi(void)
 {
-    static int8_t r;
-    static uint32_t at;
-    if (!s_up) return 0;
-    if (!at || ms_now() - at > 2000u) {                // asked of the driver every 2 s, not every frame
-        wifi_ap_record_t ap;
-        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) r = ap.rssi;
-        at = ms_now() ? ms_now() : 1u;
-    }
-    return r;
+    return s_up ? s_rssi : 0;                          // the screen's: the last one heard, no question to the driver
 }
 
 int net_bssid(uint8_t *out)
@@ -663,6 +693,7 @@ int net_bssid(uint8_t *out)
 int net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
 {
     if (!s_up) return get_raw(url, bearer, sink, ctx, status);
+    rssi_refresh();                                    // the desktop's bars: asked here, off the screen's task
     const int src = src_of(url);
     // GET, the path, Host, User-Agent, Accept, the key's two lines when there is one
     const int out = (int)strlen(url) + (int)strlen(NET_USER_AGENT) + 80 + (bearer && bearer[0] ? (int)strlen(bearer) + 48 : 0);

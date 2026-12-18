@@ -729,12 +729,18 @@ void desk_frame(ui_t *u)
     const int under = u->view == VIEW_DESK && ui_pressing(u) ? u->t_hit - (HIT_DESK + H_APP) : -1;
     F.press = desk_covering(u) ? 1 + u->desk.trans_app : under >= 0 && under < NAPPS ? 1 + under : 0;
     /* the picture while the desk is seen (its last frame, an app opening, too), and only then. the strips of the frame
-     * before are all drawn by now, the second core's too: nothing reads it as it goes */
+     * before are all drawn by now, the second core's too: nothing reads it as it goes. not so on the boards whose
+     * background the second core draws on its own (RADAR_OVERLAY: the 7", the 7B, the JC8012, the RGB-layer 5"): it
+     * draws from a copy of a frame before and takes longer than a frame, so it may still be drawing the desk when an
+     * app opens, and the picture freed under it crashed a 7" (2026-12-17, d_golden reading P at 0x1480). their PSRAM
+     * keeps it for good */
     const int seen = u->view == VIEW_DESK || desk_covering(u);
+#if !RADAR_OVERLAY
     if (!seen && P) {
         free(P);
         P = NULL;
     }
+#endif
     if (seen && !P && (P = calloc(1, sizeof *P)) != NULL) L.ready = 0;   // no memory: the desk without it, tried again
     if (!L.ready) layout();
     const uint32_t now = u->now;
@@ -1820,6 +1826,13 @@ static void box(canvas_t *cv, float x, float y, float w, float h, int state, int
             for (int i = 0; i < 8; i += 2) cut[s][i] = m - cut[s][i];
     }
     gfx_poly(cv, P, 6, desk_glass(state), 235);
+    if (FRAMES_PLAIN) {                                // SET's FRAMES PLAIN: a thin line round it, nothing burning, as up to 0.17
+        for (int i = 0; i < 6; i++) {
+            const int j = (i + 1) % 6;
+            gfx_line(cv, P[2 * i], P[2 * i + 1], P[2 * j], P[2 * j + 1], 1.2f * k, edge, state ? 245 : 190);
+        }
+        return;
+    }
     glow_edges(cv, P, 6, 1, 1.0f, edge, state ? 1.0f : 0.85f, FR + 4 - np, np);
     for (int s = 0; s < 2; s++) {                      // the two cuts burn, as the tiles' corners
         for (int e = 0; e < 3; e++) seg(cv, cut[s][2 * e], cut[s][2 * e + 1], cut[s][2 * e + 2], cut[s][2 * e + 3], 1.5f * k, hot, 255);
@@ -2110,6 +2123,27 @@ void desk_tab(ui_t *u, canvas_t *cv)
     desk_house(cv, x + w / 2.0f, y + h / 2.0f + L.k + (float)dy, 6 * L.k, c);
 }
 
+void desk_close(ui_t *u, canvas_t *cv)
+{
+    if (RADAR_EPAPER || !L.ready || !close_shown(u)) return;
+    const int x = CLOSE_X, y = DESK_HOME_Y, w = DESK_HOME_W, h = CLOSE_H;
+    if (!gfx_touches(cv, y - 1, y + h + 3)) return;
+    const int pressed = ui_pressing(u) && u->t_hit == HIT_DOTS;
+    uint32_t c;
+    int dy = 0;
+    if (u->cfg.look == LOOK_CLASSIC) {                 // over the light map: paper, as the way home there
+        map_button(cv, x, y, w, h, NULL, pressed ? 2 : 0);
+        c = pressed ? CL_BLUE : CL_INK;
+        dy = pressed;                                  // the cross sinks with the button
+    } else {
+        box(cv, (float)x, (float)y, (float)w, (float)h, pressed ? 2 : 0, 4, 0);
+        c = pressed ? C_FOCUS : C_PRIM;
+    }
+    const float cx = x + w / 2.0f, cy = y + h / 2.0f + (float)dy, r = fminf(4.5f * L.k, h * 0.28f);
+    seg(cv, cx - r, cy - r, cx + r, cy + r, 1.2f * L.k, c, 255);
+    seg(cv, cx - r, cy + r, cx + r, cy - r, 1.2f * L.k, c, 255);
+}
+
 // the way home's sign: a house, r its half width
 void desk_house(canvas_t *cv, float cx, float cy, float r, uint32_t c)
 {
@@ -2258,6 +2292,8 @@ void desk_open(ui_t *u, ui_cmd_t *cmd, int i)
 _Static_assert(UI_APPS == NAPPS, "ui.h UI_APPS is the desk's NAPPS");
 static const char *const APP_WORD[NAPPS] = { "RADAR", "SKY", "WEATHER", "SHIPS", "SCAN", "MAP" };   /* A_*'s order */
 
+static int look_app(const ui_t *u);
+
 int ui_app_now(const ui_t *u)
 {
     if (u->view == VIEW_DESK) return -1;
@@ -2266,6 +2302,12 @@ int ui_app_now(const ui_t *u)
     if (u->view == VIEW_AIR) return A_SCAN;
 #endif
     if (u->view != VIEW_MAIN) return NAPPS;            // the list, SET, the crosses, the WiFi pages: the app stays
+    return look_app(u);
+}
+
+/* the app the radar's screen is, by its look: the list over it too */
+static int look_app(const ui_t *u)
+{
     if (u->cfg.look == LOOK_WEATHER) return A_WEATHER;
     if (u->cfg.look == LOOK_MAP || u->cfg.look == LOOK_CLASSIC) return A_MAP;
 #if DESK_SQUARE
@@ -2290,6 +2332,32 @@ void ui_app_go(ui_t *u, ui_cmd_t *cmd, int app)
     if (app == ui_app_now(u)) return;                  // the twin follows the board and the board the twin: no echo
     if (app < 0) desk_home(u);
     else if (app < NAPPS && app_on(app)) desk_open(u, cmd, app);
+}
+
+int ui_start_now(const ui_t *u)
+{
+    if (desk_covering(u)) return -1;                   // an app opening: it is not there yet
+    const int app = u->view == VIEW_LIST ? look_app(u) : ui_app_now(u);   // the LIST page: the app it is over
+    if (app < 0) return 0;
+    if (app >= NAPPS) return -1;
+    // its panel as the person left it: the drawer's, not one a picked plane brought
+    const int panel = (u->view == VIEW_MAIN || u->view == VIEW_LIST) && (square_look(u) ? u->panel_open : !u->bare);
+    return (1 + app) | (panel ? START_PANEL : 0);
+}
+
+void ui_start_at(ui_t *u, ui_cmd_t *cmd, int start)
+{
+    const int app = (start & ~START_PANEL) - 1;
+    if (u->view != VIEW_DESK || app < 0 || app >= NAPPS || !app_on(app)) return;   // the crosses first, or the desk
+    if (u->cfg.lat == FIRST_LAT && u->cfg.lon == FIRST_LON) return;   // no home of its own yet: the desk asks for one
+    desk_open(u, cmd, app);                            // as its tile opens it: the drawer shut
+    if (!(start & START_PANEL) || u->view != VIEW_MAIN || RADAR_ROUND) return;
+    if (square_look(u)) {
+        u->panel_open = 1;
+    } else if (u->bare) {
+        u->bare = 0;
+        cmd->bare = 1;                                 // kept, as a tap on its tab keeps it
+    }
 }
 
 /* --- touch --- */

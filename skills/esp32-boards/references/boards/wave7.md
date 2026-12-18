@@ -6,13 +6,15 @@ backlight and the touch's reset. Driven by chipguyhere's library with the moving
 - Build: `wave7`, `RADAR_DISPLAY` 15 (`DISPLAY_WAVE7_800x480`), target esp32s3. `RADAR_OVERLAY` 1. Also in build.sh
   (macOS and Linux). Released in 0.14.
 - How sure: brought in by chipguyhere from the fork chipguyhere/OWLOS-FLIGHT-RADAR-7-7B and run on one there (README;
-  FORK-NOTES.md item 6, 2026-11-11). board.h's line "the -7 not yet" is older than that. Not run here. Experimental on
-  the site.
+  FORK-NOTES.md item 6, 2026-11-11). board.h's line "the -7 not yet" is older than that. Run here since 2026-12-17
+  (a -7, the 0.18.5 beta, see "Run here" below). Experimental on the site.
 - Sister board: [wave7b](wave7b.md), the same library, another build.
 
 ## Chip, flash, PSRAM, USB
 
-ESP32-S3-WROOM-1 N8R8 ([esp32-s3](../chips/esp32-s3.md)): 8 MB flash, 8 MB octal PSRAM. The partition table keeps the
+ESP32-S3-WROOM-1 N8R8 ([esp32-s3](../chips/esp32-s3.md)): 8 MB flash, 8 MB octal PSRAM. The -7 run here (bought
+2026-12) has 16 MB flash: esptool read ESP32-S3 (QFN56) rev v0.2, 8 MB embedded PSRAM, 16 MB flash [measured]. The
+8 MB table runs on it as it is. The partition table keeps the
 4 MB layout's app and tiles and adds a core dump on flash at 0x400000 (`partitions_wave7.csv`): the board often runs
 with nobody on its serial port, and `idf.py coredump-info` reads a crash afterwards.
 
@@ -118,6 +120,33 @@ PSRAM); 8 MB flash, `partitions_wave7.csv`, a core dump on flash; the task watch
 
 A build folder made before `sdkconfig.defaults.wave7` existed kept the old settings and hung on a dark screen after
 the WiFi started; lcd_wave7.c now refuses to build with them (`#error` on the old values).
+
+## Run here (2026-12-17, a -7, the 0.18.5 beta)
+
+- The serial port is the UART one (CH343). The board has a UART selection switch, UART1 / UART2: at UART2 nothing
+  answered on the port, not a quiet listen, not an RTS pulse, not BOOT and RESET by hand. At UART1 it answers and the
+  auto-download works (DTR/RTS reset, no buttons) [measured]. Another program's monitor on the port (an esp-idf
+  monitor in VS Code) also looks like a dead board: ask first.
+- A whole-flash backup first: 16 MB, the factory demo kept.
+- Pieces of rows in the wrong place, coming and going [measured]: a bar across a letter, a second dot over a full stop,
+  dashes under words; still for seconds, changing when another screen opened, gone after a while. The core's
+  picture was clean: the PC preview of the same desk drawn whole and in the board's 16-row strips, diffed, differed by
+  a few grid dots, not by these. The panel's feed: the two bounce buffers' turn went wrong after one fill late by
+  1.1 ms in the first 10 s, and stayed wrong, every fill then went into the buffer going out (16705 of 16705 in 10 s).
+  Fixed by the library's own detection (`LCD7_7B_BOUNCE_DESYNC_WORKAROUND=1` in the component's CMakeLists, off in
+  the library's build): it fills the other buffer, the picture clean, the log's desyncs count them. Before, that log
+  said "desyncs 0" because nothing counted them. The 7B and the 5" CrowPanels with the moving layer take the same
+  library: built, not run. ../../../esp32-runtime/references/traps.md, "Pieces of rows".
+- A restart when an app opened from the desktop (LoadProhibited at 0x1480, the desktop's drawing on the second core)
+  [measured]: the background task draws from a copy of a frame before and takes ~300 ms; the ui freed the desktop's
+  picture under it. On the boards whose second core draws the background on its own the picture is kept now. 160 apps
+  opened and closed at uneven gaps over the console's `OWLOS APP`: no restart.
+- With both: the desk 330 ms a frame (3 fps, it is mostly still), the radar 16 to 19 fps, 25 to 31 ms; PSRAM heap
+  2.07 MB on the desk, 1.96 MB on the radar; internal RAM 74 KB free, 31 KB in one piece, 69 KB at the least. Panel
+  34.1 Hz at 14 MHz, no fill dropped, no layer row late.
+- A night with both (11 hours, the radar on WiFi, 12 planes) [measured]: no restart; 19 fps, 25 ms a frame; PSRAM
+  heap 1.96 MB, internal RAM 74 KB free and 69 KB at the least, the same as in the first minutes; 3 layer rows late
+  in all, no fill dropped.
 
 ## Measured (by chipguyhere, on the fork's board)
 

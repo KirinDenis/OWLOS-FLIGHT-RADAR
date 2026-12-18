@@ -192,6 +192,21 @@
       </div>
     </article>
     <article class="card">
+      <img src="shots/02-live.png" alt="the radar on a 320x240 board" loading="lazy">
+      <div class="body">
+        <h3>3.2" CYD</h3>
+        <div class="spec">ESP32-2432S032, R, C or N version: ESP32, ST7789 320x240 IPS, resistive, capacitive or no
+          touch. Experimental: built from the maker's schematics, never run on one here. Tell us how it
+          goes in <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
+        <a class="boot-tag" href="#boot">RED AND BLUE SWAPPED? PRESS BOOT</a>
+        <esp-web-install-button class="flash" manifest="fw/esp2432s032/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
       <img src="shots/02-live.png" alt="the radar on a 2.8 inch board" loading="lazy">
       <div class="body">
         <h3>2.8" LCDWIKI ES3C28P</h3>
@@ -224,12 +239,42 @@
     <article class="card">
       <img src="shots/02-live.png" alt="the radar on a 2.8 inch board" loading="lazy">
       <div class="body">
+        <h3>2.8" ZLX-ESP32-2</h3>
+        <div class="spec">An ESP32-C5 board with a socket for an outside antenna, ST7789 320x240, resistive touch, one
+          USB-C. Not the NM-CYD-C5's pins. Experimental: built from its maker's pin list, never run on one
+          here. Tell us how it goes in <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
+        <a class="boot-tag" href="#boot">RED AND BLUE SWAPPED? PRESS BOOT</a>
+        <esp-web-install-button class="flash" manifest="fw/zlx2/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/02-live.png" alt="the radar on a 2.8 inch board" loading="lazy">
+      <div class="body">
         <h3>2.8" CrowPanel Advance</h3>
         <div class="spec">Elecrow's 2.8" HMI, ESP32-S3, ST7789 320x240 IPS, capacitive touch. Either of its two
           USB-C ports works. New: not run on one here yet, tell us how it goes in
           <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
         <a class="boot-tag" href="#boot">RED AND BLUE SWAPPED? PRESS BOOT</a>
         <esp-web-install-button class="flash" manifest="fw/crowadv28/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/02-live.png" alt="the radar on a 2.8 inch board" loading="lazy">
+      <div class="body">
+        <h3>2.8" WT32S3-28S PRO</h3>
+        <div class="spec">Wireless-Tag's 2.8", also sold as AITRIP 2.8" ESP32-S3: ST7789 320x240 IPS on an 8-bit parallel
+          bus, capacitive touch. Experimental: built from the maker's datasheet, never run on one here.
+          Tell us how it goes in <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
+        <a class="boot-tag" href="#boot">RED AND BLUE SWAPPED? PRESS BOOT</a>
+        <esp-web-install-button class="flash" manifest="fw/wt32s3/manifest.json">
           <button slot="activate">CONNECT &amp; FLASH</button>
           <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
           <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
@@ -254,12 +299,42 @@
     <article class="card">
       <img src="shots/crowadv50/02-live.png" alt="the radar on a 5 inch board" loading="lazy">
       <div class="body">
+        <h3>5" CrowPanel</h3>
+        <div class="spec">Elecrow's 5.0" HMI, the plain one (DIS07050H), not the Advance. ESP32-S3, 800x480, capacitive
+          touch. Experimental, brought in by bertvm: the pins a P2000 firmware runs on this board. Its BOOT
+          button is the screen's clock line, so the firmware does not read it. Tell us how it goes in
+          <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
+        <esp-web-install-button class="flash" manifest="fw/crow50/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/crowadv50/02-live.png" alt="the radar on a 5 inch board" loading="lazy">
+      <div class="body">
         <h3>5" Guition JC8048W550</h3>
         <div class="spec">ESP32-S3, 800x480, capacitive touch. Experimental: built from a board file, never run on a
           real board here. The screen may stay dark or shake. Tell us how it goes in
           <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
         <a class="boot-tag" href="#boot">RED AND BLUE SWAPPED? PRESS BOOT</a>
         <esp-web-install-button class="flash" manifest="fw/jc8048w550/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/crowadv50/02-live.png" alt="the radar on a 5 inch board" loading="lazy">
+      <div class="body">
+        <h3>5" M5Stack Tab5</h3>
+        <div class="spec">ESP32-P4 with an ESP32-C6 for the WiFi, 1280x720 IPS on MIPI-DSI, capacitive touch. Experimental,
+          brought in by joebobcooter, who runs it on one with the ST7121 panel: the two other panels it is
+          sold with are not run yet. No BOOT the firmware can see. Tell us how it goes in
+          <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
+        <esp-web-install-button class="flash" manifest="fw/tab5/manifest.json">
           <button slot="activate">CONNECT &amp; FLASH</button>
           <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
           <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
@@ -275,6 +350,48 @@
           may stay dark or shake. Its BOOT button is on the screen's clock line: do not press it while the screen
           runs. Tell us how it goes in <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
         <esp-web-install-button class="flash" manifest="fw/crow70/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/crowadv50/02-live.png" alt="the radar on a 7 inch board" loading="lazy">
+      <div class="body">
+        <h3>7" Waveshare Touch-LCD-7</h3>
+        <div class="spec">Waveshare ESP32-S3-Touch-LCD-7: ESP32-S3, 800x480, capacitive touch. Brought in by chipguyhere.
+          Its BOOT button is a line of the panel, so the firmware does not read it. Experimental: tell us
+          how it goes in <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
+        <esp-web-install-button class="flash" manifest="fw/wave7/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/crowadv50/02-live.png" alt="the radar on a 7 inch board" loading="lazy">
+      <div class="body">
+        <h3>7" Waveshare Touch-LCD-7B</h3>
+        <div class="spec">The same Waveshare board with a 1024x600 panel: ESP32-S3, capacitive touch. Brought in by
+          chipguyhere, who runs it on one. Its BOOT button is a line of the panel, so the firmware does not
+          read it.</div>
+        <esp-web-install-button class="flash" manifest="fw/wave7b/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/crowadv50/02-live.png" alt="the radar on a 10.1 inch board" loading="lazy">
+      <div class="body">
+        <h3>10.1" Guition JC8012P4A1C</h3>
+        <div class="spec">ESP32-P4 with an ESP32-C6 for the WiFi, 1280x800 on MIPI-DSI, capacitive touch. Brought in by
+          chipguyhere, who runs it on one. The touch needs its controller's firmware, installed once with
+          <a href="https://github.com/chipguyhere/ESP32-P4-C6-firmware-installer">chipguyhere's installer</a>.</div>
+        <esp-web-install-button class="flash" manifest="fw/jc8012/manifest.json">
           <button slot="activate">CONNECT &amp; FLASH</button>
           <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
           <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
@@ -310,6 +427,36 @@
       </div>
     </article>
     <article class="card">
+      <img src="shots/st7796/02-live.png" alt="the radar on a 3.5 inch board" loading="lazy">
+      <div class="body">
+        <h3>3.5" Freenove FNK0104N</h3>
+        <div class="spec">The Freenove ESP32-S3 3.5" display: ESP32-S3, ST77922 480x320 IPS on QSPI, capacitive touch. Its
+          USB-C is the S3's own, no driver to install. Brought in by LazyManJoe, who runs it on one: the
+          picture, the colours and the touch work.</div>
+        <esp-web-install-button class="flash" manifest="fw/fnk0104n/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/st7796/02-live.png" alt="the radar on a 3.5 inch board" loading="lazy">
+      <div class="body">
+        <h3>3.5" ILI9488 on an ESP32-S3</h3>
+        <div class="spec">An ILI9488 480x320 module with resistive touch, wired by hand to an S3 board on the pins in its
+          block of firmware/main/board.h. About 7 frames a second at most: the ILI9488 takes 3 bytes a
+          pixel. Experimental, never run on one here. Tell us how it goes in
+          <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
+        <a class="boot-tag" href="#boot">RED AND BLUE SWAPPED? PRESS BOOT</a>
+        <esp-web-install-button class="flash" manifest="fw/ili9488s3/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
       <img src="shots/gc9a01/03-picked-heavy.png" alt="the radar on the round screen" loading="lazy">
       <div class="body">
         <h3>1.28" round</h3>
@@ -323,12 +470,54 @@
       </div>
     </article>
     <article class="card">
+      <img src="shots/gc9a01/03-picked-heavy.png" alt="the radar on a round screen" loading="lazy">
+      <div class="body">
+        <h3>1.28" round ESP32-2424S012C</h3>
+        <div class="spec">ESP32-C3, GC9A01 240x240, capacitive touch. Brought in by johntheweegie, who runs it on one: the
+          picture, the touch, the WiFi and the planes work.</div>
+        <esp-web-install-button class="flash" manifest="fw/2424s012c/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
       <img src="shots/ili9486/03-picked-heavy.png" alt="the radar on the 3.5 inch RPi LCD" loading="lazy">
       <div class="body">
         <h3>3.5" RPi LCD (ILI9486)</h3>
         <div class="spec">Waveshare RPi LCD (A) on the OWLOSAirQuality board, ESP32, 480x320, no touch: BOOT
           steps through the planes, hold it for the next range. Map up, colours and upside down come from step 2.</div>
         <esp-web-install-button class="flash" manifest="fw/ili9486/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/hw656/02-live.png" alt="the radar on the 1.9 inch board" loading="lazy">
+      <div class="body">
+        <h3>1.9" ESP32 HW-656</h3>
+        <div class="spec">An ESP32 board with HW-656 on its back: ST7789 320x170 IPS, no touch, BOOT does what touch would.
+          Experimental, never run on one here: the screen's pins are printed on the board. Tell us how it
+          goes in <a href="https://www.facebook.com/groups/OWLOS">our group</a>.</div>
+        <a class="boot-tag" href="#boot">RED AND BLUE SWAPPED? PRESS BOOT</a>
+        <esp-web-install-button class="flash" manifest="fw/hw656/manifest.json">
+          <button slot="activate">CONNECT &amp; FLASH</button>
+          <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
+          <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
+        </esp-web-install-button>
+      </div>
+    </article>
+    <article class="card">
+      <img src="shots/epd400/02-live.png" alt="the radar on the 4.2 inch e-paper" loading="lazy">
+      <div class="body">
+        <h3>4.2" CrowPanel E-Paper</h3>
+        <div class="spec">Elecrow's 4.2" e-paper HMI: ESP32-S3, 400x300 in 4 greys, a dial and two keys on its right edge, no
+          touch. Run here on one for weeks. A screen is printed whole when it changes, the planes are drawn
+          over it every few seconds.</div>
+        <esp-web-install-button class="flash" manifest="fw/epd400/manifest.json">
           <button slot="activate">CONNECT &amp; FLASH</button>
           <span slot="unsupported" class="nope">This browser can't flash. Use Chrome or Edge on a computer or a Chromebook.</span>
           <span slot="not-allowed" class="nope">Flashing needs the page over https.</span>
@@ -356,8 +545,9 @@
       </ol>
       <p>The <b>ES3C28P</b> has the same three to go through, it starts as v2 too. The <b>NM-CYD-C5</b> has two:
          <b>RGB</b> first, then <b>BGR</b>. The <b>CrowPanel Advance</b> has the same two the other way round,
-         <b>BGR</b> first. The <b>5" boards</b> have them too, <b>RGB</b> first. Press BOOT if red and blue look
-         swapped.</p>
+         <b>BGR</b> first. The <b>5" boards</b> have them too, <b>RGB</b> first, and so do the <b>3.2" CYD</b>, the
+         <b>WT32S3-28S PRO</b> and the <b>1.9" HW-656</b>. The <b>ZLX-ESP32-2</b> and the <b>ILI9488 on an S3</b> have
+         them <b>BGR</b> first. Press BOOT if red and blue look swapped.</p>
       <p>Missed the 8 seconds? Press RST and start again. Don't hold BOOT while you press RST: that wakes the
          flasher and the screen stays dark.</p>
     </div>

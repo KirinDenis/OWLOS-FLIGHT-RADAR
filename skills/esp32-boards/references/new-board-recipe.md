@@ -238,8 +238,10 @@ A board of a new size also needs a web twin (the `web` job's list in pages.yml, 
 - `tools/assemble.sh`: its folder in the list, for a local look at the site.
 - `server/appsettings.json`, `Stats.Builds`: the stats server reads it once at start, so a new board means a server
   update too, or it is not counted.
-- The older page (`site/previous/index.html`) has cards of its own and is not touched for new boards. Its form, for a
-  project that keeps cards in HTML:
+- The older page (`site/previous/index.html`) keeps cards of its own, and a board gets one there too once it is in a
+  stable version: that page is the only way to flash an older version (the new page flashes the stable or the beta), so
+  a board without a card cannot go back. The rule was the other way up to 0.18.5, and 13 boards had no way back till an
+  owner asked for one (2026-12-17). Its form, for a project that keeps cards in HTML:
 
 ```html
 <article class="card">

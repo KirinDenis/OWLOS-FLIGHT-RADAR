@@ -69,6 +69,8 @@ int  store_load_map_light(void);   /* the desk's MAP light (1) or dark (0); -1: 
 void store_save_map_light(int light);
 int  store_load_map_ships(void);   /* and what stands on it: the planes (0, never kept too) or the ships (1) */
 void store_save_map_ships(int ships);
+int  store_load_start(void);       /* the app it starts in, core/ui.h ui_start_now's: 0 the desk (never kept too) */
+void store_save_start(int start);
 /* how long this run has lasted, s, saved once a minute: the next start says how long the run
  * before it was, whatever ended it (a reset by the USB line or a power cut too) */
 uint32_t store_load_ran(void);

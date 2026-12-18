@@ -54,6 +54,10 @@ room: more rows, a bigger scope, more labels. Geometry from the height (Flight R
 - The radar's three dots take its panel away: the scope moves to the middle of the screen, a picked plane brings the
   panel back while it is picked. The WEATHER look keeps the same dots: without the panel its dial stands in the
   middle with now's numbers either side.
+- **A legend "whole or not at all" can be never** (P, issue #21). Beside the panel the scope's rim takes the corner
+  where the height legend's row goes, on every screen, so from 0.18 the radar with its panel had no legend. Before
+  dropping a thing that does not fit, try the smaller letters where they fit: the pixel font on the bottom line,
+  under the ring, as 0.17 had it (corner_text does the same for the corners' words).
 - The look button top right of the scope or of the square map (`LOOK_W` 62, 10 narrower in the radar's corner;
   with touch 14 wider since 0.17, 18 on the scaled screens, for an arrow at each end: touch-ux-and-controls.md),
   the dots 24 wide (18 on the 2.8": its title needs the room).

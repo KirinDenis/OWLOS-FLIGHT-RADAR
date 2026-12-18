@@ -165,7 +165,7 @@ export function boardCommands(api) {
       },
     },
     {
-      name: 'set', group: 'boards', summary: 'settings: theme, look, range, map_up, map, names, labels, cards, flip, backlight, night, dimming, touch, wxpage, wx_for, look_for, source, server, ground, watch, count_me, alerts, distance, altitude, temp, pressure, wind, rain, lowest, highest, type, block, autopilot, vectors, sweep, beam_step, clock, lost, conflict, led, led_near, led_screen, led_level, led_hold, led_test, led_red', usage: 'set NAME=VALUE [NAME=VALUE...] [--all] [--board NAME]', where: 'here',
+      name: 'set', group: 'boards', summary: 'settings: theme, look, range, map_up, map, names, labels, cards, frames, flip, backlight, night, dimming, touch, wxpage, wx_for, look_for, source, server, ground, watch, count_me, alerts, distance, altitude, temp, pressure, wind, rain, lowest, highest, type, block, autopilot, vectors, sweep, beam_step, clock, lost, conflict, led, led_near, led_screen, led_level, led_hold, led_test, led_red', usage: 'set NAME=VALUE [NAME=VALUE...] [--all] [--board NAME]', where: 'here',
       options: on, valued: ['board'], effect: 'writes', data: '[{ name, value, boards }]',
       complete: (word) => api.settings.filter((s) => s.startsWith(word)),
       run(ctx) {

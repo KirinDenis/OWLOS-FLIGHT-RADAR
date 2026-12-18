@@ -209,6 +209,9 @@ fetch('fw/versions.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : nul
 
 The new page (0.8 on) offers the older versions through the previous page ("Looking for the page you know, with
 every firmware version and the full guide? Previous page"), and the stable or the beta itself.
+So the old page is a person's only way back: every board in a stable version needs a card there (esp32-boards,
+new-board-recipe.md). Without one its older versions sit in `fw/` and no button reaches them, which is how 13 boards
+were stuck till an owner asked to go back (2026-12-17).
 
 ## Older firmware and newer settings
 

@@ -29,6 +29,10 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
 - **Link clash on `touch_init`, `touch_read`** [measured, WR]. Same names inside `librtc.a`. Call them `tp_*`.
 - **`esp32c5` refused on IDF 5.5.0** [measured, FR]. A preview target on the tag. `idf.py --preview`; CI's
   release-v5.5 needs no flag.
+- **`jc8012` does not build on the ESP-IDF 5.5.0 tag** [measured, FR, 2026-12-17]. The vendored chipguy_jc8012 panel
+  code wants the MIPI-DSI bridge HAL of the release-v5.5 branch: `MIPI_DSI_BRG_LL_EVENT_UNDERRUN`,
+  `soc_mipi_dsi_signals`, `mipi_dsi_brg_ll_set_input_color_format` undeclared. CI's `espressif/idf:release-v5.5`
+  builds it. Not the change at hand; for a P4 check on the tag build the Tab5, which shares net.c and ESP-Hosted.
 - **A P4 build stops at configure with `MissingKconfigError`** [measured, FR]. The component manager on the build
   PC; not the change at hand. CI builds it; do not chase it in a feature's review.
 - **An ESP-IDF 6 line in shared defaults** [built, FR]. 5.5 warns that it does not know
@@ -53,6 +57,13 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
 - **The 7" restarts with many planes on the radar** [docs, FN]. The moving layer built back to back and a page
   drawn back to back beside TLS handshakes: core 0's idle starved. Pacing, and the watchdog on the ui task instead
   of core 0's idle on those builds.
+- **The 7" restarts when an app opens from the desktop** [measured, FR, 2026-12-17]. LoadProhibited in the desktop's
+  drawing on the second core. That core draws the background from a copy of the ui taken a frame before and takes
+  longer than a frame; the ui task freed the desktop's picture as the app opened. A buffer another core may still be
+  drawing from is freed only when that core is known to be done; on these boards (PSRAM) it is kept.
+- **The screen stands still 5 s in every 7 on a P4 board** [read from an owner's log, FR issue #23]. A WiFi driver
+  call (`esp_wifi_sta_get_ap_info` for the signal bars) made from the UI task: on the P4 it is an RPC to the C6, and
+  a quiet C6 holds it 5 s. Ask from the network task, keep the answer: esp32-boards chips/esp32-p4.md.
 - **`assert xTaskGenericNotify (xTaskToNotify)`** [measured, FR]. A SET arrived before the fetch task existed.
   Console and READY last in `app_main`.
 - **A SET right after READY is lost, or `SW_CPU_RESET` on 0.2** [measured, FR]. Same cause, same fix.
@@ -105,6 +116,16 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
   0.3-0.5 s. A log ring in PSRAM written by a low-priority task, or a shorter 10 s block.
 - **An e-paper drew a white sheet before the new screen** [measured, FR]. Drawn on top while the map was still
   coming. Hold the old screen (`paper_hold`) till the new one can be printed whole, 8 s at most.
+- **Pieces of rows in the wrong place on an RGB panel, coming and going** [measured, FR, 2026-12-17]. A bar across a
+  letter, a second dot over a full stop, dashes under words: rows from one bounce buffer's height away (10), at the
+  same x, so not a bad memory address (a power of two would move them sideways too). esp_lcd's two bounce buffers go
+  in turn; one fill late (1.1 ms, at the start) and the driver goes on asking for the buffer that is going out, for
+  good, till another late fill turns it back. chipguyhere's 7/7B library reads the GDMA's current descriptor and fills
+  the other buffer, only with `LCD7_7B_BOUNCE_DESYNC_WORKAROUND=1`. How it was found: the PC preview of the same
+  screen drawn whole and in the board's strips, diffed, was clean, so the fault was past the drawing; then the
+  library's own counters, which the log did not print.
+- **A log says 0 of a thing that was never counted** [measured, FR]. The 7"'s "desyncs 0" for weeks: the counter is
+  added to only with the option above. Before trusting a 0, find the line that adds to it and check it is built.
 
 ## Memory
 

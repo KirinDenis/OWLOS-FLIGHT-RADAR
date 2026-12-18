@@ -894,14 +894,19 @@ static int panel_frame(ui_t *u, canvas_t *cv)
 {
     chamfer_box(cv, PX, 2, PW, GFX_H - 4, C_PANEL, 120, C_QUIET, 200);
 #if DESK_SQUARE
-    const int end = DESK_HOME_X - 4;                   // the way home in the corner
+    const int end = title_room_end(u);                 // the way home in the corner, and the panel's close a while
 #else
     const int end = RADAR_HAS_TOUCH ? RDOTS_X - 4 : TX2;
 #endif
-    if (PANEL_WIDE) font_text(cv, &FONT_SMALL, TX, 4, "OWLOS WEATHER", C_FOCUS, 245);
-    else micro_text(cv, TX, 7, "WEATHER", C_FOCUS, 240, 1);
     const int tw = PANEL_WIDE ? font_width(&FONT_SMALL, "OWLOS WEATHER") : micro_width("WEATHER", 1);
-    if (end - TX - tw - 4 > 4) gfx_hatch(cv, TX + tw + 4, 7, end - TX - tw - 4, 5, C_QUIET, 130);
+#if DESK_SQUARE
+    if (!title_gives_way(u, TX + tw))
+#endif
+    {
+        if (PANEL_WIDE) font_text(cv, &FONT_SMALL, TX, 4, "OWLOS WEATHER", C_FOCUS, 245);
+        else micro_text(cv, TX, 7, "WEATHER", C_FOCUS, 240, 1);
+        if (end - TX - tw - 4 > 4) gfx_hatch(cv, TX + tw + 4, 7, end - TX - tw - 4, 5, C_QUIET, 130);
+    }
     gfx_hline(cv, TX, end, 15, C_QUIET, 150);
 #if DESK_SQUARE
     list_set_buttons(u, cv);

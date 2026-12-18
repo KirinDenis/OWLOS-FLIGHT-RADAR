@@ -98,6 +98,8 @@ typedef struct {
     uint8_t  cards;        /* SET's CARDS: 0 SOLID, the writing on the map on solid cards; 1 CLEAR, the map seen
                             * through them as up to 0.16.1 (issue #20) */
     uint8_t  sweep;        /* SET's SWEEP, the radar's beam: SWEEP_FULL as up to 0.16, DIM or OFF (issue #14) */
+    uint8_t  frames;       /* SET's FRAMES, the desk boards' buttons and the screen's corners: 0 GLOW, their cuts
+                            * burning as 0.18 came; 1 PLAIN, thin lines as up to 0.17 (issue #21) */
 } scope_opt_t;
 enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEPS };
 #define SWEEP_DIM_K 96     /* DIM: the beam's light, the glow behind it and the ground it lights, in 1/256 */
@@ -261,6 +263,7 @@ typedef struct {
     char     toast[40];
     uint32_t menu_until;   /* round glass: the HUE LIST SET row shows till then */
     uint8_t  panel_open;   /* the square map: the panel slid in over it (the three dots) */
+    uint32_t close_until;  /* the desk boards: the panel's close shows beside the way home till then, after a tap on the panel */
     uint8_t  bare;         /* the radar without its panel, the scope in the middle (its three dots). the firmware keeps it */
     uint8_t  backlight;    /* the screen's light, a step of UI_BACKLIGHTS, 0 the brightest. SET's BACKLIGHT, the firmware keeps it */
     uint8_t  night;        /* SET's NIGHT: 0 off, else the step the light goes down to while the sun is down at home */
@@ -460,6 +463,14 @@ int  ui_app_now(const ui_t *u);                     /* -1 the desk, 0.. an app, 
 const char *ui_app_word(int app);                   /* DESK, RADAR, SKY, WEATHER, SHIPS, SCAN, MAP; "" none */
 int  ui_app_of(const char *word, int len);          /* back from the word, UI_APPS: not one */
 void ui_app_go(ui_t *u, ui_cmd_t *cmd, int app);    /* the desk or an app, as a tap on its tile. there already: nothing */
+/* where the board starts: the app it was on (issue #21, and the desk's rule from its first day: the radar picked, the
+ * board restarted, the radar again). 0 the desk, 1 + the app, START_PANEL added while its panel is out (the nearest
+ * planes beside the scope, the list people call it); -1 when there is nothing to keep (SET, ABOUT, the WiFi pages,
+ * the crosses, an app opening). the firmware keeps it once it settles and gives it back at power on. a board on its
+ * first home starts on the desk, where SET YOUR HOME is */
+#define START_PANEL 0x80
+int  ui_start_now(const ui_t *u);
+void ui_start_at(ui_t *u, ui_cmd_t *cmd, int start);
 void ui_set_theme(ui_t *u, int theme);
 void touch_apply(const touch_cal_t *c, int rx, int ry, int *x, int *y);
 

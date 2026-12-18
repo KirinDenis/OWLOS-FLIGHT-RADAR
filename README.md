@@ -190,9 +190,10 @@ on a PC and in a web page.
    erase: the board keeps its WiFi, home, watch list and the rest.
 7. Flashed another board's firmware by mistake, and its screen stays dark? In its window on the site:
    SETTINGS, BOARD, then CHANGE IT under Current firmware on board, and pick the board you have.
-8. The site keeps every version from 0.2 on. The newest went wrong on your board? Step 1 has a list
-   to pick an older one, and the same buttons flash it; `?v=0.3` after the site's address picks one
-   from a link. An older version may not read all the settings a newer one saved: the WiFi stays,
+8. The site keeps every version from 0.2 on. The newest went wrong on your board? The Previous page,
+   linked from the site's first page, has a list to pick an older one and a card for every board whose FLASH
+   flashes it; `previous/?v=0.17` picks one from a link. Before 0.18.5 the boards that came after 0.10 had
+   no card there. An older version may not read all the settings a newer one saved: the WiFi stays,
    the rest may need sending again.
 9. A beta, when the site has one: see the next part.
 
@@ -260,13 +261,18 @@ the stable version, start on the radar.
 
 - **Six apps** stand round the owl: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. **Tap one** and it opens over the
   whole screen. **The house**, top right, brings the desktop back, **the gear** opens SET.
+- **Switched on again** the board opens the app it was on, with its panel in or out as it was left (from 0.18.5;
+  before, it always came up on the desktop). Left on the desktop, it starts there. A board still on its first home
+  starts on the desktop, where SET YOUR HOME is.
 - **SET YOUR HOME** under the owl: the board still looks at New York's harbour, its first home. **Tap it** for
   the keyboard: a ZIP code, a town or a point, then FIND.
 - Each tile says who the app asks and how that goes. A line from the owl to the tile shows a question go out and its
   answer come back. ON DEMAND is an app that asks only while it is open.
 - The golden spiral is how long the board has been up. The sun and the moon stand on the owl's ring where they are in
   the sky. **Tap** the owl, the spiral, the sun or the moon for its card; the owl's has the colours too.
-- In an app **the three dots at the edge** slide the panel in and out.
+- In an app **the three dots at the right edge** slide the panel in. **A tap on the panel** shows a cross beside the
+  house for a few seconds: it slides the panel out again. From 0.18.5; before, the dots stayed on the panel's edge,
+  over the scope.
 - **On the round boards** four dials stand round the owl: SKY at twelve, RADAR at nine, WEATHER at three and MAP at
   six, SKY's with the hour in it. The WiFi with how the servers are and **the gear** stand in the gaps over them. In an
   app a tap on an empty spot brings a row with **the house** first.
@@ -339,7 +345,8 @@ the stable version, start on the radar.
   the dots of the board's screen do the same.
 - **HUE** changes the colours, **LIST** shows every flight, **SET** has the settings.
 - **Colour is height**: grey on the ground, warm under 10 000 ft (3 km), the theme's colour up to 25 000
-  (7.6 km), white above. The legend in a corner says it in the height's unit. Emergency squawks blink.
+  (7.6 km), white above. The legend in a corner says it in the height's unit; beside the panel, where the scope
+  takes the corner, in small letters along the bottom edge, as up to 0.17. Emergency squawks blink.
 - **A small triangle past the ring** is a plane just outside the range, up to 1.6 times it. On MAP and
   CLASSIC it stands at the map's edge, up to 2.4 times the range. It points to where the plane is, in the
   plane's colour, and a tap picks it like any other. A bigger range brings it inside.
@@ -456,7 +463,7 @@ the stable version, start on the radar.
 - Tabs on the bar: **VIEW** the range, map up, the screen upside down, its BACKLIGHT (100%, 50%,
   25%, 10%, 5% or 2%) and NIGHT, a dimmer light from dusk till dawn at home (both on the boards whose light
   turns down), labels, colours, the look, the weather and the look taking turns, the map, the map's names,
-  CARDS and the touch alignment; **DATA** planes on the ground shown or hidden, the watch list, where the
+  CARDS, FRAMES and the touch alignment; **DATA** planes on the ground shown or hidden, the watch list, where the
   planes come from, home, the WiFi, the weather's warnings and ABOUT; **UNITS** the distance, the height and the
   weather's; **RADAR** the radar look's options; **LED** what lights the LED and the look's button (on the
   boards with no LED the tab is **ALARM**, on the round glass these rows are under DATA).
@@ -481,6 +488,8 @@ the stable version, start on the radar.
 - **CARDS** (VIEW, issue #20): SOLID, the labels, the ring's numbers, the degrees and OpenStreetMap's name on
   dark cards that hide the map under them; CLEAR, the map seen through them, as up to 0.16.1. SOLID at first.
   Not on e-paper, which prints its own cards, black on white.
+- **FRAMES** (VIEW, issue #21, the boards with the desktop): GLOW, the corners of the buttons and of the screen
+  burning white, as 0.18 came; PLAIN, thin lines, as up to 0.17. GLOW at first. Not on e-paper.
 - Each row has a small picture beside its name. A switch's word says its state: ON in green, OFF dim.
 - A picked plane's panel shows all that is known of it: the height, climb, what is set on the autopilot,
   ground speed, track, airspeed and Mach, the wind where it is, distance, squawk. Not every plane sends all
@@ -750,7 +759,7 @@ the way a shell works on files, and a line typed there acts on the live board at
 - `boards` lists your boards, connected or not. Each has a name, `2.8-cyd`, `1.28-round`, with the end of its
   MAC when two are alike. `use NAME` shows one, `use all` all of them.
 - `set NAME=VALUE ...` on the board on show, `--board NAME` on another, `--all` on every one: theme, look,
-  range, map_up, map, names, labels, cards, flip, backlight, night, dimming, touch, wxpage, wx_for,
+  range, map_up, map, names, labels, cards, frames, flip, backlight, night, dimming, touch, wxpage, wx_for,
   look_for, source, server, ground, watch, count_me, alerts, distance, altitude, temp, pressure, wind, rain,
   lowest, highest, type, block, autopilot, vectors, sweep, beam_step, clock, lost, conflict, led, led_near,
   led_screen, led_level, led_hold, led_test, led_red. As many at once as you like: `set look=radar theme=amber
@@ -786,7 +795,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
 - `OWLOS GET` is answered with `OWLOS CFG {...}`: the network's name, `nets` (all it remembers, names only;
   `OWLOS SET {"forget":"name"}` takes one out), home (`lat`, `lon`, `place`, `country`), `src`, whether a
   `key` is stored, `up`, `flip`, `theme`, `look`, `map`, `ground`, `watch`, `vectors`, `beam_step`, `clock`,
-  `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `fl_lo`, `fl_hi`, `utc` (seconds since
+  `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `frames`, `fl_lo`, `fl_hi`, `utc` (seconds since
   1970, 0 not known), `led`, `led_level`, `led_hold`, `led_near`, `led_red`, `version`, `newest` (the
   site's, `""` not heard yet), `uptime` and `ran` in seconds, `reset`, `help` (counted on the map of boards:
   0 never asked, 1 yes, 2 no), `bare` (1 the radar and the weather without their panel), `alerts` (the
@@ -803,7 +812,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   (the weather's page: 0 the dial, 1 the pressure, 2 the temperature; not kept), `map`, `ground` (1 planes
   on the ground shown, 0 hidden), `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`,
   `type` (each 1 on, 0 off), `cards` (1 CLEAR, the map seen through the cards under the writing, 0 SOLID),
-  `sweep` (the radar's beam: 0 FULL, 1 DIM, 2 OFF), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
+  `sweep` (the radar's beam: 0 FULL, 1 DIM, 2 OFF), `frames` (0 GLOW, 1 PLAIN; 0.18.5 on), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
   (`"EZY12AB, G-EUPT"`, `""` empties it), `led` (what lights it, added up: 1 SOS, 2 in range, 4 take-off, 8
   landing, 16 any near, 32 no data, 64 weather), `led_near` (1, 2, 5 or 10 of the distance unit),
   `led_level` (0 low, 1 mid, 2 high), `led_hold` (0 till touched, 1 10 s, 2 while it lasts), `led_red` (4 or

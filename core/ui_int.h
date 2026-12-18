@@ -23,6 +23,7 @@ typedef struct {
 
 extern const theme_t UI_THEME[UI_THEMES];
 extern const theme_t *TH;
+extern uint8_t FRAMES_PLAIN;   /* SET's FRAMES PLAIN this frame (scope_opt_t frames): the buttons and corners in thin lines */
 
 #define C_BG0    (TH->bg0)
 #define C_BG1    (TH->bg1)
@@ -559,6 +560,20 @@ float moon_phase(uint32_t utc);                      /* 0 new, 0.5 full */
 #define DRAWER_Y ((GFX_H - DRAWER_H) / 2)
 #define DRAWER_FAT (GFX_H >= 320 ? 40 : 30)          /* the band a tap opens it from, in from the right edge */
 #define UNDER_TR (DESK_HOME_Y + DESK_HOME_H + (GFX_H >= 320 ? 8 : 6))   /* north's row, top right under the way home, clear of its glow */
+/* the panel out has no tab: it sat across the scope's edge (issue #21). a tap on the panel shows its close, a button
+ * the way home's size left of it, for CLOSE_SHOW_MS; the panel away, its tab at the screen's edge brings it back */
+#define CLOSE_SHOW_MS 4000
+#define CLOSE_X (DESK_HOME_ZX - 4 - DESK_HOME_W)   /* where the map's first button is without the panel */
+#define CLOSE_H (PANEL_WIDE ? DESK_HOME_H : 16)    /* the 2.8"'s narrow panel: clear of the count under it */
+static inline int close_shown(const ui_t *u)
+{
+    return RADAR_HAS_TOUCH && !RADAR_ROUND && u->view == VIEW_MAIN && panel_shown(u) && !u->sel && !SEA_SEL(u) &&
+           ui_until(u->close_until, u->now);
+}
+/* where a panel's title row ends: before the way home, or before the close while it shows. a title too long for
+ * what is left (the 2.8"'s narrow panel) gives way to the close those seconds */
+static inline int title_room_end(const ui_t *u) { return close_shown(u) ? CLOSE_X - 4 : DESK_HOME_X - 4; }
+static inline int title_gives_way(const ui_t *u, int x1) { return close_shown(u) && x1 > CLOSE_X - 4; }
 /* out, it sits across the drawer's edge up to where the drawer's words start (TX): off the scope's E and the
  * dial's words that run in under it */
 static inline int drawer_x(const ui_t *u) { return panel_shown(u) ? TX - DRAWER_W : GFX_W - DRAWER_W; }
@@ -577,6 +592,7 @@ void desk_draw(ui_t *u, canvas_t *cv);               /* a strip: reads what desk
 int  desk_hit(const ui_t *u, int x, int y);
 void desk_act(ui_t *u, int hit, ui_cmd_t *cmd);
 void desk_tab(ui_t *u, canvas_t *cv);                /* the way home, over an app's screen */
+void desk_close(ui_t *u, canvas_t *cv);              /* and the panel's close beside it, a while after a tap on the panel */
 int  desk_tab_hit(const ui_t *u, int x, int y);      /* 1: the tab is there and under x, y */
 /* the map's two buttons, left of the way home: its DARK and LIGHT, and left of that its planes and ships */
 void desk_map_buttons(ui_t *u, canvas_t *cv);

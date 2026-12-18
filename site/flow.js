@@ -97,6 +97,7 @@ const OWN = {
 };
 const owns = (u, n) => u.cfg?.[n.key] !== undefined && (!n.need || BOARDS[u.build][n.need]);
 const SWEEPS = ['full', 'dim', 'off'];               // the radar's beam, core/ui.h SWEEP_*, in its order (0.17 on, issue #14)
+const FRAMES = ['glow', 'plain'];                      // the buttons and the screen's corners, core/ui.h scope_opt_t frames (0.18.5 on, issue #21)
 const BACKLIGHTS = [100, 50, 25, 10, 5, 2];           // the board's BACKLIGHT steps, % as core/ui.h has them (5 and 2: 0.17)
 /* the steps a board has: as many as it says (backlights, 0.17 on), 4 when it says none. offered all six, a 0.16
  * board dropped 5% and 2% and still said OK, and the console said they were set (the review of 2026-12-02) */
@@ -200,7 +201,7 @@ class Screen {
     this.canvas.className = 'screen';
     this.canvas.setAttribute('aria-label', "the radar's screen");
     this.finger = { down: 0, pressed: 0, x: 0, y: 0 };
-    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0, sweep: 0 };
+    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0, sweep: 0, frames: 0 };
     this.m = null;
     this.drawn = false;
     this.last = 0;
@@ -287,7 +288,7 @@ class Screen {
 
   setOpts() {
     const o = this.opts;
-    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards, o.sweep ?? 0);
+    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards, o.sweep ?? 0, o.frames ?? 0);
   }
 
   /* one setting by its console word. false: no such thing */
@@ -303,6 +304,9 @@ class Screen {
       this.setOpts();
     } else if (name === 'sweep' && SWEEPS.includes(value) && this.opts.sweep !== undefined) {   // undefined: a board before 0.17
       this.opts.sweep = SWEEPS.indexOf(value);
+      this.setOpts();
+    } else if (name === 'frames' && FRAMES.includes(value) && this.opts.frames !== undefined) {   // undefined: a board before 0.18.5
+      this.opts.frames = FRAMES.indexOf(value);
       this.setOpts();
     } else if (name === 'map_up' && (value === 'north' || (/^\d+$/.test(value ?? '') && Number(value) < 360))) {
       this.apply({ up: value === 'north' ? 0 : Number(value) });   // degrees from north, the board's MAP UP
@@ -346,7 +350,7 @@ class Screen {
     // a board before 0.16 (no alerts) has three looks. one flashed back from a beta can keep WEATHER's 3, which it draws as MAP
     const look = c.alerts === undefined && c.look >= LOOKS.indexOf('weather') ? LOOKS.indexOf('map') : c.look;
     this.apply({ range: c.range, up: c.up, theme: c.theme, look, map: c.map, ground: c.ground, dist_unit: c.dist_unit, alt_unit: c.alt_unit, labels: c.labels });
-    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards, sweep: c.sweep });   // type, cards, sweep: undefined on a board before 0.17, which has none
+    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards, sweep: c.sweep, frames: c.frames });   // type, cards, sweep: undefined on a board before 0.17, which has none; frames before 0.18.5
     this.setOpts();
     if (c.bare !== undefined) {                        // the radar without its panel: a board before 0.13 does not say
       this.m._twin_bare(c.bare);
@@ -1063,6 +1067,7 @@ const FILES = {
       ...Object.entries(UNITS).filter(([, n]) => u.cfg?.[n.key] !== undefined).map(([name, n]) => `${name}=${n.words[u.cfg[n.key]] ?? 'auto'}`),
       ...Object.keys(SWITCHES).filter((k) => u.screen.opts[k] !== undefined).map((k) => `${k}=${u.screen.opts[k] ? 'on' : 'off'}`),
       ...(u.screen.opts.sweep !== undefined ? [`sweep=${SWEEPS[u.screen.opts.sweep] ?? SWEEPS[0]}`] : []),
+      ...(u.screen.opts.frames !== undefined ? [`frames=${FRAMES[u.screen.opts.frames] ?? FRAMES[0]}`] : []),
       `map_up=${c.up || 'north'}`, `map=${c.map ? 'on' : 'off'}`, `ground=${c.ground ? 'on' : 'off'}`, `labels=${LABELS[c.labels] ?? LABELS[0]}`,
       `distance=${DISTANCES[c.dist_unit] ?? DISTANCES[0]}`, `altitude=${ALTITUDES[c.alt_unit] ?? ALTITUDES[0]}`,
       ...(u.screen.opts.fl_lo !== undefined ? [`lowest=${u.screen.opts.fl_lo || 'all'}`, `highest=${u.screen.opts.fl_hi || 'all'}`] : []),
@@ -1085,7 +1090,7 @@ const boardApi = {
   showLive: (u) => showLive(u),
   files: FILES,
   settings: [...THEMES.map((v) => `theme=${v}`), ...LOOKS.map((v) => `look=${v}`), ...RANGES.map((v) => `range=${v}`), ...Object.keys(SWITCHES).flatMap((k) => [`${k}=on`, `${k}=off`]), 'flip=on', 'flip=off',
-    ...SWEEPS.map((v) => `sweep=${v}`), ...BACKLIGHTS.map((p) => `backlight=${p}`), 'night=off', ...BACKLIGHTS.slice(1).map((p) => `night=${p}`),
+    ...SWEEPS.map((v) => `sweep=${v}`), ...FRAMES.map((v) => `frames=${v}`), ...BACKLIGHTS.map((p) => `backlight=${p}`), 'night=off', ...BACKLIGHTS.slice(1).map((p) => `night=${p}`),
     'alerts=all', 'alerts=none', ...ALERTS.map((a) => `alerts=${a}`), ...NAMES.map((v) => `names=${v}`),
     ...Object.entries(UNITS).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`)), ...WX_PAGES.map((p) => `wxpage=${p}`),
     ...Object.entries(TURNS).flatMap(([k, steps]) => steps.map((m) => `${k}=${m || 'off'}`)), 'led_screen=on', 'led_screen=off',
@@ -2086,6 +2091,9 @@ function secView(u, el) {
     !u || g.names !== undefined ? srow('MAP NAMES', 'town names on the dark maps', NAMES.map((n, i) => sChip(n.toUpperCase(), `names=${n}`, c.names === i)).join('')) : '',
     srow('LABELS', 'names beside the planes', LABELS.map((w, i) => sChip(w.toUpperCase(), `labels=${w}`, c.labels === i)).join('')),
     !paper && s.opts.cards !== undefined ? srow('CARDS', 'under labels: solid or clear', sChip('SOLID', 'cards=off', !s.opts.cards) + sChip('CLEAR', 'cards=on', !!s.opts.cards)) : '',
+    // the desk boards' (the ones with touch): the others draw their buttons and corners plain anyway
+    !paper && s.opts.frames !== undefined && (!u || BOARDS[u.build].touch !== 'none') ?
+      srow('FRAMES', 'buttons, corners: glow or plain', FRAMES.map((w, i) => sChip(w.toUpperCase(), `frames=${w}`, s.opts.frames === i)).join('')) : '',
     u ? srow('SCREEN', 'mounted upside down?', sChip('NORMAL', 'flip=off', !g.flip) + sChip('FLIPPED', 'flip=on', !!g.flip)) : '',
     g.backlight !== undefined ? srow('BACKLIGHT', 'how bright the screen is', lights(u).map((p, i) => sChip(`${p}`, `backlight=${p}`, g.backlight === i)).join(''), true) : '',
     g.night !== undefined ? srow('NIGHT', 'dimmer from dusk till dawn', lights(u).map((p, i) => sChip(i ? `${p}` : 'OFF', `night=${i ? p : 'off'}`, g.night === i)).join(''), true) : '',

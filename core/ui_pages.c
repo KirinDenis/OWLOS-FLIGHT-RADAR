@@ -154,7 +154,11 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "AUTOPILOT",   "labels: the height it is set to", K_BTN, T_RADAR },
     { "VECTORS",     "a line ahead of each plane",   K_BTN, T_RADAR },
     /* issue #14: the beam very visible. paper has none (ui_scope.c disc) */
+#if RADAR_BIG
+    { "SWEEP",       "the beam: off, soft, medium or classic", K_BTN, T_RADAR },   /* 0.19: the big face's own two */
+#else
     { "SWEEP",       "the beam: full, dim or off",   K_BTN, RADAR_EPAPER ? -1 : T_RADAR },
+#endif
     { "BEAM STEPS",  "planes move as the beam passes", K_BTN, T_RADAR },
     { "CLOCK",       "the time in UTC",              K_BTN, T_RADAR },
     { "LOST PLANES", "dim when no fresh position",   K_BTN, T_RADAR },
@@ -300,7 +304,11 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     case S_AUTOPILOT: snprintf(b, (size_t)sz, u->opt.autopilot ? "ON" : "OFF"); break;
     case S_VECTORS:   snprintf(b, (size_t)sz, u->opt.vectors ? "ON" : "OFF"); break;
     case S_SWEEP: {
-        static const char *const NAME[SWEEPS] = { "FULL", "DIM", "OFF" };   // FULL, not BRIGHT: short on its key
+#if RADAR_BIG
+        static const char *const NAME[SWEEPS] = { "SOFT", "DIM", "OFF", "MEDIUM", "CLASSIC" };   // FULL the softest of three here
+#else
+        static const char *const NAME[SWEEPS] = { "FULL", "DIM", "OFF", "FULL", "FULL" };   // FULL, not BRIGHT: short on its key
+#endif
         snprintf(b, (size_t)sz, "%s", NAME[u->opt.sweep < SWEEPS ? u->opt.sweep : 0]);
         break;
     }
@@ -920,7 +928,7 @@ void setup_draw(ui_t *u, canvas_t *cv)
 void setup_open_radar(ui_t *u)
 {
     u->view = VIEW_SETUP;
-    u->setup_tab = T_RADAR;
+    u->setup_tab = RADAR_BIG && u->cfg.look == LOOK_WEATHER ? T_UNITS : T_RADAR;   // the big face's weather: its units
     u->setup_scroll = 0;
 }
 
@@ -1036,7 +1044,16 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     case S_BLOCK:     u->opt.block ^= 1; cmd->opt = 1; return;
     case S_AUTOPILOT: u->opt.autopilot ^= 1; cmd->opt = 1; return;
     case S_VECTORS:   u->opt.vectors ^= 1; cmd->opt = 1; return;
-    case S_SWEEP:     u->opt.sweep = (uint8_t)((u->opt.sweep + 1) % SWEEPS); cmd->opt = 1; return;
+    case S_SWEEP: {
+#if RADAR_BIG   /* the big face's: OFF, SOFT, MEDIUM, CLASSIC, brighter each press. DIM, set before 0.19, goes on to SOFT */
+        static const uint8_t NEXT[SWEEPS] = { SWEEP_MEDIUM, SWEEP_FULL, SWEEP_FULL, SWEEP_CLASSIC, SWEEP_OFF };
+        u->opt.sweep = NEXT[u->opt.sweep < SWEEPS ? u->opt.sweep : 0];
+#else           /* FULL, DIM, OFF; the big face's two are FULL here */
+        u->opt.sweep = (uint8_t)(u->opt.sweep >= SWEEP_OFF ? SWEEP_FULL : u->opt.sweep + 1);
+#endif
+        cmd->opt = 1;
+        return;
+    }
     case S_BEAM:      u->opt.beam_step ^= 1; cmd->opt = 1; return;
     case S_CLOCK:     u->opt.clock ^= 1; cmd->opt = 1; return;
     case S_LOST:      u->opt.lost ^= 1; cmd->opt = 1; return;

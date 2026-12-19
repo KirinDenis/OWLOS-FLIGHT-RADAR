@@ -46,6 +46,7 @@ volatile uint32_t g_busy;                              // TEMP (busy.h): here, a
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_ota_ops.h"           // esp_ota_get_running_partition, asked once before the PSRAM stacks
 #include "esp_memory_utils.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -253,14 +254,23 @@ _Static_assert(MAP_TILES_MAX <= 64, "a bit a tile in s_map_done");
 #define MAP_OFF_MS 600u
 static volatile uint32_t s_map_off;                    // since when no map is shown, 0: one is. the screen task's
 static uint8_t           s_map_making;                 // the fetch task is at the picture: not let go. under s_lock
+#if RADAR_BIG
+static volatile uint8_t  s_desk_map;                   // the big face's desk is up: the map is its own (bigdesk_ground)
+#endif
 #endif
 
 static void map_service(const fr_cfg_t *c)
 {
     if (!c->map) return;
-    const float kpx = ui_ground_kpx(c);
+    float kpx = ui_ground_kpx(c);
     int w, h, disc;
     ui_ground_size(c, &w, &h, &disc);                       // the look sets its size: the whole screen or the disc
+#if RADAR_BIG
+    if (s_desk_map) {                                       // the big face's desk: home under all of the glass, zoom 12
+        bigdesk_ground(c, &kpx, &w, &h);
+        disc = 0;
+    }
+#endif
     int same = s_map.ready && s_map.lat == c->lat && s_map.lon == c->lon && s_map.kpx == kpx && s_map.w == w && s_map.h == h;
     /* a map not whole, or not made, tried while another look was up: asked again at once when the look changes,
      * not 15 s on. WEATHER keeps the radar's map ready, and on the 2.8" since 0.17's weather page its tables hold the
@@ -3025,6 +3035,7 @@ static void builder_task(void *arg)
         ui_top_info(s_ui_top, &ti);
         if (s_build_view_up != VIEW_MAIN) ti.any = ti.beam = 0;   // (see frame_layered)
         ovl_beam_t b = { ti.beam, ti.cx, ti.cy, ti.r, ti.prim, ti.focus, ti.turn_ms, ti.holes };
+        b.bright = ti.bright;
         for (int k = 0; k < ti.holes; k++) {
             b.hx0[k] = (int16_t)ti.hx0[k]; b.hy0[k] = (int16_t)ti.hy0[k];
             b.hx1[k] = (int16_t)ti.hx1[k]; b.hy1[k] = (int16_t)ti.hy1[k];
@@ -3105,12 +3116,15 @@ static void builder_log(void)
 }
 #endif
 
+/* the pages with a moving layer: the radar, and the big face's desk (its planes on the map, its radar's sweep) */
+static int layered(int view) { return view == VIEW_MAIN || (RADAR_BIG && view == VIEW_DESK); }
+
 static void frame_layered(uint32_t now)
 {
     const uint32_t period = disp_frame_us();
     const int64_t start = esp_timer_get_time();
     if (!s_bg_busy && disp_bg_ready()) s_view_up = s_bg_view;   // the last background drawn is the one up
-    const int direct = s_ui.view != VIEW_MAIN;         // a page with nothing moving on it: drawn here, see below
+    const int direct = !layered(s_ui.view);            // a page with nothing moving on it: drawn here, see below
 #if DISP_JC8012
     PS_MARK(PS_INPUT);                                 // the loop's top: touch, commands, the sky copied
     builder_start();
@@ -3190,8 +3204,9 @@ static void frame_layered(uint32_t now)
     ui_top_info(&s_ui, &ti);
     /* the moving layer only over the radar page that is up: leaving a menu, the sweep waited for the
      * radar's background to replace the menu's, instead of turning over the menu meanwhile */
-    if (s_view_up != VIEW_MAIN) ti.any = ti.beam = 0;
+    if (s_view_up != s_ui.view || !layered(s_view_up)) ti.any = ti.beam = 0;
     ovl_beam_t b = { ti.beam, ti.cx, ti.cy, ti.r, ti.prim, ti.focus, ti.turn_ms, ti.holes };
+    b.bright = ti.bright;
     for (int k = 0; k < ti.holes; k++) {
         b.hx0[k] = (int16_t)ti.hx0[k]; b.hy0[k] = (int16_t)ti.hy0[k];
         b.hx1[k] = (int16_t)ti.hx1[k]; b.hy1[k] = (int16_t)ti.hy1[k];
@@ -3714,7 +3729,14 @@ static void ui_task(void *arg)
         {   /* a map on the screen or not: the fetch task lets it go or makes it. before that task is woken, as the ships:
              * told after the frame, it found no map wanted, asked for the planes and the ships first, and the map of
              * an app just opened came up to 11 s on (2026-12-10) */
-            const int none = s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR ||
+#if RADAR_BIG
+            const uint8_t desk_map = s_ui.view == VIEW_DESK;   // the big face's desk has a map of its own: made at once
+            if (desk_map != s_desk_map) {
+                s_desk_map = desk_map;
+                xTaskNotifyGive(s_fetch);
+            }
+#endif
+            const int none = (!RADAR_BIG && s_ui.view == VIEW_DESK) || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR ||
                              (s_ui.view == VIEW_MAIN && s_ui.cfg.look == LOOK_WEATHER);
             if (none && !s_map_off) s_map_off = now ? now : 1u;
             else if (!none && s_map_off) {
@@ -4418,6 +4440,11 @@ void app_main(void)
      * gets the screen's priority, the two take turns a tick each. under the screen it had less
      * than a millisecond a frame, a map took it over ten seconds and IDLE starved into the watchdog */
 #if DISP_JC8012 || DISP_S3_LAYER
+    /* a flash write asks once which partition runs, and that first asking freezes the cache: from a
+     * stack in the PSRAM it is an assert (esp_cache_utils.c), the 7" restarting at its first new map
+     * tile. asked here, on app_main's own stack, the answer is kept, and the fetch task's tile writes
+     * and the console's settings never ask again */
+    (void)esp_ota_get_running_partition();
     /* (chipguyhere) its stack in the PSRAM: 12 KB the internal RAM has not got to spare. with XIP
      * from PSRAM a flash write leaves the cache on, so a stack there is safe (spi_flash_os_func_app.c) */
     if (xTaskCreatePinnedToCoreWithCaps(fetch_task, "fetch", 12288, NULL, 4, &s_fetch, 0, MALLOC_CAP_SPIRAM) != pdPASS)

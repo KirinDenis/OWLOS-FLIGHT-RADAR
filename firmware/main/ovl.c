@@ -1098,9 +1098,11 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
         }
     }
 #endif
+    /* the big face's SWEEP MEDIUM and CLASSIC (0.19): the trail and the edge brighter, a 7" seen across a room */
+    const unsigned tk = b->bright == 2 ? 200u : b->bright == 1 ? 150u : 80u, ek = b->bright == 2 ? 255u : b->bright == 1 ? 235u : 190u;
     for (int k = 0; k < LEVELS; k++) {                 // ui_scope.c's trail: 80 f^2 at the step's middle
         unsigned behind = (unsigned)((k * 2 + 1) * 256 / (2 * LEVELS)), f = 256 - behind;
-        M->tadd[k] = spread_scaled(b->prim, 80 * f * f >> 16);
+        M->tadd[k] = spread_scaled(b->prim, tk * f * f >> 16);
     }
 #if !RADAR_OVERLAY_COLS
     const float a = M->ang * (3.14159265f / 180.0f);
@@ -1117,7 +1119,8 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
     for (int i = 0; i < EDGE_STEPS; i++) {             // ui_scope.c's edge: focus * 190 * coverage
         int cov = i * 16 + 8;
         if (cov > 333) cov = 333;
-        M->eadd[i] = spread_scaled(b->focus, (unsigned)(190 * cov) >> 8);
+        const unsigned e = (ek * (unsigned)cov) >> 8;
+        M->eadd[i] = spread_scaled(b->focus, e > 256u ? 256u : e);
     }
 }
 

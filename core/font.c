@@ -233,9 +233,10 @@ CORE_HOT static int draw_glass(canvas_t *cv, const font_t *f, int x, int y, cons
     return (x < limit ? x : limit) - x0;
 }
 
-// the same in the layout's pixels
+// the same in the layout's pixels, or in the glass's on the big face's canvas (canvas_t.glass)
 static int draw_text(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c, int a, int limit, int fade)
 {
+    if (GFX_SCALED && cv->glass) return draw_glass(cv, f, x, y, utf8, c, a, limit, fade);
     return GFX_UNZ(draw_glass(cv, f, GFX_Z(x), GFX_Z(y), utf8, c, a, limit == 1 << 20 ? limit : GFX_Z(limit), fade));
 }
 
@@ -291,10 +292,15 @@ int font_text_down(canvas_t *cv, const font_t *f, int x, int y, const char *utf8
 
 int font_width(const font_t *f, const char *utf8)
 {
+    return GFX_UNZ(font_gwidth(f, utf8));
+}
+
+int font_gwidth(const font_t *f, const char *utf8)
+{
     int w = 0;
     while (*utf8) {
         const glyph_t *g = glyph_or_fallback(f, utf8_next(&utf8));
         if (g) w += g->adv;
     }
-    return GFX_UNZ(w);
+    return w;
 }

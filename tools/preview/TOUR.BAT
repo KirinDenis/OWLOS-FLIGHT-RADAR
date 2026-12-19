@@ -23,7 +23,7 @@ set FONTS=..\..\core\font_small.c ..\..\core\font_medium.c ..\..\core\font_large
 if "%NUM%"=="10" (
   set OUT=build\promo
   set EXTRA=/DPROMO=1 /I..\..\core
-  set FONTS=..\..\core\font_glass_small.c ..\..\core\font_glass_medium.c ..\..\core\font_glass_large.c ..\..\core\font_glass_huge.c ..\..\core\font_glass_tiny.c font_film_title.c font_film_big.c
+  set FONTS=..\..\core\font_glass_small.c ..\..\core\font_glass_medium.c ..\..\core\font_glass_large.c ..\..\core\font_glass_huge.c ..\..\core\font_glass_tiny.c ..\..\core\font_fig.c ..\..\core\font_fig_s.c font_film_title.c font_film_big.c
 )
 if "%FFMPEG%"=="" set FFMPEG=C:\ffmpeg\bin\ffmpeg.exe
 if not exist "%FFMPEG%" (
@@ -43,7 +43,7 @@ if not exist tiles mkdir tiles
 cl /nologo /O2 /W3 /utf-8 /std:c11 /D_CRT_SECURE_NO_WARNINGS /DRADAR_DISPLAY=%NUM% %EXTRA% ^
    /Fobuild\tour_%DISP%\ /Febuild\tour_%DISP%\tour.exe ^
    tour.c ..\..\core\sky.c ..\..\core\sea.c ..\..\core\demo.c ..\..\core\gfx.c ..\..\core\font.c ^
-   ..\..\core\ui.c ..\..\core\ui_scope.c ..\..\core\ui_pages.c ..\..\core\ui_wifi.c ..\..\core\ui_about.c ..\..\core\ui_desk.c ..\..\core\ui_sea.c ..\..\core\desk_icons.c ^
+   ..\..\core\ui.c ..\..\core\ui_scope.c ..\..\core\ui_pages.c ..\..\core\ui_wifi.c ..\..\core\ui_about.c ..\..\core\ui_desk.c ..\..\core\ui_bigdesk.c ..\..\core\ui_bigradar.c ..\..\core\ui_bigsix.c ..\..\core\ui_sea.c ..\..\core\desk_icons.c ^
    ..\..\core\ui_dome.c ..\..\core\astro.c ..\..\core\stars.c ..\..\core\air.c ..\..\core\ui_air.c ..\..\core\ui_weather.c ..\..\core\wx_alert.c ..\..\core\sun.c ^
    ..\..\core\qr_site.c ..\..\core\map.c ..\..\core\png_decode.c ..\..\core\watch.c ..\..\core\light.c ^
    ..\..\core\airlines.c ..\..\core\paper.c ..\..\core\ui_paper.c %FONTS%

@@ -70,6 +70,12 @@ static const struct { const char *name; uint8_t left, row; int8_t src; const cha
     { "SHIPS", 0, 2, S_AIS, NULL }, { "WIFI SCAN", 1, 2, -1, RADAR_AIR_LISTEN ? "OWN RADIO" : "ITS C6 RADIO" }, { "MAP", 1, 1, S_OSM, NULL },
 };
 
+#if RADAR_BIG
+_Static_assert((int)DESK_A_RADAR == (int)A_RADAR && (int)DESK_A_SKY == (int)A_SKY && (int)DESK_A_WEATHER == (int)A_WEATHER &&
+               (int)DESK_A_SHIPS == (int)A_SHIPS && (int)DESK_A_SCAN == (int)A_SCAN && (int)DESK_A_MAP == (int)A_MAP,
+               "ui_int.h DESK_A_* are the apps' A_*");
+#endif
+
 /* the round glass has four of them, a chronograph's dials round the owl: SKY at twelve o'clock, RADAR at nine, WEATHER
  * at three, MAP at six (degrees from east, clockwise, as the screen's y runs down). the others are laid out for a square
  * screen */
@@ -81,6 +87,10 @@ static float app_ang(int i) { return i == A_RADAR ? 180.0f : i == A_WEATHER ? 0.
 enum { ST_OK, ST_SLOW, ST_FAIL, ST_NOWIFI, ST_STANDBY, ST_IDLE, ST_NONE, ST_BOARD };
 enum { DC_NONE, DC_HUB, DC_SUN, DC_MOON, DC_UP };
 enum { H_APP = 0, H_HUB = 10, H_GEAR = 11, H_HOME = 12, H_SUN = 31, H_MOON = 32, H_GOLD = 33, H_CARD = 40, H_THEME = 41 };   /* H_THEME + the colours' number */
+#if RADAR_BIG
+_Static_assert(DESK_H_APP == H_APP && DESK_H_GEAR == H_GEAR && DESK_H_HOME == H_HOME && BIG_H_LOOK > H_THEME + 8 &&
+               HIT_DESK + BIG_H_LOOK + BIGLS <= HIT_DESK_HOME, "ui_int.h DESK_H_* are the desk's H_*");
+#endif
 
 /* --- the layout, from the screen's size once: k the screen's short side over 240 --- */
 typedef struct { float x, y; } pt_t;
@@ -678,6 +688,17 @@ static void look_at(ui_t *u, float x, float y)
     u->desk.look_until = u->now + 900u;
 }
 
+// at app i's tile, or on the big face its window (ui_bigdesk.c)
+static void look_tile(ui_t *u, int i)
+{
+#if RADAR_BIG
+    bigdesk_aim(i, &u->desk.etx, &u->desk.ety);
+    u->desk.look_until = u->now + 900u;
+#else
+    look_at(u, L.t[i].cx, L.t[i].cy);
+#endif
+}
+
 static uint32_t pulse_ms(int dir) { return dir == 1 ? OUT_MS : dir == -1 ? BACK_MS : FAIL_MS; }
 
 static void pulse_add(ui_t *u, int line, int dir, uint32_t t0)
@@ -775,7 +796,7 @@ void desk_frame(ui_t *u)
             u->desk.asked[n] = q->asked;
             if (primed && q->asked && i >= 0) {
                 pulse_add(u, i, 1, now);
-                look_at(u, L.t[i].cx, L.t[i].cy);      // the owl looks at the one it asks for
+                look_tile(u, i);                       // the owl looks at the one it asks for
             }
         }
         if (q->at != u->desk.at[n]) {
@@ -798,7 +819,7 @@ void desk_frame(ui_t *u)
         const int i = u->desk.pulse[k].line;
         if (u->desk.pulse[k].dir == -1 && i < NAPPS) { // an answer home: the tile has it and glows, the owl looks at it
             u->desk.lit_app[i] = now ? now : 1u;
-            look_at(u, L.t[i].cx, L.t[i].cy);
+            look_tile(u, i);
         }
         u->desk.pulse[k].t0 = 0;
     }
@@ -896,6 +917,26 @@ void desk_frame(ui_t *u)
         snprintf(F.clock, sizeof F.clock, "--:--");
     }
     card_frame(u);
+#if RADAR_BIG
+    /* the big face's desk draws what this frame found, its own way: what it needs of it goes into ui_t, which its
+     * background is drawn from on the other core (ui.h bigdesk_t) */
+    static const uint8_t WIN_APP[4] = { A_RADAR, A_WEATHER, A_SKY, A_SHIPS };
+    for (int k = 0; k < 4; k++) {
+        const int i = WIN_APP[k];
+        snprintf(u->big.state[k], sizeof u->big.state[k], "%s", F.said[i]);
+        u->big.state_c[k] = i == A_SKY || F.tst[i] == ST_OK || F.tst[i] == ST_BOARD ? C_FOCUS : st_colour(F.tst[i]);
+    }
+    u->big.bars = (uint8_t)F.bars;
+    u->big.blink = (uint8_t)F.blink;
+    u->big.home_hint = (uint8_t)F.home_hint;
+    u->big.press = (uint8_t)F.press;
+    snprintf(u->big.clock, sizeof u->big.clock, "%s", F.clock);
+    snprintf(u->big.words[0], sizeof u->big.words[0], "%s", ui_version ? ui_version : "?");
+    snprintf(u->big.words[2], sizeof u->big.words[2], "%s", F.up);
+    snprintf(u->big.words[3], sizeof u->big.words[3], "%s", F.in);
+    snprintf(u->big.words[4], sizeof u->big.words[4], "%s", F.out);
+    bigdesk_frame(u);
+#endif
 }
 
 /* --- drawing, a strip at a time --- */
@@ -2076,6 +2117,10 @@ static int card_swatch_at(int x, int y)
 
 void desk_draw(ui_t *u, canvas_t *cv)
 {
+#if RADAR_BIG
+    bigdesk_draw(u, cv);
+    return;
+#endif
     if (!L.ready) return;
     // the 10 s log's layers on the desk: "disc" the sky and the gold, "compass" the lines, "planes" the tiles,
     // "panel" the owl, "the rest" the bar and what lies over it. no memory for the picture: the tiles and the bar
@@ -2364,6 +2409,9 @@ void ui_start_at(ui_t *u, ui_cmd_t *cmd, int start)
 int desk_hit(const ui_t *u, int x, int y)
 {
     if (!L.ready || (u->desk.trans_at && (int32_t)(u->now - u->desk.trans_at) < (int32_t)DEAF_MS)) return HIT_NONE;
+#if RADAR_BIG
+    return bigdesk_hit(u, x, y);
+#endif
     if (u->desk.card) {                                // a colour on the owl's card; any other tap puts the card away
         const int t = card_swatch_at(x, y);
         return t >= 0 ? HIT_DESK + H_THEME + t : HIT_DESK + H_CARD;
@@ -2397,6 +2445,9 @@ int desk_hit(const ui_t *u, int x, int y)
 
 void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
 {
+#if RADAR_BIG
+    if (bigdesk_act(u, hit)) return;
+#endif
     const int h = hit - HIT_DESK;
     if (h == H_CARD) { u->desk.card = DC_NONE; return; }
     if (h >= H_THEME && h < H_THEME + UI_THEMES) {     // one of the five colours, at once; the card stays and frames it

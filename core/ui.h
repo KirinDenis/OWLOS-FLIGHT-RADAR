@@ -97,11 +97,12 @@ typedef struct {
     uint8_t  type;         /* the label's second line is the plane's type, B738, not its height (issue #12) */
     uint8_t  cards;        /* SET's CARDS: 0 SOLID, the writing on the map on solid cards; 1 CLEAR, the map seen
                             * through them as up to 0.16.1 (issue #20) */
-    uint8_t  sweep;        /* SET's SWEEP, the radar's beam: SWEEP_FULL as up to 0.16, DIM or OFF (issue #14) */
+    uint8_t  sweep;        /* SET's SWEEP, the radar's beam: SWEEP_FULL as up to 0.16, DIM or OFF (issue #14). the big face's
+                            * MEDIUM and CLASSIC too, FULL its SOFT (0.19) */
     uint8_t  frames;       /* SET's FRAMES, the desk boards' buttons and the screen's corners: 0 GLOW, their cuts
                             * burning as 0.18 came; 1 PLAIN, thin lines as up to 0.17 (issue #21) */
 } scope_opt_t;
-enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEPS };
+enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEP_MEDIUM, SWEEP_CLASSIC, SWEEPS };   /* the last two the big face's: FULL elsewhere */
 #define SWEEP_DIM_K 96     /* DIM: the beam's light, the glow behind it and the ground it lights, in 1/256 */
 #define SCOPE_OPT_KEPT offsetof(scope_opt_t, type)   /* the "scope" blob: up to here */
 void scope_opt_defaults(scope_opt_t *o);
@@ -206,6 +207,88 @@ typedef struct {
  * three apps laid out for them, SKY, SHIPS and WIFI SCAN (ui_dome.c, ui_sea.c, ui_air.c). the round glass has RADAR,
  * WEATHER and MAP, the looks it had already, and the way home in its row of buttons */
 #define DESK_SQUARE (UI_DESK && !RADAR_ROUND)
+
+#if RADAR_BIG
+/* the big face's desk (ui_bigdesk.c): what it shows this frame, worked out once by bigdesk_frame, read by the strips. in
+ * ui_t and not in the file's own: the boards with the moving layer draw the desk's background on the other core from
+ * a copy of ui_t, while the next frame is worked out */
+enum { BIGL_AUTO, BIGL_DAY, BIGL_EVENING, BIGL_NIGHT, BIGLS };   /* the switch beside the clock, the site's map's */
+#define BIG_NEAR  3
+#define BIG_STARS 80
+#define BIG_LINES 40
+typedef struct {
+    uint8_t  look;                 /* BIGL_*: what the switch says. not kept over a restart yet: AUTO at power on */
+    uint8_t  phase;                /* the light now: BIGL_DAY, BIGL_EVENING or BIGL_NIGHT */
+    uint8_t  sky;                  /* the clock is known, and so the sun, the moon and the stars */
+    uint8_t  bars, blink, home_hint, map;   /* the WiFi's bars; the owl's eyes shut; still the first home; a map to show */
+    float    el, az;               /* the sun from home, degrees, as the switch has it (DAY its noon, NIGHT half past ten) */
+    float    day, lamps, stars, glow, tw;   /* what it does to the desk: the day's look, the roads' lights, the stars, the low
+                                       sun's warmth, the dusk's blue (as the site's map has them) */
+    float    sky_el, sky_az, sky_day, sky_glow, sky_stars;   /* the real sun's, whatever the switch says: SKY's dome */
+    float    moon_el, moon_az, moon_ph;
+    uint8_t  moon_lit;             /* percent */
+    uint32_t pal[16], shore;       /* the map's kinds in this light (map.h M_*), and where the water meets the land */
+    uint32_t edge, ring;           /* the glass's edges round the map, the rings round home */
+    uint8_t  edge_a;               /* how much of the edge's colour at the corners */
+    char     place[28];            /* home's town, or SET YOUR HOME */
+    char     clock[16], date[16];
+    char     words[5][16];         /* the version, the board, the time up, in, out */
+    char     state[4][24];         /* each window's word beside its name: RADAR, WEATHER, SKY, SHIPS */
+    uint32_t state_c[4];           /* in its source's colour */
+    uint8_t  press;                /* 1 + the app under the finger (ui_desk.c A_*), 0 none */
+    /* RADAR: the nearest three beside its scope */
+    float    range;                /* km to its ring */
+    uint8_t  nn;
+    char     near_f[BIG_NEAR][12], near_d[BIG_NEAR][12];
+    uint32_t near_c[BIG_NEAR];
+    /* WEATHER: today round the dial, midnight at its foot */
+    uint8_t  has_wx;
+    int16_t  t10[24];              /* by the home's hour, INT16_MIN: not known */
+    int16_t  lo10, hi10;
+    uint8_t  lo_h, hi_h;
+    float    rise_h, set_h, now_h; /* the sun up and down, and now, hours of the home's clock */
+    char     now_t[16], feels[16], wind[16], wind_k[12], pres[12], pres_k[8];
+    /* SKY: the dome from below, north up and east on the left */
+    char     sunset[12], sunrise[12], third_k[8], third_v[16];
+    uint8_t  ns, nl;
+    int16_t  sx[BIG_STARS], sy[BIG_STARS];   /* where each star up stands, 1/4096 of the dome's radius from its middle */
+    uint8_t  sa[BIG_STARS];
+    int16_t  lx[BIG_LINES][4];     /* the best known figures' lines, the same way */
+    /* SHIPS: the nearest three where it looks */
+    char     ships_at[24];
+    uint8_t  nship;
+    char     ship_n[3][21], ship_d[3][12], ship_s[3][14];
+    uint32_t ship_c[3];
+    uint8_t  ship_moving[3];
+} bigdesk_t;
+
+/* the big face's radar (ui_bigradar.c): the planes on its scope and their labels, placed once a frame by bigradar_frame for
+ * the moving layer, and the order of the strips beside it, kept a while. in ui_t, as the desk's: the background is drawn
+ * from a copy of it */
+#define BIGR_SPOTS  24             /* the planes on the scope with a place worked out, the nearest */
+#define BIGR_STRIPS 8
+typedef struct {
+    uint32_t icao;
+    float    x, y, head;           /* where it is on the glass, which way its nose points there */
+    int16_t  lx, ly, lw;           /* its label's box, lw 0: none, no room for it */
+    uint8_t  i;                    /* its place in ui_t.snap this frame */
+} bigspot_t;
+typedef struct {                   /* the picked plane's instruments (ui_bigsix.c): what they show, eased as instruments follow */
+    uint32_t icao, at;             /* whose, and when they were last eased (0: not yet) */
+    float    ias, mach, alt, vs, hdg, pitch, roll, turn;
+    uint32_t ball_at, card_at;     /* when the ball and the card were last made again: on the moving layer a while after */
+} bigsix_t;
+typedef struct {
+    uint8_t   n;
+    bigspot_t s[BIGR_SPOTS];
+    uint8_t   nkeep;
+    uint32_t  keep[SKY_MAX];       /* the strips' planes, the nearest first, sorted again every 3 s: rows that jump cannot be read */
+    uint32_t  kept_at;
+    uint32_t  turned_at;           /* when a finger last turned the compass: the moving layer has it a while after, until the
+                                    * background has it again (0: never) */
+    bigsix_t  six;
+} bigradar_t;
+#endif
 
 /* a ship on the scope this frame (ui_sea.c), the desk boards' SHIPS */
 typedef struct {
@@ -361,6 +444,10 @@ typedef struct {
         float    etx, ety;         /* and where they turn to, till look_until */
         uint32_t look_until, blink_at;
     } desk;
+#if RADAR_BIG
+    bigdesk_t big;                 /* the big face's desk. its map is ui_t.map, made for it while it is up (bigdesk_ground) */
+    bigradar_t bigr;               /* and its radar */
+#endif
 } ui_t;
 
 /* a deadline in the 32-bit milliseconds still ahead. 0 is none: ui_frame lets a passed one go at once,
@@ -414,6 +501,7 @@ typedef struct {
     int      cx, cy, r;     /* its middle and the range ring's radius */
     uint32_t prim, focus;   /* the theme's colours for its trail and its edge, 0x00RRGGBB */
     uint32_t turn_ms;       /* once round in this */
+    int      bright;        /* the big face's SWEEP: 1 MEDIUM, 2 CLASSIC, the trail and the edge brighter (0.19). 0 as before */
     int      clip_x;        /* the layer is cut off from here rightwards */
     int      any;           /* 0: nothing moves on this page */
     int      holes;         /* popups over the scope (the DEMO card, a toast, the update note): nothing moving shows */
@@ -422,6 +510,11 @@ typedef struct {
     int      ring_only;     /* a finger turns the compass: the layer is the ring alone, made every frame */
 } ui_top_t;
 void ui_top_info(const ui_t *u, ui_top_t *t);
+#endif
+#if RADAR_BIG
+/* the big face's desk has a map of home under it all, the whole glass at the tiles' own size of zoom 12, home under the
+ * owl: what the firmware plans ui_t.map as while the desk is up (ui_bigdesk.c) */
+void bigdesk_ground(const fr_cfg_t *c, float *kpx, int *w, int *h);
 #endif
 
 void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_cmd_t *cmd);

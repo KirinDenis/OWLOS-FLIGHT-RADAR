@@ -238,7 +238,7 @@ static inline const char *mid_country(const ui_t *u)
 static inline int panel_shown(const ui_t *u)
 {
     if (u->t_panel) return u->t_panel - 1;          /* a finger turns or zooms: nothing moves under it till it lifts */
-    if (u->cfg.look == LOOK_WEATHER) return !RADAR_ROUND && !u->bare;
+    if (u->cfg.look == LOOK_WEATHER) return !RADAR_ROUND && (RADAR_BIG || !u->bare);   /* the big face: its column always */
     return square_look(u) ? !RADAR_EPAPER && (u->panel_open || u->sel || SEA_SEL(u)) : RADAR_ROUND || !u->bare || u->sel || SEA_SEL(u);
 }
 static inline int view_cx(const ui_t *u) { return !panel_shown(u) ? GFX_W / 2 : SCX; }
@@ -620,6 +620,25 @@ void desk_key(canvas_t *cv, float x, float y, float w, float h, int state);   /*
 void desk_gear(canvas_t *cv, float x, float y, float r, uint32_t c, uint32_t under);
 void desk_house(canvas_t *cv, float cx, float cy, float r, uint32_t c);   /* the way home's sign, r its half width */
 uint32_t desk_glass(int state);                      /* the glass of a box in that state, for what goes over it */
+#if RADAR_BIG
+/* the big face's desk (ui_bigdesk.c): ui_desk.c's own drawing, layout and taps give way to it on the S3 boards of 800x480
+ * and more. the rest of ui_desk.c (what each server is doing, the dashes, the owl's eyes, the apps opening) stays */
+void bigdesk_frame(ui_t *u);                         /* once a frame, at the end of desk_frame */
+void bigdesk_draw(ui_t *u, canvas_t *cv);            /* a strip: the background's layer, or all of the desk */
+void bigdesk_top(ui_t *u, canvas_t *cv);             /* a strip of its moving layer (RADAR_OVERLAY) */
+int  bigdesk_hit(const ui_t *u, int x, int y);       /* x, y the layout's, as the touch has them */
+int  bigdesk_act(ui_t *u, int hit);                  /* 1: one of its own, done (the day and night switch) */
+void bigdesk_aim(int app, float *dx, float *dy);     /* which way the owl looks at an app's window, a unit vector */
+#if RADAR_OVERLAY
+void bigdesk_top_info(const ui_t *u, ui_top_t *t);
+#endif
+#define BIG_H_LOOK 50                                /* + BIGL_*: the switch, HIT_DESK + it */
+/* ui_desk.c's apps (A_*) and taps (H_*) the big desk answers with: the same numbers, ui_desk.c checks they are */
+enum { DESK_A_RADAR, DESK_A_SKY, DESK_A_WEATHER, DESK_A_SHIPS, DESK_A_SCAN, DESK_A_MAP };
+#define DESK_H_APP  0
+#define DESK_H_GEAR 11
+#define DESK_H_HOME 12
+#endif
 #define HUD_BIG (GFX_H >= 320)                       /* the 3.5": the pixel font too small there, see hud_text */
 #else
 #define UNDER_TR (LOOK_Y + LOOK_H + 4)               /* north's row, top right under the look's button */
@@ -630,6 +649,46 @@ static inline int  desk_map_hit(const ui_t *u, int x, int y) { (void)u; (void)x;
 static inline int  drawer_hit(const ui_t *u, int x, int y) { (void)u; (void)x; (void)y; return 0; }
 #define HUD_BIG 0
 #endif
+
+/* the big face's radar (ui_bigradar.c): the radar's look on the S3 boards of 800x480 and more, in place of this file's
+ * scope and panel. its weather: ui_weather.c's dial with a column of its own. SHIPS and the maps keep theirs for now */
+#if RADAR_BIG
+static inline int big_radar(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !u->sea_on; }
+static inline int big_weather(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER; }
+int  bigwx_hit(const ui_t *u, int x, int y);         /* its taps (ui_weather.c): home, the gear, the chip, the dial's pages */
+#define BIGR_R   (GFX_PH / 2 - (20 * GFX_PH + 240) / 480)   /* its range ring on the glass: the mock's H / 2 - u(20) */
+#define BIGR_LC  (((float)GFX_PH / 2.0f - (GFX_SCALE_F - 1.0f) * 0.5f) / GFX_SCALE_F)   /* its middle, x and y, the layout's */
+#define BIGR_LR  ((float)BIGR_R / GFX_SCALE_F)
+#define HIT_SIDE 32                                  /* the column or a corner: the side view's plane nearest, or none picked */
+void bigradar_frame(ui_t *u);                        /* once a frame while it is up: the planes on the scope, the strips' order */
+void bigradar_draw(ui_t *u, canvas_t *cv);           /* a strip: the background's layer, or all of it */
+int  bigradar_hit(const ui_t *u, int x, int y);      /* x, y the layout's, as the touch has them */
+int  bigradar_act(ui_t *u, int hit, int x, int y);   /* 1: one of its own, done (a plane picked or let go) */
+/* its instruments (ui_bigsix.c): a picked plane's six, where the side view was */
+void bigsix_lay(int x, int y, int w);                /* the room in the column, glass pixels */
+void bigsix_box(int *x, int *y, int *w, int *h);     /* where the panel is */
+void bigsix_step(ui_t *u, const plane_t *p);         /* once a frame: the needles eased */
+void bigsix_still(const ui_t *u, canvas_t *cv, const plane_t *p);   /* the plate, the faces, the lights: the background */
+void bigsix_moving(const ui_t *u, canvas_t *cv);     /* the needles, the ball, the card, the drums */
+#if RADAR_OVERLAY
+void bigradar_top(ui_t *u, canvas_t *cv);            /* a strip of its moving layer */
+void bigradar_top_info(const ui_t *u, ui_top_t *t);
+#endif
+/* where a finger on the scope turns or zooms it, the layout's pixels: its middle and the range ring */
+static inline float touch_cx(const ui_t *u) { return big_radar(u) ? BIGR_LC : (float)view_cx(u); }
+static inline float touch_cy(const ui_t *u) { return big_radar(u) ? BIGR_LC : (float)SCY; }
+static inline float touch_pr(const ui_t *u) { return big_radar(u) ? BIGR_LR : (float)PR; }
+#else
+#define BIGR_R  0
+#define BIGR_LC 0.0f
+static inline int big_radar(const ui_t *u) { (void)u; return 0; }
+static inline int big_weather(const ui_t *u) { (void)u; return 0; }
+static inline float touch_cx(const ui_t *u) { return (float)view_cx(u); }
+static inline float touch_cy(const ui_t *u) { (void)u; return (float)SCY; }
+static inline float touch_pr(const ui_t *u) { (void)u; return (float)PR; }
+#endif
+int in_band(const ui_t *u, const plane_t *p);       /* within SET's LOWEST and HIGHEST (ui_scope.c) */
+int plane_lost(const ui_t *u, const plane_t *p);    /* no position for a while: where it is, a guess */
 
 /* a finger on something: drawn pressed. on the desk boards also a tap so quick that no frame came between its press
  * and its lift (a frame there takes 100 ms and more): what it hit shows pressed for a moment after, as a button

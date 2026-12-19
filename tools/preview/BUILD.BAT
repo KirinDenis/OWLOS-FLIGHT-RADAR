@@ -21,7 +21,7 @@ if "%NUM%"=="" (
   exit /b 1
 )
 set FONTS=..\..\core\font_small.c ..\..\core\font_medium.c ..\..\core\font_large.c ..\..\core\font_huge.c
-if "%NUM%"=="10" set FONTS=..\..\core\font_glass_small.c ..\..\core\font_glass_medium.c ..\..\core\font_glass_large.c ..\..\core\font_glass_huge.c ..\..\core\font_glass_tiny.c
+if "%NUM%"=="10" set FONTS=..\..\core\font_glass_small.c ..\..\core\font_glass_medium.c ..\..\core\font_glass_large.c ..\..\core\font_glass_huge.c ..\..\core\font_glass_tiny.c ..\..\core\font_fig.c ..\..\core\font_fig_s.c
 rem the e-paper's own main screen (ui_paper.c) is in bold letters, the weather's clock in xl, its big digits in xxl
 if "%NUM%"=="5" set FONTS=%FONTS% ..\..\core\font_paper_s.c ..\..\core\font_paper_m.c ..\..\core\font_paper_l.c ..\..\core\font_paper_xl.c ..\..\core\font_paper_xxl.c
 if "%NUM%"=="6" set FONTS=%FONTS% ..\..\core\font_paper_s.c ..\..\core\font_paper_m.c ..\..\core\font_paper_l.c ..\..\core\font_paper_xl.c ..\..\core\font_paper_xxl.c
@@ -47,7 +47,7 @@ if "%VER%"=="" (
 cl /nologo /O2 /W3 /utf-8 /std:c11 /D_CRT_SECURE_NO_WARNINGS /DRADAR_DISPLAY=%NUM% /DFLIGHT_VERSION=\"%VER%\" ^
    /Fobuild\%DISP%\ /Febuild\%DISP%\preview.exe ^
    preview.c ..\..\core\sky.c ..\..\core\sea.c ..\..\core\demo.c ..\..\core\gfx.c ..\..\core\font.c ^
-   ..\..\core\ui.c ..\..\core\ui_scope.c ..\..\core\ui_pages.c ..\..\core\ui_wifi.c ..\..\core\ui_about.c ..\..\core\ui_desk.c ..\..\core\ui_sea.c ..\..\core\desk_icons.c ^
+   ..\..\core\ui.c ..\..\core\ui_scope.c ..\..\core\ui_pages.c ..\..\core\ui_wifi.c ..\..\core\ui_about.c ..\..\core\ui_desk.c ..\..\core\ui_bigdesk.c ..\..\core\ui_bigradar.c ..\..\core\ui_bigsix.c ..\..\core\ui_sea.c ..\..\core\desk_icons.c ^
    ..\..\core\ui_dome.c ..\..\core\astro.c ..\..\core\stars.c ..\..\core\air.c ..\..\core\ui_air.c ..\..\core\ui_weather.c ..\..\core\wx_alert.c ..\..\core\sun.c ^
    ..\..\core\qr_site.c ..\..\core\map.c ..\..\core\png_decode.c ..\..\core\watch.c ..\..\core\light.c ^
    ..\..\core\airlines.c ..\..\core\paper.c ..\..\core\ui_paper.c %FONTS%
@@ -59,3 +59,4 @@ rem the boards with the desktop: its own pictures too, d00 and on
 if "%NUM%"=="1" build\%DISP%\preview.exe %OUT% desk
 if "%NUM%"=="2" build\%DISP%\preview.exe %OUT% desk
 if "%NUM%"=="13" build\%DISP%\preview.exe %OUT% desk
+if "%NUM%"=="10" build\%DISP%\preview.exe %OUT% desk

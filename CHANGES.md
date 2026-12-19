@@ -7,6 +7,10 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
+## 0.19 (beta)
+
+A new desk and radar for the big screens: the map of home under it all, the apps round the owl as windows, the radar as tall as the screen with a side view and a strip for each near plane, a picked plane's six instruments, and the beam soft, medium or classic, where a plane glows as the beam passes and fades before it comes round again.
+
 ## 0.18.5 (beta)
 
 The 4.2" e-paper's keys on the site; a plane's card that reads at any size; the round Waveshare 1.28"; a board starts where it was left; the Tab5's screen no longer stalls; the 7"'s picture is clean.

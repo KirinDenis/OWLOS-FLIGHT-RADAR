@@ -154,6 +154,13 @@
 #else
 #define RADAR_OVERLAY_COLS 0
 #endif
+/* the big face (0.19): the S3 boards with an RGB panel of 800x480 and more draw their own pages in the glass's own
+ * pixels, laid out in 800ths of the 7"'s width and scaled for the 7B (ui_bigdesk.c), not the 3.5"'s layout put on the
+ * glass half as big again. a page not made for it yet keeps the scaled layout meanwhile. the 4.3" 480x272 and the P4
+ * boards stay as they are */
+#define RADAR_BIG (RADAR_DISPLAY == DISPLAY_CROWADV50_800x480 || RADAR_DISPLAY == DISPLAY_JC8048W550_800x480 || \
+                   RADAR_DISPLAY == DISPLAY_CROW70_800x480 || RADAR_DISPLAY == DISPLAY_CROW50_800x480 || \
+                   RADAR_DISPLAY == DISPLAY_WAVE7_800x480 || RADAR_DISPLAY == DISPLAY_WAVE7B_1024x600)
 
 #ifndef RADAR_ROUND
 #define RADAR_ROUND 0

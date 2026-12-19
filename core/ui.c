@@ -96,12 +96,12 @@ void ui_ground_size(const fr_cfg_t *c, int *w, int *h, int *disc)
     /* a texel a pixel of the glass. a row is whole words of 8 texels (map.h), so the disc's square goes up
      * to the next 8, a few texels past the ring, home still in its middle: the 4.2" e-paper's ring is 2 x 118
      * across, and the 4 texels past 29 words went past the row's end and broke the heap (map.c map_alloc) */
-    const int d = (2 * G_PR + 7) & ~7;
+    const int d = (2 * (RADAR_BIG ? BIGR_R : G_PR) + 7) & ~7;   // the big face's scope its own (ui_bigradar.c)
     *w = square ? GFX_PW : d;
     *h = square ? GFX_PH : d;
     *disc = !square;
 }
-float ui_ground_kpx(const fr_cfg_t *c) { return (float)G_PR / range_km(c); }
+float ui_ground_kpx(const fr_cfg_t *c) { return (float)(RADAR_BIG ? BIGR_R : G_PR) / range_km(c); }
 
 float range_snap(float v)
 {
@@ -678,6 +678,9 @@ void ui_frame(ui_t *u, uint32_t now)
 #endif
     grid_columns(u->view == VIEW_DESK ? GFX_Z(GFX_W / 2) : scope_glass_cx(u));   // the grid through the scope's middle, or the desk's
     scope_frame(u);
+#if RADAR_BIG
+    if (big_radar(u)) bigradar_frame(u);
+#endif
     {   /* a list grown shorter under its scroll (planes gone) back to its end: scrolled past every row the page stood
          * empty, with no NOTHING IN RANGE either, till a drag (the 2026-11-27 review) */
         int maxs, *sp = list_scroll_of(u, &maxs);
@@ -801,6 +804,10 @@ static void cal_touch(ui_t *u, int down, int rx, int ry, uint32_t now, ui_cmd_t 
 static int hit_at(const ui_t *u, int x, int y)
 {
     if (desk_covering(u)) return HIT_NONE;             // the app is not on the screen yet: a double tap's second is no tap on it
+#if RADAR_BIG
+    if (big_radar(u)) return bigradar_hit(u, x, y);   // its way home, its gear, its strips its own
+    if (big_weather(u)) return bigwx_hit(u, x, y);    // the weather's likewise, and its dial's pages
+#endif
     if (desk_tab_hit(u, x, y)) return HIT_DESK_HOME;
     const int map_btn = desk_map_hit(u, x, y);
     if (map_btn != HIT_NONE) return map_btn;
@@ -1146,6 +1153,9 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
             return;
         }
         if (hit == HIT_WXPAGE) { next_wx_page(u); return; }
+#if RADAR_BIG
+        if (big_radar(u) && bigradar_act(u, hit, x, y)) return;   // a plane picked on its scope, its strips, its side view
+#endif
 #if DESK_SQUARE
         if (SEA_ON(u) && sea_act(u, hit, x, y)) return;   // the desk's SHIPS: a ship picked, its NEXT and X
 #endif
@@ -1298,8 +1308,8 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             if (u->view == VIEW_MAIN && u->t_hit == HIT_SCOPE) {
                 /* the scope under a finger: on the rim it turns the map, inside it zooms. one finger
                  * pinches against home: what was under the finger stays under it */
-                float dx = (float)(u->t_x0 - view_cx(u)), dy = (float)(SCY - u->t_y0), r = sqrtf(dx * dx + dy * dy);
-                u->t_turn = r >= PR - 4 && !square_look(u) ? 1 : r >= 10 ? 2 : 0;   // the flat map has no rim: north stays up
+                float dx = (float)u->t_x0 - touch_cx(u), dy = touch_cy(u) - (float)u->t_y0, r = sqrtf(dx * dx + dy * dy);
+                u->t_turn = r >= touch_pr(u) - 4 && !square_look(u) ? 1 : r >= 10 ? 2 : 0;   // the flat map has no rim: north stays up
                 /* a plane picked or let go meanwhile (it flew off, a watched one came, the site picked one)
                  * would bring the panel or take it, and the scope would jump under the finger: it waits */
                 if (u->t_turn) u->t_panel = (uint8_t)(1 + panel_shown(u));
@@ -1326,7 +1336,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             if (u->t_far >= 2) {
                 u->t_moved = 1;
                 if (u->t_turn) {
-                    float dx = (float)(x - (u->t_turn == 3 ? SCX : view_cx(u))), dy = (float)(SCY - y);
+                    float dx = (float)x - (u->t_turn == 3 ? (float)SCX : touch_cx(u)), dy = (u->t_turn == 3 ? (float)SCY : touch_cy(u)) - (float)y;
                     u->t_a0 = atan2f(dx, dy) / D2R;
                     u->t_r0 = fmaxf(sqrtf(dx * dx + dy * dy), 8.0f);
                 }
@@ -1337,7 +1347,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
         if (u->t_ns >= 3 && abs(x - u->t_x0) + abs(y - u->t_y0) > slop) u->t_moved = 1;
 #endif
         if (u->t_moved && u->t_turn) {
-            float dx = (float)(x - (u->t_turn == 3 ? SCX : view_cx(u))), dy = (float)(SCY - y);
+            float dx = (float)x - (u->t_turn == 3 ? (float)SCX : touch_cx(u)), dy = (u->t_turn == 3 ? (float)SCY : touch_cy(u)) - (float)y;
             if (u->t_turn == 1) {
                 float da = atan2f(dx, dy) / D2R - u->t_a0;   // the finger went round this far
                 u->cfg.up = (int16_t)((int)lroundf(wrap360(u->t_up0 - da)) % 360);
@@ -1596,7 +1606,13 @@ void ui_key(ui_t *u, int key, ui_cmd_t *cmd)
 /* --- draw one strip --- */
 
 #if RADAR_OVERLAY
-void ui_top_strip(ui_t *u, canvas_t *cv) { main_top(u, cv); }
+void ui_top_strip(ui_t *u, canvas_t *cv)
+{
+#if RADAR_BIG
+    if (u->view == VIEW_DESK) { bigdesk_top(u, cv); return; }   // the big face's desk: the planes on its map, the owl's eyes
+#endif
+    main_top(u, cv);
+}
 #endif
 
 /* how far the ground's grid goes: pages of text read better on a plain one. on the desk boards a panel's words too,
@@ -1624,8 +1640,8 @@ void ui_strip(ui_t *u, canvas_t *cv)
 #else
     const int desk = 0;
 #endif
-    if (desk || u->view != VIEW_MAIN || !square_look(u))   // the square map covers every pixel of it
-        draw_background(cv, desk ? GFX_PW : grid_to(u));
+    if ((desk && !RADAR_BIG) || (!desk && !big_radar(u) && !big_weather(u) && (u->view != VIEW_MAIN || !square_look(u))))   // the square map covers every
+        draw_background(cv, desk ? GFX_PW : grid_to(u));                                  // pixel of it, the big face's desk and radar their own
     ui_lap(u, cv, 0);
 #if UI_DESK
     if (desk) desk_draw(u, cv);
@@ -1651,9 +1667,11 @@ void ui_strip(ui_t *u, canvas_t *cv)
 #if RADAR_EPAPER
     if (u->view == VIEW_SKY) paper_keys(u, cv);       // the keys' strip beside it, as on the paper's own
 #endif
-    if (!desk) desk_tab(u, cv);                        // the way home, on an app's screen
-    if (!desk) desk_close(u, cv);                      // and the panel's close beside it, after a tap on the panel
-    if (!desk) desk_map_buttons(u, cv);                // and on the map its DARK and LIGHT, its planes and ships
+    if (!desk && !big_radar(u) && !big_weather(u)) {   // (the big face's radar and weather have their own way home)
+        desk_tab(u, cv);                               // the way home, on an app's screen
+        desk_close(u, cv);                             // and the panel's close beside it, after a tap on the panel
+        desk_map_buttons(u, cv);                       // and on the map its DARK and LIGHT, its planes and ships
+    }
 #endif
     if (ui_until(u->toast_until, u->now) && !desk_covering(u)) {   // an app opening says its name on its own screen
         int w = font_width(&FONT_MEDIUM, u->toast) + 20;

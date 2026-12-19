@@ -25,6 +25,7 @@ typedef struct {
     uint32_t turn_ms;       // once round in this
     int      holes;         // boxes the app draws over the scope (popups): neither the sweep nor the layer in them
     int16_t  hx0[4], hy0[4], hx1[4], hy1[4];   // glass pixels, x1 and y1 past the end
+    int      bright;        // the big face's SWEEP: 1 MEDIUM, 2 CLASSIC, the trail and the edge brighter (0.19). 0 as before
 } ovl_beam_t;
 
 int  ovl_init(void);                          // 0: no memory for it

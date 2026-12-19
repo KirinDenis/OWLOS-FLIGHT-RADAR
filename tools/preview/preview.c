@@ -591,8 +591,131 @@ static void desk_shots(void)
     ui.net.wifi = 1;
 }
 #elif DESK_SQUARE
+#if RADAR_BIG
+/* the big face's desk (ui_bigdesk.c): the switch's four lights, then the other themes at night */
+static void big_desk_shots(void)
+{
+    static weather_t w;
+    t_ms = 300u;
+    render();
+    ui.net.demo = 0;
+    ui.net.configured = ui.net.wifi = 1;
+    ui.net.rssi = -61;
+    snprintf(ui.net.server, sizeof ui.net.server, "ADSB.LOL");
+    ui.cfg.range = 50;
+    ui.net.utc = 1796743200u;                        // 2026-12-08 15:20 UTC: dusk at home
+    stormy_day(&w, ui.net.utc);
+    ui.wx = &w;
+    ui.net.bytes_in = 18400000u;
+    ui.net.bytes_out = 1930000u;
+    for (int s = 0; s < NSRCS; s++) { if (s == NSRC_FI || s == NSRC_OSM) continue; ask(s, t_ms); answer(s, 200, 240, 3000u); }
+    t_ms = 3u * 3600000u + 12u * 60000u;             // up a while
+    sail();
+    ui.sea = &sea;
+    fly(40);
+    render();
+    t_ms += 1800u;
+    ui.toast_until = 0;                              // the forecast's warning said its word over the owl
+    static const char *const NAME[BIGLS] = { "b00-desk-auto", "b01-desk-day", "b02-desk-evening", "b03-desk-night" };
+    for (int k = 0; k < BIGLS; k++) {
+        ui.big.look = (uint8_t)k;
+        t_ms += 200u;
+        shot(NAME[k]);
+    }
+    for (int t = 1; t < UI_THEMES; t++) {
+        char n[32];
+        ui.cfg.theme = (uint8_t)t;
+        ui_set_theme(&ui, t);
+        snprintf(n, sizeof n, "b1%d-desk-theme", t);
+        shot(n);
+    }
+    ui.cfg.theme = 0;
+    ui_set_theme(&ui, 0);
+    ui.big.look = BIGL_AUTO;
+    ask(NSRC_LOL, t_ms);                              // a question out
+    render();
+    t_ms += 350u;
+    shot("b20-desk-asking");
+    // the radar (ui_bigradar.c): its scope and its column, a plane picked, another theme, the map turned
+    ui.view = VIEW_MAIN;
+    ui.cfg.look = LOOK_RADAR;
+    ui.sea_on = 0;
+    ui.sel = 0;
+    t_ms += 3000u;
+    shot("b30-radar");
+    // its taps as a finger makes them: a strip, a plane on the scope, the side view, nothing; the rim turned, a drag zooms
+    tap(430, 145);
+    printf("big radar: strip 0 tapped, %06x picked (the strip's %06x)\n", (unsigned)ui.sel, (unsigned)ui.bigr.keep[0]);
+    t_ms += 400u;
+    if (ui.bigr.n > 2) {
+        const uint32_t want = ui.bigr.s[2].icao;
+        tap((int)lroundf(ui.bigr.s[2].x / GFX_SCALE_F), (int)lroundf(ui.bigr.s[2].y / GFX_SCALE_F));
+        printf("big radar: a plane on the scope tapped, %06x picked (%06x there)\n", (unsigned)ui.sel, (unsigned)want);
+    }
+    for (int i = 0; i < sky.n; i++) {                  // a climbing airliner: its instruments have the most to show
+        if (!strcmp(sky.p[i].flight, "OWL205")) ui.sel = sky.p[i].icao;
+    }
+    for (int k = 0; k < 40; k++) {                     // its instruments settled on it, as a second or four on the board
+        t_ms += 100u;
+        ui.snap = sky;
+        ui_frame(&ui, t_ms);
+    }
+    shot("b31-radar-picked");
+    {
+        const float rng = ui.cfg.range;
+        const int up = ui.cfg.up;
+        drag(160, 100, 160, 50);
+        printf("big radar: a drag inside, range %.1f to %.1f\n", (double)rng, (double)ui.cfg.range);
+        t_ms += 400u;
+        drag(305, 160, 290, 100);
+        printf("big radar: a drag on the rim, up %d to %d\n", up, ui.cfg.up);
+        ui.cfg.range = rng;
+        ui.cfg.up = (int16_t)up;
+        t_ms += 400u;
+    }
+    ui.cfg.theme = 1;
+    ui_set_theme(&ui, 1);
+    shot("b32-radar-theme");
+    ui.cfg.theme = 0;
+    ui_set_theme(&ui, 0);
+    ui.cfg.up = 60;
+    shot("b33-radar-turned");
+    shot("b34-radar-kept");                          // the same again: the instruments' still panel now the one kept (ui_bigsix.c)
+    ui.cfg.up = 0;
+    ui.sel = 0;
+    // SET's SWEEP on the big face: MEDIUM, then CLASSIC, the planes the beam passed long ago gone till it comes again
+    ui.opt.sweep = SWEEP_MEDIUM;
+    shot("b35-radar-medium");
+    ui.opt.sweep = SWEEP_CLASSIC;
+    shot("b36-radar-classic");
+    ui.opt.sweep = SWEEP_FULL;
+    // the weather (ui_weather.c, its column the big face's own): its dial, the graphs behind it, another theme
+    ui.cfg.look = LOOK_WEATHER;
+    ui.toast_until = 0;
+    t_ms += 1000u;
+    shot("b40-weather");
+    tap(100, 160);                                   // a tap on the dial: the graphs
+    printf("big weather: the dial tapped, page %d\n", ui.wx_page);
+    ui.toast_until = 0;
+    t_ms += 2000u;
+    shot("b41-weather-graphs");
+    tap(100, 160);
+    printf("big weather: the graphs tapped, page %d\n", ui.wx_page);
+    ui.toast_until = 0;
+    ui.cfg.theme = 2;
+    ui_set_theme(&ui, 2);
+    t_ms += 1000u;
+    shot("b43-weather-theme");
+    ui.cfg.theme = 0;
+    ui_set_theme(&ui, 0);
+}
+#endif
 static void desk_shots(void)
 {
+#if RADAR_BIG
+    big_desk_shots();
+    return;
+#endif
     static weather_t w;
     const float k = (float)(GFX_W < GFX_H ? GFX_W : GFX_H) / 240.0f;
     const float hx = GFX_W / 2.0f, hy = roundf(18.0f * k) + (GFX_H - roundf(18.0f * k)) / 2.0f;

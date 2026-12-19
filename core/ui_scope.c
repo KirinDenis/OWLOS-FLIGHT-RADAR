@@ -574,7 +574,6 @@ static void ring_label_at(const ui_t *u, int k, int *x, int *y)
 }
 
 static void grid_frame(ui_t *u);
-static int plane_lost(const ui_t *u, const plane_t *p);
 
 /* a label's second line: the height (with TYPE the plane's type), and what the radar's options add to
  * it, the way a real data block goes: FL280, up or down, >350 where the autopilot is taking it, 45 for
@@ -684,7 +683,7 @@ static void gear_button(ui_t *u, canvas_t *cv)
 #define ALERT_FLOOR 5000
 
 // LOWEST and HIGHEST. the picked plane stays: what the panel follows does not vanish by itself
-static int in_band(const ui_t *u, const plane_t *p)
+int in_band(const ui_t *u, const plane_t *p)
 {
     const scope_opt_t *o = &u->opt;
     if (u->cfg.look != LOOK_RADAR || (!o->fl_lo && !o->fl_hi) || !p->has_alt || p->icao == u->sel) return 1;
@@ -692,7 +691,7 @@ static int in_band(const ui_t *u, const plane_t *p)
     return fl >= o->fl_lo && (!o->fl_hi || fl <= o->fl_hi);
 }
 
-static int plane_lost(const ui_t *u, const plane_t *p)
+int plane_lost(const ui_t *u, const plane_t *p)
 {
     int32_t lost = u->snap.fr24 ? LOST_FR24_MS : LOST_MS;
     return u->opt.lost && u->cfg.look == LOOK_RADAR && !p->ground && (int32_t)(u->now - p->seen) > lost;
@@ -2445,6 +2444,13 @@ void main_draw(ui_t *u, canvas_t *cv)
      * draw at the same time, which here both gave them back */
     weather_close();
 #endif
+#if RADAR_BIG
+    if (big_radar(u)) {                                // the big face's own (ui_bigradar.c)
+        bigradar_draw(u, cv);
+        ui_lap(u, cv, 4);
+        return;
+    }
+#endif
 #if !RADAR_ROUND
     if (square_look(u)) {                              // the flat square: no glass, no rim, no rings
         sq_ground(u, cv);
@@ -2565,6 +2571,13 @@ void main_top(ui_t *u, canvas_t *cv)
     if (u->view != VIEW_MAIN || u->cfg.look == LOOK_WEATHER) return;   // no planes over the weather
     const int was = cv->layer;
     cv->layer = UI_LAYER_TOP;
+#if RADAR_BIG
+    if (big_radar(u)) {
+        bigradar_top(u, cv);
+        cv->layer = was;
+        return;
+    }
+#endif
 #if !RADAR_ROUND
     if (square_look(u)) {
         if (!SHIPS_UP(u)) planes(u, cv);
@@ -2584,6 +2597,10 @@ void main_top(ui_t *u, canvas_t *cv)
 #if RADAR_OVERLAY
 void ui_top_info(const ui_t *u, ui_top_t *t)
 {
+#if RADAR_BIG
+    if (u->view == VIEW_DESK) { bigdesk_top_info(u, t); return; }   // the big face's desk: its radar's sweep, its map's planes
+    if (big_radar(u)) { bigradar_top_info(u, t); return; }
+#endif
     t->beam = u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !square_look(u) && u->opt.sweep != SWEEP_OFF;
     t->cx = scope_glass_cx(u);
     t->cy = G_SCY;
@@ -2648,7 +2665,8 @@ void ui_top_info(const ui_t *u, ui_top_t *t)
 void boot_banner(ui_t *u, canvas_t *cv)
 {
     uint32_t t = u->now - u->boot;
-    const int cx = panel_shown(u) ? SCX : GFX_W / 2;   // beside the panel (the radar's, or the map's slid in), or the screen's middle
+    const int cx = big_radar(u) ? (int)lroundf(BIGR_LC) : panel_shown(u) ? SCX : GFX_W / 2;   // beside the panel (the radar's, or the
+                                                       // map's slid in), or the screen's middle; the big face's scope its own
     if (!u->started && t < 1800u) {                   // not again when the clock comes round, 49.7 days on
         float f = (float)t / 1800.0f;
         gfx_ring(cv, (float)cx, SCY, 8.0f + SR * f, 2.0f, C_FOCUS, (int)(230 * (1.0f - f)));

@@ -10,4 +10,4 @@ idf_component_register(SRCS "main.c" "net.c" "air_radio.c" "nets.c" "store.c" "c
                        INCLUDE_DIRS "."
                        REQUIRES core esp_lcd esp_driver_spi esp_driver_gpio esp_driver_ledc esp_driver_i2c esp_driver_rmt
                                 esp_driver_uart esp_wifi esp_event esp_netif nvs_flash esp_timer
-                                esp_http_client mbedtls esp_partition chipguy_lcd7_7b chipguy_jc8012 ${TAB5_REQ})
+                                esp_http_client mbedtls esp_partition app_update chipguy_lcd7_7b chipguy_jc8012 ${TAB5_REQ})

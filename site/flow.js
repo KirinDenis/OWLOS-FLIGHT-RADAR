@@ -96,7 +96,14 @@ const OWN = {
   dimming: { key: 'bl_pwm', words: ['off', 'on'] },
 };
 const owns = (u, n) => u.cfg?.[n.key] !== undefined && (!n.need || BOARDS[u.build][n.need]);
-const SWEEPS = ['full', 'dim', 'off'];               // the radar's beam, core/ui.h SWEEP_*, in its order (0.17 on, issue #14)
+const SWEEPS = ['full', 'dim', 'off', 'medium', 'classic'];   // the radar's beam, core/ui.h SWEEP_*, in its order (0.17 on, issue #14)
+// the big face (0.19 on, an S3 with 800x480 or more): its beam off, soft (FULL), medium or classic, DIM only if set before
+const bigFace = (u) => Boolean(u && BOARDS[u.build].chip === 's3' && BOARDS[u.build].w >= 800 && u.version && !older(u.version, '0.19'));
+function sweepChips(u, s) {
+  const big = bigFace(u);
+  const words = big ? ['off', ...(s.opts.sweep === 1 ? ['dim'] : []), 'full', 'medium', 'classic'] : SWEEPS.slice(0, 3);
+  return words.map((w) => sChip(big && w === 'full' ? 'SOFT' : w.toUpperCase(), `sweep=${w}`, s.opts.sweep === SWEEPS.indexOf(w))).join('');
+}
 const FRAMES = ['glow', 'plain'];                      // the buttons and the screen's corners, core/ui.h scope_opt_t frames (0.18.5 on, issue #21)
 const BACKLIGHTS = [100, 50, 25, 10, 5, 2];           // the board's BACKLIGHT steps, % as core/ui.h has them (5 and 2: 0.17)
 /* the steps a board has: as many as it says (backlights, 0.17 on), 4 when it says none. offered all six, a 0.16
@@ -2170,7 +2177,7 @@ function secRadar(u, el) {
     srow('DATA BLOCK', 'labels: climbing and speed', sw('block')),
     srow('AUTOPILOT', 'labels: the height it is set to', sw('autopilot')),
     srow('VECTORS', 'a line ahead of each plane', sw('vectors')),
-    !paper && s.opts.sweep !== undefined ? srow('SWEEP', 'the beam: full, dim or off', SWEEPS.map((w, i) => sChip(w.toUpperCase(), `sweep=${w}`, s.opts.sweep === i)).join('')) : '',
+    !paper && s.opts.sweep !== undefined ? srow('SWEEP', bigFace(u) ? 'the beam: off, soft, medium or classic' : 'the beam: full, dim or off', sweepChips(u, s)) : '',
     srow('BEAM STEPS', 'planes move as the beam passes', sw('beam_step')),
     srow('CLOCK', 'the time in UTC', sw('clock')),
     srow('LOST PLANES', 'dim when no fresh position', sw('lost')),

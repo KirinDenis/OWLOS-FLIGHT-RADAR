@@ -2335,11 +2335,6 @@ static void big_lay(void)
     B.ready = 1;
 }
 
-static int big_in(const box_t *b, int x, int y, int pad)
-{
-    return x >= b->x - pad && x < b->x + b->w + pad && y >= b->y - pad && y < b->y + b->h + pad;
-}
-
 static float bu(float n) { return n * BS; }           /* the mock's u() for what is not a whole pixel */
 
 /* the warning's chip beside the clock, as the radar's: the worst, and how many more where that fits */
@@ -2354,22 +2349,6 @@ static int big_chip_box(const ui_t *u, box_t *b, char *t, int sz)
     if (!more || tw(&FONT_SMALL, t, 0) + uu(30) > room) snprintf(t, (size_t)sz, "%s", alert_word(&u->alert, k));
     *b = (box_t){ x, uu(9), imn(tw(&FONT_SMALL, t, 0) + uu(30), room), uu(22) };
     return 1;
-}
-
-/* the glass under all: the theme's two darks top to bottom, the grid the radar's pages stand on */
-static void big_ground(canvas_t *cv)
-{
-    const int g = uu(24);
-    for (int r = 0; r < cv->h; r++) {
-        const int y = cv->y0 + r;
-        uint32_t *row = cv->px + r * GFX_PW;
-        const uint32_t bg = mixc(C_BG0, C_BG1, (float)y / (float)(BH - 1)), line = blend(bg, C_PRIM, 12);   // the grid: .045
-        if (y % g == 0) {
-            for (int x = 0; x < BW; x++) row[x] = line | GFX_OPAQUE;
-        } else {
-            for (int x = 0; x < BW; x++) row[x] = (x % g == 0 ? line : bg) | GFX_OPAQUE;
-        }
-    }
 }
 
 /* the square's corners, as the radar's: where and whose forecast at the top (its licence asks for the name), which way

@@ -238,8 +238,8 @@ static inline void deg_text(const ui_t *u, int t10, char *b, int sz)
 /* --- the pages' own marks, the radar's first (ui_bigradar.c): a box of glass with its corners cut, the way home, the
  * gear, the weather's warning in a chip --- */
 
-/* a box with its corners cut, the glass in it. lit: the glass brighter, its line the colour read first, two corners marked */
-static inline void big_panel(canvas_t *cv, int x, int y, int w, int h, int c, int lit_up)
+/* a box with its corners cut, the glass in it. lit: the glass brighter, its line the colour read first */
+static inline void big_glass(canvas_t *cv, int x, int y, int w, int h, int c, int lit_up)
 {
     if (!gfx_touches(cv, y - 1, y + h + 1)) return;
     const uint32_t fc = lit_up ? C_GLASS : C_PANEL;
@@ -262,7 +262,13 @@ static inline void big_panel(canvas_t *cv, int x, int y, int w, int h, int c, in
         gfx_line(cv, X1 - 1, Y1 - C + 1, X1 - C + 1, Y1 - 1, 1.0f, lc, la);
         gfx_line(cv, X0 + 1, Y1 - C + 1, X0 + C - 1, Y1 - 1, 1.0f, lc, la);
     }
-    if (lit_up) {                                      // the picked one's corners, as the radar's buttons have them
+}
+
+/* the same, lit with two corners marked: the radar's picked strip and its buttons */
+static inline void big_panel(canvas_t *cv, int x, int y, int w, int h, int c, int lit_up)
+{
+    big_glass(cv, x, y, w, h, c, lit_up);
+    if (lit_up && gfx_touches(cv, y - 1, y + h + 1)) {   // the picked one's corners, as the radar's buttons have them
         const float k = (float)uu(9), X0 = (float)x + 0.5f, Y0 = (float)y + 0.5f, X1 = (float)(x + w) - 1.5f, Y1 = (float)(y + h) - 1.5f,
                     C = (float)c;
         gfx_line(cv, X0, Y0 + C + k, X0, Y0 + C, 2.0f, C_PRIM, 255);
@@ -343,6 +349,28 @@ static inline void big_bars(canvas_t *cv, int x, int y, int bars)
     for (int k = 0; k < 4; k++) {
         const int on = k < bars;
         fill(cv, x + k * uu(6), y - (k + 1) * uu(4), uu(4), (k + 1) * uu(4), on ? C_PRIM : C_QUIET, on ? 255 : al(0.5f));
+    }
+}
+
+/* a finger in a box, glass pixels, pad more round it */
+static inline int big_in(const box_t *b, int x, int y, int pad)
+{
+    return x >= b->x - pad && x < b->x + b->w + pad && y >= b->y - pad && y < b->y + b->h + pad;
+}
+
+/* the glass under all: the theme's two darks top to bottom, the grid the radar's pages stand on */
+static inline void big_ground(canvas_t *cv)
+{
+    const int g = uu(24);
+    for (int r = 0; r < cv->h; r++) {
+        const int y = cv->y0 + r;
+        uint32_t *row = cv->px + r * GFX_PW;
+        const uint32_t bg = mixc(C_BG0, C_BG1, (float)y / (float)(BH - 1)), line = blend(bg, C_PRIM, 12);   // the grid: .045
+        if (y % g == 0) {
+            for (int x = 0; x < BW; x++) row[x] = line | GFX_OPAQUE;
+        } else {
+            for (int x = 0; x < BW; x++) row[x] = (x % g == 0 ? line : bg) | GFX_OPAQUE;
+        }
     }
 }
 

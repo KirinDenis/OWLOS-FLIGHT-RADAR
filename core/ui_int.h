@@ -443,6 +443,9 @@ int  setup_rows(const ui_t *u);                      /* in the tab shown */
 int  setup_repeats(int hit);
 void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd);
 void setup_open_radar(ui_t *u);                      /* the gear: SET at the radar's tab */
+void setup_open_ships(ui_t *u);                      /* the big face's SHIPS' gear: SET's DATA, its SHIPS AT row in sight */
+void setup_open_screen(ui_t *u);                     /* the big face's SKY's gear: SET at its first tab, the screen's */
+void setup_open_wifi(ui_t *u);                       /* the big face's WIFI SCAN's gear: SET's DATA, its WIFI row in sight */
 void setup_open_home(ui_t *u);                       /* SET YOUR HOME on the desk: the home's keyboard, then SET's DATA */
 void cal_draw(ui_t *u, canvas_t *cv);
 
@@ -651,10 +654,18 @@ static inline int  drawer_hit(const ui_t *u, int x, int y) { (void)u; (void)x; (
 #endif
 
 /* the big face's radar (ui_bigradar.c): the radar's look on the S3 boards of 800x480 and more, in place of this file's
- * scope and panel. its weather: ui_weather.c's dial with a column of its own. SHIPS and the maps keep theirs for now */
+ * scope and panel. its weather: ui_weather.c's dial with a column of its own, its SKY ui_dome.c's dome where the radar
+ * has the scope, with a column of its own too; its SHIPS (ui_bigsea.c) the radar's scope with the ships on it. the maps
+ * keep theirs for now */
 #if RADAR_BIG
 static inline int big_radar(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !u->sea_on; }
 static inline int big_weather(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER; }
+static inline int big_sky(const ui_t *u) { return u->view == VIEW_SKY; }
+static inline int big_ships(const ui_t *u) { return DESK_SQUARE && u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && u->sea_on; }
+static inline int big_scope(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR; }   /* the radar's, or SHIPS' */
+static inline int big_air(const ui_t *u) { return DESK_SQUARE && u->view == VIEW_AIR; }   /* WIFI SCAN (ui_air.c): its column, its way home */
+static inline int big_set(const ui_t *u) { return u->view == VIEW_SETUP; }   /* SET (ui_pages.c): its tabs, its window, its way home */
+int  bigset_max(const ui_t *u);                      /* how far its rows scroll, the layout's pixels as the drag counts them */
 int  bigwx_hit(const ui_t *u, int x, int y);         /* its taps (ui_weather.c): home, the gear, the chip, the dial's pages */
 #define BIGR_R   (GFX_PH / 2 - (20 * GFX_PH + 240) / 480)   /* its range ring on the glass: the mock's H / 2 - u(20) */
 #define BIGR_LC  (((float)GFX_PH / 2.0f - (GFX_SCALE_F - 1.0f) * 0.5f) / GFX_SCALE_F)   /* its middle, x and y, the layout's */
@@ -674,19 +685,35 @@ void bigsix_moving(const ui_t *u, canvas_t *cv);     /* the needles, the ball, t
 void bigradar_top(ui_t *u, canvas_t *cv);            /* a strip of its moving layer */
 void bigradar_top_info(const ui_t *u, ui_top_t *t);
 #endif
+void bigsea_frame(ui_t *u);                          /* once a frame while SHIPS is up: the ships on the scope, the strips' order */
+void bigsea_draw(ui_t *u, canvas_t *cv);             /* a strip: the background's layer, or all of it */
+int  bigsea_hit(const ui_t *u, int x, int y);        /* x, y the layout's, as the touch has them */
+int  bigsea_act(ui_t *u, int hit, int x, int y);     /* 1: one of its own, done (a ship picked or let go, NEXT, X) */
+#if RADAR_OVERLAY
+void bigsea_top(ui_t *u, canvas_t *cv);              /* a strip of its moving layer */
+void bigsea_top_info(const ui_t *u, ui_top_t *t);
+#endif
 /* where a finger on the scope turns or zooms it, the layout's pixels: its middle and the range ring */
-static inline float touch_cx(const ui_t *u) { return big_radar(u) ? BIGR_LC : (float)view_cx(u); }
-static inline float touch_cy(const ui_t *u) { return big_radar(u) ? BIGR_LC : (float)SCY; }
-static inline float touch_pr(const ui_t *u) { return big_radar(u) ? BIGR_LR : (float)PR; }
+static inline float touch_cx(const ui_t *u) { return big_scope(u) ? BIGR_LC : (float)view_cx(u); }
+static inline float touch_cy(const ui_t *u) { return big_scope(u) ? BIGR_LC : (float)SCY; }
+static inline float touch_pr(const ui_t *u) { return big_scope(u) ? BIGR_LR : (float)PR; }
 #else
 #define BIGR_R  0
 #define BIGR_LC 0.0f
 static inline int big_radar(const ui_t *u) { (void)u; return 0; }
 static inline int big_weather(const ui_t *u) { (void)u; return 0; }
+static inline int big_sky(const ui_t *u) { (void)u; return 0; }
+static inline int big_ships(const ui_t *u) { (void)u; return 0; }
+static inline int big_scope(const ui_t *u) { (void)u; return 0; }
+static inline int big_air(const ui_t *u) { (void)u; return 0; }
+static inline int big_set(const ui_t *u) { (void)u; return 0; }
 static inline float touch_cx(const ui_t *u) { return (float)view_cx(u); }
 static inline float touch_cy(const ui_t *u) { (void)u; return (float)SCY; }
 static inline float touch_pr(const ui_t *u) { (void)u; return (float)PR; }
 #endif
+/* SKY's dome's middle, the layout's pixels: where a finger turns it round (ui_dome.c, ui.c) */
+#define SKY_CX (RADAR_BIG ? BIGR_LC : (float)SCX)
+#define SKY_CY (RADAR_BIG ? BIGR_LC : (float)SCY)
 int in_band(const ui_t *u, const plane_t *p);       /* within SET's LOWEST and HIGHEST (ui_scope.c) */
 int plane_lost(const ui_t *u, const plane_t *p);    /* no position for a while: where it is, a guess */
 

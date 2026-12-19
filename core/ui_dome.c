@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ui_big.h"
 
 #if UI_DESK
 
@@ -27,10 +28,24 @@
 #define DAY_SLOTS 96             /* SUN's day strip: a quarter of an hour each */
 #define NAMES_MAX 24             /* the constellations' names on the dome at once */
 
+/* the dome's middle, its compass's outer ring, the right edge of what it stands in. on the big face the glass's left
+ * square, where the radar has its scope, the ring as the radar's range ring: its column beside it (bigsky_draw) */
+#if RADAR_BIG
+#define DOME_CX  BIGR_LC
+#define DOME_CY  BIGR_LC
+#define DOME_SR  (((float)GFX_PH / 2.0f - (float)uu(8)) / GFX_SCALE_F)
+#define DOME_PX  ((float)GFX_PH / GFX_SCALE_F)
+#else
+#define DOME_CX  ((float)SCX)
+#define DOME_CY  ((float)SCY)
+#define DOME_SR  ((float)SR)
+#define DOME_PX  ((float)PX)
+#endif
+
 static float dk(void) { return (float)GFX_H / 240.0f; }
-static float dome_r(void) { return (float)SR - 15.0f * dk(); }   /* the horizon: outside it the compass's band */
-#define DOME_CX ((float)SCX)
-#define DOME_CY ((float)SCY)
+/* the horizon's ring and the picked one's, wide as k of dk: on the big face its mock's pixel and a half */
+static float ring_w(float k) { return RADAR_BIG ? 1.0f : k * dk(); }
+static float dome_r(void) { return DOME_SR - 15.0f * dk(); }   /* the horizon: outside it the compass's band */
 
 typedef struct {
     uint32_t utc;                /* the sky worked out for this second, 0: not yet */
@@ -357,7 +372,7 @@ static lbox_t label_spot(const lbox_t *used, int nu, float x, float y, float r, 
         const float dy = fmaxf(fabsf((float)T[t].y0 - DOME_CY), fabsf((float)T[t].y1 - DOME_CY));
         if (dx * dx + dy * dy < R * R && lbox_free(used, nu, T[t])) return T[t];
     }
-    for (int t = 0; t < 4; t++) if (T[t].x1 < PX - 2 && T[t].x0 > 1 && lbox_free(used, nu, T[t])) return T[t];
+    for (int t = 0; t < 4; t++) if ((float)T[t].x1 < DOME_PX - 2.0f && T[t].x0 > 1 && lbox_free(used, nu, T[t])) return T[t];
     return T[0];
 }
 
@@ -381,6 +396,20 @@ static float covers(lbox_t b)
     return n;
 }
 
+/* the constellations' names: the HUD's small words; on the big face the tiny ones, its mock's. the box's top at y */
+#if RADAR_BIG
+#define CON_H 7
+static int con_w(const char *s) { return font_width(&FONT_TINY, s); }
+static void con_text(canvas_t *cv, int x, int y, const char *s, uint32_t c, int a)
+{
+    if (gfx_touches(cv, y - 1, y + CON_H + 1)) font_text(cv, &FONT_TINY, x, y, s, c, a);
+}
+#else
+#define CON_H HUD_H
+static int con_w(const char *s) { return hud_width(s); }
+static void con_text(canvas_t *cv, int x, int y, const char *s, uint32_t c, int a) { hud_text(cv, x, y, s, c, a); }
+#endif
+
 /* the constellations' names, the best known first, each at the middle of its figure or a line off it, where it covers
  * the fewest stars: whole inside the dome, clear of the other names and of the bodies with theirs. not more of them:
  * crowded, a name stood by its neighbour's figure. the rest say theirs when one of their stars is picked */
@@ -389,7 +418,7 @@ static void place_names(float c, float s)
     static const float AT[5] = { 0, -1.0f, 1.0f, -1.9f, 1.9f };   // off the middle, in its own heights
     lbox_t used[NAMES_MAX + 2 * AST_N];
     const float k = dk(), R = dome_r() - 3.0f * k;
-    const int h = HUD_H, mx = (int)(5 * k), my = (int)(3 * k);
+    const int h = CON_H, mx = (int)(5 * k), my = (int)(3 * k);
     int nu = 0;
     D->names = 0;
     for (int i = AST_MOON; i < AST_N; i++) {           // in dome_bodies' order: the same spots
@@ -407,7 +436,7 @@ static void place_names(float c, float s)
             turned(CON[i].x, CON[i].y, CON[i].z, v);
             if (v[2] < 0.1f) continue;
             chart(v, c, s, &x, &y);
-            const int w = hud_width(CON[i].name);
+            const int w = con_w(CON[i].name);
             lbox_t best = { 0, 0, 0, 0 };
             float bc = 1e9f;
             for (int t = 0; t < 5; t++) {
@@ -590,8 +619,8 @@ static void dome_lines(canvas_t *cv)
 // the compass round the horizon: ticks each 10 degrees, N E S W, the way up at the top
 static void dome_rim(canvas_t *cv, int up)
 {
-    const float k = dk(), R = dome_r(), cx = DOME_CX, cy = DOME_CY, Ro = (float)SR;
-    gfx_ring(cv, cx, cy, R, 1.4f * k, C_PRIM, 210);
+    const float k = dk(), R = dome_r(), cx = DOME_CX, cy = DOME_CY, Ro = DOME_SR;
+    gfx_ring(cv, cx, cy, R, ring_w(1.4f), C_PRIM, 210);
     gfx_ring(cv, cx, cy, Ro, 1.0f, C_QUIET, 150);
     for (int a = 10; a < 360; a += 10) {
         if (a % 90 == 0) continue;
@@ -678,9 +707,9 @@ static void dome_stars(ui_t *u, canvas_t *cv)
     }
     for (int i = 0; i < D->names; i++) {
         const int con = D->name[i].con, x = D->name[i].x, y = D->name[i].y;
-        if (!gfx_touches(cv, y - 3, y + HUD_H + 3)) continue;
-        if (sel >= 0 && !lbox_free(&own, 1, (lbox_t){ x - 2, y - 1, x + hud_width(CON[con].name) + 2, y + HUD_H + 1 })) continue;
-        hud_text(cv, x, y, CON[con].name, con == lit ? C_FOCUS : C_STARS, con == lit ? 255 : D->line_a + 90);
+        if (!gfx_touches(cv, y - 3, y + CON_H + 3)) continue;
+        if (sel >= 0 && !lbox_free(&own, 1, (lbox_t){ x - 2, y - 1, x + con_w(CON[con].name) + 2, y + CON_H + 1 })) continue;
+        con_text(cv, x, y, CON[con].name, con == lit ? C_FOCUS : C_STARS, con == lit ? 255 : D->line_a + 90);
     }
 }
 
@@ -689,6 +718,12 @@ static void label(canvas_t *cv, lbox_t *used, int *nu, float x, float y, float r
 {
     const lbox_t b = label_spot(used, *nu, x, y, r, s);
     if (*nu < AST_N + 2) used[(*nu)++] = b;
+#if RADAR_BIG
+    if (gfx_touches(cv, b.y0 - 4, b.y0 + HUD_H + 2)) {   // a dark rim round it, as the mock's: the glows under it
+        static const int8_t O[8][2] = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 0, 1 }, { 1, 1 } };
+        for (int k = 0; k < 8; k++) font_text(cv, &FONT_SMALL, b.x0 + O[k][0], b.y0 - 3 + O[k][1], s, C_BG0, al(0.7f));
+    }
+#endif
     hud_text(cv, b.x0, b.y0, s, C_PRIM, a);
 }
 
@@ -726,12 +761,12 @@ static void dome_bodies(ui_t *u, canvas_t *cv)
         if (dx * dx + dy * dy < R * R) {
             char buf[40];
             star_title(star, buf, sizeof buf);
-            gfx_ring(cv, x, y, star_r(star) + 4 * k, 1.3f * k, C_FOCUS, 240);
+            gfx_ring(cv, x, y, star_r(star) + 4 * k, ring_w(1.3f), C_FOCUS, 240);
             label(cv, used, &nu, x, y, star_r(star) + 4 * k, buf, 255);
         }
     } else if (u->dome_sel) {
         const int i = u->dome_sel - 1;
-        if (body_up(i)) gfx_ring(cv, D->x[i], D->y[i], body_r(i) + 5 * k, 1.3f * k, C_FOCUS, 240);
+        if (body_up(i)) gfx_ring(cv, D->x[i], D->y[i], body_r(i) + 5 * k, ring_w(1.3f), C_FOCUS, 240);
     }
     // the names last, over everything: the moon's and the planets', the sun's needs none
     for (int i = AST_MOON; i < AST_N; i++) {
@@ -794,6 +829,8 @@ static const char *moon_words(void)
 
 #if RADAR_ROUND
 #define UP_ROWS  12              /* the round glass has no list: its card's NEXT goes round as many */
+#elif RADAR_BIG
+#define UP_ROWS  6               /* the big face's UP NOW (its NEXT goes further, bigsky_act) */
 #else
 #define UP_HY    (DOME_LIST_Y0 - (PANEL_WIDE ? 12 : 9))   /* UP NOW's caption */
 #define UP_Y0    DOME_LIST_Y0
@@ -804,19 +841,21 @@ static const char *moon_words(void)
 
 // what is up now, the list's rows, and NEXT goes round them: the bodies, highest first, then as many of the stars an
 // eye can see now as there are rows left, the brightest first, those with a name. a star is AST_N and its number
-static int up_order(int *ord)
+static int up_list(int *ord, int rows)
 {
     int n = 0;
     for (int i = 0; i < AST_N; i++) if (body_up(i)) ord[n++] = i;
     for (int a = 1; a < n; a++)
         for (int b = a; b > 0 && D->alt[ord[b]] > D->alt[ord[b - 1]]; b--) { const int t = ord[b]; ord[b] = ord[b - 1]; ord[b - 1] = t; }
-    for (int k = 0; k < STAR_NAMES && n < UP_ROWS && n < UP_MAX; k++) {
+    for (int k = 0; k < STAR_NAMES && n < rows && n < UP_MAX; k++) {
         const int s = STAR_NAME[k].star;
         if (star_mag(s) > D->lim) break;               // the rest are fainter
         if (D->sa[s]) ord[n++] = AST_N + s;
     }
     return n;
 }
+
+static int up_order(int *ord) { return up_list(ord, UP_ROWS); }
 
 static void id_altaz(int id, float *alt, float *az)
 {
@@ -825,7 +864,7 @@ static void id_altaz(int id, float *alt, float *az)
     *az = D->az[id];
 }
 
-#if !RADAR_ROUND
+#if !RADAR_ROUND && !RADAR_BIG
 static void small_line(canvas_t *cv, int y, const char *s, uint32_t c)
 {
     if (!gfx_touches(cv, y - 2, y + 12)) return;
@@ -901,6 +940,7 @@ static void fmt_clock(uint32_t t, char *buf, int sz)
     snprintf(buf, (size_t)sz, "%02d:%02d", (int)(s / 3600), (int)(s / 60 % 60));
 }
 
+#if !RADAR_BIG
 static void fmt_date(uint32_t t, char *buf, int sz)
 {
     static const char *const MON[12] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
@@ -908,8 +948,9 @@ static void fmt_date(uint32_t t, char *buf, int sz)
     civil_date(((int64_t)t + D->tz) / 86400, &y, &m, &d);
     snprintf(buf, (size_t)sz, "%s %d", MON[(m + 11) % 12], d);
 }
+#endif
 
-#if !RADAR_ROUND
+#if !RADAR_ROUND && !RADAR_BIG
 /* a page's title: its name, and the day it tells of, UTC's until home's clock is known */
 static void page_title(ui_t *u, canvas_t *cv, const char *name)
 {
@@ -1013,10 +1054,12 @@ static void dome_moon(ui_t *u, canvas_t *cv)
 
 #endif
 
+#if !RADAR_BIG
 // NOW, SUN, MOON: the panel's pages, the one shown lit
 static const char *const PAGE_NAME[3] = { "NOW", "SUN", "MOON" };
+#endif
 
-#if !RADAR_ROUND
+#if !RADAR_ROUND && !RADAR_BIG
 static void page_buttons(ui_t *u, canvas_t *cv)
 {
     const char *const *L = PAGE_NAME;
@@ -1106,7 +1149,7 @@ static void dome_corners(const ui_t *u, canvas_t *cv)
     if (!RADAR_EPAPER) corner_words(cv, CORNER_BOT, "DRAG: TURN", C_QUIET, 200);   // paper: no finger
 }
 
-#else
+#elif RADAR_ROUND
 /* --- the round glass: no panel, no corners. what the panel says comes in a card under the zenith, as the radar's
  * picked plane does: the picked one's, or a page's, NOW, SUN or MOON, asked for in the row a tap on the compass's ring
  * brings, the way home first in it (on the dome a finger always finds a star). over the zenith instead when what it
@@ -1293,8 +1336,322 @@ static void round_cards(ui_t *u, canvas_t *cv)
 }
 #endif
 
+#if RADAR_BIG
+/* --- the big face's SKY, its mock's: the dome in the glass's left square, where the radar has its scope, and beside it
+ * a column of its own, as the weather's: the clock, what the day does, what is up now or the picked one's card, the
+ * sun's day and the moon. the column and the corners in the glass's own pixels, the mock's sizes --- */
+
+typedef struct { box_t home, gear, up, next, close, sun, moon; int col_x, col_w, row_y0, row_h; } bigsky_t;
+static bigsky_t BQ;
+
+static void bigsky_lay(void)
+{
+    if (BQ.col_w) return;
+    BQ.col_x = BH + uu(16);
+    BQ.col_w = BW - BQ.col_x - uu(8);
+    BQ.home = (box_t){ BW - uu(52), uu(4), uu(46), uu(38) };
+    BQ.gear = (box_t){ BW - uu(52), BH - uu(38), uu(46), uu(34) };
+    BQ.up = (box_t){ BQ.col_x, uu(76), BQ.col_w, uu(176) };
+    BQ.row_y0 = BQ.up.y + uu(30);
+    BQ.row_h = uu(24);
+    BQ.next = (box_t){ BQ.up.x + BQ.up.w - uu(112), BQ.up.y + uu(7), uu(58), uu(24) };
+    BQ.close = (box_t){ BQ.up.x + BQ.up.w - uu(48), BQ.up.y + uu(7), uu(40), uu(24) };
+    const int y = BQ.up.y + BQ.up.h + uu(8), hw = (BQ.col_w - uu(6)) / 2;
+    BQ.sun = (box_t){ BQ.col_x, y, hw, BH - uu(44) - y };
+    BQ.moon = (box_t){ BQ.col_x + BQ.col_w - hw, y, hw, BQ.sun.h };
+}
+
+/* a glass pixel's place in the layout's: what moon_pic takes */
+static float lay(float g) { return (g - (GFX_SCALE_F - 1.0f) * 0.5f) / GFX_SCALE_F; }
+
+/* a day of home's as the desk says it: 24 DEC */
+static void day_mon(uint32_t t, char *buf, int sz)
+{
+    static const char *const MON[12] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
+    int y, m, d;
+    civil_date(((int64_t)t + D->tz) / 86400, &y, &m, &d);
+    snprintf(buf, (size_t)sz, "%d %s", d, MON[(m + 11) % 12]);
+}
+
+/* a small key in a panel, its word in the middle: lit while a finger is on it */
+static void sky_key(canvas_t *g, const box_t *b, const char *s, int lit)
+{
+    big_glass(g, b->x, b->y, b->w, b->h, uu(5), lit);
+    txt(g, &FONT_SMALL, s, (float)b->x + (float)b->w / 2.0f, (float)b->y + (float)b->h / 2.0f + 5.5f * BS, lit ? C_FOCUS : C_PRIM, 255,
+        T_CENTRE, 0);
+}
+
+/* a time of this day in a panel's row: bright still to come, dim gone by, quiet when it does not come this day */
+static void sky_time(canvas_t *g, const box_t *b, int y, const char *key, uint32_t t)
+{
+    char c[16];
+    fmt_clock(t, c, sizeof c);
+    txt(g, &FONT_SMALL, key, (float)(b->x + uu(10)), (float)y, C_QUIET, 255, T_LEFT, 0);
+    txt(g, &FONT_SMALL, c, (float)(b->x + b->w - uu(10)), (float)y, !t ? C_QUIET : t < D->utc ? C_DIM : C_FOCUS, 255, T_RIGHT, 0);
+}
+
+/* the square's corners, as the radar's: where, whose sky (this board's own sums), which way is up, what a finger does */
+static void sky_corners(const ui_t *u, canvas_t *g)
+{
+    if (gfx_touches(g, 0, uu(52))) {
+        char b[24];
+        if (u->cfg.place[0]) font_text_clip(g, &FONT_MEDIUM, uu(8), uu(24) - FONT_MEDIUM.ascent, u->cfg.place, C_FOCUS, 255, uu(132));
+        txt(g, &FONT_SMALL, "ON BOARD", (float)uu(8), (float)uu(46), C_QUIET, 255, T_LEFT, 0);
+        snprintf(b, sizeof b, "UP %03d" DEG, u->dome_up);
+        txt(g, &FONT_SMALL, u->dome_up ? b : "NORTH UP", (float)(BH - uu(4)), (float)uu(22), u->dome_up ? C_FOCUS : C_QUIET, 255, T_RIGHT, 0);
+    }
+    if (!gfx_touches(g, BH - uu(30), BH)) return;
+    txt(g, &FONT_SMALL, "DRAG: TURN", (float)uu(8), (float)(BH - uu(10)), C_DIM, al(0.8f), T_LEFT, 0);
+    txt(g, &FONT_SMALL, "TAP: A STAR", (float)(BH - uu(4)), (float)(BH - uu(10)), C_DIM, al(0.8f), T_RIGHT, 0);
+}
+
+/* the column's top line: the clock, the WiFi, the day */
+static void sky_top(const ui_t *u, canvas_t *g)
+{
+    if (!gfx_touches(g, 0, uu(36))) return;
+    const int cw = txt(g, &FONT_MEDIUM, u->big.clock, (float)(BQ.col_x + uu(2)), (float)uu(29), C_FOCUS, 255, T_LEFT, 0);
+    const int wx = BQ.col_x + uu(2) + cw + uu(8);
+    big_bars(g, wx, uu(27), u->big.bars);
+    if (!D || !D->utc) return;
+    static const char *const WD[7] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+    char d[16], s[24];
+    day_mon(D->utc, d, sizeof d);
+    snprintf(s, sizeof s, "%s %s", WD[(((int64_t)D->utc + D->tz) / 86400 + 4) % 7], d);   // the days from 1970, a Thursday
+    txt(g, &FONT_SMALL, s, (float)(wx + uu(36)), (float)uu(27), C_DIM, 255, T_LEFT, 0);
+}
+
+/* UP NOW: the bodies, highest first, then the brightest stars an eye can see now, how high and which way each */
+static void sky_list(const ui_t *u, canvas_t *g)
+{
+    const box_t *P = &BQ.up;
+    if (!gfx_touches(g, P->y - 1, P->y + P->h + 1)) return;
+    big_glass(g, P->x, P->y, P->w, P->h, uu(8), 0);
+    const int altr = P->x + P->w - uu(66), dirr = P->x + P->w - uu(12), nx = P->x + uu(34);
+    txt(g, &FONT_SMALL, "UP NOW", (float)(P->x + uu(12)), (float)(P->y + uu(20)), C_QUIET, 255, T_LEFT, 0);
+    txt(g, &FONT_SMALL, "ALT", (float)altr, (float)(P->y + uu(20)), C_QUIET, 255, T_RIGHT, 0);
+    txt(g, &FONT_SMALL, "DIR", (float)dirr, (float)(P->y + uu(20)), C_QUIET, 255, T_RIGHT, 0);
+    fill(g, P->x + uu(10), P->y + uu(27), P->w - uu(20), 1, C_QUIET, al(0.3f));
+    int ord[UP_MAX];
+    const int n = up_order(ord);
+    for (int k = 0; k < n; k++) {
+        const int id = ord[k], y = BQ.row_y0 + k * BQ.row_h;
+        if (!gfx_touches(g, y - 1, y + BQ.row_h + 1)) continue;
+        if (ui_pressing(u) && u->t_hit == HIT_ROW + k) fill(g, P->x + uu(6), y, P->w - uu(12), BQ.row_h - 1, C_PRIM, 60);
+        const float ix = (float)(P->x + uu(20)), my = (float)y + (float)BQ.row_h / 2.0f;
+        float alt, az;
+        char name[40], buf[16];
+        id_altaz(id, &alt, &az);
+        if (id >= AST_N) star_title(id - AST_N, name, sizeof name);
+        else snprintf(name, sizeof name, "%s", astro_name(id));
+        if (id == AST_MOON) moon_pic(g, lay(ix), lay(my), (float)uu(6.5f) / GFX_SCALE_F, moon_side(u, D->phase), 255);
+        else if (id >= AST_N) gfx_disc(g, ix, my, 2.6f * BS, star_colour(id - AST_N), 255);
+        else gfx_disc(g, ix, my, (id == AST_SUN ? 6.0f : 4.0f) * BS, body_colour(id), 255);
+        font_text_clip(g, &FONT_MEDIUM, nx, y + uu(18) - FONT_MEDIUM.ascent, name, id < AST_N ? C_FOCUS : C_PRIM, 255, altr - uu(44) - nx);
+        snprintf(buf, sizeof buf, "%d" DEG, (int)lroundf(alt));
+        txt(g, &FONT_SMALL, buf, (float)altr, (float)(y + uu(17)), C_DIM, 255, T_RIGHT, 0);
+        txt(g, &FONT_SMALL, compass8(az), (float)dirr, (float)(y + uu(17)), C_DIM, 255, T_RIGHT, 0);
+    }
+    if (!n) txt(g, &FONT_SMALL, "NOTHING YET", (float)(P->x + uu(12)), (float)(BQ.row_y0 + uu(18)), C_DIM, 255, T_LEFT, 0);
+}
+
+/* a row of the card: its word, and what it says right */
+static void card_row(canvas_t *g, const box_t *P, int k, const char *key, const char *val)
+{
+    const float y = (float)(P->y + uu(108) + k * uu(24));
+    txt(g, &FONT_SMALL, key, (float)P->x + lroundf((float)P->w * 0.4f), y, C_QUIET, 255, T_LEFT, 0);
+    txt(g, &FONT_SMALL, val, (float)(P->x + P->w - uu(12)), y, C_FOCUS, 255, T_RIGHT, 0);
+}
+
+/* the picked one's card, where the list was: how high, which way, when it comes up or goes down, how far a body is,
+ * how bright a star */
+static void sky_card(const ui_t *u, canvas_t *g, int i)
+{
+    const box_t *P = &BQ.up;
+    if (!gfx_touches(g, P->y - 1, P->y + P->h + 1)) return;
+    char buf[40], t[16], name[40];
+    const int star = i >= AST_N ? i - AST_N : -1;
+    const char *kind = star >= 0 || i == AST_SUN ? "STAR" : i == AST_MOON ? "MOON" : "PLANET";
+    float alt, az;
+    id_altaz(i, &alt, &az);
+    if (star >= 0) star_title(star, name, sizeof name);
+    else snprintf(name, sizeof name, "%s", astro_name(i));
+    big_glass(g, P->x, P->y, P->w, P->h, uu(8), 1);
+    const float lx = (float)(P->x + uu(12));
+    txt(g, &FONT_SMALL, kind, lx, (float)(P->y + uu(22)), C_QUIET, 255, T_LEFT, 0);
+    sky_key(g, &BQ.next, "NEXT", ui_pressing(u) && u->t_hit == HIT_BTN + 1);
+    sky_key(g, &BQ.close, "X", ui_pressing(u) && u->t_hit == HIT_BTN + 2);
+    font_text_clip(g, &FONT_MEDIUM, P->x + uu(12), P->y + uu(56) - FONT_MEDIUM.ascent, name, C_FOCUS, 255, P->w - uu(24));
+    if (star >= 0) snprintf(buf, sizeof buf, "IN %s", CON[STAR[star].con].name);
+    else if (i == AST_MOON) snprintf(buf, sizeof buf, "%d%% LIT, %s", (int)lroundf(D->lit * 100.0f), moon_words());
+    else snprintf(buf, sizeof buf, "MAG %.1f", (double)D->b[i].mag);
+    txt(g, &FONT_SMALL, buf, lx, (float)(P->y + uu(78)), C_DIM, 255, T_LEFT, 0);
+    txt(g, &FONT_TINY, "ALTITUDE, DEG", lx, (float)(P->y + uu(104)), C_QUIET, 255, T_LEFT, 0);
+    snprintf(buf, sizeof buf, "%+d", (int)lroundf(alt));   // the big letters have no degree sign
+    txt(g, &FONT_LARGE, buf, (float)(P->x + uu(10)), (float)(P->y + uu(146)), alt < 0 ? C_DIM : star >= 0 ? star_colour(star) : body_colour(i),
+        255, T_LEFT, 0);
+    snprintf(buf, sizeof buf, "%03d" DEG " %s", (int)lroundf(az) % 360, compass8(az));
+    card_row(g, P, 0, "DIR", buf);
+    // up, when it goes down; down, when it comes up. which is next says which it is, at the horizon too
+    const int32_t rise = star >= 0 ? star_cross(star, 1) : left(D->rise[i], D->utc);
+    const int32_t set = star >= 0 ? star_cross(star, 0) : left(D->set[i], D->utc);
+    const int up = rise && set ? set < rise : alt >= 0, s = up ? set : rise;
+    if (s) {
+        fmt_in(s, t, sizeof t);
+        snprintf(buf, sizeof buf, "IN %s", t);
+    } else if (star >= 0) {
+        snprintf(buf, sizeof buf, "NEVER");            // round the pole, up at every hour of the year
+    } else {
+        snprintf(buf, sizeof buf, up ? "UP ALL DAY" : "DOWN ALL DAY");
+    }
+    card_row(g, P, 1, up ? "SET" : "RISE", buf);
+    if (star >= 0) {
+        snprintf(buf, sizeof buf, "%.1f", (double)star_mag(star));
+    } else if (i == AST_MOON) {
+        const long km = lround((double)D->b[i].dist * 6378.14);
+        if (km >= 1000) snprintf(buf, sizeof buf, "%ld,%03ld KM", km / 1000, km % 1000);
+        else snprintf(buf, sizeof buf, "%ld KM", km);
+    } else {
+        snprintf(buf, sizeof buf, "%.2f AU", (double)D->b[i].dist);
+    }
+    card_row(g, P, 2, star >= 0 ? "MAG" : "DIST", buf);
+}
+
+/* SUN: this day in the sky's colours, a quarter of an hour each, now on it; how long it is; its rising, setting, dusk
+ * and dark */
+static void sky_sun(canvas_t *g)
+{
+    const box_t *B = &BQ.sun;
+    if (!gfx_touches(g, B->y - 1, B->y + B->h + 1)) return;
+    big_glass(g, B->x, B->y, B->w, B->h, uu(8), 0);
+    char buf[24];
+    const int mins = (D->day_len + 30) / 60;
+    if (D->day_len >= 86400) snprintf(buf, sizeof buf, "ALL DAY");
+    else if (D->day_len <= 0) snprintf(buf, sizeof buf, "NO SUN");
+    else snprintf(buf, sizeof buf, "%dH %02dM", mins / 60, mins % 60);
+    txt(g, &FONT_SMALL, "SUN", (float)(B->x + uu(10)), (float)(B->y + uu(20)), C_QUIET, 255, T_LEFT, 0);
+    txt(g, &FONT_SMALL, buf, (float)(B->x + B->w - uu(10)), (float)(B->y + uu(20)), C_FOCUS, 255, T_RIGHT, 0);
+    const int x0 = B->x + uu(10), w = B->w - uu(20), y = B->y + uu(32), h = uu(22);
+    for (int k = 0; k < DAY_SLOTS; k++) {
+        const int a = x0 + k * w / DAY_SLOTS, b = x0 + (k + 1) * w / DAY_SLOTS;
+        fill(g, a, y, b - a, h, D->day_c[k], 255);
+    }
+    fill(g, x0 - 1, y - 1, w + 2, 1, C_QUIET, al(0.65f));   // a frame: the night's ends are as dark as the panel
+    fill(g, x0 - 1, y + h, w + 2, 1, C_QUIET, al(0.65f));
+    fill(g, x0 - 1, y, 1, h, C_QUIET, al(0.65f));
+    fill(g, x0 + w, y, 1, h, C_QUIET, al(0.65f));
+    static const char *const HR[3] = { "6", "12", "18" };
+    for (int q = 1; q < 4; q++) {
+        const int x = x0 + q * w / 4;
+        fill(g, x, y + h + 1, 1, uu(3), C_QUIET, al(0.8f));
+        txt(g, &FONT_TINY, HR[q - 1], (float)x, (float)(y + h + uu(15)), C_DIM, 255, T_CENTRE, 0);
+    }
+    int64_t into = (int64_t)D->utc - (int64_t)D->day0;   // now, into this day
+    if (into < 0) into = 0;
+    if (into > 86400) into = 86400;
+    const int nx = x0 + (int)(into * w / 86400);
+    fill(g, nx - 1, y - uu(4), 2, h + uu(8), C_FOCUS, 255);
+    sky_time(g, B, B->y + uu(100), "RISE", D->rise_t);
+    sky_time(g, B, B->y + uu(120), "SET", D->set_t);
+    sky_time(g, B, B->y + uu(140), "DUSK", D->dusk_t);
+    sky_time(g, B, B->y + uu(160), "DARK", D->dark_t);
+}
+
+/* MOON: as it is, its phase and its age, its rising and setting this day, the next full and new */
+static void sky_moon(const ui_t *u, canvas_t *g)
+{
+    const box_t *B = &BQ.moon;
+    if (!gfx_touches(g, B->y - 1, B->y + B->h + 1)) return;
+    big_glass(g, B->x, B->y, B->w, B->h, uu(8), 0);
+    char buf[24];
+    const float lx = (float)(B->x + uu(10)), rx = (float)(B->x + B->w - uu(10)), wx = (float)(B->x + uu(62));
+    snprintf(buf, sizeof buf, "%d%%", (int)lroundf(D->lit * 100.0f));
+    txt(g, &FONT_SMALL, "MOON", lx, (float)(B->y + uu(20)), C_QUIET, 255, T_LEFT, 0);
+    txt(g, &FONT_SMALL, buf, rx, (float)(B->y + uu(20)), C_FOCUS, 255, T_RIGHT, 0);
+    moon_pic(g, lay((float)(B->x + uu(32))), lay((float)(B->y + uu(54))), (float)uu(20) / GFX_SCALE_F, moon_side(u, D->phase), 255);
+    txt(g, &FONT_SMALL, moon_words(), wx, (float)(B->y + uu(50)), C_FOCUS, 255, T_LEFT, 0);
+    snprintf(buf, sizeof buf, "AGE %d D", (int)lround((double)D->phase * SYNODIC));
+    txt(g, &FONT_SMALL, buf, wx, (float)(B->y + uu(70)), C_DIM, 255, T_LEFT, 0);
+    sky_time(g, B, B->y + uu(100), "RISE", D->mrise_t);
+    sky_time(g, B, B->y + uu(120), "SET", D->mset_t);
+    day_mon(D->full_t, buf, sizeof buf);
+    txt(g, &FONT_SMALL, "FULL", lx, (float)(B->y + uu(140)), C_QUIET, 255, T_LEFT, 0);
+    txt(g, &FONT_SMALL, buf, rx, (float)(B->y + uu(140)), C_FOCUS, 255, T_RIGHT, 0);
+    day_mon(D->new_t, buf, sizeof buf);
+    txt(g, &FONT_SMALL, "NEW", lx, (float)(B->y + uu(160)), C_QUIET, 255, T_LEFT, 0);
+    txt(g, &FONT_SMALL, buf, rx, (float)(B->y + uu(160)), C_FOCUS, 255, T_RIGHT, 0);
+}
+
+static void bigsky_draw(ui_t *u, canvas_t *cv)
+{
+    canvas_t g = *cv;                                  // the column and the corners: the glass's own pixels
+    g.glass = 1;
+    bigsky_lay();
+    big_ground(&g);
+    if (D) dome_fill(cv);
+    if (D && D->utc) {
+        dome_lines(cv);
+        dome_stars(u, cv);
+        dome_bodies(u, cv);
+    }
+    dome_rim(cv, u->dome_up);
+    sky_corners(u, &g);
+    sky_top(u, &g);
+    char buf[40];
+    if (!D || !D->utc) {                               // no memory for it just now (asked again each frame), or no clock yet
+        const char *s = !D ? "WAITING FOR MEMORY" : "NO CLOCK YET";
+        if (gfx_touches(cv, (int)DOME_CY - 10, (int)DOME_CY + 10))
+            font_text(cv, &FONT_SMALL, (int)DOME_CX - font_width(&FONT_SMALL, s) / 2, (int)DOME_CY - 5, s, C_DIM, 240);
+        if (gfx_touches(&g, uu(44), uu(100))) {
+            txt(&g, &FONT_MEDIUM, s, (float)(BQ.col_x + uu(4)), (float)uu(66), C_DIM, 255, T_LEFT, 0);
+            if (D) txt(&g, &FONT_SMALL, "THE SKY COMES WITH THE TIME", (float)(BQ.col_x + uu(4)), (float)uu(92), C_QUIET, 255, T_LEFT, 0);
+        }
+    } else {
+        if (gfx_touches(&g, uu(44), uu(72))) {         // the part of the day in words, what the sun does next beside it
+            txt(&g, &FONT_MEDIUM, daypart(), (float)(BQ.col_x + uu(4)), (float)uu(66), C_FOCUS, 255, T_LEFT, 0);
+            next_sun(buf, sizeof buf);
+            txt(&g, &FONT_SMALL, buf, (float)(BQ.col_x + BQ.col_w - uu(2)), (float)uu(66), C_DIM, 255, T_RIGHT, 0);
+        }
+        if (u->dome_sel) sky_card(u, &g, u->dome_sel - 1);
+        else sky_list(u, &g);
+        sky_sun(&g);
+        sky_moon(u, &g);
+        if (gfx_touches(&g, BH - uu(30), BH - uu(8))) {   // how faint a star an eye finds now, where the radar says how many planes it lists
+            const int nw = txt(&g, &FONT_SMALL, "EYE SEES TO MAG ", (float)(BQ.col_x + uu(2)), (float)(BH - uu(14)), C_QUIET, 255, T_LEFT, 0);
+            snprintf(buf, sizeof buf, "%.1f", (double)D->lim);
+            txt(&g, &FONT_SMALL, buf, (float)(BQ.col_x + uu(2) + nw), (float)(BH - uu(14)), C_FOCUS, 255, T_LEFT, 0);
+        }
+    }
+    big_home(&g, &BQ.home, ui_pressing(u) && u->t_hit == HIT_DESK_HOME);
+    big_gear(&g, &BQ.gear, ui_pressing(u) && u->t_hit == HIT_GEAR);
+}
+
+static int bigsky_hit(const ui_t *u, int x, int y)
+{
+    bigsky_lay();
+    const int gx = (int)GFX_PX((float)x), gy = (int)GFX_PX((float)y);
+    if (big_in(&BQ.home, gx, gy, uu(6))) return HIT_DESK_HOME;
+    if (big_in(&BQ.gear, gx, gy, uu(6))) return HIT_GEAR;
+    if (!D || !D->utc) return HIT_NONE;
+    if (gx < BH) return HIT_SCOPE;                     // the dome: what is there picked, or the dome turned (dome_turns)
+    if (u->dome_sel) {
+        if (big_in(&BQ.next, gx, gy, uu(2))) return HIT_BTN + 1;
+        if (big_in(&BQ.close, gx, gy, uu(2))) return HIT_BTN + 2;
+        return HIT_NONE;
+    }
+    if (big_in(&BQ.up, gx, gy, 0) && gy >= BQ.row_y0) {
+        int ord[UP_MAX];
+        const int n = up_order(ord), k = (gy - BQ.row_y0) / BQ.row_h;
+        if (k < n) return HIT_ROW + k;
+    }
+    return HIT_NONE;
+}
+#endif
+
 void dome_draw(ui_t *u, canvas_t *cv)
 {
+#if RADAR_BIG
+    bigsky_draw(u, cv);
+#else
     if (!D) {                                          // its memory was not to be had just now: asked again each frame
 #if RADAR_ROUND
         const char *s = "WAITING FOR MEMORY";
@@ -1329,6 +1686,7 @@ void dome_draw(ui_t *u, canvas_t *cv)
     else dome_overview(u, cv);
     if (!u->dome_sel && D->utc) page_buttons(u, cv);
 #endif
+#endif
 }
 
 /* --- taps --- */
@@ -1342,6 +1700,8 @@ int dome_hit(const ui_t *u, int x, int y)
         for (int i = 0; i < MENU_N; i++) if (x >= menu_x(i) && x < menu_x(i) + MENU_W) return i ? HIT_BTN + i - 1 : HIT_DESK_HOME;
     if (card_up(u) && in_box(x, y, SCX - CARD_W / 2, card_y(u), CARD_W, CARD_H)) return HIT_PANEL;
     return HIT_SCOPE;
+#elif RADAR_BIG
+    return bigsky_hit(u, x, y);
 #else
     if (!D) return HIT_NONE;
     if (x < PX) return HIT_SCOPE;
@@ -1361,7 +1721,7 @@ int dome_turns(int x, int y)
 {
     if (!D) return 0;
     const float dx = (float)x - DOME_CX, dy = (float)y - DOME_CY, r2 = dx * dx + dy * dy;
-    const float r0 = dome_r() * 0.25f, r1 = (float)SR + 6.0f;
+    const float r0 = dome_r() * 0.25f, r1 = DOME_SR + 6.0f;
     return r2 >= r0 * r0 && r2 <= r1 * r1;
 }
 
@@ -1384,6 +1744,41 @@ static int pick_at(int x, int y)
     }
     return best;
 }
+
+#if RADAR_BIG
+/* the big face's: its gear opens SET at the screen's tab, and SET's BACK comes back here (ui_desk.c, desk.ret 3); a
+ * tap on the dome picks what is there or lets the picked one go; a row of UP NOW its card; NEXT the next lower of
+ * what is up, further down than the list goes; X lets it go */
+static void bigsky_act(ui_t *u, int hit, int x, int y)
+{
+    if (hit == HIT_GEAR) {
+        setup_open_screen(u);
+        u->desk.ret = 3;
+        return;
+    }
+    if (!D || !D->utc) return;
+    int ord[UP_MAX];
+    if (hit == HIT_SCOPE) {
+        const float dx = (float)x - DOME_CX, dy = (float)y - DOME_CY, r = dome_r() + 2.0f;
+        const int i = dx * dx + dy * dy < r * r ? pick_at(x, y) : -1;   // on the compass's ring: nothing
+        u->dome_sel = (uint16_t)(i >= 0 && u->dome_sel != i + 1 ? i + 1 : 0);   // the picked one again: let go
+        return;
+    }
+    if (hit >= HIT_ROW && hit < HIT_ROW + UP_MAX) {
+        const int n = up_order(ord), k = hit - HIT_ROW;
+        if (k < n) u->dome_sel = (uint16_t)(ord[k] + 1);
+        return;
+    }
+    if (u->dome_sel && hit == HIT_BTN + 1) {
+        const int n = up_list(ord, UP_ROWS + 16);
+        int at = -1;
+        for (int k = 0; k < n; k++) if (ord[k] == u->dome_sel - 1) at = k;
+        if (n) u->dome_sel = (uint16_t)(ord[(at + 1) % n] + 1);
+        return;
+    }
+    if (hit == HIT_BTN + 2) u->dome_sel = 0;
+}
+#endif
 
 void dome_act(ui_t *u, int hit, int x, int y)
 {
@@ -1419,6 +1814,8 @@ void dome_act(ui_t *u, int hit, int x, int y)
     } else {                                           // else the row with the way home in it, or away again
         u->menu_until = ui_until(u->menu_until, u->now) ? 0 : u->now + ROUND_MENU_MS;
     }
+#elif RADAR_BIG
+    bigsky_act(u, hit, x, y);
 #else
     if (!D || !D->utc) return;
     if (hit == HIT_SCOPE) {

@@ -775,6 +775,16 @@ void desk_frame(ui_t *u)
         u->view = VIEW_DESK;
         u->desk.ret = 0;
     }
+    if (u->desk.ret == 3 && u->view == VIEW_MAIN) {   // SET opened from the big face's SKY: its BACK goes back there
+        u->view = VIEW_SKY;
+        u->desk.ret = 0;
+    }
+#if DESK_SQUARE
+    if (u->desk.ret == 4 && u->view == VIEW_MAIN) {   // and from its WIFI SCAN
+        u->view = VIEW_AIR;
+        u->desk.ret = 0;
+    }
+#endif
 
     const int8_t r = u->net.rssi;
     F.bars = !u->net.wifi ? 0 : !r ? 3 : r >= -55 ? 4 : r >= -65 ? 3 : r >= -75 ? 2 : 1;
@@ -2312,6 +2322,7 @@ void desk_home(ui_t *u)
 void desk_open(ui_t *u, ui_cmd_t *cmd, int i)
 {
     u->desk.card = DC_NONE;
+    u->desk.ret = 0;                                   // an app asked for by name (its tile, the site, a command): there, not where SET came from
     if (i == A_RADAR) ui_open_look(u, cmd, LOOK_RADAR);
     else if (i == A_WEATHER) ui_open_look(u, cmd, LOOK_WEATHER);
     else if (i == A_MAP && RADAR_EPAPER) ui_open_look(u, cmd, LOOK_CLASSIC);   // paper: its printed map, the planes on it

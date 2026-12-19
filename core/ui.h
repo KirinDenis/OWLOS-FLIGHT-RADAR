@@ -288,6 +288,14 @@ typedef struct {
                                     * background has it again (0: never) */
     bigsix_t  six;
 } bigradar_t;
+/* its SHIPS (ui_bigsea.c): the strips' ships kept a while, as the radar's planes; the ships' places on the scope are
+ * worked out once a frame for the moving layer, and kept with it */
+typedef struct {
+    uint8_t   nkeep;
+    uint32_t  keep[SEA_MAX];       /* the strips' ships by their MMSI, the nearest first, sorted again every 3 s */
+    uint32_t  kept_at;
+    uint32_t  turned_at;           /* when a finger last turned the compass, as the radar's */
+} bigsea_t;
 #endif
 
 /* a ship on the scope this frame (ui_sea.c), the desk boards' SHIPS */
@@ -318,6 +326,7 @@ typedef struct {
     float    beam;         /* the sweep, degrees */
     int      list_scroll, setup_scroll;
     int      setup_tab;    /* SET's tab: how it looks, what it shows and where from, the LED */
+    int      setup_pick;   /* the big face's SET (0.19): the row its window shows, ui_pages.c S_* */
     /* touch */
     int      t_down, t_x0, t_y0, t_x, t_y, t_moved, t_long, t_ns, t_hit, t_reps, t_rpt, t_scroll0;
     uint32_t t_since, t_rep;
@@ -431,7 +440,7 @@ typedef struct {
         uint32_t shown;            /* when it came up: the first sweep of the beam from here. 0: not yet */
         uint32_t trans_at;         /* an app opening, its tile still to be shown pressed, or the desk just back: since. 0 none */
         int8_t   trans_app;        /* the app, -1 the desk just back */
-        uint8_t  ret;              /* a page opened from the desk goes back to it, not to the radar */
+        uint8_t  ret;              /* a page opened from the desk goes back to it, not to the radar (2); SET from the big SKY to it (3) */
         uint8_t  card;             /* a card over it: 0 none, else DESK_CARD_* (ui_desk.c) */
         uint8_t  card_i;           /* which plane, source */
         uint8_t  focus;            /* the e-paper: the card its dial is on (ui_desk.c A_*) */
@@ -447,6 +456,7 @@ typedef struct {
 #if RADAR_BIG
     bigdesk_t big;                 /* the big face's desk. its map is ui_t.map, made for it while it is up (bigdesk_ground) */
     bigradar_t bigr;               /* and its radar */
+    bigsea_t bigs;                 /* and its SHIPS */
 #endif
 } ui_t;
 

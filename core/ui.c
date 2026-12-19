@@ -588,6 +588,12 @@ static int *list_scroll_of(ui_t *u, int *maxs)
         return &u->air_scroll;
     }
 #endif
+#if RADAR_BIG
+    if (u->view == VIEW_SETUP) {                       // the big face's SET: its rows between its tabs and its window (ui_pages.c)
+        *maxs = bigset_max(u);
+        return &u->setup_scroll;
+    }
+#endif
     if (!list && !wifi && u->view != VIEW_SETUP) return NULL;
     const int rows = list ? u->n_order : wifi ? wifi_rows(u) : setup_rows(u);
     const int rh = list ? LIST_ROW : wifi ? NET_H : ROW_H;
@@ -680,6 +686,7 @@ void ui_frame(ui_t *u, uint32_t now)
     scope_frame(u);
 #if RADAR_BIG
     if (big_radar(u)) bigradar_frame(u);
+    if (big_ships(u)) bigsea_frame(u);
 #endif
     {   /* a list grown shorter under its scroll (planes gone) back to its end: scrolled past every row the page stood
          * empty, with no NOTHING IN RANGE either, till a drag (the 2026-11-27 review) */
@@ -807,6 +814,12 @@ static int hit_at(const ui_t *u, int x, int y)
 #if RADAR_BIG
     if (big_radar(u)) return bigradar_hit(u, x, y);   // its way home, its gear, its strips its own
     if (big_weather(u)) return bigwx_hit(u, x, y);    // the weather's likewise, and its dial's pages
+    if (big_sky(u)) return dome_hit(u, x, y);         // SKY's too, its column's
+    if (big_ships(u)) return bigsea_hit(u, x, y);     // and SHIPS'
+#if DESK_SQUARE
+    if (big_air(u)) return air_page_hit(u, x, y);     // and WIFI SCAN's
+#endif
+    if (big_set(u)) return setup_hit(u, x, y);        // and SET's
 #endif
     if (desk_tab_hit(u, x, y)) return HIT_DESK_HOME;
     const int map_btn = desk_map_hit(u, x, y);
@@ -1128,7 +1141,11 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
     if (u->view == VIEW_MAIN) {
         if (hit == HIT_WIFI) { wifi_open(u, cmd); return; }
         if (hit == HIT_NEWS) { about_open(u); return; }
-        if (hit == HIT_GEAR) { setup_open_radar(u); return; }
+        if (hit == HIT_GEAR) {
+            if (big_ships(u)) setup_open_ships(u);    // the big face's SHIPS: where it looks
+            else setup_open_radar(u);
+            return;
+        }
         if (hit == HIT_ALERT) {                        // a warning's chip: the weather, where the panel says it in full
             const int k = wx_alert_worst(&u->alert);
             if (u->cfg.look == LOOK_WEATHER) {         // there already (the round glass has no panel): what it is, again
@@ -1155,9 +1172,10 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
         if (hit == HIT_WXPAGE) { next_wx_page(u); return; }
 #if RADAR_BIG
         if (big_radar(u) && bigradar_act(u, hit, x, y)) return;   // a plane picked on its scope, its strips, its side view
+        if (big_ships(u) && bigsea_act(u, hit, x, y)) return;     // a ship likewise, its NEXT and X
 #endif
 #if DESK_SQUARE
-        if (SEA_ON(u) && sea_act(u, hit, x, y)) return;   // the desk's SHIPS: a ship picked, its NEXT and X
+        if (SEA_ON(u) && !big_ships(u) && sea_act(u, hit, x, y)) return;   // the desk's SHIPS: a ship picked, its NEXT and X
 #endif
         if (hit == HIT_SCOPE) {
 #if RADAR_ROUND
@@ -1246,6 +1264,7 @@ int ui_scroll_info(const ui_t *u, ui_scroll_t *s)
 {
     const int list = u->view == VIEW_LIST, wifi = u->view == VIEW_WIFI, setup = u->view == VIEW_SETUP;
     if (!list && !wifi && !setup) return 0;
+    if (RADAR_BIG && setup) return 0;                  // the big face's SET is drawn whole: its rows are not a band of the glass
     const int rows = list ? u->n_order : wifi ? wifi_rows(u) : setup_rows(u);
     const int rh = list ? LIST_ROW : wifi ? NET_H : ROW_H;
     const int y1 = list ? LIST_Y1 : BAR_Y - 3;
@@ -1321,7 +1340,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
 #if UI_DESK
             if (u->view == VIEW_SKY && u->t_hit == HIT_SCOPE && dome_turns(u->t_x0, u->t_y0)) {
                 u->t_turn = 3;                         // SKY's dome: a finger anywhere on it but its middle turns it
-                u->t_a0 = atan2f((float)(u->t_x0 - SCX), (float)(SCY - u->t_y0)) / D2R;
+                u->t_a0 = atan2f((float)u->t_x0 - SKY_CX, SKY_CY - (float)u->t_y0) / D2R;
                 u->t_up0 = (float)u->dome_up;
             }
 #endif
@@ -1336,7 +1355,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             if (u->t_far >= 2) {
                 u->t_moved = 1;
                 if (u->t_turn) {
-                    float dx = (float)x - (u->t_turn == 3 ? (float)SCX : touch_cx(u)), dy = (u->t_turn == 3 ? (float)SCY : touch_cy(u)) - (float)y;
+                    float dx = (float)x - (u->t_turn == 3 ? SKY_CX : touch_cx(u)), dy = (u->t_turn == 3 ? SKY_CY : touch_cy(u)) - (float)y;
                     u->t_a0 = atan2f(dx, dy) / D2R;
                     u->t_r0 = fmaxf(sqrtf(dx * dx + dy * dy), 8.0f);
                 }
@@ -1347,7 +1366,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
         if (u->t_ns >= 3 && abs(x - u->t_x0) + abs(y - u->t_y0) > slop) u->t_moved = 1;
 #endif
         if (u->t_moved && u->t_turn) {
-            float dx = (float)x - (u->t_turn == 3 ? (float)SCX : touch_cx(u)), dy = (u->t_turn == 3 ? (float)SCY : touch_cy(u)) - (float)y;
+            float dx = (float)x - (u->t_turn == 3 ? SKY_CX : touch_cx(u)), dy = (u->t_turn == 3 ? SKY_CY : touch_cy(u)) - (float)y;
             if (u->t_turn == 1) {
                 float da = atan2f(dx, dy) / D2R - u->t_a0;   // the finger went round this far
                 u->cfg.up = (int16_t)((int)lroundf(wrap360(u->t_up0 - da)) % 360);
@@ -1640,7 +1659,7 @@ void ui_strip(ui_t *u, canvas_t *cv)
 #else
     const int desk = 0;
 #endif
-    if ((desk && !RADAR_BIG) || (!desk && !big_radar(u) && !big_weather(u) && (u->view != VIEW_MAIN || !square_look(u))))   // the square map covers every
+    if ((desk && !RADAR_BIG) || (!desk && !big_radar(u) && !big_weather(u) && !big_sky(u) && !big_ships(u) && !big_air(u) && !big_set(u) && (u->view != VIEW_MAIN || !square_look(u))))   // the square map covers every
         draw_background(cv, desk ? GFX_PW : grid_to(u));                                  // pixel of it, the big face's desk and radar their own
     ui_lap(u, cv, 0);
 #if UI_DESK
@@ -1667,7 +1686,7 @@ void ui_strip(ui_t *u, canvas_t *cv)
 #if RADAR_EPAPER
     if (u->view == VIEW_SKY) paper_keys(u, cv);       // the keys' strip beside it, as on the paper's own
 #endif
-    if (!desk && !big_radar(u) && !big_weather(u)) {   // (the big face's radar and weather have their own way home)
+    if (!desk && !big_radar(u) && !big_weather(u) && !big_sky(u) && !big_ships(u) && !big_air(u) && !big_set(u)) {   // (the big face's pages have their own way home)
         desk_tab(u, cv);                               // the way home, on an app's screen
         desk_close(u, cv);                             // and the panel's close beside it, after a tap on the panel
         desk_map_buttons(u, cv);                       // and on the map its DARK and LIGHT, its planes and ships

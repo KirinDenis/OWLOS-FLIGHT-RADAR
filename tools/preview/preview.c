@@ -593,6 +593,15 @@ static void desk_shots(void)
 #elif DESK_SQUARE
 #if RADAR_BIG
 /* the big face's desk (ui_bigdesk.c): the switch's four lights, then the other themes at night */
+/* the big face's pages are laid out in the glass's pixels, the mock's sizes: u(n) is n at 480 rows. a tap where the
+ * glass has a thing, turned back to the layout's pixels the touch gives */
+static int gu(float n) { return (int)lroundf(n * (float)GFX_PH / 480.0f); }
+static void gtap(int gx, int gy)
+{
+    const float o = (GFX_SCALE_F - 1.0f) * 0.5f;
+    tap((int)lroundf(((float)gx - o) / GFX_SCALE_F), (int)lroundf(((float)gy - o) / GFX_SCALE_F));
+}
+
 static void big_desk_shots(void)
 {
     static weather_t w;
@@ -689,6 +698,132 @@ static void big_desk_shots(void)
     ui.opt.sweep = SWEEP_CLASSIC;
     shot("b36-radar-classic");
     ui.opt.sweep = SWEEP_FULL;
+    // SHIPS (ui_bigsea.c): the radar's scope with the made-up fleet on it, the map in the desk's light; a strip's ship
+    // picked, NEXT, by day, at dusk, X; a ship on the scope tapped; the gear, and SET's BACK
+    ui.sea_on = 1;
+    ui.sea_sel = 0;
+    sail();
+    ui.toast_until = 0;
+    ui.big.look = BIGL_NIGHT;
+    t_ms += 1000u;
+    shot("b37-ships-night");
+    tap(430, 144);                                   // the first strip: its ship's card
+    printf("big ships: strip 0 tapped, %09u picked (kept first %09u)\n", (unsigned)ui.sea_sel, (unsigned)ui.bigs.keep[0]);
+    t_ms += 400u;
+    shot("b38-ships-card");
+    tap(479, 39);                                    // NEXT
+    printf("big ships: NEXT, %09u picked\n", (unsigned)ui.sea_sel);
+    ui.big.look = BIGL_DAY;
+    t_ms += 400u;
+    shot("b39-ships-day");
+    ui.big.look = BIGL_EVENING;
+    t_ms += 400u;
+    shot("b39e-ships-evening");
+    tap(512, 39);                                    // X: the overview again
+    printf("big ships: X, %09u picked\n", (unsigned)ui.sea_sel);
+    for (int q = 0; q < ui.sea_n; q++) {               // a ship on the scope, where the glass has it
+        const vessel_t *v = &sea.v[ui.sea_order[q]];
+        if (v->kind == SEAK_ATON) continue;
+        float ex, ny;
+        vessel_now(&sea, v, ui.now, &ex, &ny);
+        const float k = (float)BIGR_R / range_km(&ui.cfg), C = (float)(GFX_PH / 2);
+        tap((int)lroundf((C + ex * k) / GFX_SCALE_F), (int)lroundf((C - ny * k) / GFX_SCALE_F));
+        printf("big ships: a ship on the scope tapped, %09u picked (%09u there)\n", (unsigned)ui.sea_sel, (unsigned)v->mmsi);
+        break;
+    }
+    ui.big.look = BIGL_NIGHT;
+    t_ms += 400u;
+    shot("b37b-ships-picked-on-scope");
+    tap(514, 306);                                   // the gear: SET's DATA, SHIPS AT in sight
+    printf("big ships: the gear tapped, view %d tab %d scroll %d\n", ui.view, ui.setup_tab, ui.setup_scroll);
+    ui.view = VIEW_MAIN;                             // as SET's BACK leaves it
+    ui_frame(&ui, t_ms);
+    printf("big ships: SET's BACK, view %d, ships %d\n", ui.view, ui.sea_on);
+    ui.sea_on = 0;
+    ui.sea_sel = 0;
+    ui.big.look = BIGL_AUTO;
+#if DESK_SQUARE
+    {   // WIFI SCAN (ui_air.c, the big face's at its end): the first round, BUSY, WAVES, a channel asked, a wave picked, its
+        // card, FIND warmer, LIST scrolled and a row picked, NEXT, another theme; the gear and SET's BACK, home
+        const int cx = GFX_PH + gu(16), cw = GFX_PW - cx - gu(8), bx = GFX_PW - gu(52), kw = (bx - gu(6) - cx - 2 * gu(4)) / 3;
+        const int ky = GFX_PH - gu(38) + gu(17), cy = gu(48), ch = GFX_PH - gu(46) - gu(48);
+        const float rgx = (float)GFX_PH / 2.0f, rgp = (float)(GFX_PH - gu(12)) / 15.8f;
+#define KEY(i) gtap(cx + (i) * (kw + gu(4)) + kw / 2, ky)
+        ui.view = VIEW_AIR;
+        ui.air_page = AIRP_BUSY;
+        ui.air_sel = 0;
+        ui.air_find = ui.air_ch = 0;
+        ui.air_scroll = 0;
+        ui.toast_until = 0;
+        air_listen(1, 0);
+        shot("b50-wifi-first-round");
+        air_listen(20, 0);
+        shot("b51-wifi-busy");
+        KEY(1);                                      // WAVES
+        air_listen(2, 0);
+        printf("big wifi: WAVES key, page %d\n", ui.air_page);
+        shot("b52-wifi-waves");
+        gtap((int)lroundf(rgx + 4.0f * rgp), GFX_PH - gu(50) + gu(17));   // channel 11's number
+        air_listen(1, 0);
+        printf("big wifi: the channel under the finger: %d\n", ui.air_ch);
+        shot("b53-wifi-channel");
+        gtap((int)lroundf(rgx + 4.0f * rgp), GFX_PH - gu(50) + gu(17));   // again: let go
+        gtap(GFX_PH * 465 / 1000, GFX_PH * 235 / 1000);   // the loudest one's wave
+        air_listen(1, 0);
+        printf("big wifi: the wave under the finger: %s\n", air_find(&air, ui.air_sel) ? air_find(&air, ui.air_sel)->ssid : "none");
+        if (!ui.air_sel) {                           // the column's first row, the loudest
+            gtap(cx + cw / 2, gu(122) + gu(36) + gu(14));
+            printf("big wifi: the column's first row: %s\n", air_find(&air, ui.air_sel) ? air_find(&air, ui.air_sel)->ssid : "none");
+        }
+        shot("b54-wifi-card");
+        gtap(cx + gu(10) + (cw - gu(20)) / 2, cy + ch - gu(44) + gu(17));   // FIND
+        printf("big wifi: FIND, finding %d\n", ui.air_find);
+        air_listen(9, -3.4f);
+        air_listen(9, 3.6f);
+        shot("b55-wifi-find-warmer");
+        air_listen(6, -2.5f);
+        shot("b56-wifi-find-colder");
+        gtap(GFX_PH / 2, GFX_PH / 2);                // the picture: FIND stops
+        printf("big wifi: the square tapped, finding %d\n", ui.air_find);
+        gtap(cx + cw - gu(40) + gu(16), cy + gu(19));   // X
+        printf("big wifi: X, picked %u\n", (unsigned)ui.air_sel);
+        KEY(2);                                      // LIST
+        air_listen(1, 0);
+        shot("b57-wifi-list");
+        drag(GFX_H / 2, GFX_H - 40, GFX_H / 2, 40);
+        for (int f = 0; f < 60; f++) {               // till it stops coasting: a finger on a coasting list only stops it
+            t_ms += 33u;
+            ui_frame(&ui, t_ms);
+        }
+        printf("big wifi: LIST dragged, scroll %d of %d\n", ui.air_scroll, air_list_max(&ui));
+        shot("b58-wifi-list-down");
+        gtap(GFX_PH / 2, GFX_PH / 2);                // a row
+        printf("big wifi: a row tapped: %s (hit %d, toast %s)\n", air_find(&air, ui.air_sel) ? air_find(&air, ui.air_sel)->ssid : "none", ui.t_hit, ui.toast);
+        air_listen(1, 0);
+        shot("b59-wifi-list-picked");
+        gtap(cx + cw - gu(40) - gu(62) + gu(28), cy + gu(19));   // NEXT
+        printf("big wifi: NEXT: %s\n", air_find(&air, ui.air_sel) ? air_find(&air, ui.air_sel)->ssid : "none");
+        gtap(cx + cw - gu(40) + gu(16), cy + gu(19));   // X
+        KEY(0);                                      // BUSY, in AMBER: its busiest a purple
+        ui_set_theme(&ui, 2);
+        ui.cfg.theme = 2;
+        air_listen(1, 0);
+        shot("b5a-wifi-busy-amber");
+        ui_set_theme(&ui, 0);
+        ui.cfg.theme = 0;
+        gtap(bx + gu(23), ky);                       // the gear: SET's DATA, WIFI in sight
+        printf("big wifi: the gear tapped, view %d tab %d scroll %d ret %d\n", ui.view, ui.setup_tab, ui.setup_scroll, ui.desk.ret);
+        ui.view = VIEW_MAIN;                         // as SET's BACK leaves it
+        ui_frame(&ui, t_ms);
+        printf("big wifi: SET's BACK, view %d (WIFI SCAN %d)\n", ui.view, VIEW_AIR);
+        gtap(bx + gu(23), gu(4) + gu(19));           // home
+        printf("big wifi: home, view %d (desk %d)\n", ui.view, VIEW_DESK);
+        ui.air = NULL;
+        ui.view = VIEW_MAIN;
+        ui_frame(&ui, t_ms);
+#undef KEY
+    }
+#endif
     // the weather (ui_weather.c, its column the big face's own): its dial, the graphs behind it, another theme
     ui.cfg.look = LOOK_WEATHER;
     ui.toast_until = 0;
@@ -708,6 +843,128 @@ static void big_desk_shots(void)
     shot("b43-weather-theme");
     ui.cfg.theme = 0;
     ui_set_theme(&ui, 0);
+    // SKY (ui_dome.c), its column the big face's own: UP NOW, its first row's card, NEXT, a star's, the night, turned
+    ui.cfg.look = LOOK_RADAR;
+    ui.view = VIEW_SKY;
+    ui.toast_until = 0;
+    t_ms += 1000u;
+    shot("b44-sky");
+    tap(400, 78);                                    // UP NOW's first row: its card
+    printf("big sky: the first row tapped, picked %d\n", ui.dome_sel);
+    t_ms += 400u;
+    shot("b45-sky-card");
+    for (int k = 0; k < 5; k++) tap(472, 63);         // NEXT, round to a star
+    printf("big sky: NEXT five times, picked %d\n", ui.dome_sel);
+    t_ms += 400u;
+    shot("b46-sky-next");
+    tap(509, 63);                                    // X: the list again
+    printf("big sky: X, picked %d\n", ui.dome_sel);
+    ui.net.utc = 1796839200u;                        // 2026-12-09 18:00 UTC: night, the moon new
+    t_ms += 400u;
+    shot("b47-sky-night");
+    ui.net.utc = 1798059600u;                        // 2026-12-23 21:00 UTC: the moon full
+    ui.dome_up = 90;
+    t_ms += 400u;
+    shot("b48-sky-turned");
+    ui.dome_up = 0;
+    ui.net.utc = 1796743200u;
+    tap(514, 306);                                   // the gear: SET at the screen's tab
+    printf("big sky: the gear tapped, view %d\n", ui.view);
+    ui.view = VIEW_MAIN;                             // as SET's BACK leaves it: SKY again
+    ui_frame(&ui, t_ms);
+    printf("big sky: SET's BACK, view %d (SKY %d)\n", ui.view, VIEW_SKY);
+    ui.view = VIEW_MAIN;
+    ui.desk.ret = 0;
+
+    {   // SET (ui_pages.c, the big face's at its end): each tab as the desk's gear leaves it, a row picked, its key, a word
+        // under the window; the list dragged and a row picked further down; from SHIPS' gear with BACK; home
+        const int top = gu(44), foot = GFX_PH - gu(8), gap = gu(6), th = (foot - top - gap * 5) / 6;
+        const int lx = gu(8) + gu(156) + gu(8), pvx = GFX_PW - gu(8) - gu(236), lw = pvx - gu(8) - lx, rh = gu(56), rg = gu(5);
+        const int pr = (gu(236) - gu(20)) / 2 - gu(6), under = top + gu(36) + 2 * pr + gu(56) + gu(16) + gu(14);
+#define TAB(k) gtap(gu(8) + gu(78), top + (k) * (th + gap) + th / 2)
+#define ROW(k) gtap(lx + gu(60), top + (k) * (rh + rg) + gu(44) - (int)lroundf((float)ui.setup_scroll * GFX_SCALE_F))
+#define CHIP0() gtap(pvx + gu(20), under)
+        static weather_t sw;
+        const weather_t *wx0 = ui.wx;
+        stormy_day(&sw, ui.net.utc);
+        ui.wx = &sw;
+        const int colours = RADAR_HAS_DIM ? (RADAR_BL_GPIO6 ? 4 : 3) : 1;   // SCREEN's rows: BACKLIGHT, NIGHT, DIMMING where there are
+        ui.view = VIEW_SETUP;
+        ui.desk.ret = 2;                             // as the desk's gear opens it: no BACK, home is the way
+        ui.setup_tab = 0;
+        ui.setup_pick = 0;
+        ui.setup_scroll = 0;
+        ui.toast_until = 0;
+        shot("b60-set-screen");
+        ROW(colours);
+        printf("big set: COLOURS tapped, pick %d\n", ui.setup_pick);
+        shot("b61-set-colours");
+        TAB(1);
+        printf("big set: RADAR tab, tab %d pick %d\n", ui.setup_tab, ui.setup_pick);
+        shot("b62-set-radar");
+        {
+            const float r0 = ui.cfg.range;
+            gtap(lx + lw - gu(10) - gu(8) - gu(14), top + gu(5) + gu(12));   // RANGE's +
+            printf("big set: RANGE's + tapped, range %.0f -> %.0f\n", (double)r0, (double)ui.cfg.range);
+            ui.cfg.range = r0;
+        }
+        drag(GFX_W / 2, GFX_H - 30, GFX_W / 2, 60);
+        for (int f = 0; f < 60; f++) {               // till it stops coasting
+            t_ms += 33u;
+            ui_frame(&ui, t_ms);
+        }
+        printf("big set: RADAR dragged, scroll %d of %d\n", ui.setup_scroll, bigset_max(&ui));
+        ROW(7);                                      // SWEEP
+        printf("big set: a row further down tapped, pick %d\n", ui.setup_pick);
+        {
+            const int s0 = ui.opt.sweep;
+            CHIP0();                                 // its first word: OFF
+            printf("big set: the window's first word, sweep %d -> %d\n", s0, ui.opt.sweep);
+            shot("b63-set-sweep-off");
+            ui.opt.sweep = (uint8_t)s0;
+        }
+        TAB(2);
+        shot("b64-set-planes");
+        TAB(3);
+        shot("b65-set-units");
+        ROW(2);
+        {
+            const int t0 = ui.units.temp;
+            gtap(pvx + gu(10) + gu(85), under);    // the second word
+            printf("big set: TEMPERATURE's first word, unit %d -> %d\n", t0, ui.units.temp);
+        }
+        shot("b66-set-temperature");
+        TAB(4);
+        shot("b67-set-alarm");
+        TAB(5);
+        shot("b68-set-data");
+        ROW(3);
+        shot("b69-set-source");
+        ROW(6);
+        shot("b6a-set-about");
+        ui_set_theme(&ui, 2);
+        ui.cfg.theme = 2;
+        TAB(1);
+        shot("b6b-set-radar-amber");
+        ui_set_theme(&ui, 0);
+        ui.cfg.theme = 0;
+        setup_open_ships(&ui);                       // SHIPS' gear: SHIPS AT in the middle, BACK
+        ui.desk.ret = 0;
+        printf("big set: from SHIPS, tab %d pick %d scroll %d\n", ui.setup_tab, ui.setup_pick, ui.setup_scroll);
+        shot("b6c-set-from-ships");
+        gtap(GFX_PW - gu(52) - gu(8) - gu(20), gu(23));   // BACK
+        printf("big set: BACK, view %d (main %d)\n", ui.view, VIEW_MAIN);
+        ui.view = VIEW_SETUP;
+        gtap(GFX_PW - gu(52) + gu(23), gu(23));      // home
+        printf("big set: home, view %d (desk %d)\n", ui.view, VIEW_DESK);
+        ui.units.temp = 0;
+        ui.wx = wx0;
+        ui.view = VIEW_MAIN;
+        ui.desk.ret = 0;
+#undef TAB
+#undef ROW
+#undef CHIP0
+    }
 }
 #endif
 static void desk_shots(void)

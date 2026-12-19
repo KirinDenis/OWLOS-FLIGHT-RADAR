@@ -22,6 +22,58 @@
 #define FLOOR_DB   (-96.0f)
 #define TREND_DB   3.0f            /* in 10 s: more is warmer, less than minus this colder */
 
+#if RADAR_BIG
+#include "ui_big.h"
+/* the big face (0.19, its mock's wifi.js): the picture in the glass's left square, as tall as the glass, in the glass's
+ * own pixels, the mock's sizes; a column of its own beside it (the end of this file). worked out once: uu() is a call */
+static struct {
+    int   ready, bx0, bx1, lrow, list_t, list_b, num_y, heat_y, lab_h, lab_most, lab_top, lab_gap, lab_up, lab_in;
+    float sq, rg_f, rg_p, city_f, city_p, sp_f, edge;
+} G;
+
+static void air_lay(void)
+{
+    if (G.ready) return;
+    G.sq = (float)BH;
+    G.bx0 = uu(4);
+    G.bx1 = BH - uu(4);
+    G.lrow = uu(48);
+    G.list_t = uu(62);
+    G.list_b = BH - uu(8);
+    G.rg_f = (float)(BH - uu(50));
+    G.rg_p = (G.sq - (float)uu(12)) / 15.8f;
+    G.num_y = (int)G.rg_f + uu(22);
+    G.heat_y = (int)G.rg_f + uu(30);
+    G.city_f = (float)(BH - uu(48));
+    G.city_p = (G.sq - (float)uu(20)) / 13.2f;
+    G.sp_f = (float)(BH - uu(34));
+    G.edge = 1.6f * BS;
+    G.lab_h = uu(17);
+    G.lab_most = uu(124);
+    G.lab_top = uu(56);
+    G.lab_gap = uu(5);
+    G.lab_up = uu(2);
+    G.lab_in = uu(6);
+    G.ready = 1;
+}
+
+#define BX0    G.bx0
+#define BX1    G.bx1
+#define LROW   G.lrow
+#define LIST_T G.list_t
+#define LIST_B G.list_b
+/* the labels over the waves: how tall, how wide at most, how high up at most, apart, over the wave, in from the edge */
+#define LAB_H    G.lab_h
+#define LAB_MOST G.lab_most
+#define LAB_TOP  G.lab_top
+#define LAB_GAP  G.lab_gap
+#define LAB_UP   G.lab_up
+#define LAB_IN   G.lab_in
+#define LAB_W(s) tw(&FONT_SMALL, (s), 0)
+#define WAVE_EDGE G.edge                               /* a wave's hot edge */
+#define ROW0(cv) ((cv)->y0)                            /* the rows a strip has: the glass's own */
+#define ROW1(cv) ((cv)->y0 + (cv)->h - 1)
+#else
 static float dk(void) { return (float)GFX_H / 240.0f; }
 
 /* the picture, left of the panel */
@@ -30,6 +82,17 @@ static float dk(void) { return (float)GFX_H / 240.0f; }
 #define LROW  (HUD_BIG ? 34 : 30)  /* LIST's rows */
 #define LIST_T (HUD_BIG ? 26 : 22)
 #define LIST_B (GFX_H - 10)
+#define LAB_H    (HUD_BIG ? 12 : 10)
+#define LAB_MOST (HUD_BIG ? 92 : 70)
+#define LAB_TOP  (HUD_BIG ? 22 : 18)
+#define LAB_GAP  4
+#define LAB_UP   1
+#define LAB_IN   6
+#define LAB_W(s) font_width(&FONT_SMALL, (s))
+#define WAVE_EDGE 1.6f
+#define ROW0(cv) gfx_lrow0(cv)                         /* the layout's rows a strip touches */
+#define ROW1(cv) gfx_lrow1(cv)
+#endif
 
 #if RADAR_EPAPER
 /* paper (ui_paper.c paper_draw): the page in the inks, its theme black on white, and drawn on top every 5 s in black
@@ -119,6 +182,7 @@ static uint32_t net_colour(const air_t *a, const air_net_t *n)
 
 /* the mark before a network's name, in its colour. paper: the board's own solid, one with no lock or an old one
  * striped, the others a line */
+#if !RADAR_BIG
 static void net_mark(canvas_t *cv, const air_t *a, const air_net_t *n, int x, int y, int w, int h)
 {
 #if RADAR_EPAPER
@@ -129,6 +193,7 @@ static void net_mark(canvas_t *cv, const air_t *a, const air_net_t *n, int x, in
     gfx_fill(cv, x, y, w, h, net_colour(a, n), 240);
 #endif
 }
+#endif
 
 // how near a level is, 0..1, and its colour on FIND's columns and the dial: far, nearer, here
 static float nearness(float level) { return clampf((level + 95.0f) / 60.0f, 0, 1); }
@@ -143,15 +208,25 @@ static float shown(int i) { return i < W->n ? W->level[i] : FLOOR_DB; }
 static uint32_t busy_colour(float b) { return b < 0.25f ? C_PRIM : b < 0.5f ? C_LOW : TH == &UI_THEME[2] ? RGB(255, 76, 56) : C_ALARM; }   // AMBER's alarm is a purple
 
 /* WAVES' room: a floor with a line a channel, the waves across it one behind another, the scale on the wall behind */
+#if RADAR_BIG
+#define RG_F    G.rg_f
+#define RG_V    (0.03f * G.sq)
+#define RG_H    (0.67f * G.sq)
+#define RG_X    (G.sq * 0.5f)
+#define RG_P    G.rg_p
+#define NUM_Y   G.num_y                                        /* the channels' numbers: their baseline on the big face */
+#define HEAT_Y  G.heat_y
+#else
 #define RG_F    ((float)GFX_H - (HUD_BIG ? 42.0f : 34.0f))     /* the floor's front edge */
 #define RG_V    (0.03f * (float)GFX_H)                         /* the floor's lines run together up there */
 #define RG_H    (0.67f * (float)GFX_H)                         /* the scale's full height at the front */
 #define RG_X    ((float)PX * 0.5f)
 #define RG_P    (((float)PX - 12.0f) / 15.8f)                  /* a channel at the front */
-#define RG_BACK 15.0f                                          /* the last wave; the wall a step behind it */
-#define RG_DEEP 0.75f                                          /* a wave is this thick */
 #define NUM_Y   ((int)RG_F + (HUD_BIG ? 8 : 6))
 #define HEAT_Y  (NUM_Y + (HUD_BIG ? 14 : 10))
+#endif
+#define RG_BACK 15.0f                                          /* the last wave; the wall a step behind it */
+#define RG_DEEP 0.75f                                          /* a wave is this thick */
 
 static float rg_s(float z) { return 1.0f / (1.0f + 0.04f * z); }
 static float rg_floor(float s) { return RG_V + (RG_F - RG_V) * s; }
@@ -186,7 +261,7 @@ static void place_waves(const air_t *a)
 /* the names over the waves, the loudest first: moved up where one is already, left out where that does not help */
 static void place_labels(const ui_t *u, const air_t *a)
 {
-    const int h = HUD_BIG ? 12 : 10, most = HUD_BIG ? 92 : 70;
+    const int h = LAB_H, most = LAB_MOST;
     W->labels = 0;
     for (int pass = 0; pass < 2; pass++)
         for (int k = 0; k < W->waves && W->labels < LABELS_MAX; k++) {
@@ -195,16 +270,16 @@ static void place_labels(const ui_t *u, const air_t *a)
             const int first = n->id == u->air_sel || n == air_mine(a);   // the picked one's and the board's own before all
             if (first == pass) continue;
             if (u->air_ch && !first && !air_reaches(n, u->air_ch)) continue;
-            int w = font_width(&FONT_SMALL, net_name(n));
+            int w = LAB_W(net_name(n));
             if (w > most) w = most;
             const float s = rg_s(v->z + RG_DEEP);
-            int x = (int)rg_x(v->mid, s) - w / 2, y = (int)(rg_top(v) - (rg_floor(rg_s(v->z)) - rg_floor(s))) - h - 1, ok = 0;
-            if (x < BX0 + 6) x = BX0 + 6;
-            if (x + w > BX1 - 6) x = BX1 - 6 - w;
+            int x = (int)rg_x(v->mid, s) - w / 2, y = (int)(rg_top(v) - (rg_floor(rg_s(v->z)) - rg_floor(s))) - h - LAB_UP, ok = 0;
+            if (x < BX0 + LAB_IN) x = BX0 + LAB_IN;
+            if (x + w > BX1 - LAB_IN) x = BX1 - LAB_IN - w;
             for (int t = 0; t < 2 && !ok; t++) {
-                ok = y >= (HUD_BIG ? 22 : 18);
+                ok = y >= LAB_TOP;
                 for (int q = 0; q < W->labels && ok; q++)
-                    if (x < W->label[q].x + W->label[q].w + 4 && W->label[q].x < x + w + 4 && y < W->label[q].y + h && W->label[q].y < y + h) ok = 0;
+                    if (x < W->label[q].x + W->label[q].w + LAB_GAP && W->label[q].x < x + w + LAB_GAP && y < W->label[q].y + h && W->label[q].y < y + h) ok = 0;
                 if (!ok) y -= h;
             }
             if (!ok) continue;
@@ -217,12 +292,21 @@ static void place_labels(const ui_t *u, const air_t *a)
 
 /* FIND's floor: a golden spiral, as the desk's own: a quarter turn is 1.618 times nearer its middle. now at its outer
  * end, the nearest to the eye; a second is 7.2 degrees on, so the minute goes round once and winds into the middle */
+#if RADAR_BIG
+#define SP_R     (1.12f * G.sq)
+#define SP_D     (1.60f * G.sq)
+#define SP_F     G.sp_f
+#define SP_V     (-0.20f * G.sq)
+#define SP_H     (0.60f * G.sq)
+#define SP_X     (G.sq * 0.70f)                                /* the mock's: the dB and WARMER over it */
+#else
 #define SP_R     (1.12f * (float)GFX_H)                        /* now from the middle, at the front */
 #define SP_D     (1.60f * (float)GFX_H)                        /* the eye from the front */
 #define SP_F     ((float)GFX_H - (HUD_BIG ? 30.0f : 24.0f))
 #define SP_V     (-0.20f * (float)GFX_H)
 #define SP_H     (0.60f * (float)GFX_H)                        /* a full column at the front */
 #define SP_X     ((float)PX * 0.74f)
+#endif
 #define SP_TURN  0.1257f
 #define SP_0     0.17f                                         /* now is this far round already: the middle looks out beside it */
 #define SP_STAR  0.40f                                         /* the star's height, of a full column there */
@@ -253,7 +337,7 @@ static void place_spiral(const ui_t *u, const air_net_t *n)
         const float depth = sp_at(i ? (float)i - 1.0f + part : 0, &r, &x), s = sp_s(depth), half = r * SP_TURN * 0.37f;
         const float s1 = sp_s(depth + 2.0f * half), f = fmaxf(nearness(i ? (float)v : n->level), 0.03f), full = SP_H * s * powf(r / SP_R, 0.6f);
         const col_t c = { (int16_t)lroundf(x - half * s), (int16_t)lroundf(x + half * s), (int16_t)lroundf(sp_y(s)),
-                          (int16_t)lroundf(f * full), (int16_t)lroundf(full), (int16_t)lroundf(((float)PX * 0.5f - x) * (1.0f - s1 / s)),
+                          (int16_t)lroundf(f * full), (int16_t)lroundf(full), (int16_t)lroundf((RG_X - x) * (1.0f - s1 / s)),
                           (int16_t)lroundf(sp_y(s) - sp_y(s1)), (uint8_t)i };
         int j = W->cols++;
         while (j > 0 && back[j - 1] < depth) { W->col[j] = W->col[j - 1]; back[j] = back[j - 1]; j--; }
@@ -265,6 +349,9 @@ static void place_spiral(const ui_t *u, const air_net_t *n)
 
 void air_page_frame(ui_t *u)
 {
+#if RADAR_BIG
+    air_lay();
+#endif
     if (u->view != VIEW_AIR || !u->air) {
         if (W) { free(W); W = NULL; }
         return;
@@ -329,6 +416,7 @@ void air_page_frame(ui_t *u)
 
 /* --- WAVES --- */
 
+#if !RADAR_BIG
 static void ch_numbers(const ui_t *u, canvas_t *cv, const air_t *a)
 {
     if (!gfx_touches(cv, (int)RG_F, GFX_H)) return;
@@ -352,6 +440,7 @@ static void ch_numbers(const ui_t *u, canvas_t *cv, const air_t *a)
         gfx_fill(cv, x - cell / 2, HEAT_Y, cell, h, busy_colour(W->busy[c]), (int)(60.0f + 195.0f * clampf(W->busy[c] * 2.0f, 0, 1)));
     }
 }
+#endif
 
 // part of a row between two points, its ends as much of their pixels as they cover
 static void span(canvas_t *cv, int y, float x0, float x1, uint32_t c, int a)
@@ -376,8 +465,8 @@ static void wave_draw(canvas_t *cv, const wave_t *w, uint32_t c, int state)
     const int dy = (int)fmaxf(roundf(b0 - rg_floor(s1)), 2.0f), bot = (int)roundf(b0);
     int ya = (int)ceilf(top) - dy, yb = bot - 1;
     if (!gfx_touches(cv, ya, yb)) return;
-    if (ya < gfx_lrow0(cv)) ya = gfx_lrow0(cv);      // the layout's rows this strip touches
-    if (yb > gfx_lrow1(cv)) yb = gfx_lrow1(cv);
+    if (ya < ROW0(cv)) ya = ROW0(cv);                // the rows this strip has
+    if (yb > ROW1(cv)) yb = ROW1(cv);
 #if RADAR_EPAPER
     {   /* paper: its roof and sides pale lines (the picked one's black, one not asked about bare), its front white over
          * the waves behind it, its edge black (dotted on one not asked about) */
@@ -415,13 +504,14 @@ static void wave_draw(canvas_t *cv, const wave_t *w, uint32_t c, int state)
         if (m - back < xm - half) span(cv, y, m - back, xm - half, gfx_mix(left, roof, up), 256);
         if (m + back > xm + half) span(cv, y, xm + half, m + back, gfx_mix(right, roof, up), 256);
         span(cv, y, xm - half, xm + half, gfx_mix(C_BG0, c, (uint32_t)((float)lit * (0.50f - 0.38f * d / h))), 240);
-        const float in = fminf(over, half - 1.6f);
+        const float in = fminf(over, half - WAVE_EDGE);
         span(cv, y, xm - half, xm - in, hot, 256);
         span(cv, y, xm + in, xm + half, hot, 256);
         over = half;
     }
 }
 
+#if !RADAR_BIG
 static void waves_draw(ui_t *u, canvas_t *cv, const air_t *a)
 {
     char b[16];
@@ -468,14 +558,23 @@ static void waves_draw(ui_t *u, canvas_t *cv, const air_t *a)
     }
     ch_numbers(u, cv, a);
 }
+#endif
 
 /* --- BUSY: the columns, a round behind a round, seen from above their front row --- */
 
+#if RADAR_BIG
+#define CITY_F   G.city_f
+#define CITY_V   (-0.02f * G.sq)
+#define CITY_H   (0.48f * G.sq)
+#define CITY_X   (G.sq * 0.5f)
+#define CITY_P   G.city_p
+#else
 #define CITY_F   ((float)GFX_H - (HUD_BIG ? 40.0f : 32.0f))   /* the front row stands here */
 #define CITY_V   (-0.02f * (float)GFX_H)                      /* the rows run together up there */
 #define CITY_H   (0.48f * (float)GFX_H)                       /* a full column of the front row */
 #define CITY_X   ((float)PX * 0.5f)
 #define CITY_P   (((float)PX - 20.0f) / 13.2f)
+#endif
 #define DEEP     0.55f                                        /* a column, of the way to the next row */
 
 static float city_s(float z) { return 1.0f / (1.0f + 0.085f * z); }
@@ -499,7 +598,11 @@ static void column(canvas_t *cv, int c, float z, float v, float own, int lit)
     const float l0 = CITY_X + (off - half) * s0, r0 = CITY_X + (off + half) * s0;
     const float l1 = CITY_X + (off - half) * s1, r1 = CITY_X + (off + half) * s1;
     const float cut[4] = { 0, fminf(0.25f, v), fminf(0.5f, v), v };
+#if RADAR_BIG
+    const uint32_t col[3] = { C_PRIM, C_LOW, busy_colour(0.9f) };   // the mock's: AMBER's alarm is a purple
+#else
     const uint32_t col[3] = { C_PRIM, C_LOW, C_ALARM };
+#endif
     const int x0 = (int)lroundf(l0), x1 = (int)lroundf(r0);
 #if RADAR_EPAPER
     {   /* paper: a box in lines, white over what is behind it, its side pale lines. the front row what the board heard
@@ -562,6 +665,7 @@ static void column(canvas_t *cv, int c, float z, float v, float own, int lit)
     }
 }
 
+#if !RADAR_BIG
 static void city_draw(ui_t *u, canvas_t *cv, const air_t *a)
 {
     char b[16];
@@ -715,6 +819,7 @@ static void dial(const ui_t *u, canvas_t *cv, const air_net_t *n, float cx, floa
     font_text(cv, f, (int)cx - font_width(f, b) / 2, (int)cy - (HUD_BIG ? 16 : 10), b, C_FOCUS, 255);
     micro_text(cv, (int)cx - micro_width("DBM", 1) / 2, (int)cy + (HUD_BIG ? 13 : 6), "DBM", C_DIM, 240, 1);
 }
+#endif
 
 // metres, feet for who has the radar in miles
 static void far_text(const ui_t *u, char *b, int sz, float level)
@@ -749,6 +854,7 @@ static void find_col(canvas_t *cv, const col_t *c)
 }
 
 /* FIND: to walk with. the minute's spiral, how loud now, big, and whether it gets warmer */
+#if !RADAR_BIG
 static void find_draw(const ui_t *u, canvas_t *cv, const air_net_t *n)
 {
     char b[32];
@@ -800,9 +906,11 @@ static void find_draw(const ui_t *u, canvas_t *cv, const air_net_t *n)
         hud_text(cv, x0 + (HUD_BIG ? 6 : 4), yn, "THE LAST MINUTE", C_QUIET, 235);
     }
 }
+#endif
 
 /* --- the panel --- */
 
+#if !RADAR_BIG
 #define PL_Y0 DOME_LIST_Y0
 #define PL_H  DOME_LIST_H
 #define PL_N  ((BTN_Y - 4 - PL_Y0) / PL_H)
@@ -1022,6 +1130,7 @@ int air_page_hit(const ui_t *u, int x, int y)
     const int k = (y - PL_Y0) / PL_H;
     return k < panel_list(u, u->air, row) ? HIT_ROW + k : HIT_PANEL;
 }
+#endif
 
 static void pick(ui_t *u, int i)
 {
@@ -1029,6 +1138,7 @@ static void pick(ui_t *u, int i)
     u->air_ch = 0;
 }
 
+#if !RADAR_BIG
 /* WAVES: a name is its network; else the front one of the waves under the finger; the numbers under them, a channel */
 static void waves_tap(ui_t *u, int x, int y)
 {
@@ -1092,6 +1202,7 @@ void air_page_act(ui_t *u, int hit, int x, int y)
         u->air_find = 0;
     }
 }
+#endif
 
 #if RADAR_EPAPER
 /* paper (ui.c ui_key): the dial turns the pages, a press picks the loudest; on its card the dial goes up and down
@@ -1134,6 +1245,635 @@ const char *air_key_word(const ui_t *u, int key)
     if (key == KEY_UP) return AIR_PAGE_NAME[(u->air_page + AIR_PAGES - 1) % AIR_PAGES];
     if (key == KEY_DOWN) return AIR_PAGE_NAME[(u->air_page + 1) % AIR_PAGES];
     return key == KEY_OK && u->air->nets ? "PICK" : NULL;
+}
+#endif
+
+#if RADAR_BIG
+/* --- the big face's WIFI SCAN (0.19), its mock's (radar-big-mock, wifi.js): the picture as the small faces have it, as
+ * tall as the glass, in its left square, the words at its top corners; beside it a column of its own, as the other big
+ * pages': the clock, the quietest channel or the one a finger asked about, who is loudest or who takes the air (LIST:
+ * the totals and 1, 6 and 11 side by side), or a picked one's card with its last minute round a dial and FIND; the
+ * keys BUSY, WAVES, LIST under it, home and the gear at the right. a direct page: drawn whole each frame, in the
+ * glass's own pixels --- */
+
+static struct {
+    int   ready, col_x, col_w;
+    box_t home, gear, key[AIR_PAGES], panel, card, next, close, find;
+    int   big_y, sub_y, sub2_y, row_y, row_h, rows;
+    float dr, dcx, dcy;                                /* the card's dial */
+} Q;
+
+static void q_lay(void)
+{
+    if (Q.ready) return;
+    air_lay();
+    Q.col_x = BH + uu(16);
+    Q.col_w = BW - Q.col_x - uu(8);
+    const int bx = BW - uu(52), kw = (bx - uu(6) - Q.col_x - 2 * uu(4)) / 3;
+    Q.home = (box_t){ bx, uu(4), uu(46), uu(38) };
+    Q.gear = (box_t){ bx, BH - uu(38), uu(46), uu(34) };
+    for (int i = 0; i < AIR_PAGES; i++) Q.key[i] = (box_t){ Q.col_x + i * (kw + uu(4)), BH - uu(38), kw, uu(34) };
+    Q.big_y = uu(70);
+    Q.sub_y = uu(92);
+    Q.sub2_y = uu(111);
+    Q.panel = (box_t){ Q.col_x, uu(122), Q.col_w, BH - uu(46) - uu(122) };
+    Q.row_y = Q.panel.y + uu(36);
+    Q.row_h = uu(28);
+    Q.rows = imn((Q.panel.h - uu(40)) / Q.row_h, AIR_NETS);
+    Q.card = (box_t){ Q.col_x, uu(48), Q.col_w, BH - uu(46) - uu(48) };
+    Q.dr = (float)uu(70);
+    Q.dcx = (float)(Q.card.x + uu(12)) + Q.dr;
+    Q.dcy = (float)(Q.card.y + uu(94)) + Q.dr;
+    Q.close = (box_t){ Q.card.x + Q.card.w - uu(40), Q.card.y + uu(7), uu(32), uu(24) };
+    Q.next = (box_t){ Q.close.x - uu(62), Q.card.y + uu(7), uu(56), uu(24) };
+    Q.find = (box_t){ Q.card.x + uu(10), Q.card.y + Q.card.h - uu(44), Q.card.w - uu(20), uu(34) };
+    Q.ready = 1;
+}
+
+/* a key: its word in the big letters where they fit, lit while it is the page or a finger is on it */
+static void key(canvas_t *cv, const box_t *b, const char *s, int lit_up)
+{
+    if (!gfx_touches(cv, b->y - 1, b->y + b->h + 1)) return;
+    const int tall = b->h > uu(28);
+    big_panel(cv, b->x, b->y, b->w, b->h, uu(tall ? 7.0f : 5.0f), lit_up);
+    const int med = tall && tw(&FONT_MEDIUM, s, 0) <= b->w - uu(10);
+    txt(cv, med ? &FONT_MEDIUM : &FONT_SMALL, s, (float)b->x + (float)b->w / 2.0f, (float)b->y + (float)b->h / 2.0f + (med ? 7.4f : 5.5f) * BS,
+        lit_up ? C_FOCUS : C_PRIM, 255, T_CENTRE, 0);
+}
+
+/* a meter in cells, lit as far as f goes, 0..1 */
+static void cells(canvas_t *cv, int x, int y, int w, int h, int cell, int gap, float f, uint32_t c)
+{
+    const int n = w / cell, on = (int)lroundf(clampf(f, 0, 1) * (float)n);
+    for (int i = 0; i < n; i++) fill(cv, x + i * cell, y, cell - gap, h, i < on ? c : C_QUIET, i < on ? al(0.92f) : al(0.23f));
+}
+
+/* the column's top line: home's clock, the WiFi's bars, the day */
+static void column_top(const ui_t *u, canvas_t *cv)
+{
+    if (!gfx_touches(cv, 0, uu(36))) return;
+    const int cw = txt(cv, &FONT_MEDIUM, u->big.clock, (float)(Q.col_x + uu(2)), (float)uu(29), C_FOCUS, 255, T_LEFT, 0);
+    const int wx = Q.col_x + uu(2) + cw + uu(8);
+    big_bars(cv, wx, uu(27), u->big.bars);
+    if (!u->net.utc) return;
+    static const char *const WD[7] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+    const int off = u->wx ? u->wx->utc_min * 60 : 0;  // home's clock, as the desk's
+    char d[24], s[32];
+    date_of(u->net.utc, off, d, sizeof d);
+    char *yr = strrchr(d, ' ');
+    if (yr) *yr = 0;                                   // the day and the month: the year needs no saying here
+    snprintf(s, sizeof s, "%s %s", WD[(((int64_t)u->net.utc + off) / 86400 + 4) % 7], d);   // the days from 1970, a Thursday
+    txt(cv, &FONT_SMALL, s, (float)(wx + uu(34)), (float)uu(29), C_DIM, 255, T_LEFT, 0);
+}
+
+/* the square's corners: what this is and from which radio, how many; the picture's own words at the right */
+static void corners(const ui_t *u, canvas_t *cv, const air_t *a)
+{
+    if (!gfx_touches(cv, 0, uu(52))) return;
+    static const char *const WORD[AIR_PAGES] = { "HOW BUSY, PERCENT", "2.4 GHZ, HOW LOUD", "ALL NETWORKS" };
+    char b[24];
+    txt(cv, &FONT_MEDIUM, "WIFI SCAN", (float)uu(10), (float)uu(26), C_FOCUS, 255, T_LEFT, 0);
+    const int ow = txt(cv, &FONT_SMALL, RADAR_AIR_LISTEN ? "OWN RADIO  " : "ITS C6 RADIO  ", (float)uu(10), (float)uu(46), C_QUIET, 255, T_LEFT, 0);
+    snprintf(b, sizeof b, a->nets == 1 ? "%d NETWORK" : "%d NETWORKS", a->nets);
+    txt(cv, &FONT_SMALL, b, (float)(uu(10) + ow), (float)uu(46), C_FOCUS, 255, T_LEFT, 0);
+    const int r = BH - uu(10);
+    txt(cv, &FONT_SMALL, WORD[u->air_page], (float)r, (float)uu(24), C_QUIET, 255, T_RIGHT, 0);
+    if (u->air_page != AIRP_BUSY) return;
+    const int sq = uu(8);                              // solid and pale, what they are
+    int x = r - tw(&FONT_SMALL, "ROUTERS SAY", 0);
+    txt(cv, &FONT_SMALL, "ROUTERS SAY", (float)x, (float)uu(44), C_DIM, 255, T_LEFT, 0);
+    x -= sq + uu(6);
+    fill(cv, x, uu(44) - sq, sq, sq, mixc(C_BG0, C_PRIM, 0.37f), 255);
+    x -= uu(14) + tw(&FONT_SMALL, "HEARD", 0);
+    txt(cv, &FONT_SMALL, "HEARD", (float)x, (float)uu(44), C_DIM, 255, T_LEFT, 0);
+    fill(cv, x - sq - uu(6), uu(44) - sq, sq, sq, mixc(C_BG0, C_PRIM, 0.78f), 255);
+}
+
+/* --- the picture --- */
+
+static void waves_big(ui_t *u, canvas_t *cv, const air_t *a)
+{
+    char b[16];
+    const float sw = rg_s(RG_BACK + 1.5f), fw = rg_floor(sw);
+    const int x0 = BX0 + uu(10), x1 = BX1 - uu(10);
+    for (int db = (int)W->top; db > (int)FLOOR_DB; db -= 10) {   // the wall behind, its scale
+        const int y = (int)lroundf(fw - ((float)db - FLOOR_DB) * rg_db(sw));
+        if (!gfx_touches(cv, y - uu(10), y + uu(10))) continue;
+        snprintf(b, sizeof b, "%d", db);
+        const int w = txt(cv, &FONT_TINY, b, (float)x0, (float)y + 3.7f * BS, C_QUIET, al(0.92f), T_LEFT, 0);
+        fill(cv, x0 + w + uu(5), y, x1 - x0 - w - uu(5), 1, C_QUIET, al(0.27f));
+    }
+    if (u->air_ch) {                                   // the asked channel's lane
+        const float c = (float)u->air_ch, q[8] = { rg_x(c - 0.5f, 1), RG_F, rg_x(c + 0.5f, 1), RG_F, rg_x(c + 0.5f, sw), fw, rg_x(c - 0.5f, sw), fw };
+        gfx_poly(cv, q, 4, C_FOCUS, 60);
+    }
+    if (gfx_touches(cv, (int)fw - 2, (int)RG_F + 2)) {
+        for (int c = 1; c <= AIR_CH; c++) gfx_line(cv, rg_x((float)c, 1), RG_F, rg_x((float)c, sw), fw, 1.0f, C_QUIET, c == u->air_ch ? 220 : 90);
+        gfx_hline(cv, x0, x1, (int)fw, C_QUIET, 110);
+        gfx_hline(cv, x0, x1, (int)RG_F, C_QUIET, 200);
+    }
+    for (int k = 0; k < W->waves; k++) {
+        const air_net_t *n = &a->net[W->w[k].net];
+        const int sel = n->id == u->air_sel;
+        const int out = (u->air_ch && !air_reaches(n, u->air_ch)) || (u->air_sel && !sel) || faded(u, n);   // another one is asked about
+        wave_draw(cv, &W->w[k], sel ? C_FOCUS : net_colour(a, n), sel ? 1 : out ? 2 : 0);
+    }
+    for (int k = 0; k < W->labels; k++) {
+        const air_net_t *n = &a->net[W->label[k].net];
+        const int x = W->label[k].x, y = W->label[k].y, w = W->label[k].w, sel = n->id == u->air_sel, out = u->air_sel && !sel;
+        if (!gfx_touches(cv, y - 2, y + LAB_H + 2)) continue;
+        fill(cv, x - uu(3), y, w + uu(6), LAB_H, C_BG0, out ? al(0.23f) : al(0.55f));
+        font_text_clip(cv, &FONT_SMALL, x, y + uu(13) - FONT_SMALL.ascent, net_name(n), sel ? C_FOCUS : net_colour(a, n), out ? al(0.43f) : 255, w + 1);
+    }
+    if (!gfx_touches(cv, (int)RG_F, BH)) return;       // under the floor: the channels, how busy each is from above
+    const air_net_t *mine = air_mine(a);
+    const int cell = (int)RG_P - uu(3), h = uu(5);
+    for (int c = 1; c <= AIR_CH; c++) {
+        const float x = rg_x((float)c, 1.0f);
+        snprintf(b, sizeof b, "%d", c);
+        txt(cv, &FONT_SMALL, b, x, (float)NUM_Y, mine && mine->ch == c ? C_HOME : c == u->air_ch ? C_FOCUS : C_DIM, 255, T_CENTRE, 0);
+        if (!a->known[c]) continue;
+        const int xi = (int)lroundf(x - (float)cell / 2.0f);
+        fill(cv, xi, HEAT_Y, cell, h, C_QUIET, al(0.23f));
+        fill(cv, xi, HEAT_Y, cell, h, busy_colour(W->busy[c]), (int)(60.0f + 195.0f * clampf(W->busy[c] * 2.0f, 0, 1)));
+    }
+}
+
+static void city_big(ui_t *u, canvas_t *cv, const air_t *a)
+{
+    char b[16];
+    const air_net_t *sel = air_find(a, u->air_sel), *mine = air_mine(a);
+    for (int z = a->rows; z >= 0; z--) {               // the rounds before behind, the one now in front
+        const uint8_t *row = z ? a->row[(a->row_at + 2 * AIR_ROWS - z) % AIR_ROWS] : NULL;
+        if (z == AIR_ROWS) continue;                   // the oldest is next to go: its place is the new one's
+        const float s = city_s((float)z);
+        if (!gfx_touches(cv, (int)(city_y(city_s((float)z + DEEP)) - CITY_H * s) - 1, (int)city_y(s) + 2)) continue;
+        for (int k = 0; k < AIR_CH; k++) {             // from both ends to the middle: a side is hidden by the next front
+            const int c = k & 1 ? AIR_CH - k / 2 : 1 + k / 2;
+            const float v = row ? (float)row[c] / 255.0f : W->busy[c];
+            column(cv, c, (float)z, v, row ? v : W->heard[c], sel && sel->ch == c);
+        }
+    }
+    const int seg = uu(5);
+    for (int y = (int)CITY_F - seg; y > (int)(CITY_F - CITY_H); y -= seg) {   // the front row in steps, a level meter's
+        if (!gfx_touches(cv, y, y + 1)) continue;
+        for (int c = 1; c <= AIR_CH; c++) {
+            if (CITY_F - W->busy[c] / W->full * CITY_H > (float)y) continue;
+            const float x = CITY_X + ((float)c - 7.0f) * CITY_P;
+            gfx_hline(cv, (int)lroundf(x - CITY_P * 0.36f), (int)lroundf(x + CITY_P * 0.36f) - 1, y, C_BG0, 170);
+        }
+    }
+    for (int c = 1; c <= AIR_CH; c++) {
+        const float x = CITY_X + ((float)c - 7.0f) * CITY_P, y = CITY_F - W->busy[c] / W->full * CITY_H - (float)uu(8);
+        if (a->known[c]) {                             // how much, over its column
+            snprintf(b, sizeof b, "%d", (int)lroundf(W->busy[c] * 100.0f));
+            const int w = tw(&FONT_SMALL, b, 0);
+            fill(cv, (int)lroundf(x) - w / 2 - uu(2), (int)lroundf(y) - uu(13), w + uu(4), uu(16), C_BG0, al(0.59f));
+            txt(cv, &FONT_SMALL, b, x, y, C_FOCUS, 255, T_CENTRE, 0);
+        }
+        snprintf(b, sizeof b, "%d", c);
+        txt(cv, &FONT_SMALL, b, x, CITY_F + (float)uu(24), mine && mine->ch == c ? C_HOME : sel && sel->ch == c ? C_FOCUS : C_DIM, 255, T_CENTRE, 0);
+    }
+}
+
+/* LIST: the touch's scroll is the layout's pixels (ui.c), the rows the glass's */
+static int list_scroll(const ui_t *u) { return (int)lroundf((float)u->air_scroll * GFX_SCALE_F); }
+
+int air_list_max(const ui_t *u)
+{
+    air_lay();
+    const int m = (u->air ? u->air->nets : 0) * LROW - (LIST_B - LIST_T);
+    return m > 0 ? (int)ceilf((float)m / GFX_SCALE_F) : 0;
+}
+
+static void list_big(ui_t *u, canvas_t *full, const air_t *a)
+{
+    canvas_t in, *cv = &in;
+    char b[64];
+    if (!gfx_sub(full, LIST_T, LIST_B, &in)) return;
+    const int l = BX0 + uu(8), r = BX1 - uu(8), bw = uu(70), most = a->nets * LROW - (LIST_B - LIST_T), right = most > 0 ? r - uu(8) : r;
+    const int scroll = imn(list_scroll(u), imx(most, 0));
+    const int press_y = ui_pressing(u) && u->t_hit == HIT_SCOPE ? (int)GFX_PX((float)u->t_y0) : -1;
+    for (int k = 0; k < a->nets; k++) {
+        const int y = LIST_T + k * LROW - scroll;
+        if (y > LIST_B) break;
+        if (y + LROW < LIST_T || !gfx_touches(cv, y, y + LROW)) continue;
+        const int i = a->order[k];
+        const air_net_t *n = &a->net[i];
+        const uint32_t c = net_colour(a, n);
+        const int press = press_y >= y && press_y < y + LROW && press_y >= LIST_T;
+        if (press || n->id == u->air_sel) fill(cv, l, y, right - l, LROW - 1, press ? C_PRIM : C_FOCUS, press ? 60 : 26);
+        fill(cv, l + uu(2), y + uu(6), uu(4), LROW - uu(13), c, al(0.94f));
+        snprintf(b, sizeof b, "%d", (int)lroundf(shown(i)));
+        const int vw = txt(cv, &FONT_MEDIUM, b, (float)(right - uu(4)), (float)(y + uu(22)), faded(u, n) ? C_DIM : C_FOCUS, 255, T_RIGHT, 0);
+        font_text_clip(cv, &FONT_MEDIUM, l + uu(14), y + uu(22) - FONT_MEDIUM.ascent, net_name(n), n->id == u->air_sel ? C_FOCUS : c, 255,
+                       right - uu(4) - vw - uu(12) - (l + uu(14)));
+        int at = snprintf(b, sizeof b, "%sCH %d  %s", air_new(a, n, u->now) ? "NEW  " : "", n->ch, sec_name(n->sec));
+        if (n->gen >= 6) at += snprintf(b + at, sizeof b - (size_t)at, "  WIFI %d", n->gen);
+        if (n->devices > 0) snprintf(b + at, sizeof b - (size_t)at, "  %d ON IT", n->devices);
+        txt(cv, &FONT_SMALL, b, (float)(l + uu(14)), (float)(y + LROW - uu(10)), C_DIM, 255, T_LEFT, 0);
+        cells(cv, right - uu(4) - bw, y + LROW - uu(18), bw, uu(7), uu(5), 1, clampf((shown(i) + 95.0f) / 60.0f, 0.03f, 1), c);
+        fill(cv, l + uu(2), y + LROW - 1, right - l - uu(2), 1, C_QUIET, al(0.23f));
+    }
+    if (most > 0) {                                    // where in it, a bar at the side
+        const int vis = LIST_B - LIST_T, th = vis * vis / (a->nets * LROW), ty = LIST_T + (vis - th) * scroll / most;
+        fill(cv, r - uu(2), LIST_T, uu(2), vis, C_QUIET, al(0.23f));
+        fill(cv, r - uu(2), ty, uu(2), th, C_FOCUS, al(0.78f));
+    }
+}
+
+/* FIND: to walk with. the minute's spiral, how loud now, big, and whether it gets warmer */
+static void find_big(const ui_t *u, canvas_t *cv, const air_net_t *n)
+{
+    char b[32];
+    const float tr = air_trend(n), f = nearness(n->level), s = sp_s(SP_R), px = SP_X, py = sp_y(s);
+    const int x0 = BX0 + uu(14), x1 = BX1 - uu(14), way = tr > TREND_DB ? 1 : tr < -TREND_DB ? -1 : 0;
+    for (int i = 1; i < AIR_HIST; i++) {               // the way they go, on the floor
+        const int ya = W->sp[i - 1][1], yb = W->sp[i][1];
+        if (gfx_touches(cv, imn(ya, yb) - 2, imx(ya, yb) + 2))
+            gfx_line(cv, (float)W->sp[i - 1][0], (float)ya, (float)W->sp[i][0], (float)yb, lw(1.2f), C_PRIM, 150);
+    }
+    const float sr = (9.0f + 30.0f * f) * 2.0f * BS, sy = py - SP_STAR * SP_H * s;
+    for (int i = 0; i <= W->cols; i++) {
+        if (i == W->star && gfx_touches(cv, (int)(sy - sr) - 1, (int)(sy + sr) + 1)) {   // the network itself
+            gfx_glow(cv, px, sy, sr, near_colour(f), 230);
+            gfx_glow(cv, px, sy, sr * 0.45f, C_FOCUS, 255);
+            gfx_disc(cv, px, sy, (1.5f + 2.5f * f) * 2.0f * BS, RGB(255, 255, 255), 255);
+        }
+        if (i < W->cols) find_col(cv, &W->col[i]);
+    }
+    {   // its name over it
+        const int w = imn(tw(&FONT_SMALL, net_name(n), 0), uu(150)), y = (int)lroundf(sy - sr) - uu(10);
+        const int x = (int)clampf(px - (float)w / 2.0f, (float)(BX0 + uu(8)), (float)(BX1 - uu(8) - w));
+        if (gfx_touches(cv, y - uu(16), y + uu(6))) {
+            fill(cv, x - uu(3), y - uu(14), w + uu(6), uu(18), C_BG0, al(0.59f));
+            font_text_clip(cv, &FONT_SMALL, x, y - FONT_SMALL.ascent, net_name(n), C_FOCUS, 255, w + 1);
+        }
+    }
+    if (gfx_touches(cv, 0, uu(80))) {                  // how loud now, big; warmer or colder at the right
+        snprintf(b, sizeof b, "%d", (int)lroundf(n->level));
+        const int nw = txt(cv, &FONT_HUGE, b, (float)x0, (float)uu(66), C_FOCUS, 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, "DBM", (float)(x0 + nw + uu(6)), (float)uu(66), C_DIM, 255, T_LEFT, 0);
+        const uint32_t c = way > 0 ? C_LOW : way < 0 ? C_PRIM : C_DIM;   // warm is amber, cold is blue
+        const char *w = way > 0 ? "WARMER" : way < 0 ? "COLDER" : "STEADY";
+        const int ty = uu(36), ww = txt(cv, &FONT_MEDIUM, w, (float)x1, (float)ty, c, 255, T_RIGHT, 0);
+        const float ax = (float)(x1 - ww - uu(16)), ay = (float)(ty - uu(7)), r = (float)uu(7);
+        if (way > 0) gfx_tri(cv, ax - r, ay + r * 0.7f, ax + r, ay + r * 0.7f, ax, ay - r * 0.9f, c, 255);
+        else if (way < 0) gfx_tri(cv, ax - r, ay - r * 0.7f, ax + r, ay - r * 0.7f, ax, ay + r * 0.9f, c, 255);
+        else fill(cv, (int)(ax - r), (int)ay - uu(1), (int)(2.0f * r), uu(3), c, 255);
+        far_text(u, b, sizeof b, n->level);
+        txt(cv, &FONT_MEDIUM, b, (float)x1, (float)(ty + uu(24)), C_FOCUS, 255, T_RIGHT, 0);
+    }
+    txt(cv, &FONT_SMALL, "NOW", (float)W->sp[0][0], SP_F + (float)uu(22), C_FOCUS, 255, T_CENTRE, 0);
+    txt(cv, &FONT_SMALL, "THE LAST MINUTE", (float)x0, SP_F + (float)uu(22), C_QUIET, 255, T_LEFT, 0);
+}
+
+/* --- the column --- */
+
+/* the column's list: WAVES the loudest, a channel asked about those on it; BUSY who takes the air. its length */
+static int rows_of(const ui_t *u, const air_t *a, int *out)
+{
+    int n = 0;
+    for (int k = 0; k < a->nets && n < Q.rows; k++) {
+        const int i = u->air_page == AIRP_BUSY && k < W->talks ? W->talk[k] : a->order[k];
+        if (i >= a->nets) continue;
+        if (u->air_page == AIRP_WAVES && u->air_ch && !air_reaches(&a->net[i], u->air_ch)) continue;
+        if (u->air_page == AIRP_BUSY && a->net[i].share < 0.005f) continue;
+        out[n++] = i;
+    }
+    return n;
+}
+
+/* LIST's: what is open, old or hidden, how new, how many devices; then why QUIETEST says what it says: the three
+ * channels that do not overlap, how busy, how many reach in */
+static void totals(canvas_t *cv, const air_t *a, int hx, int hr)
+{
+    int open = 0, old = 0, hidden = 0, six = 0, dev = 0, say = 0;
+    char b[40];
+    for (int i = 0; i < a->nets; i++) {
+        const air_net_t *n = &a->net[i];
+        open += n->sec == AIR_OPEN;
+        old += n->sec == AIR_WEP || n->sec == AIR_WPA;
+        hidden += !n->ssid[0];
+        six += n->gen >= 6;
+        if (n->devices >= 0) {
+            dev += n->devices;
+            say++;
+        }
+    }
+    char devs[32];
+    snprintf(devs, sizeof devs, "DEVICES, %d OF %d SAY", say, a->nets);
+    const struct { const char *key; int v; uint32_t c; } R[] = {
+        { "OPEN", open, open ? C_LOW : C_DIM }, { "OLD LOCK", old, old ? C_LOW : C_DIM }, { "HIDDEN", hidden, C_PRIM },
+        { "WIFI 6, 7", six, C_PRIM }, { devs, dev, C_PRIM },
+    };
+    int y = Q.row_y;
+    for (int k = 0; k < 5; k++, y += Q.row_h) {
+        if (k == 4 && !say) break;                     // no router here says
+        txt(cv, &FONT_SMALL, R[k].key, (float)hx, (float)(y + uu(19)), C_DIM, 255, T_LEFT, 0);
+        snprintf(b, sizeof b, "%d", R[k].v);
+        txt(cv, &FONT_MEDIUM, b, (float)hr, (float)(y + uu(20)), R[k].c, 255, T_RIGHT, 0);
+    }
+    const int best = air_quietest(a);
+    int cy = Q.panel.y + Q.panel.h - uu(112);
+    txt(cv, &FONT_SMALL, "1, 6 AND 11", (float)hx, (float)cy, C_QUIET, 255, T_LEFT, 0);
+    txt(cv, &FONT_SMALL, "REACH IT", (float)hr, (float)cy, C_QUIET, 255, T_RIGHT, 0);
+    fill(cv, hx, cy + uu(7), hr - hx, 1, C_QUIET, al(0.43f));
+    cy += uu(32);
+    static const int CH3[3] = { 1, 6, 11 };
+    for (int k = 0; k < 3; k++, cy += uu(27)) {
+        const int c = CH3[k], on = c == best;
+        const float v = a->busy[c];
+        snprintf(b, sizeof b, "CH %d", c);
+        txt(cv, &FONT_MEDIUM, b, (float)hx, (float)cy, on ? C_FOCUS : C_DIM, 255, T_LEFT, 0);
+        const int bx = hx + uu(62), bw = hr - uu(44) - bx;
+        cells(cv, bx, cy - uu(12), bw, uu(10), uu(6), uu(1), v, busy_colour(v));
+        snprintf(b, sizeof b, "%d%%", (int)lroundf(v * 100.0f));
+        txt(cv, &FONT_TINY, b, (float)(bx + bw + uu(4)), (float)(cy - uu(2)), C_DIM, 255, T_LEFT, 0);
+        snprintf(b, sizeof b, "%d", air_on_channel(a, c));
+        txt(cv, &FONT_MEDIUM, b, (float)hr, (float)cy, on ? C_FOCUS : C_DIM, 255, T_RIGHT, 0);
+    }
+}
+
+static void overview(ui_t *u, canvas_t *cv, const air_t *a)
+{
+    char b[48];
+    const int x = Q.col_x + uu(4), best = air_quietest(a);
+    const air_net_t *mine = air_mine(a);
+    if (u->air_page == AIRP_WAVES && u->air_ch) {      // a channel a finger asked about
+        snprintf(b, sizeof b, "CHANNEL %d", u->air_ch);
+        txt(cv, &FONT_MEDIUM, b, (float)x, (float)Q.big_y, C_FOCUS, 255, T_LEFT, 0);
+        snprintf(b, sizeof b, "BUSY %d%% OF THE TIME", (int)lroundf(a->busy[u->air_ch] * 100.0f));
+        txt(cv, &FONT_SMALL, b, (float)x, (float)Q.sub_y, C_DIM, 255, T_LEFT, 0);
+        const int on = air_on_channel(a, u->air_ch);
+        if (on == 1) snprintf(b, sizeof b, "1 NETWORK REACHES IT");
+        else snprintf(b, sizeof b, "%d NETWORKS REACH IT", on);
+        txt(cv, &FONT_SMALL, b, (float)x, (float)Q.sub2_y, C_DIM, 255, T_LEFT, 0);
+    } else {
+        if (!best) snprintf(b, sizeof b, "%s", RADAR_AIR_LISTEN ? "LISTENING" : "CANNOT LISTEN");
+        else snprintf(b, sizeof b, "QUIETEST: CH %d", best);
+        txt(cv, &FONT_MEDIUM, b, (float)x, (float)Q.big_y, C_FOCUS, 255, T_LEFT, 0);
+        if (!best && !RADAR_AIR_LISTEN) snprintf(b, sizeof b, "ITS WIFI CHIP WILL NOT");   // config.h
+        else if (!best) snprintf(b, sizeof b, "13 CHANNELS, ONE BY ONE");
+        else if (!mine) snprintf(b, sizeof b, "OF 1, 6 AND 11");
+        else if (mine->ch == best) snprintf(b, sizeof b, "YOURS IS ON IT");
+        else snprintf(b, sizeof b, "YOURS IS ON %d", mine->ch);
+        txt(cv, &FONT_SMALL, b, (float)x, (float)Q.sub_y, best && mine ? C_HOME : C_DIM, 255, T_LEFT, 0);
+        if (best && mine) {
+            if (mine->ch == best) snprintf(b, sizeof b, "%d%% BUSY", (int)lroundf(a->busy[best] * 100.0f));
+            else snprintf(b, sizeof b, "%d%% BUSY THERE, %d%% ON %d", (int)lroundf(a->busy[mine->ch] * 100.0f), (int)lroundf(a->busy[best] * 100.0f), best);
+            txt(cv, &FONT_SMALL, b, (float)x, (float)Q.sub2_y, C_DIM, 255, T_LEFT, 0);
+        }
+    }
+    const box_t *p = &Q.panel;
+    big_panel(cv, p->x, p->y, p->w, p->h, uu(8), 0);
+    const int hx = p->x + uu(12), hr = p->x + p->w - uu(12);
+    const char *l = u->air_page == AIRP_BUSY ? "WHO TALKS" : u->air_page == AIRP_LIST ? "IN ALL" : "LOUDEST";
+    const char *r = u->air_page == AIRP_BUSY ? "HEARD" : u->air_page == AIRP_LIST ? "" : "DBM";
+    txt(cv, &FONT_SMALL, l, (float)hx, (float)(p->y + uu(22)), C_QUIET, 255, T_LEFT, 0);
+    txt(cv, &FONT_SMALL, r, (float)hr, (float)(p->y + uu(22)), C_QUIET, 255, T_RIGHT, 0);
+    fill(cv, hx, p->y + uu(29), hr - hx, 1, C_QUIET, al(0.43f));
+    if (u->air_page == AIRP_LIST) {
+        totals(cv, a, hx, hr);
+        return;
+    }
+    int row[AIR_NETS];
+    const int n = rows_of(u, a, row);
+    for (int k = 0; k < n; k++) {
+        const int y = Q.row_y + k * Q.row_h;
+        if (!gfx_touches(cv, y - 1, y + Q.row_h)) continue;
+        const air_net_t *t = &a->net[row[k]];
+        const uint32_t c = net_colour(a, t);
+        if (ui_pressing(u) && u->t_hit == HIT_ROW + k) fill(cv, p->x + uu(4), y, p->w - uu(8), Q.row_h - 1, C_PRIM, 60);
+        if (u->air_page == AIRP_BUSY) snprintf(b, sizeof b, "%d%%", (int)lroundf(t->share * 100.0f));
+        else snprintf(b, sizeof b, "%d", (int)lroundf(t->slow));
+        fill(cv, hx, y + uu(4), uu(3), Q.row_h - uu(9), c, al(0.94f));
+        const int vw = txt(cv, &FONT_SMALL, b, (float)hr, (float)(y + uu(19)), C_DIM, 255, T_RIGHT, 0);
+        font_text_clip(cv, &FONT_MEDIUM, hx + uu(10), y + uu(20) - FONT_MEDIUM.ascent, net_name(t), c, 255, hr - vw - uu(10) - (hx + uu(10)));
+    }
+}
+
+/* its last minute round a dial, a petal a second, as long as it was loud. a second keeps its place, as on a clock: the
+ * hand goes round over them, a tick a second, and each petal pales till the hand comes to it again. now in the middle,
+ * the hole wider than the small faces' (0.56): the big letters fit */
+static void dial_big(canvas_t *cv, const air_net_t *n, float cx, float cy, float r)
+{
+    if (!gfx_touches(cv, (int)(cy - r) - uu(6), (int)(cy + r) + uu(6))) return;
+    char b[8];
+    const float r0 = r * 0.56f, wide = 6.2832f / (float)AIR_HIST;
+    for (int i = 0; i < AIR_HIST; i++) {
+        const int v = n->hist[i];
+        if (v == AIR_NONE) continue;
+        const float a = ((float)i + 0.5f) * wide, f = fmaxf(nearness((float)v), 0.05f);
+        const float r1 = r0 + 1.5f + f * (r - r0 - (float)uu(4)), a0 = a - wide * 0.40f, a1 = a + wide * 0.40f;
+        const float q[8] = { cx + sinf(a0) * r0, cy - cosf(a0) * r0, cx + sinf(a0) * r1, cy - cosf(a0) * r1,
+                             cx + sinf(a1) * r1, cy - cosf(a1) * r1, cx + sinf(a1) * r0, cy - cosf(a1) * r0 };
+        const int age = (n->head + AIR_HIST - 1 - i) % AIR_HIST;
+        gfx_poly(cv, q, 4, near_colour(f), 255 - age * 185 / AIR_HIST);
+    }
+    gfx_ring(cv, cx, cy, r, lw(1.2f), C_PRIM, al(0.82f));
+    gfx_ring(cv, cx, cy, r0 - 1.5f, 1.0f, C_QUIET, al(0.78f));
+    for (int i = 0; i < 12; i++) {
+        const float a = (float)i * 0.5236f, l = (float)uu(i % 3 ? 3.0f : 7.0f);
+        gfx_line(cv, cx + sinf(a) * (r - l), cy - cosf(a) * (r - l), cx + sinf(a) * r, cy - cosf(a) * r, 1.0f, C_PRIM, al(0.86f));
+    }
+    const float a = (float)n->head * wide, sx = sinf(a), sy = -cosf(a), t = (float)uu(5), hr = r - (float)uu(2), tip = r + (float)uu(3);
+    gfx_line(cv, cx + sx * r0, cy + sy * r0, cx + sx * hr, cy + sy * hr, lw(2.0f), C_FOCUS, 255);
+    gfx_tri(cv, cx + sx * tip, cy + sy * tip, cx + sx * (r - 2.0f * t) - sy * t, cy + sy * (r - 2.0f * t) + sx * t,
+            cx + sx * (r - 2.0f * t) + sy * t, cy + sy * (r - 2.0f * t) - sx * t, C_FOCUS, 255);
+    gfx_disc(cv, cx, cy, r0 - (float)uu(3), C_BG0, al(0.7f));   // now, in the middle, on the dark
+    snprintf(b, sizeof b, "%d", (int)lroundf(n->level));
+    txt(cv, &FONT_LARGE, b, cx, cy + (float)uu(9), C_FOCUS, 255, T_CENTRE, 0);
+    txt(cv, &FONT_TINY, "DBM", cx, cy + (float)uu(25), C_DIM, 255, T_CENTRE, 0);
+}
+
+/* a picked one's card: its name, its lock, its last minute round a dial, what it says of itself, when it was heard and
+ * found; FIND to walk with */
+static void card(ui_t *u, canvas_t *cv, const air_t *a, const air_net_t *n)
+{
+    const box_t *c = &Q.card;
+    char b[48], t[16];
+    const int mine = n == air_mine(a), x = c->x + uu(12), right = c->x + c->w - uu(12);
+    big_panel(cv, c->x, c->y, c->w, c->h, uu(8), 1);
+    txt(cv, &FONT_SMALL, mine ? "YOUR NETWORK" : "NETWORK", (float)x, (float)(c->y + uu(23)), C_QUIET, 255, T_LEFT, 0);
+    key(cv, &Q.next, "NEXT", ui_pressing(u) && u->t_hit == HIT_BTN + 3);
+    key(cv, &Q.close, "X", ui_pressing(u) && u->t_hit == HIT_BTN + 4);
+    if (gfx_touches(cv, c->y + uu(36), c->y + uu(62)))
+        font_text_clip(cv, &FONT_MEDIUM, x, c->y + uu(56) - FONT_MEDIUM.ascent, net_name(n), mine ? C_HOME : C_FOCUS, 255, right - x);
+    snprintf(b, sizeof b, "%s%s, WIFI %d", mine ? "YOURS, " : "", n->sec == AIR_OPEN ? "OPEN, NO LOCK" : sec_name(n->sec), n->gen);
+    txt(cv, &FONT_SMALL, b, (float)x, (float)(c->y + uu(78)), n->sec <= AIR_WPA ? C_LOW : C_DIM, 255, T_LEFT, 0);
+    dial_big(cv, n, Q.dcx, Q.dcy, Q.dr);
+    txt(cv, &FONT_TINY, "THE LAST MINUTE", Q.dcx, Q.dcy + Q.dr + (float)uu(18), C_QUIET, 255, T_CENTRE, 0);
+    const char *rn[4];
+    char rv[4][24];
+    int k = 0;
+    rn[k] = "CH";
+    snprintf(rv[k++], sizeof rv[0], n->side ? "%d, 40 MHZ" : "%d", n->ch);
+    rn[k] = "FAR";
+    far_text(u, rv[k++], sizeof rv[0], u->air_find ? n->level : n->slow);
+    if (n->devices >= 0) {
+        rn[k] = "HAS";
+        snprintf(rv[k++], sizeof rv[0], n->devices == 1 ? "%d DEVICE" : "%d DEVICES", n->devices);
+    }
+    if (n->load > 0) {                                 // its own word for how busy its channel is
+        rn[k] = "AIR";
+        snprintf(rv[k++], sizeof rv[0], "%d%% BUSY", (int)lroundf((float)n->load / 2.55f));
+    }
+    const float rx = Q.dcx + Q.dr + (float)uu(16);
+    float y = Q.dcy - Q.dr + (float)uu(12);
+    for (int i = 0; i < k; i++, y += (float)uu(38)) {
+        txt(cv, &FONT_TINY, rn[i], rx, y, C_QUIET, 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, rv[i], rx, y + (float)uu(18), C_FOCUS, 255, T_LEFT, 0);
+    }
+    const uint32_t ago = (u->now - n->last) / 1000u;
+    const float hy = Q.dcy + Q.dr + (float)uu(50);
+    if (ago < 8u) snprintf(b, sizeof b, "HEARD NOW");
+    else snprintf(b, sizeof b, "HEARD %u S AGO", (unsigned)ago);
+    txt(cv, &FONT_SMALL, b, (float)x, hy, ago < 25u ? C_DIM : C_LOW, 255, T_LEFT, 0);
+    if (u->net.utc) {                                  // when it was first heard, on home's clock
+        hhmm(u->net.utc - (u->now - n->first) / 1000u, u->wx ? u->wx->utc_min * 60 : 0, t, sizeof t);
+        snprintf(b, sizeof b, "FOUND %s", t);
+        txt(cv, &FONT_SMALL, b, (float)right, hy, C_DIM, 255, T_RIGHT, 0);
+    }
+    txt(cv, &FONT_TINY, u->air_find ? "WALK: IT SAYS WARMER OR COLDER" : "WALK WITH THE BOARD TO FIND IT", (float)c->x + (float)c->w / 2.0f,
+        (float)(Q.find.y - uu(10)), C_DIM, 255, T_CENTRE, 0);
+    key(cv, &Q.find, u->air_find ? "FINDING" : "FIND", u->air_find || (ui_pressing(u) && u->t_hit == HIT_BTN + 5));
+}
+
+void air_page_draw(ui_t *u, canvas_t *cv)
+{
+    static const char *const NAME[AIR_PAGES] = { "BUSY", "WAVES", "LIST" };
+    q_lay();
+    canvas_t g = *cv;
+    g.glass = 1;
+    big_ground(&g);
+    const air_t *a = W ? u->air : NULL;
+    const air_net_t *sel = a ? air_find(a, u->air_sel) : NULL;
+    const int finding = sel && u->air_find;
+    if (!a) {                                          // its memory was not to be had just now: asked again each frame
+        txt(&g, &FONT_MEDIUM, "WIFI SCAN", (float)uu(10), (float)uu(26), C_FOCUS, 255, T_LEFT, 0);
+        txt(&g, &FONT_SMALL, RADAR_WEB ? "ON THE BOARD ONLY" : "WAITING FOR MEMORY", (float)uu(10), (float)uu(46), C_DIM, 255, T_LEFT, 0);
+    } else if (finding) {
+        find_big(u, &g, sel);
+    } else {
+        corners(u, &g, a);
+        if (u->air_page == AIRP_WAVES) waves_big(u, &g, a);
+        else if (u->air_page == AIRP_BUSY) city_big(u, &g, a);
+        else list_big(u, &g, a);
+    }
+    column_top(u, &g);
+    big_home(&g, &Q.home, ui_pressing(u) && u->t_hit == HIT_DESK_HOME);
+    if (sel) card(u, &g, a, sel);
+    else if (a) overview(u, &g, a);
+    for (int i = 0; i < AIR_PAGES; i++) key(&g, &Q.key[i], NAME[i], (ui_pressing(u) && u->t_hit == HIT_BTN + i) || (u->air_page == i && !finding));
+    big_gear(&g, &Q.gear, ui_pressing(u) && u->t_hit == HIT_GEAR);
+}
+
+/* --- taps: the layout's pixels as the touch has them, on the glass's --- */
+
+int air_page_hit(const ui_t *u, int x, int y)
+{
+    q_lay();
+    const int gx = (int)GFX_PX((float)x), gy = (int)GFX_PX((float)y);
+    if (big_in(&Q.home, gx, gy, uu(6))) return HIT_DESK_HOME;
+    if (big_in(&Q.gear, gx, gy, uu(6))) return HIT_GEAR;
+    if (!W || !u->air) return HIT_NONE;
+    for (int i = 0; i < AIR_PAGES; i++) if (big_in(&Q.key[i], gx, gy, uu(2))) return HIT_BTN + i;
+    if (gx < BH) return HIT_SCOPE;
+    if (u->air_sel && air_find(u->air, u->air_sel)) {
+        if (big_in(&Q.next, gx, gy, uu(4))) return HIT_BTN + 3;
+        if (big_in(&Q.close, gx, gy, uu(4))) return HIT_BTN + 4;
+        if (big_in(&Q.find, gx, gy, uu(4))) return HIT_BTN + 5;
+        return HIT_PANEL;
+    }
+    if (u->air_page != AIRP_LIST && gx >= Q.panel.x && gx < Q.panel.x + Q.panel.w && gy >= Q.row_y) {
+        int row[AIR_NETS];
+        const int k = (gy - Q.row_y) / Q.row_h;
+        if (k < rows_of(u, u->air, row)) return HIT_ROW + k;
+    }
+    return HIT_PANEL;
+}
+
+/* WAVES: a name is its network; else the front one of the waves under the finger; the numbers under them, a channel.
+ * the glass's pixels */
+static void waves_tap(ui_t *u, int x, int y)
+{
+    const air_t *a = u->air;
+    int best = -1;
+    if ((float)y >= RG_F - 2.0f) {
+        const int c = (int)clampf(roundf(((float)x - RG_X) / RG_P + 7.0f), 1, AIR_CH);
+        u->air_ch = (uint8_t)(u->air_ch == c ? 0 : c);
+        u->air_sel = 0;
+        return;
+    }
+    for (int k = 0; k < W->labels; k++)
+        if (x >= W->label[k].x - uu(4) && x <= W->label[k].x + W->label[k].w + uu(4) && y >= W->label[k].y - uu(3) && y <= W->label[k].y + uu(20))
+            best = W->label[k].net;
+    for (int k = W->waves - 1; k >= 0 && best < 0; k--) {
+        const wave_t *w = &W->w[k];
+        const float s = rg_s(w->z), top = rg_top(w) - (float)uu(6), d = (float)y - top;   // a little over it counts
+        if (d < 0 || (float)y > rg_floor(s)) continue;
+        if (fabsf((float)x - rg_x(w->mid, s)) <= rg_half(w, d / rg_db(s)) * RG_P * s) best = w->net;
+    }
+    const uint16_t was = u->air_sel;
+    u->air_sel = u->air_ch = 0;
+    if (best >= 0 && best < a->nets && a->net[best].id != was) pick(u, best);   // the picked one again, or none: let go
+}
+
+/* the gear opens SET at its WiFi row, and SET's BACK comes back here (ui_desk.c, desk.ret 4); BUSY, WAVES and LIST
+ * the pages; a tap on the picture as the small faces have it; a row its network; NEXT the next one down, X lets it
+ * go, FIND to walk with it */
+void air_page_act(ui_t *u, int hit, int x, int y)
+{
+    q_lay();
+    if (hit == HIT_GEAR) {
+        setup_open_wifi(u);
+        u->desk.ret = 4;
+        return;
+    }
+    if (!W || !u->air) return;
+    const air_t *a = u->air;
+    if (hit == HIT_SCOPE) {
+        const int gx = (int)GFX_PX((float)x), gy = (int)GFX_PX((float)y);
+        if (u->air_find) {
+            u->air_find = 0;                           // back to the page it was opened from
+        } else if (u->air_page == AIRP_WAVES) {
+            waves_tap(u, gx, gy);
+        } else if (u->air_page == AIRP_LIST && gy >= LIST_T && gy < LIST_B) {
+            const int k = (gy - LIST_T + list_scroll(u)) / LROW;
+            if (k < a->nets) {
+                const int same = a->net[a->order[k]].id == u->air_sel;
+                pick(u, a->order[k]);
+                if (same) u->air_sel = 0;
+            }
+        } else {
+            u->air_sel = 0;
+        }
+        return;
+    }
+    if (hit >= HIT_ROW && hit < HIT_ROW + AIR_NETS) {
+        int row[AIR_NETS];
+        const int n = rows_of(u, a, row);
+        if (hit - HIT_ROW < n) pick(u, row[hit - HIT_ROW]);
+        return;
+    }
+    if (hit >= HIT_BTN && hit < HIT_BTN + AIR_PAGES) {
+        u->air_page = (uint8_t)(hit - HIT_BTN);
+        u->air_ch = 0;
+        u->air_find = 0;
+        u->air_scroll = 0;
+        return;
+    }
+    if (hit == HIT_BTN + 3) {                          // NEXT: the next one down the list, round again
+        int at = -1;
+        for (int k = 0; k < a->nets; k++) if (a->net[a->order[k]].id == u->air_sel) at = k;
+        if (a->nets) u->air_sel = a->net[a->order[(at + 1) % a->nets]].id;
+    } else if (hit == HIT_BTN + 4) {
+        u->air_sel = 0;
+        u->air_find = 0;
+    } else if (hit == HIT_BTN + 5) {
+        u->air_find = !u->air_find;
+    }
 }
 #endif
 

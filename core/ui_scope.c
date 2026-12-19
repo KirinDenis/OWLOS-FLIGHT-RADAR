@@ -2450,6 +2450,11 @@ void main_draw(ui_t *u, canvas_t *cv)
         ui_lap(u, cv, 4);
         return;
     }
+    if (big_ships(u)) {                                // and its SHIPS (ui_bigsea.c)
+        bigsea_draw(u, cv);
+        ui_lap(u, cv, 4);
+        return;
+    }
 #endif
 #if !RADAR_ROUND
     if (square_look(u)) {                              // the flat square: no glass, no rim, no rings
@@ -2577,6 +2582,11 @@ void main_top(ui_t *u, canvas_t *cv)
         cv->layer = was;
         return;
     }
+    if (big_ships(u)) {
+        bigsea_top(u, cv);
+        cv->layer = was;
+        return;
+    }
 #endif
 #if !RADAR_ROUND
     if (square_look(u)) {
@@ -2600,6 +2610,7 @@ void ui_top_info(const ui_t *u, ui_top_t *t)
 #if RADAR_BIG
     if (u->view == VIEW_DESK) { bigdesk_top_info(u, t); return; }   // the big face's desk: its radar's sweep, its map's planes
     if (big_radar(u)) { bigradar_top_info(u, t); return; }
+    if (big_ships(u)) { bigsea_top_info(u, t); return; }
 #endif
     t->beam = u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !square_look(u) && u->opt.sweep != SWEEP_OFF;
     t->cx = scope_glass_cx(u);
@@ -2665,7 +2676,7 @@ void ui_top_info(const ui_t *u, ui_top_t *t)
 void boot_banner(ui_t *u, canvas_t *cv)
 {
     uint32_t t = u->now - u->boot;
-    const int cx = big_radar(u) ? (int)lroundf(BIGR_LC) : panel_shown(u) ? SCX : GFX_W / 2;   // beside the panel (the radar's, or the
+    const int cx = big_scope(u) ? (int)lroundf(BIGR_LC) : panel_shown(u) ? SCX : GFX_W / 2;   // beside the panel (the radar's, or the
                                                        // map's slid in), or the screen's middle; the big face's scope its own
     if (!u->started && t < 1800u) {                   // not again when the clock comes round, 49.7 days on
         float f = (float)t / 1800.0f;

@@ -87,7 +87,7 @@ enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN
        S_DIMMING,                                     /* the Waveshare 7's backlight mod (config.h) */
 #endif
        S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_CARDS, S_FRAMES,
-       S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_SWEEP, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
+       S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_SWEEP, S_BEAMSPD, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
        S_SOURCE, S_SERVER, S_HOME,
 #if DESK_SQUARE
        S_SHIPS,                                       /* where SHIPS looks: home, or a point of its own */
@@ -162,6 +162,7 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
 #else
     { "SWEEP",       "the beam: full, dim or off",   K_BTN, RADAR_EPAPER ? -1 : T_RADAR },
 #endif
+    { "BEAM SPEED",  "once round in 6, 12 or 20 s",   K_BTN, RADAR_EPAPER ? -1 : T_RADAR },
     { "BEAM STEPS",  "planes move as the beam passes", K_BTN, T_RADAR },
     { "CLOCK",       "the time in UTC",              K_BTN, T_RADAR },
     { "LOST PLANES", "dim when no fresh position",   K_BTN, T_RADAR },
@@ -219,7 +220,7 @@ static const int8_t BT_ROWS[BTABS][BT_MAX] = {
       S_DIMMING,
 #endif
       S_FLIP, S_THEME, S_FRAMES, S_TOUCH, -1 },
-    { S_RANGE, S_UP, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_SWEEP, S_BEAM, S_CLOCK, -1 },
+    { S_RANGE, S_UP, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_SWEEP, S_BEAMSPD, S_BEAM, S_CLOCK, -1 },
     { S_LABELS, S_CARDS, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_LOST, S_CONFLICT, S_GROUND, S_FL_LO, S_FL_HI, S_WATCH, -1 },
     { S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN, -1 },
     {
@@ -387,6 +388,11 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
         static const char *const NAME[SWEEPS] = { "FULL", "DIM", "OFF", "FULL", "FULL" };   // FULL, not BRIGHT: short on its key
 #endif
         snprintf(b, (size_t)sz, "%s", NAME[u->opt.sweep < SWEEPS ? u->opt.sweep : 0]);
+        break;
+    }
+    case S_BEAMSPD: {
+        static const char *const NAME[BEAM_SPEEDS] = { "FAST", "MEDIUM", "SLOW" };
+        snprintf(b, (size_t)sz, "%s", NAME[u->opt.beam_speed < BEAM_SPEEDS ? u->opt.beam_speed : BEAM_MEDIUM]);
         break;
     }
     case S_BEAM:      snprintf(b, (size_t)sz, u->opt.beam_step ? "ON" : "OFF"); break;
@@ -696,6 +702,11 @@ static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
         gfx_ring(cv, cx, cy, 7.5f, IC_W, c, 235);
         gfx_tri(cv, cx, cy, cx - 4.6f, cy - 4.6f, cx, cy - 6.5f, P_BLUE, 120);  // two pieces, not arcs: an arc's
         gfx_tri(cv, cx, cy, cx, cy - 6.5f, cx + 4.6f, cy - 4.6f, P_BLUE, 230);  // pieces overlap, its alpha piles up
+        ic(cv, cx, cy, cx + 5.3f, cy - 5.3f, hi);
+        return 1;
+    case S_BEAMSPD:                                    // the scope, its beam, and how far it went a moment ago
+        gfx_ring(cv, cx, cy, 7.5f, IC_W, c, 235);
+        gfx_arc(cv, cx, cy, 4.5f, -60.0f, 45.0f, 1.2f, P_BLUE, 200);
         ic(cv, cx, cy, cx + 5.3f, cy - 5.3f, hi);
         return 1;
     case S_BEAM:                                       // the scope and its beam
@@ -1174,6 +1185,7 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
         cmd->opt = 1;
         return;
     }
+    case S_BEAMSPD:   u->opt.beam_speed = (uint8_t)((u->opt.beam_speed + 1) % BEAM_SPEEDS); cmd->opt = 1; return;
     case S_BEAM:      u->opt.beam_step ^= 1; cmd->opt = 1; return;
     case S_CLOCK:     u->opt.clock ^= 1; cmd->opt = 1; return;
     case S_LOST:      u->opt.lost ^= 1; cmd->opt = 1; return;
@@ -1434,6 +1446,7 @@ static int opt_word(const ui_t *u, int i, int k, char *b, int sz)
 #endif
     case S_NAMES:  { static const char *const W[3] = { "SOFT", "THIN", "BOLD" }; w = W; n = 3; break; }
     case S_SWEEP:  { static const char *const W[4] = { "OFF", "SOFT", "MEDIUM", "CLASSIC" }; w = W; n = 4; break; }
+    case S_BEAMSPD: { static const char *const W[BEAM_SPEEDS] = { "FAST", "MEDIUM", "SLOW" }; w = W; n = BEAM_SPEEDS; break; }
     case S_TEMP:   { static const char *const W[TEMP_UNITS] = { "AUTO", "\xC2\xB0" "C", "\xC2\xB0" "F" }; w = W; n = TEMP_UNITS; break; }
     case S_PRES:   { static const char *const W[PRES_UNITS] = { "AUTO", "HPA", "MMHG", "INHG" }; w = W; n = PRES_UNITS; break; }
     case S_WIND:   { static const char *const W[WIND_UNITS] = { "AUTO", "KM/H", "M/S", "MPH", "KT" }; w = W; n = WIND_UNITS; break; }

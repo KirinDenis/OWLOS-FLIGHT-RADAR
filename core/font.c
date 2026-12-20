@@ -245,6 +245,84 @@ int font_text(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uin
     return draw_text(cv, f, x, y, utf8, c, a, 1 << 20, 0);   // no limit
 }
 
+/* the big radar's labels: drawn nine times each they were half the moving layer's time. the letters' coverage is laid out
+ * once for the band's rows, then each pixel takes the rim (what its eight neighbours' coverage leaves of what is under,
+ * as eight passes would) and the ink over it */
+int font_text_rim(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c, int a, uint32_t rc, int ra,
+                  uint8_t *m, int size)
+{
+    static const int8_t D[8][2] = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 0, 1 }, { 1, 1 } };
+    int pen = x, gx0 = 1 << 20, gx1 = -(1 << 20), gy0 = 1 << 20, gy1 = -(1 << 20);
+    for (const char *s = utf8; *s;) {                  // the letters' box
+        const glyph_t *g = glyph_or_fallback(f, utf8_next(&s));
+        if (!g) continue;
+        if (g->w) {
+            if (pen + g->xo < gx0) gx0 = pen + g->xo;
+            if (pen + g->xo + g->w > gx1) gx1 = pen + g->xo + g->w;
+            if (g->yo < gy0) gy0 = g->yo;
+            if (g->yo + g->h > gy1) gy1 = g->yo + g->h;
+        }
+        pen += g->adv;
+    }
+    if (gx1 <= gx0) return pen - x;
+    // the box, a pixel more each way for the rim and one of nothing round that: every pixel's neighbours are in m
+    const int bx = gx0 - 2, by = y + gy0 - 2, bw = gx1 - gx0 + 4, bh = gy1 - gy0 + 4;
+    if (!(GFX_SCALED && cv->glass) || bw * bh > size) {
+        for (int k = 0; k < 8; k++) draw_text(cv, f, x + D[k][0], y + D[k][1], utf8, rc, ra, 1 << 20, 0);
+        return draw_text(cv, f, x, y, utf8, c, a, 1 << 20, 0);
+    }
+    const int r0 = by + 1 > cv->y0 ? by + 1 : cv->y0, r1 = by + bh - 1 < cv->y0 + cv->h ? by + bh - 1 : cv->y0 + cv->h;
+    if (r0 >= r1) return pen - x;
+    memset(m, 0, (size_t)bw * (size_t)bh);
+    pen = x;
+    for (const char *s = utf8; *s;) {                  // the letters' coverage, 0..15, in the rows the band needs
+        const glyph_t *g = glyph_or_fallback(f, utf8_next(&s));
+        if (!g) continue;
+        const int stride = (g->w + 1) >> 1;
+        const uint8_t *bits = f->bitmap + g->off;
+        for (int r = 0; r < g->h; r++) {
+            const int gy = y + g->yo + r;
+            if (gy < r0 - 1 || gy > r1) continue;
+            uint8_t *o = m + (gy - by) * bw + (pen + g->xo - bx);
+            const uint8_t *b = bits + r * stride;
+            for (int col = 0; col < g->w; col++) {
+                const uint8_t v = (uint8_t)((b[col >> 1] >> ((col & 1) ? 0 : 4)) & 15);
+                if (v > o[col]) o[col] = v;
+            }
+        }
+        pen += g->adv;
+    }
+    int keep[16], ink[16];                             // a coverage's: what the rim leaves of what is under; the ink's share
+    for (int v = 0; v < 16; v++) {
+        keep[v] = 256 - ((ra * (v * 17 + 1)) >> 8);
+        ink[v] = (a * (v * 17 + 1)) >> 8;
+    }
+    for (int yy = r0; yy < r1; yy++) {
+        uint32_t *row = gfx_row(cv, yy);
+        if (!row) continue;
+        const uint8_t *mid = m + (yy - by) * bw, *up = mid - bw, *dn = mid + bw;
+        for (int i = 1; i < bw - 1; i++) {
+            if (!(up[i - 1] | up[i] | up[i + 1] | mid[i - 1] | mid[i] | mid[i + 1] | dn[i - 1] | dn[i] | dn[i + 1])) continue;
+            const int px = bx + i;
+            if (px < 0 || px >= GFX_PW) continue;
+            int k = 256;
+            k = (k * keep[up[i - 1]]) >> 8;
+            k = (k * keep[up[i]]) >> 8;
+            k = (k * keep[up[i + 1]]) >> 8;
+            k = (k * keep[mid[i - 1]]) >> 8;
+            k = (k * keep[mid[i + 1]]) >> 8;
+            k = (k * keep[dn[i - 1]]) >> 8;
+            k = (k * keep[dn[i]]) >> 8;
+            k = (k * keep[dn[i + 1]]) >> 8;
+            uint32_t p = row[px];
+            if (k < 256) p = gfx_mix(p, rc, (uint32_t)(256 - k));
+            if (ink[mid[i]] > 0) p = gfx_mix(p, c, (uint32_t)ink[mid[i]]);
+            row[px] = p;
+        }
+    }
+    return pen - x;
+}
+
 int font_text_clip(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c, int a, int maxw)
 {
     int cut = font_width(f, utf8) > maxw;

@@ -26,6 +26,11 @@ typedef struct {
     int      holes;         // boxes the app draws over the scope (popups): neither the sweep nor the layer in them
     int16_t  hx0[4], hy0[4], hx1[4], hy1[4];   // glass pixels, x1 and y1 past the end
     int      bright;        // the big face's SWEEP: 1 MEDIUM, 2 CLASSIC, the trail and the edge brighter (0.19). 0 as before
+    int      fade;          // the big face's SWEEP MEDIUM and CLASSIC: the scope lit as the beam passes, faint away from it,
+                            // (8 - fade) / 8 of its light there. 0: never faint
+    uint32_t glass;         // what it fades towards: the scope's glass, 0x00RRGGBB
+    int      floor;         // and a floor over it (0.19): what is faint goes out first, what is bright stays longer.
+                            // steps of red and blue (green twice) where the beam has long gone, none at it. 0: none
 } ovl_beam_t;
 
 int  ovl_init(void);                          // 0: no memory for it

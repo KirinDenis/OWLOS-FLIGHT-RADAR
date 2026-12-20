@@ -1028,7 +1028,7 @@ static void d_sweep(const ui_t *u, canvas_t *cv)
     if (u->opt.sweep == SWEEP_OFF) return;
     const float x = (float)G.dx[W_RADAR], y = (float)G.dy[W_RADAR], r = (float)G.sr - 1.0f;
     if (!gfx_touches(cv, (int)(y - r), (int)(y + r))) return;
-    const float edge = (float)(u->now % BEAM_TURN_MS) / (float)BEAM_TURN_MS * 360.0f;
+    const float edge = (float)(u->now % beam_turn_ms(u)) / (float)beam_turn_ms(u) * 360.0f;
     const int dim = u->opt.sweep == SWEEP_DIM, lv = sweep_bright(u->opt.sweep);
     const float ta = dim ? 30.0f : lv == 2 ? 192.0f : lv == 1 ? 144.0f : 77.0f;   // MEDIUM and CLASSIC brighter, as ovl.c's
     for (int i = 0; i < 11; i++) {                     // its trail, 55 degrees, fading behind it
@@ -1117,7 +1117,7 @@ void bigdesk_top_info(const ui_t *u, ui_top_t *t)
     t->prim = u->opt.sweep == SWEEP_DIM ? gfx_scale(C_PRIM, SWEEP_DIM_K) : C_PRIM;
     t->focus = u->opt.sweep == SWEEP_DIM ? gfx_scale(C_FOCUS, SWEEP_DIM_K) : C_FOCUS;
     t->bright = sweep_bright(u->opt.sweep);
-    t->turn_ms = BEAM_TURN_MS;
+    t->turn_ms = beam_turn_ms(u);
     t->clip_x = GFX_PW;
     t->any = 1;
     t->x0 = 0;

@@ -36,6 +36,8 @@ extern const font_t FONT_TINY;
 /* the big face's instruments (ui_bigsix.c): narrow bold figures read small, DejaVu Sans Condensed Bold, 9.6 and 8 px */
 extern const font_t FONT_FIG;
 extern const font_t FONT_FIG_S;
+/* its radar's plane labels (ui_bigradar.c): Cascadia Mono, 13.65 px, its figures each as wide */
+extern const font_t FONT_LABEL;
 #endif
 // e-paper dashboard: DejaVu Sans Bold, read from across the room like ViewOwl's plates
 extern const font_t FONT_PAPER_S;  // ~10 px, small labels
@@ -57,6 +59,10 @@ int font_width(const font_t *f, const char *utf8);
 int font_gwidth(const font_t *f, const char *utf8);   // the same in the glass's pixels (the big face's pages)
 // draws max maxw pixels, a cut string fades out on the right
 int font_text_clip(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c, int a, int maxw);
+/* words with a rim round them, in one pass: as if drawn eight times in rc at ra a pixel round where they go, then once
+ * over them in c at a. m: size bytes of room for the letters; off the glass's own pixels, or too big for m, the nine passes */
+int font_text_rim(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c, int a, uint32_t rc, int ra,
+                  uint8_t *m, int size);
 // turned a quarter clockwise, read downwards: x the right edge of its line, the pen from y down. back: its length
 int font_text_down(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c);
 

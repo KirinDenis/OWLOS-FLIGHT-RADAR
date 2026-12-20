@@ -71,6 +71,7 @@ void scope_opt_defaults(scope_opt_t *o)
 {
     memset(o, 0, sizeof *o);
     o->version = SCOPE_OPT_VERSION;                    // beam_step off, as in the original: the planes move all the time
+    o->beam_speed = BEAM_MEDIUM;
 }
 
 static const float TO_KM[3] = { 1.0f, 1.852f, 1.609344f };
@@ -677,7 +678,8 @@ void ui_frame(ui_t *u, uint32_t now)
 #endif
     alerts_frame(u);
     if (!ui_until(u->menu_until, now)) u->menu_until = 0;
-    u->beam = wrap360((float)(now % BEAM_TURN_MS) * (360.0f / BEAM_TURN_MS));
+    const uint32_t turn = beam_turn_ms(u);
+    u->beam = wrap360((float)(now % turn) * (360.0f / (float)turn));
     if (u->sel && !sel_plane(u)) u->sel = 0;                // it flew away
 #if DESK_SQUARE
     if (u->sea_sel && !sea_picked(u)) u->sea_sel = 0;      // it sailed out of the nearest kept
@@ -1171,6 +1173,25 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
         }
         if (hit == HIT_WXPAGE) { next_wx_page(u); return; }
 #if RADAR_BIG
+        if (big_radar(u) && hit == HIT_BIGR_BEAM) {    // the scope's corner: the beam's looks round, as SET's SWEEP has them
+            static const uint8_t NEXT[SWEEPS] = { SWEEP_MEDIUM, SWEEP_FULL, SWEEP_FULL, SWEEP_CLASSIC, SWEEP_OFF };
+            static const char *const NAME[SWEEPS] = { "SOFT", "SOFT", "OFF", "MEDIUM", "CLASSIC" };
+            u->opt.sweep = NEXT[u->opt.sweep < SWEEPS ? u->opt.sweep : 0];
+            cmd->opt = 1;
+            char b[24];
+            snprintf(b, sizeof b, "BEAM %s", NAME[u->opt.sweep]);
+            toast(u, b);
+            return;
+        }
+        if (big_radar(u) && (hit == HIT_BIGR_LESS || hit == HIT_BIGR_MORE)) {   // and the range's - and +, the drag's steps
+            const float v = range_step(u->cfg.range, hit == HIT_BIGR_MORE ? 1 : -1);
+            if (v != u->cfg.range) {
+                u->cfg.range = v;
+                cmd->cfg = cmd->refetch = 1;
+            }
+            say_range(u);                              // at the end of the ranges too: it says where it is
+            return;
+        }
         if (big_radar(u) && bigradar_act(u, hit, x, y)) return;   // a plane picked on its scope, its strips, its side view
         if (big_ships(u) && bigsea_act(u, hit, x, y)) return;     // a ship likewise, its NEXT and X
 #endif
@@ -1692,7 +1713,8 @@ void ui_strip(ui_t *u, canvas_t *cv)
         desk_map_buttons(u, cv);                       // and on the map its DARK and LIGHT, its planes and ships
     }
 #endif
-    if (ui_until(u->toast_until, u->now) && !desk_covering(u)) {   // an app opening says its name on its own screen
+    if (ui_until(u->toast_until, u->now) && !desk_covering(u) && !big_radar(u)) {   // an app opening says its name on its own screen
+                                                       // (the big face's radar has its own, on its scope: ui_bigradar.c)
         int w = font_width(&FONT_MEDIUM, u->toast) + 20;
         int ty = u->view == VIEW_CAL ? GFX_H / 2 + 52 : GFX_H / 2 - 16;
         const int paper = u->view == VIEW_MAIN && u->cfg.look == LOOK_CLASSIC && !RADAR_EPAPER;   // over the light map: paper too

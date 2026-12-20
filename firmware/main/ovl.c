@@ -54,6 +54,7 @@ static const char *TAG = "ovl";
 #define OVL_CAP  (96 * 1024)                  // words a layer, 384 KB of PSRAM each
 #endif
 #define LEVELS   32                           // steps of the trail's fading
+#define LEVELS_FAR 8                         // SWEEP MEDIUM, CLASSIC: the afterglow's wedges past the trail, one e each (0.19)
 /* the trail on every row (1) or every other (2): half the sweep's work in the fill, a faint scanline
  * look in the trail. the bright edge is on every row either way */
 #ifndef OVL_SWEEP_EVERY
@@ -237,6 +238,31 @@ __attribute__((noinline)) static IRAM_ATTR void pie_blend(uint16_t *d, const uin
                  "ee.vst.128.ip q3, %[d], 16\n"
                  "1:\n"
                  : [d] "+r"(d), [u] "+r"(u), [c] "+r"(c), [n] "+r"(n8), [k] "+r"(k) :: "memory");
+}
+/* a solid run (n alike: one colour, one amount of what is under showing) on this chip: pie_blend's steps, the colour
+ * and the amount loaded once from 8-wide copies (PIE_FIELD reads q1 and q2, never writes them), so only what is under
+ * goes along: the layer's translucent solid runs (~20 cycles a pixel in C), so the fill keeps time with SWEEP MEDIUM
+ * and CLASSIC's fade on it. checked against pix at start (pie_selftest), C if it differs */
+#define HAVE_PIE_SOLID 1
+__attribute__((noinline)) static IRAM_ATTR void pie_solid(uint16_t *d, uint16_t c, uint16_t u, int n8)
+{
+    uint16_t cc[8] __attribute__((aligned(16))), uu[8] __attribute__((aligned(16)));
+    for (int i = 0; i < 8; i++) {
+        cc[i] = c;
+        uu[i] = u;
+    }
+    const uint16_t *k = &PIE_K[0][0], *pc = cc, *pu = uu;
+    asm volatile("ee.vld.128.ip q1, %[u], 0\n"
+                 "ee.vld.128.ip q2, %[c], 0\n"
+                 "loopgtz %[n], 1f\n"
+                 "ee.vld.128.ip q0, %[d], 0\n"
+                 "ee.xorq q3, q3, q3\n"
+                 PIE_FIELD("11", "16")
+                 PIE_FIELD("5", "16")
+                 PIE_FIELD("0", "-224")
+                 "ee.vst.128.ip q3, %[d], 16\n"
+                 "1:\n"
+                 : [d] "+r"(d), [u] "+r"(pu), [c] "+r"(pc), [n] "+r"(n8), [k] "+r"(k) :: "memory");
 }
 #elif OVL_PIE
 /* the P4's (chipguyhere, the JC8012P4A1C): the S3 kernel's steps in the P4's own instructions (esp.*),
@@ -973,16 +999,23 @@ typedef struct {
      * the beam as the picture has it */
     int      dir;
     float    ang0;
-    float    tlo[2][LEVELS], thi[2][LEVELS];           // tangents of each trail step's edges, the row above/below the middle
-    uint8_t  tok[2][LEVELS];
+    float    tlo[2][LEVELS + LEVELS_FAR], thi[2][LEVELS + LEVELS_FAR];   // tangents of each trail step's edges, the row above/below
+    uint8_t  tok[2][LEVELS + LEVELS_FAR];              // the middle; then the afterglow's wedges past the trail (nfar of them)
     uint32_t tadd[LEVELS];                             // what each step adds, spread
     float    bc, bs, bw, ibc;                          // the edge: its line, its half width, 1 / its cosine
     int16_t  chord[OVL_LINES];                         // half the range ring's chord, by rows from the middle
     int      chord_r;
     uint32_t focus;
     uint32_t eadd[EDGE_STEPS];
+    int      fade;                                     // SWEEP MEDIUM, CLASSIC: eighths of the light gone away from the beam (ovl_beam_t's)
+    uint8_t  fe[LEVELS + LEVELS_FAR], fe_away;         // eighths of what is over the glass each step keeps (over 8: lit more); away
+    int      nfar;                                     // the afterglow's wedges past the trail
+    float    fd[LEVELS_FAR + 1];                       // their edges, degrees behind the beam: fd[0] 90, the trail's end
+    int      fe_for;                                   // what fe, nfar and fd were worked out for (fade_setup). 0: nothing yet
 } beam_t;
 static DRAM_ATTR beam_t s_bf = { .chord_r = -1 }, s_bp = { .chord_r = -1 };
+static DRAM_ATTR uint32_t s_g8[9];                    // SWEEP MEDIUM, CLASSIC: the glass's part of a pixel kept e eighths, two 565 a word
+static DRAM_ATTR uint32_t s_k8[9];                    // and the floor's K there (floor8_span), two 565 a word. 0: no floor
 
 static inline float wrap180(float a)
 {
@@ -1024,6 +1057,50 @@ static IRAM_ATTR void sincos_deg(float a, float *s, float *c)
 #define BEAM_ATTR
 #endif
 
+/* SWEEP MEDIUM and CLASSIC: the eighths of what is over the glass kept d degrees behind the beam: the mock's curve (big2.js
+ * beamMap), all of it just behind the beam, a fifth of it a little over half way, none at the end. over 180 degrees since
+ * 0.19, twice the trail's light: the map's afterglow outlasts it. away from the beam 8 - fade */
+static BEAM_ATTR int fe_at(int fade, float d)
+{
+    const float f = d / 180.0f;
+    const float lit = f < 0.55f ? 1.0f - 0.78f * f / 0.55f : f < 1.0f ? 0.22f * (1.0f - f) / 0.45f : 0.0f;
+    const int e = 8 - (int)((float)fade * (1.0f - lit) + 0.5f);
+    return e < 0 ? 0 : e;
+}
+
+/* the echo's flash (0.19): just behind the beam the scope lit up to twice the map's, a phosphor fresh from the beam, what
+ * is on it nearly its colour, gone in three trail steps (~8 degrees). eighths more, a step at a time, 16 at most
+ * (gain8_span). three times over six steps cost the fill ~2 ms a frame and, with planes, lost hundreds of layer rows every
+ * 10 s (measured) */
+static DRAM_ATTR const uint8_t s_flash[] = { 8, 4, 2 };
+
+/* what each step keeps, the trail's and past it, again only when fade or the flash changes. past the trail a wedge
+ * wherever e changes, a degree at a time, till it is what it is away: at most fade of them */
+static BEAM_ATTR void fade_setup(beam_t *M, int flash)
+{
+    const int key = 1 + M->fade + (flash ? 16 : 0);
+    if (M->fe_for == key) return;
+    M->fe_for = key;
+    const float step = 90.0f / LEVELS;
+    for (int k = 0; k < LEVELS; k++) {
+        int e = fe_at(M->fade, ((float)k + 0.5f) * step);
+        if (flash && k < (int)sizeof s_flash) e += s_flash[k];
+        if (e > 16) e = 16;
+        M->fe[k] = (uint8_t)e;
+    }
+    M->fe_away = (uint8_t)(8 - M->fade);
+    M->nfar = 0;
+    M->fd[0] = 90.0f;
+    int e = fe_at(M->fade, 90.5f);
+    for (int d = 91; d <= 180 && M->nfar < LEVELS_FAR; d++) {
+        const int e2 = d < 180 ? fe_at(M->fade, (float)d + 0.5f) : M->fe_away;
+        if (e2 == e) continue;
+        M->fe[LEVELS + M->nfar] = (uint8_t)e;
+        M->fd[++M->nfar] = (float)d;
+        e = e2;
+    }
+}
+
 static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
 {
     M->on = b->on && b->turn_ms;
@@ -1044,6 +1121,10 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
     M->r = b->r;
     M->ang = ang;
     const float step = 90.0f / LEVELS;
+    M->fade = b->fade > 0 && b->fade < 8 ? b->fade : 0;
+    const unsigned gr = (b->glass >> 19) & 31u, gg = (b->glass >> 10) & 63u, gb = (b->glass >> 3) & 31u;
+    fade_setup(M, M->fade);
+    const int nlev = LEVELS + M->nfar;
 #if RADAR_OVERLAY_COLS
     /* the same without libm (chipguyhere, the JC8012P4A1C): this runs in the fill as each panel frame
      * starts, from flash through a cache the PSRAM keeps busy, and ~130 tanf and fmodf calls took
@@ -1061,7 +1142,7 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
         sincos_deg(M->ang, &sn, &cs);
         M->bc = cs;
         M->bs = sn;
-        float tv[LEVELS + 1], ev[LEVELS + 1];
+        float tv[LEVELS + LEVELS_FAR + 1], ev[LEVELS + LEVELS_FAR + 1];
         for (int k = 0; k <= LEVELS; k++) {
             tv[k] = cs > 1e-6f || cs < -1e-6f ? sn / cs : (sn > 0.0f ? 1e9f : -1e9f);
             ev[k] = M->ang - (float)M->dir * (float)k * step;
@@ -1069,8 +1150,14 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
             sn = s2;
             cs = c2;
         }
+        for (int j = 1; j <= M->nfar; j++) {           // the afterglow's edges past the trail, each its own; the first is the trail's
+            float s2, c2;
+            ev[LEVELS + j] = M->ang - (float)M->dir * M->fd[j];
+            sincos_deg(ev[LEVELS + j], &s2, &c2);
+            tv[LEVELS + j] = c2 > 1e-6f || c2 < -1e-6f ? s2 / c2 : (s2 > 0.0f ? 1e9f : -1e9f);
+        }
         for (int c = 0; c < 2; c++) {
-            for (int k = 0; k < LEVELS; k++) {
+            for (int k = 0; k < nlev; k++) {
                 float e1 = ev[k] - (float)c * 180.0f, e2 = ev[k + 1] - (float)c * 180.0f;
                 while (e1 >= 180.0f) e1 -= 360.0f;
                 while (e1 < -180.0f) e1 += 360.0f;
@@ -1086,8 +1173,10 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
     }
 #else
     for (int c = 0; c < 2; c++) {                      // c 0: rows above the middle, angles round 0; 1: below, round 180
-        for (int k = 0; k < LEVELS; k++) {
-            const float e1 = wrap180(M->ang - M->dir * k * step - c * 180.0f), e2 = wrap180(M->ang - M->dir * (k + 1) * step - c * 180.0f);
+        for (int k = 0; k < nlev; k++) {               // the trail's steps, then the afterglow's wedges: their edges the same sums
+            const float d1 = k < LEVELS ? (float)k * step : M->fd[k - LEVELS];
+            const float d2 = k + 1 < LEVELS ? (float)(k + 1) * step : k + 1 == LEVELS ? 90.0f : M->fd[k + 1 - LEVELS];
+            const float e1 = wrap180(M->ang - (float)M->dir * d1 - c * 180.0f), e2 = wrap180(M->ang - (float)M->dir * d2 - c * 180.0f);
             float hi = M->dir > 0 ? e1 : e2, lo = M->dir > 0 ? e2 : e1;
             int ok = hi > lo && hi > -90.0f && lo < 90.0f;
             if (lo < -89.99f) lo = -89.99f;
@@ -1103,6 +1192,29 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
     for (int k = 0; k < LEVELS; k++) {                 // ui_scope.c's trail: 80 f^2 at the step's middle
         unsigned behind = (unsigned)((k * 2 + 1) * 256 / (2 * LEVELS)), f = 256 - behind;
         M->tadd[k] = spread_scaled(b->prim, tk * f * f >> 16);
+    }
+    /* SWEEP MEDIUM and CLASSIC: the scope as a phosphor (fe_at, fade_setup), in eighths (fade8_span: shifts, no multiply).
+     * towards the glass, not to black: the glass stays, what is on it goes */
+    if (M->fade) {
+        /* the floor (0.19, the map's afterglow by its echo): over the glass what is faint goes out first and what is
+         * bright stays longer, a phosphor seen over a threshold. none at the beam, b->floor steps of red and blue (green
+         * twice) where it has long gone. a pixel is then the glass and what of it is over the glass and the floor: the
+         * kept eighths (f8) less K, K the glass less its part put back, and the floor. K's top bits clear, else none */
+        const int fl = b->floor > 0 ? b->floor : 0;
+        for (unsigned e = 0; e <= 8; e++) {          // what of the glass goes back where a pixel kept e eighths, floored
+            const uint32_t v = (gr * (8u - e) / 8u) << 11 | (gg * (8u - e) / 8u) << 5 | gb * (8u - e) / 8u;
+            s_g8[e] = v | v << 16;
+            /* rising late, cubed: none under the trail's light, which costs the fill as much again. as it rose evenly,
+             * rows across the trail missed their time and lost the planes for a frame (lines through them). CLASSIC:
+             * 1 at 3 eighths, 2 at 2 (away); MEDIUM: 1 at 6 (away) */
+            const int a8 = 8 - (int)e, f3 = M->fade * M->fade * M->fade;
+            int t = e < 8 ? fl * a8 * a8 * a8 / f3 : 0;
+            if (t > fl) t = fl;
+            const uint32_t kr = gr - gr * (8u - e) / 8u + (uint32_t)t, kg = gg - gg * (8u - e) / 8u + 2u * (uint32_t)t,
+                           kb = gb - gb * (8u - e) / 8u + (uint32_t)t;
+            const uint32_t k = t > 0 && kr < 16u && kg < 32u && kb < 16u ? kr << 11 | kg << 5 | kb : 0u;
+            s_k8[e] = k | k << 16;
+        }
     }
 #if !RADAR_OVERLAY_COLS
     const float a = M->ang * (3.14159265f / 180.0f);
@@ -1149,6 +1261,151 @@ static IRAM_ATTR inline uint32_t sat_add2(uint32_t w, uint32_t a2)
     return sum | ((c & 0x80108010u) >> 4) * 31u | ((c & 0x04000400u) >> 5) * 63u;
 }
 
+/* SWEEP MEDIUM and CLASSIC: a stretch faded, two pixels a word: each field keeps e eighths of itself (shifts, the bits
+ * that would fall into the next field masked off), the glass's part of what went is put back (the two together are at
+ * most what was there or the glass: no field goes over its top), then the trail's light, saturating. ~2 cycles a
+ * pixel, the whole scope every frame. by 1/32 with a multiply, even 8 at a time in PIE, the fill took 12..17 ms a frame
+ * on the 7" and was late on hundreds of rows */
+#define F8_1(v) (((v) >> 1) & 0x7BEF7BEFu)
+#define F8_2(v) (((v) >> 2) & 0x39E739E7u)
+#define F8_3(v) (((v) >> 3) & 0x18E318E3u)
+static IRAM_ATTR inline uint32_t f8(uint32_t v, unsigned e)
+{
+    switch (e) {
+    case 0: return 0;
+    case 1: return F8_3(v);
+    case 2: return F8_2(v);
+    case 3: return F8_2(v) + F8_3(v);
+    case 4: return F8_1(v);
+    case 5: return F8_1(v) + F8_3(v);
+    case 6: return v - F8_2(v);
+    case 7: return v - F8_3(v);
+    default: return v;
+    }
+}
+#define F8_LOOP(EXPR) \
+    if (a565) { for (; n >= 2; n -= 2, w++) { const uint32_t v = *w; *w = sat_add2((EXPR) + g2, a2); } } \
+    else { for (; n >= 2; n -= 2, w++) { const uint32_t v = *w; *w = (EXPR) + g2; } }
+
+/* the floor (beam_frame's s_k8): each field x less k, none where k is more, two pixels a word. k's top bits are clear, so
+ * x with them set less k borrows from no other field, and a field went under where x's top bit and the difference's are
+ * both clear. those fields filled with ones, the rest cleared. ~15 cycles a word */
+#define SUB_H 0x84108410u                              // the top bit of R, G and B, both pixels
+static IRAM_ATTR inline uint32_t sub_floor(uint32_t x, uint32_t k)
+{
+    const uint32_t r = (x | SUB_H) - k;
+    const uint32_t ok = (x | r) & SUB_H;               // the fields that did not go under
+    const uint32_t m = (ok << 1) - ((ok & 0x80108010u) >> 4) - ((ok & 0x04000400u) >> 5);
+    return (r ^ (~x & SUB_H)) & m;
+}
+
+/* SWEEP MEDIUM and CLASSIC with the floor: e eighths of a pixel kept (f8), less K, then the glass back: the pixel less the
+ * floor, or the glass where it would go under it. then the trail's light, saturating */
+#define FL8_LOOP(EXPR) \
+    if (a565) { for (; n >= 2; n -= 2, w++) { const uint32_t v = *w; *w = sat_add2(sub_floor((EXPR), k2) + g2, a2); } } \
+    else { for (; n >= 2; n -= 2, w++) { const uint32_t v = *w; *w = sub_floor((EXPR), k2) + g2; } }
+static IRAM_ATTR void floor8_span(uint16_t *p, int n, unsigned e, uint32_t add)
+{
+    const uint32_t k2 = s_k8[e], g2 = s_g8[0];
+    const uint32_t a565 = (add | (add >> 16)) & 0xFFFFu, a2 = a565 | (a565 << 16);
+    if ((uintptr_t)p & 2) {                            // to a word
+        const uint32_t v = (sub_floor(f8(*p, e), k2) + g2) & 0xFFFFu;
+        *p = a565 ? sat(spread((uint16_t)v) + add) : (uint16_t)v;
+        p++;
+        n--;
+    }
+    uint32_t *w = (uint32_t *)p;
+    switch (e) {
+    case 0: FL8_LOOP(v & 0u) break;
+    case 1: FL8_LOOP(F8_3(v)) break;
+    case 2: FL8_LOOP(F8_2(v)) break;
+    case 3: FL8_LOOP(F8_2(v) + F8_3(v)) break;
+    case 4: FL8_LOOP(F8_1(v)) break;
+    case 5: FL8_LOOP(F8_1(v) + F8_3(v)) break;
+    case 6: FL8_LOOP(v - F8_2(v)) break;
+    case 7: FL8_LOOP(v - F8_3(v)) break;
+    default: FL8_LOOP(v) break;
+    }
+    if (n) {
+        p = (uint16_t *)w;
+        const uint32_t v = (sub_floor(f8(*p, e), k2) + g2) & 0xFFFFu;
+        *p = a565 ? sat(spread((uint16_t)v) + add) : (uint16_t)v;
+    }
+}
+
+static IRAM_ATTR void fade8_span(uint16_t *px, int st, int x0, int x1, unsigned e, uint32_t add)
+{
+    if (x0 > x1) return;
+    uint16_t *p = st > 0 ? px + x0 : px - x1;
+    int n = x1 - x0 + 1;
+    if (s_k8[e]) {                                     // the floor over the glass
+        floor8_span(p, n, e, add);
+        return;
+    }
+    const uint32_t g2 = s_g8[e], g = g2 & 0xFFFFu;
+    const uint32_t a565 = (add | (add >> 16)) & 0xFFFFu, a2 = a565 | (a565 << 16);
+    if ((uintptr_t)p & 2) {                            // to a word
+        const uint32_t v = f8(*p, e) + g;
+        *p = a565 ? sat(spread((uint16_t)v) + add) : (uint16_t)v;
+        p++;
+        n--;
+    }
+    uint32_t *w = (uint32_t *)p;
+    switch (e) {
+    case 0: F8_LOOP(v & 0u) break;
+    case 1: F8_LOOP(F8_3(v)) break;
+    case 2: F8_LOOP(F8_2(v)) break;
+    case 3: F8_LOOP(F8_2(v) + F8_3(v)) break;
+    case 4: F8_LOOP(F8_1(v)) break;
+    case 5: F8_LOOP(F8_1(v) + F8_3(v)) break;
+    case 6: F8_LOOP(v - F8_2(v)) break;
+    case 7: F8_LOOP(v - F8_3(v)) break;
+    default: F8_LOOP(v) break;
+    }
+    if (n) {
+        p = (uint16_t *)w;
+        const uint32_t v = f8(*p, e) + g;
+        *p = a565 ? sat(spread((uint16_t)v) + add) : (uint16_t)v;
+    }
+}
+
+/* SWEEP MEDIUM and CLASSIC, the echo's flash (0.19): a pixel e eighths of itself, e 9..16, saturating: it and (e - 8)
+ * eighths of it more, the glass with it (a glow just behind the beam), then the trail's light. ~11 cycles a pixel. what is
+ * over the glass alone (sub_floor first) cost ~16 and, with planes, lost layer rows across the middle (measured) */
+#define GN_LOOP(EXPR) \
+    if (a565) { for (; n >= 2; n -= 2, w++) { const uint32_t v = *w; *w = sat_add2(sat_add2(v, (EXPR)), a2); } } \
+    else { for (; n >= 2; n -= 2, w++) { const uint32_t v = *w; *w = sat_add2(v, (EXPR)); } }
+static IRAM_ATTR void gain8_span(uint16_t *px, int st, int x0, int x1, unsigned e, uint32_t add)
+{
+    if (x0 > x1) return;
+    uint16_t *p = st > 0 ? px + x0 : px - x1;
+    int n = x1 - x0 + 1;
+    const unsigned m = e > 16 ? 8u : e - 8u;           // 1..8
+    const uint32_t a565 = (add | (add >> 16)) & 0xFFFFu, a2 = a565 | (a565 << 16);
+    if ((uintptr_t)p & 2) {                            // to a word
+        const uint32_t v = sat_add2(*p, f8(*p, m)) & 0xFFFFu;
+        *p = a565 ? sat(spread((uint16_t)v) + add) : (uint16_t)v;
+        p++;
+        n--;
+    }
+    uint32_t *w = (uint32_t *)p;
+    switch (m) {
+    case 1: GN_LOOP(F8_3(v)) break;
+    case 2: GN_LOOP(F8_2(v)) break;
+    case 3: GN_LOOP(F8_2(v) + F8_3(v)) break;
+    case 4: GN_LOOP(F8_1(v)) break;
+    case 5: GN_LOOP(F8_1(v) + F8_3(v)) break;
+    case 6: GN_LOOP(v - F8_2(v)) break;
+    case 7: GN_LOOP(v - F8_3(v)) break;
+    default: GN_LOOP(v) break;
+    }
+    if (n) {
+        p = (uint16_t *)w;
+        const uint32_t v = sat_add2(*p, f8(*p, m)) & 0xFFFFu;
+        *p = a565 ? sat(spread((uint16_t)v) + add) : (uint16_t)v;
+    }
+}
+
 // pixels x0..x1 of the layout's row; px is its pixel 0, st -1 when the picture is turned
 static IRAM_ATTR void add_span(uint16_t *px, int st, int x0, int x1, uint32_t add)
 {
@@ -1189,6 +1446,7 @@ typedef struct {
     int16_t  h0[4], h1[4];                             // x0..x1-1 of each
     int16_t  s0[ROW_SPANS], s1[ROW_SPANS];             // the sweep's stretches, x0..x1
     uint32_t sa[ROW_SPANS];                            // and what each adds
+    uint8_t  sk[ROW_SPANS];                            // and the eighths of what is there it keeps first: 8 all, not faded; over 8 lit more
     const uint32_t *w;                                 // the layer's words for the row, in the PSRAM: fetched into the cache by prepare
     int      made;                                     // a busiest row: px holds its stretch m0..m1 made, the words are not needed
     int      m0, m1;
@@ -1203,23 +1461,84 @@ static DRAM_ATTR uint16_t __attribute__((aligned(16))) s_rowpx2[ROW_AHEAD][OVL_L
 static DRAM_ATTR row_t s_rows2[ROW_AHEAD] = { { .ly = -1, .px = s_rowpx2[0] }, { .ly = -1, .px = s_rowpx2[1] }, { .ly = -1, .px = s_rowpx2[2] } };
 #endif
 
-static IRAM_ATTR void span_from(row_t *R, int x0, int x1, uint32_t add, int k)
+static IRAM_ATTR void span_from(row_t *R, int x0, int x1, uint32_t add, int sc, int k)
 {
-    if (x0 > x1 || !add) return;
+    if (x0 > x1 || (!add && sc == 8)) return;
     for (; k < R->nh; k++) {                           // a popup's box cuts it: what is left of it each side
         if (x1 < R->h0[k] || x0 >= R->h1[k]) continue;
-        span_from(R, x0, R->h0[k] - 1, add, k + 1);
-        span_from(R, R->h1[k], x1, add, k + 1);
+        span_from(R, x0, R->h0[k] - 1, add, sc, k + 1);
+        span_from(R, R->h1[k], x1, add, sc, k + 1);
         return;
+    }
+    if (R->ns && sc != 8 && R->sk[R->ns - 1] == sc && R->sa[R->ns - 1] == add) {  // a fade's steps alike side by side: one
+        if (R->s1[R->ns - 1] + 1 == x0) { R->s1[R->ns - 1] = (int16_t)x1; return; }
+        if (x1 + 1 == R->s0[R->ns - 1]) { R->s0[R->ns - 1] = (int16_t)x0; return; }
     }
     if (R->ns < ROW_SPANS) {
         R->s0[R->ns] = (int16_t)x0;
         R->s1[R->ns] = (int16_t)x1;
-        R->sa[R->ns++] = add;
+        R->sa[R->ns] = add;
+        R->sk[R->ns++] = (uint8_t)sc;
     }
 }
 
-static IRAM_ATTR inline void span(row_t *R, int x0, int x1, uint32_t add) { span_from(R, x0, x1, add, 0); }
+static IRAM_ATTR inline void span(row_t *R, int x0, int x1, uint32_t add) { span_from(R, x0, x1, add, 8, 0); }
+static IRAM_ATTR inline void fspan(row_t *R, int x0, int x1, uint32_t add, int sc) { span_from(R, x0, x1, add, sc, 0); }
+
+/* SWEEP MEDIUM and CLASSIC: all the chord, every row (a row left out would be a dark line across it): each trail step's
+ * stretch faded by its own, its light on it on the rows the trail is on, then the afterglow's wedges; the rest faded as
+ * away from the beam. a row crosses the trail's and the afterglow's wedges (half the turn at most: a half plane) in one
+ * stretch, so the rest is what lies either side of it. first in the row: the edge's light goes on after, over it */
+static IRAM_ATTR void beam_fade(row_t *R, int dy, int xa, int xb, int trail, const beam_t *M)
+{
+    int u0 = xb + 1, u1 = xa - 1;                      // the steps' stretch, all of them together
+    if (dy == 0) {                                     // the middle row: right of it 90 degrees, left 270
+        for (int side = 0; side < 2; side++) {
+            float d = (float)M->dir * (M->ang - (side ? 270.0f : 90.0f));
+            while (d < 0.0f) d += 360.0f;
+            while (d >= 360.0f) d -= 360.0f;
+            const int a = side ? xa : M->cx + 1, b = side ? M->cx - 1 : xb;
+            if (a > b) continue;
+            int k;
+            if (d < 90.0f) {
+                k = (int)(d * LEVELS / 90.0f);
+            } else if (M->nfar && d < M->fd[M->nfar]) {  // the afterglow past the trail
+                k = 0;
+                while (k < M->nfar - 1 && d >= M->fd[k + 1]) k++;
+                k += LEVELS;
+            } else {
+                continue;
+            }
+            fspan(R, a, b, trail && k < LEVELS ? M->tadd[k] : 0u, M->fe[k]);
+            if (a < u0) u0 = a;
+            if (b > u1) u1 = b;
+        }
+    } else {
+        const int c = dy > 0;                          // pixels x: x = middle + up * tan(angle)
+        const float up = (float)-dy, lim_a = (float)xa - 1.0f, lim_b = (float)xb + 1.0f;
+        for (int k = 0; k < LEVELS + M->nfar; k++) {   // the trail's steps, then the afterglow's wedges past it, unlit
+            if (!M->tok[c][k]) continue;
+            float x1 = M->cx + up * M->tlo[c][k], x2 = M->cx + up * M->thi[c][k];
+            if (x1 > x2) { float t = x1; x1 = x2; x2 = t; }
+            if (x2 < lim_a || x1 > lim_b) continue;
+            if (x1 < lim_a) x1 = lim_a;
+            if (x2 > lim_b) x2 = lim_b;
+            int i0 = iceil(x1), i1 = iceil(x2) - 1;
+            if (i0 < xa) i0 = xa;
+            if (i1 > xb) i1 = xb;
+            if (i0 > i1) continue;
+            fspan(R, i0, i1, trail && k < LEVELS ? M->tadd[k] : 0u, M->fe[k]);
+            if (i0 < u0) u0 = i0;
+            if (i1 > u1) u1 = i1;
+        }
+    }
+    if (u0 > u1) {
+        fspan(R, xa, xb, 0u, M->fe_away);
+        return;
+    }
+    fspan(R, xa, u0 - 1, 0u, M->fe_away);
+    fspan(R, u1 + 1, xb, 0u, M->fe_away);
+}
 
 
 static IRAM_ATTR void beam_prepare(row_t *R, int y, int trail, const beam_t *M)
@@ -1232,7 +1551,9 @@ static IRAM_ATTR void beam_prepare(row_t *R, int y, int trail, const beam_t *M)
     if (xb > OVL_LEN - 1) xb = OVL_LEN - 1;
     if (xa > xb) return;
     const float up = (float)-dy, lim_a = (float)xa - 1.0f, lim_b = (float)xb + 1.0f;
-    if (!trail) {
+    if (M->fade) {
+        beam_fade(R, dy, xa, xb, trail, M);
+    } else if (!trail) {
         // the edge alone, below
     } else if (dy == 0) {                              // the middle row: right of it 90 degrees, left 270
         for (int side = 0; side < 2; side++) {
@@ -1609,7 +1930,9 @@ static void busy_render(layer_t *L)
             q += words;
         }
         L->cost[ly] = (uint16_t)(cost / 4 > 65535u ? 65535u : cost / 4);
-        if (!L->rows || !s_src || L->nbusy >= OVL_BUSY_ROWS) continue;
+        /* not while the scope fades (SWEEP MEDIUM, CLASSIC): such a row's stretch is the background with the layer on it,
+         * and the fade over it would fade the planes too */
+        if (!L->rows || !s_src || L->nbusy >= OVL_BUSY_ROWS || (L->beam.on && L->beam.fade)) continue;
         /* only where copying the stretch the layer covers is the cheaper way: whole rows (2 KB of PSRAM
          * each) cost the fill more than putting most layers on, and made it far later */
         const int span = xb - xa + 1;
@@ -1642,7 +1965,11 @@ static IRAM_ATTR void row_apply(const row_t *R, uint16_t *row, uint16_t *px, int
 {
     uint32_t t0 = esp_cpu_get_cycle_count();
     if (R->made) memcpy(row + R->m0, R->px + R->m0, (size_t)(R->m1 - R->m0 + 1) * sizeof(uint16_t));   // its layer, then the sweep over it
-    for (int i = 0; i < R->ns; i++) add_span(px, st, R->s0[i], R->s1[i], R->sa[i]);
+    for (int i = 0; i < R->ns; i++) {
+        if (R->sk[i] < 8) fade8_span(px, st, R->s0[i], R->s1[i], R->sk[i], R->sa[i]);
+        else if (R->sk[i] > 8) gain8_span(px, st, R->s0[i], R->s1[i], R->sk[i], R->sa[i]);
+        else add_span(px, st, R->s0[i], R->s1[i], R->sa[i]);
+    }
     uint32_t t1 = esp_cpu_get_cycle_count();
     if (R->made) {
         s_st.beam_cyc += t1 - t0;
@@ -1769,7 +2096,15 @@ static DRAM_ATTR row_t s_prow = { .ly = -1, .px = s_prowpx };
 static uint32_t sweep_cost(const row_t *R)
 {
     uint32_t c = 0;
-    for (int i = 0; i < R->ns; i++) c += 60 + (uint32_t)(R->s1[i] - R->s0[i] + 1) * 2;
+    /* a pixel faded ~3 cycles, the floor ~7 more, the flash ~11, the trail's light ~9 more (sat_add2: ~19 a word of two).
+     * the light was
+     * counted as 2 alone and as nothing over a fade: the planner took the long rows in the middle for the heaviest and
+     * left the trail's to the fill, across the lower half with the floor under its light (0.19, lines through planes) */
+    for (int i = 0; i < R->ns; i++) {
+        const unsigned k = R->sk[i];
+        const uint32_t px = (k < 8 ? 3u : 0u) + (k < 8 && s_k8[k] ? 7u : 0u) + (k > 8 ? 11u : 0u) + (R->sa[i] ? 9u : 0u);
+        c += 60 + (uint32_t)(R->s1[i] - R->s0[i] + 1) * px;
+    }
     return c;
 }
 

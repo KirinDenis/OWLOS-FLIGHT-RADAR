@@ -4,7 +4,7 @@ if(RADAR_DISPLAY EQUAL 10 OR RADAR_DISPLAY EQUAL 11 OR RADAR_DISPLAY EQUAL 12 OR
    RADAR_DISPLAY EQUAL 17 OR RADAR_DISPLAY EQUAL 18)   # 17: the JC8012P4A1C (chipguyhere). 18: the plain CrowPanel 5.0
     set(FONTS "font_glass_small.c" "font_glass_medium.c" "font_glass_large.c" "font_glass_huge.c" "font_glass_tiny.c")
     if(NOT RADAR_DISPLAY EQUAL 12 AND NOT RADAR_DISPLAY EQUAL 17)   # the big face (config.h RADAR_BIG): its instruments' figures
-        list(APPEND FONTS "font_fig.c" "font_fig_s.c")
+        list(APPEND FONTS "font_fig.c" "font_fig_s.c" "font_glass_label.c")   # and the radar's labels
     endif()
 else()
     set(FONTS "font_small.c" "font_medium.c" "font_large.c" "font_huge.c")

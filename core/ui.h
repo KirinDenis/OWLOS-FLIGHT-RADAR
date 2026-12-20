@@ -101,7 +101,9 @@ typedef struct {
                             * MEDIUM and CLASSIC too, FULL its SOFT (0.19) */
     uint8_t  frames;       /* SET's FRAMES, the desk boards' buttons and the screen's corners: 0 GLOW, their cuts
                             * burning as 0.18 came; 1 PLAIN, thin lines as up to 0.17 (issue #21) */
+    uint8_t  beam_speed;   /* SET's BEAM SPEED, BEAM_*: how long the beam takes to go round (ui_int.h beam_turn_ms) */
 } scope_opt_t;
+enum { BEAM_FAST, BEAM_MEDIUM, BEAM_SLOW, BEAM_SPEEDS };   /* BEAM SPEED: 6 s a turn as up to 0.19, 12, 20 */
 enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEP_MEDIUM, SWEEP_CLASSIC, SWEEPS };   /* the last two the big face's: FULL elsewhere */
 #define SWEEP_DIM_K 96     /* DIM: the beam's light, the glow behind it and the ground it lights, in 1/256 */
 #define SCOPE_OPT_KEPT offsetof(scope_opt_t, type)   /* the "scope" blob: up to here */
@@ -286,6 +288,7 @@ typedef struct {
     uint32_t  kept_at;
     uint32_t  turned_at;           /* when a finger last turned the compass: the moving layer has it a while after, until the
                                     * background has it again (0: never) */
+    uint32_t  sel_icao, sel_at;    /* the plane picked, and when: the brackets close in on it from then */
     bigsix_t  six;
 } bigradar_t;
 /* its SHIPS (ui_bigsea.c): the strips' ships kept a while, as the radar's planes; the ships' places on the scope are
@@ -518,6 +521,10 @@ typedef struct {
     int      hx0[4], hy0[4], hx1[4], hy1[4];   /* in them, glass pixels, x1 and y1 past the end */
     int      x0, y0, x1, y1;   /* where it can be, glass pixels, x1 and y1 past the end: no need to look elsewhere */
     int      ring_only;     /* a finger turns the compass: the layer is the ring alone, made every frame */
+    int      fade;          /* the big face's SWEEP MEDIUM and CLASSIC: the scope faint away from the beam, lit as it passes:
+                             * (8 - fade) / 8 of its light there (ovl_beam_t's). 0: never faint */
+    uint32_t glass;         /* what it fades towards: the scope's glass, 0x00RRGGBB */
+    int      floor;         /* and a floor over it: what is faint goes out first (ovl_beam_t's). 0: none */
 } ui_top_t;
 void ui_top_info(const ui_t *u, ui_top_t *t);
 #endif

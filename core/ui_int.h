@@ -165,9 +165,15 @@ static inline int btn_hit(int x, int two)
 #define UI_EVENTS (RADAR_HAS_LED || UI_SCREEN_ALARM)
 
 #define D2R (3.14159265f / 180.0f)
-#define BEAM_TURN_MS 6000u    /* the sweep goes round once in this */
 static inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
 static inline float wrap360(float a) { a = fmodf(a, 360.0f); return a < 0 ? a + 360.0f : a; }
+/* the sweep goes round once in this: SET's BEAM SPEED. 6 s up to 0.19, quick to watch, but a person reading the planes
+ * wants it slower (the en-route radars take 10 to 12 s a turn): MEDIUM unless set */
+static inline uint32_t beam_turn_ms(const ui_t *u)
+{
+    static const uint32_t MS[BEAM_SPEEDS] = { 6000u, 12000u, 20000u };
+    return MS[u->opt.beam_speed < BEAM_SPEEDS ? u->opt.beam_speed : BEAM_MEDIUM];
+}
 
 /* ranges: a finger zooms to any value, letting go snaps to the nearest of these, +/- step along
  * them, BOOT jumps through the short list */
@@ -667,10 +673,16 @@ static inline int big_air(const ui_t *u) { return DESK_SQUARE && u->view == VIEW
 static inline int big_set(const ui_t *u) { return u->view == VIEW_SETUP; }   /* SET (ui_pages.c): its tabs, its window, its way home */
 int  bigset_max(const ui_t *u);                      /* how far its rows scroll, the layout's pixels as the drag counts them */
 int  bigwx_hit(const ui_t *u, int x, int y);         /* its taps (ui_weather.c): home, the gear, the chip, the dial's pages */
-#define BIGR_R   (GFX_PH / 2 - (20 * GFX_PH + 240) / 480)   /* its range ring on the glass: the mock's H / 2 - u(20) */
+#define BIGR_R   (GFX_PH / 2 - (28 * GFX_PH + 240) / 480)   /* its range ring on the glass: the mock's H / 2 - u(28), the bezel round it */
+#define BIGR_CX  ((GFX_PH + (16 * GFX_PH + 240) / 480) / 2)   /* the radar's middle across, the glass's: as far from the screen's edge
+                                                      * as from the column. SHIPS' is BIGR_LC's, y the same */
 #define BIGR_LC  (((float)GFX_PH / 2.0f - (GFX_SCALE_F - 1.0f) * 0.5f) / GFX_SCALE_F)   /* its middle, x and y, the layout's */
+#define BIGR_LCX (((float)BIGR_CX - (GFX_SCALE_F - 1.0f) * 0.5f) / GFX_SCALE_F)   /* the radar's middle across, the layout's */
 #define BIGR_LR  ((float)BIGR_R / GFX_SCALE_F)
 #define HIT_SIDE 32                                  /* the column or a corner: the side view's plane nearest, or none picked */
+#define HIT_BIGR_BEAM 33                             /* the radar's corner keys: the beam's look, the next */
+#define HIT_BIGR_LESS 34                             /* the range a step nearer */
+#define HIT_BIGR_MORE 35                             /* the range a step farther */
 void bigradar_frame(ui_t *u);                        /* once a frame while it is up: the planes on the scope, the strips' order */
 void bigradar_draw(ui_t *u, canvas_t *cv);           /* a strip: the background's layer, or all of it */
 int  bigradar_hit(const ui_t *u, int x, int y);      /* x, y the layout's, as the touch has them */
@@ -694,12 +706,13 @@ void bigsea_top(ui_t *u, canvas_t *cv);              /* a strip of its moving la
 void bigsea_top_info(const ui_t *u, ui_top_t *t);
 #endif
 /* where a finger on the scope turns or zooms it, the layout's pixels: its middle and the range ring */
-static inline float touch_cx(const ui_t *u) { return big_scope(u) ? BIGR_LC : (float)view_cx(u); }
+static inline float touch_cx(const ui_t *u) { return big_radar(u) ? BIGR_LCX : big_scope(u) ? BIGR_LC : (float)view_cx(u); }
 static inline float touch_cy(const ui_t *u) { return big_scope(u) ? BIGR_LC : (float)SCY; }
 static inline float touch_pr(const ui_t *u) { return big_scope(u) ? BIGR_LR : (float)PR; }
 #else
 #define BIGR_R  0
 #define BIGR_LC 0.0f
+#define BIGR_LCX 0.0f
 static inline int big_radar(const ui_t *u) { (void)u; return 0; }
 static inline int big_weather(const ui_t *u) { (void)u; return 0; }
 static inline int big_sky(const ui_t *u) { (void)u; return 0; }

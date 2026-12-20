@@ -1351,7 +1351,7 @@ static void pic_radar(const ui_t *u, canvas_t *cv, float cx, float cy, float s, 
 {
     const float R = s / 2, lw = fmaxf(1.2f, s / 16), fa = (float)A / 255.0f;
     const int on = !F.stale && u->snap.status == SKY_OK;
-    const float bd = -90.0f + 360.0f * (float)(F.now % BEAM_TURN_MS) / (float)BEAM_TURN_MS;   // the radar's own beam
+    const float bd = -90.0f + 360.0f * (float)(F.now % beam_turn_ms(u)) / (float)beam_turn_ms(u);   // the radar's own beam
     wedge(cv, cx, cy, bd, R, 10, 9.0f, C_PRIM, (on ? 128.0f : 38.0f) * fa);
     glow_ring(cv, cx, cy, R, 1.1f, C_PRIM, fa, FR, 4);
     gfx_ring(cv, cx, cy, R * 0.34f, 1.0f, C_PRIM, (int)(77 * fa));

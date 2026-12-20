@@ -868,7 +868,7 @@ void bigsea_top_info(const ui_t *u, ui_top_t *t)
     t->prim = u->opt.sweep == SWEEP_DIM ? gfx_scale(p, SWEEP_DIM_K) : p;
     t->focus = u->opt.sweep == SWEEP_DIM ? gfx_scale(f, SWEEP_DIM_K) : f;
     t->bright = sweep_bright(u->opt.sweep);
-    t->turn_ms = BEAM_TURN_MS;
+    t->turn_ms = beam_turn_ms(u);
     t->clip_x = GFX_PW;
     t->any = 1;
     t->ring_only = turning(u);

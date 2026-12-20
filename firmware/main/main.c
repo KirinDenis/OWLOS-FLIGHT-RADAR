@@ -1313,7 +1313,14 @@ static void fetch_task(void *arg)
         }
         /* no WiFi: none set, or the one set is not there. the demo sky flies then and the screen
          * says so in big letters; the real one comes back with the WiFi. the two never mix */
+#if RADAR_BIG
+        /* the big face: the demo only while no WiFi is set. one set and gone is said as it is, the planes heard last
+         * going as they go when nothing more is heard of them: made-up planes over a real home only confused (the 7") */
+        const int demo = !configured;
+        (void)trying;
+#else
         const int demo = !configured || (!up && !trying);
+#endif
         if (demo != s_demo_on) {
             lock();
             s_sky.n = 0;
@@ -1345,6 +1352,9 @@ static void fetch_task(void *arg)
 #endif
         } else if (!up) {
             lock();
+#if RADAR_BIG
+            sky_forget(&s_sky, now_ms());                 // no demo here: the last heard go when their time is up
+#endif
             s_sky.status = SKY_CONNECTING;
             snprintf(s_sky.note, sizeof s_sky.note, "CONNECTING");
             unlock();
@@ -1519,7 +1529,7 @@ static void say_cfg(void)
     cfg_line(line, CFG_LINE, "OWLOS CFG {\"ssid\":\"%s\",\"nets\":[%s],\"lat\":%.5f,\"lon\":%.5f,\"place\":\"%s\",\"country\":\"%s\",\"src\":\"%s\",\"key\":%s,"
            "\"up\":%d,\"flip\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"watch\":\"%s\","
            "\"vectors\":%d,\"beam_step\":%d,\"clock\":%d,\"block\":%d,\"autopilot\":%d,\"lost\":%d,\"conflict\":%d,\"type\":%d,\"cards\":%d,"
-           "\"sweep\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
+           "\"sweep\":%d,\"beam_speed\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
            "\"led\":%d,\"led_level\":%d,\"led_hold\":%d,\"led_near\":%d,\"led_red\":%d,\"version\":\"%s\",\"newest\":\"%s\","
            "\"uptime\":%u,\"ran\":%u,\"reset\":\"%s\",\"screen\":%d,"
            "\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,\"labels\":%d,\"help\":%d,\"bare\":%d,\"alerts\":%d,\"names\":%d%s%s%s}\n",
@@ -1527,7 +1537,7 @@ static void say_cfg(void)
            json_esc(s_cfg.place, place, sizeof place), json_esc(s_cfg.country, country, sizeof country),
            s_cfg.source == SRC_FR24 ? "fr24" : "free", s_sec.key[0] ? "true" : "false", s_cfg.up, s_cfg.flip,
            s_cfg.theme, s_cfg.look, s_cfg.map, s_cfg.ground, watch, s_opt.vectors, s_opt.beam_step, s_opt.clock,
-           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
+           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.beam_speed, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
            (unsigned)net_utc(), led, s_light_cfg.level, s_light_cfg.hold,
            light_near_units(&s_light_cfg), light_red_gpio(&s_light_cfg), FLIGHT_VERSION, s_newest,
            (unsigned)(esp_timer_get_time() / 1000000), (unsigned)s_ran_s, s_reset, s_screen,   // uptime past 49.7 days too
@@ -1684,6 +1694,7 @@ static int set_opt(const char *j, scope_opt_t *o)
     if (json_num(j, "fl_lo", &v) && v >= 0 && v <= SCOPE_FL_MAX) { o->fl_lo = (int16_t)v; opted = 1; }
     if (json_num(j, "fl_hi", &v) && v >= 0 && v <= SCOPE_FL_MAX) { o->fl_hi = (int16_t)v; opted = 1; }
     if (json_num(j, "sweep", &v) && v >= 0 && v < SWEEPS) { o->sweep = (uint8_t)v; opted = 1; }   // 0 FULL, 1 DIM, 2 OFF (issue #14)
+    if (json_num(j, "beam_speed", &v) && v >= 0 && v < BEAM_SPEEDS) { o->beam_speed = (uint8_t)v; opted = 1; }   // 0 FAST, 1 MEDIUM, 2 SLOW
     return opted;
 }
 
@@ -3036,6 +3047,9 @@ static void builder_task(void *arg)
         if (s_build_view_up != VIEW_MAIN) ti.any = ti.beam = 0;   // (see frame_layered)
         ovl_beam_t b = { ti.beam, ti.cx, ti.cy, ti.r, ti.prim, ti.focus, ti.turn_ms, ti.holes };
         b.bright = ti.bright;
+        b.fade = ti.fade;
+        b.glass = ti.glass;
+        b.floor = ti.floor;
         for (int k = 0; k < ti.holes; k++) {
             b.hx0[k] = (int16_t)ti.hx0[k]; b.hy0[k] = (int16_t)ti.hy0[k];
             b.hx1[k] = (int16_t)ti.hx1[k]; b.hy1[k] = (int16_t)ti.hy1[k];
@@ -3207,6 +3221,9 @@ static void frame_layered(uint32_t now)
     if (s_view_up != s_ui.view || !layered(s_view_up)) ti.any = ti.beam = 0;
     ovl_beam_t b = { ti.beam, ti.cx, ti.cy, ti.r, ti.prim, ti.focus, ti.turn_ms, ti.holes };
     b.bright = ti.bright;
+    b.fade = ti.fade;
+    b.glass = ti.glass;
+    b.floor = ti.floor;
     for (int k = 0; k < ti.holes; k++) {
         b.hx0[k] = (int16_t)ti.hx0[k]; b.hy0[k] = (int16_t)ti.hy0[k];
         b.hx1[k] = (int16_t)ti.hx1[k]; b.hy1[k] = (int16_t)ti.hy1[k];
@@ -3284,7 +3301,9 @@ drawn:
 }
 #endif
 
-#if (DISP_JC8012 || DISP_S3_LAYER) && CONFIG_FREERTOS_USE_TRACE_FACILITY
+/* not on the S3 boards with an RGB panel (DISP_S3_LAYER): walking the heap and the tasks holds off the panel's bounce
+ * interrupt, and the picture jumped once a minute (the 7", 2026-12-19) */
+#if DISP_JC8012 && CONFIG_FREERTOS_USE_TRACE_FACILITY
 /* (chipguyhere) where the internal RAM is, once a minute: each region of it (free, in one piece,
  * at the least) and each task's stack (bytes never used, and whether it is in the PSRAM) */
 static void mem_report(void)
@@ -4257,7 +4276,7 @@ static void ui_task(void *arg)
             ESP_LOGI(TAG, "RAM %u free, %u in one piece, %u at the least", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
 #endif
-#if (DISP_JC8012 || DISP_S3_LAYER) && CONFIG_FREERTOS_USE_TRACE_FACILITY
+#if DISP_JC8012 && CONFIG_FREERTOS_USE_TRACE_FACILITY
             static uint8_t s_mem_n;
             if (s_mem_n++ % 6 == 0) mem_report();
 #endif

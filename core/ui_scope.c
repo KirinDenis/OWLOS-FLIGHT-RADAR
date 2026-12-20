@@ -887,7 +887,7 @@ void scope_frame(ui_t *u)
          * plane froze and jumped once a turn with nothing on the glass to say why */
         if (radar && u->opt.beam_step && u->opt.sweep != SWEEP_OFF && !RADAR_EPAPER) {
             float since = wrap360(u->beam - atan2f(sx - (float)view_cx(u), (float)SCY - sy) / D2R);
-            plane_now(s, p, u->now - (uint32_t)(since * (BEAM_TURN_MS / 360.0f)), &x, &y);
+            plane_now(s, p, u->now - (uint32_t)(since * ((float)beam_turn_ms(u) / 360.0f)), &x, &y);
             to_screen(u, x, y, &sx, &sy);
         }
         float d = sqrtf(x * x + y * y);
@@ -2620,7 +2620,7 @@ void ui_top_info(const ui_t *u, ui_top_t *t)
      * as disc_pass does on the other boards */
     t->prim = u->opt.sweep == SWEEP_DIM ? gfx_scale(C_PRIM, SWEEP_DIM_K) : C_PRIM;
     t->focus = u->opt.sweep == SWEEP_DIM ? gfx_scale(C_FOCUS, SWEEP_DIM_K) : C_FOCUS;
-    t->turn_ms = BEAM_TURN_MS;
+    t->turn_ms = beam_turn_ms(u);
     t->clip_x = !RADAR_ROUND && square_look(u) && panel_shown(u) ? GFX_Z(PX - 2) : GFX_PW;
     t->any = u->view == VIEW_MAIN;
     t->ring_only = t->any && ring_turning(u);
@@ -2676,7 +2676,7 @@ void ui_top_info(const ui_t *u, ui_top_t *t)
 void boot_banner(ui_t *u, canvas_t *cv)
 {
     uint32_t t = u->now - u->boot;
-    const int cx = big_scope(u) ? (int)lroundf(BIGR_LC) : panel_shown(u) ? SCX : GFX_W / 2;   // beside the panel (the radar's, or the
+    const int cx = big_radar(u) ? (int)lroundf(BIGR_LCX) : big_scope(u) ? (int)lroundf(BIGR_LC) : panel_shown(u) ? SCX : GFX_W / 2;   // beside the panel (the radar's, or the
                                                        // map's slid in), or the screen's middle; the big face's scope its own
     if (!u->started && t < 1800u) {                   // not again when the clock comes round, 49.7 days on
         float f = (float)t / 1800.0f;

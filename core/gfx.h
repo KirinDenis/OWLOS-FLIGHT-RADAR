@@ -22,9 +22,10 @@
 #define CORE_DATA DRAM_ATTR
 #endif
 /* big state no interrupt touches (chipguyhere): in the PSRAM on the Waveshare 7/7B, whose internal
- * RAM the 1024-wide bounce buffers and strips leave short (sdkconfig.defaults.wave7 lets the PSRAM
+ * RAM the 1024-wide bounce buffers and strips leave short, and on all boards with the big face, whose
+ * pictures and sprites do not fit in the RAM at all (sdkconfig.defaults.layer and .big let the PSRAM
  * take .bss). in the RAM as before everywhere else */
-#if RADAR_OVERLAY
+#if RADAR_OVERLAY || RADAR_BIG
 #define CORE_BIG  EXT_RAM_BSS_ATTR
 #else
 #define CORE_BIG

@@ -1,5 +1,6 @@
 // the aircraft list, see sky.h
 #include "sky.h"
+#include "gfx.h"        // CORE_BIG
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -696,7 +697,7 @@ int sky_read_end(sky_reader_t *r, sky_t *s)
 
 static int parse_all(sky_t *s, const char *json, int len, int fr24, uint32_t now)
 {
-    static sky_reader_t r;                             // 10 KB, too much for a task's stack
+    static CORE_BIG sky_reader_t r;                    // 10 KB, too much for a task's stack
     sky_read_begin(&r, s, fr24, now);
     sky_read(&r, json, len);
     return sky_read_end(&r, s);

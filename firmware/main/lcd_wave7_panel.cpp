@@ -88,6 +88,10 @@ extern "C" uint16_t *w7_fb(int idx) { return s_disp.framebufferByIndex((uint8_t)
 extern "C" int w7_active(void) { return s_disp.activeFramebuffer(); }
 extern "C" int w7_pending(void) { return s_disp.pendingFramebuffer(); }
 extern "C" void w7_show(int idx) { s_disp.setActiveFramebuffer((uint8_t)idx, false); }
+#if RADAR_TUBE
+extern "C" void w7_third(void *fb) { s_disp.lendThirdFramebuffer((uint16_t *)fb); }
+extern "C" uint32_t w7_frames(void) { return s_disp.frameCount(); }
+#endif
 /* the light the radar last asked for, said again by w7_log. the library lights it full at the start */
 static volatile int s_bl_last = 100;
 

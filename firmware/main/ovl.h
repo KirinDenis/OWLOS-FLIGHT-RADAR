@@ -35,6 +35,13 @@ typedef struct {
 
 int  ovl_init(void);                          // 0: no memory for it
 void ovl_flip(int on);                        // the picture turned 180 degrees (disp_flip)
+#if RADAR_TUBE
+/* the radar as a tube (tube.c) draws whole pictures of its own, nothing goes over them, and it draws in the layer's
+ * memory: OVL_ARENA bytes of the PSRAM, on a cache line. NULL: there is no such piece. ovl_back gives it back */
+#define OVL_ARENA 3072576
+void *ovl_lend(void);
+void  ovl_back(void);
+#endif
 void ovl_waiter(TaskHandle_t t);              // notified at the start of every panel frame
 // the background's row py as the panel shows it now: the busiest rows are made from it
 void ovl_source(const uint16_t *(*row)(int py));

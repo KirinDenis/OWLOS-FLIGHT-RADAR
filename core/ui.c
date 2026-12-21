@@ -687,7 +687,7 @@ void ui_frame(ui_t *u, uint32_t now)
     grid_columns(u->view == VIEW_DESK ? GFX_Z(GFX_W / 2) : scope_glass_cx(u));   // the grid through the scope's middle, or the desk's
     scope_frame(u);
 #if RADAR_BIG
-    if (big_radar(u)) bigradar_frame(u);
+    if (big_radar(u) && !UI_TUBE(u)) bigradar_frame(u);
     if (big_ships(u)) bigsea_frame(u);
 #endif
     {   /* a list grown shorter under its scroll (planes gone) back to its end: scrolled past every row the page stood

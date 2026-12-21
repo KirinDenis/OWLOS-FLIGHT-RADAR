@@ -42,6 +42,9 @@ static const uint8_t WIN_APP[WINS] = { DESK_A_RADAR, DESK_A_WEATHER, DESK_A_SKY,
 static const char *const WIN_NAME[WINS] = { "RADAR", "WEATHER", "SKY", "SHIPS" };
 static const uint8_t CHIP_APP[2] = { DESK_A_MAP, DESK_A_SCAN };
 static const char *const CHIP_NAME[2] = { "MAP", "WIFI SCAN" };
+static const uint8_t WIN_CUT[WINS] = { K_BR, K_BL, K_TR, K_TL };     /* each window's cut toward the owl */
+static const uint8_t CHIP_CUT[2] = { K_TL, K_TR };                    /* the buttons' up, toward it too */
+#define LAMP_C mixc(C_DIM, C_FOCUS, 0.45f)               /* the night's roads: the streets' white lamps (amber is the low planes') */
 #define VIG_N  ((BW * BW + BH * BH) / 256 + 2)
 
 static struct {
@@ -109,49 +112,28 @@ static float desk_kpx(const ui_t *u)
     return k;
 }
 
-/* the site's window: its glass, a thin line, the top right corner cut */
-static void window_frame(canvas_t *cv, const box_t *b, int pressed)
+/* a window as the radar's plate (ui_big.h big_plate): the paint lit from the top left, its grain, the edge in the same
+ * light, its cut toward the owl; a step brighter while a finger is on it */
+static void window_frame(canvas_t *cv, int k, int pressed)
 {
-    const int c = uu(12);
-    if (!gfx_touches(cv, b->y, b->y + b->h)) return;
-    for (int i = 0; i < c; i++) fill(cv, b->x, b->y + i, b->w - c + i, 1, C_BG0, 195);
-    fill(cv, b->x, b->y + c, b->w, b->h - c, C_BG0, 195);
-    const uint32_t lc = pressed ? C_LOW : C_PRIM;
-    const int la = pressed ? 255 : 141;
-    for (int k = 0; k < (pressed ? 2 : 1); k++) {
-        fill(cv, b->x + k, b->y + k, b->w - c - k, 1, lc, la);
-        gfx_line(cv, (float)(b->x + b->w - c - 1), (float)(b->y + k), (float)(b->x + b->w - 1 - k), (float)(b->y + c), 1.0f, lc, la);
-        fill(cv, b->x + b->w - 1 - k, b->y + c, 1, b->h - c, lc, la);
-        fill(cv, b->x + k, b->y + b->h - 1 - k, b->w - 1 - k, 1, lc, la);
-        fill(cv, b->x + k, b->y + 1 + k, 1, b->h - 2 - 2 * k, lc, la);
-    }
+    const box_t *b = &G.win[k];
+    big_plate(cv, b->x, b->y, b->w, b->h, uu(12), pressed, WIN_CUT[k], 0, 0);
 }
 
-/* the site's chip: a line round a word, amber when lit */
-static void chip(canvas_t *cv, const box_t *b, const char *s, int lit_up)
+/* a button as the radar's plate, its word in the buttons' ink, white while pressed */
+static void chip(canvas_t *cv, const box_t *b, const char *s, int lit_up, int cuts)
 {
-    fill(cv, b->x, b->y, b->w, b->h, C_BG0, 192);
-    rect_line(cv, b, lit_up ? C_LOW : C_PRIM, lit_up ? 255 : 153);
+    big_plate(cv, b->x, b->y, b->w, b->h, uu(8), lit_up, cuts, 0, 0);
     txt(cv, &FONT_SMALL, s, (float)b->x + (float)b->w / 2.0f, (float)b->y + (float)b->h / 2.0f + 15.36f * BS * 0.34f,
-        lit_up ? C_LOW : C_PRIM, 255, T_CENTRE, T_SPACED);
+        lit_up ? C_FOCUS : icon_ink(), 255, T_CENTRE, T_SPACED);
 }
 
+/* SET: the radar's gear (flat teeth) on a plate, its corner cut at the glass's; the hole the plate's own paint */
 static void gear(canvas_t *cv, const box_t *b)
 {
-    fill(cv, b->x, b->y, b->w, b->h, C_BG0, 192);
-    rect_line(cv, b, C_PRIM, 153);
-    const float cx = (float)b->x + (float)b->w / 2.0f - 0.5f, cy = (float)b->y + (float)b->h / 2.0f - 0.5f;
-    gfx_disc(cv, cx, cy, 6.5f * BS, C_PRIM, 255);
-    for (int k = 0; k < 16; k += 2) {                  // eight teeth, each a kite from the middle
-        float q[8];
-        const float a0 = (float)(k - 1) / 16.0f * 6.2831853f, a1 = (float)k / 16.0f * 6.2831853f, a2 = (float)(k + 1) / 16.0f * 6.2831853f;
-        q[0] = cx; q[1] = cy;
-        q[2] = cx + cosf(a0) * 6.5f * BS; q[3] = cy + sinf(a0) * 6.5f * BS;
-        q[4] = cx + cosf(a1) * 9.0f * BS; q[5] = cy + sinf(a1) * 9.0f * BS;
-        q[6] = cx + cosf(a2) * 6.5f * BS; q[7] = cy + sinf(a2) * 6.5f * BS;
-        gfx_poly(cv, q, 4, C_PRIM, 255);
-    }
-    gfx_disc(cv, cx, cy, 3.0f * BS, C_BG0, 255);
+    const float cx = (float)(b->x + b->w / 2), cy = (float)(b->y + b->h / 2);   // on whole pixels, as the radar's
+    const uint32_t back = big_plate(cv, b->x, b->y, b->w, b->h, uu(7), 0, K_TR, cx, cy);
+    big_gear_pic(cv, cx, cy, icon_ink(), back);
 }
 
 /* --- the light: the sun from home, and what it does to the desk (the mock's lightAt) --- */
@@ -279,18 +261,23 @@ void bigdesk_frame(ui_t *u)
                                  mixc(DAY_LAND, DAY_MINOR, 0.3f), DAY_BORDER };
     static const float LAMP[K_N] = { 0, 0, 0, 0.95f, 0.7f, 0.3f, 0.09f, 0 };   // the roads by their rank, the towns' glow
     static const uint8_t DUSKY[K_N] = { 1, 0, 1, 0, 0, 0, 1, 0 };            // the land, the water, the towns go blue first
-    uint32_t now[K_N];
+    uint32_t now[K_N], seac[K_N];
     for (int k = 0; k < K_N; k++) {
         uint32_t c = mixc(night[k], dayc[k], b->day);
         if (DUSKY[k]) c = mixc(c, BLUE_HOUR, b->tw);
-        now[k] = lit(c, C_LOW, bg, LAMP[k] * b->lamps);
+        now[k] = lit(c, LAMP_C, bg, LAMP[k] * b->lamps);
+        seac[k] = lit(c, C_LOW, bg, LAMP[k] * b->lamps);   // SHIPS' map keeps its amber roads, as approved
     }
     static const uint8_t KIND[16] = { [M_LAND] = K_LAND, [M_WATER] = K_WATER, [M_WOOD] = K_LAND, [M_GREEN] = K_LAND,
                                       [M_URBAN] = K_TOWN, [M_BUILDING] = K_TOWN, [M_ROAD] = K_MINOR, [M_MAJOR] = K_MAJOR,
                                       [M_MOTOR] = K_MOTOR, [M_RAIL] = K_MINOR, [M_BORDER] = K_BORDER, [M_TEXT] = K_LETTER,
                                       [M_AERO] = K_TOWN, [M_HALO] = K_LAND, [M_SOFT] = K_LETTER, [M_NONE] = K_LAND };
-    for (int k = 0; k < 16; k++) b->pal[k] = now[KIND[k]];
+    for (int k = 0; k < 16; k++) {
+        b->pal[k] = now[KIND[k]];
+        b->sea_pal[k] = seac[KIND[k]];
+    }
     b->pal[M_SOFT] = mixc(now[K_LAND], now[K_LETTER], 0.5f);
+    b->sea_pal[M_SOFT] = mixc(seac[K_LAND], seac[K_LETTER], 0.5f);
     b->shore = lit(mixc(bg, mixc(DAY_WATER, DAY_SHORE, 0.5f), b->day), C_PRIM, bg, 0.95f * b->lamps);
     b->edge = mixc(mixc(bg, DAY_EDGE, b->day), BLUE_HOUR, b->tw * 0.6f);   // by night the theme's own dark, by day the site's
     b->edge_a = (uint8_t)al(0.72f - 0.2f * b->day);
@@ -510,8 +497,8 @@ static void d_rings(const ui_t *u, canvas_t *cv)
         dash_ring(cv, (float)G.ox, (float)G.oy, r, (float)uu(2), (float)uu(5), b->ring, al(0.35f + 0.3f * b->day));
         char s[12];
         snprintf(s, sizeof s, "%d %s", R[i], unit_name(u->cfg.dist_unit));
-        txt(cv, &FONT_SMALL, s, (float)G.ox + r * 0.7071f + (float)uu(4), (float)G.oy + r * 0.7071f + (float)uu(4), b->ring,
-            al(0.6f + 0.3f * b->day), T_LEFT, T_SHADOW);
+        txt(cv, &FONT_LABEL, s, (float)G.ox + r * 0.7071f + (float)uu(4), (float)G.oy + r * 0.7071f + (float)uu(4),
+            mixc(C_DIM, WHITE, b->day), al(0.9f), T_LEFT, T_SHADOW);
     }
 }
 
@@ -554,7 +541,7 @@ static void d_pulses(const ui_t *u, canvas_t *cv)
         line_ends(k, &x0, &y0, &x1, &y1);
         const float pos = dir == 1 ? f : dir == -1 ? 1.0f - f : 1.0f, l = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
         const float px = x0 + (x1 - x0) * pos, py = y0 + (y1 - y0) * pos, ux = (x1 - x0) / l * (float)uu(9), uy = (y1 - y0) / l * (float)uu(9);
-        const uint32_t c = dir == 1 ? C_LOW : dir == -1 ? C_FOCUS : C_ALARM;
+        const uint32_t c = dir == 1 ? C_PRIM : dir == -1 ? C_FOCUS : C_ALARM;
         gfx_line(cv, px - ux, py - uy, px + ux, py + uy, lw(2), c, dir == 0 ? al(1.0f - f) : 255);
     }
 }
@@ -592,17 +579,19 @@ static void d_map_planes(const ui_t *u, canvas_t *cv)
         fmt_alt(u, p, h, sizeof h, 1);
         if (p->flight[0]) snprintf(s, sizeof s, "%s %s", p->flight, h);
         else snprintf(s, sizeof s, "%06X %s", (unsigned)p->icao, h);
-        const int w = tw(&FONT_SMALL, s, 0);
-        const box_t right = { (int)sx + uu(11), (int)sy - uu(20), w, uu(16) }, left = { (int)sx - uu(11) - w, (int)sy - uu(20), w, uu(16) };
+        const int w = tw(&FONT_LABEL, s, 0);
+        const box_t right = { (int)sx + uu(11), (int)sy - uu(18), w, uu(14) }, left = { (int)sx - uu(11) - w, (int)sy - uu(18), w, uu(14) };
         const box_t *at = free_box(&right) ? &right : free_box(&left) ? &left : NULL;   // the words where the windows leave room
-        if (at) txt(cv, &FONT_SMALL, s, (float)at->x, (float)(at->y + uu(13)), C_FOCUS, 235, T_LEFT, T_SHADOW);
+        if (at) txt(cv, &FONT_LABEL, s, (float)at->x, (float)(at->y + uu(11)), ink2(), 255, T_LEFT, T_SHADOW);
     }
 }
 
-/* --- the top line: home lit as the site's chip, the board's own words, the switch, the clock, the WiFi, the gear --- */
+/* --- the top line: home in capitals as the radar has it, the board's own words, the switch, the clock, the WiFi, the
+ * gear. SET YOUR HOME a lit button: it is to be pressed --- */
 static box_t place_box(const ui_t *u)
 {
-    return (box_t){ uu(8), uu(6), tw(&FONT_SMALL, u->big.place, T_SPACED) + uu(16), uu(30) };
+    if (u->big.home_hint) return (box_t){ uu(8), uu(6), tw(&FONT_SMALL, u->big.place, T_SPACED) + uu(16), uu(30) };
+    return (box_t){ uu(10), uu(6), tw(&FONT_MEDIUM, u->big.place, 0), uu(30) };
 }
 
 static void look_row(int y, int *xa, int *xb)          /* the switch's row y between its cut corners */
@@ -630,7 +619,9 @@ static void d_look(const ui_t *u, canvas_t *cv)
     const box_t *b0 = &G.look[0];
     const int x0 = b0->x, x1 = G.look[BIGLS - 1].x + G.look[BIGLS - 1].w, y0 = b0->y, y1 = b0->y + b0->h, c = uu(8);
     if (!gfx_touches(cv, y0, y1)) return;
-    look_fill(cv, x0, y0, x1 - x0, y1 - y0, C_BG0, 204);
+    const box_t *mq = &G.look[BIGL_NIGHT];              // the moon's bite: the plate's own paint shows through it
+    const float bx = (float)mq->x + (float)mq->w / 2.0f - 0.5f + (float)uu(3.4f), by = (float)mq->y + (float)mq->h / 2.0f - (float)uu(1) - 0.5f - (float)uu(2.2f);
+    const uint32_t paint = big_plate(cv, x0, y0, x1 - x0, y1 - y0, c, 0, K_TL | K_BR, bx, by);
     for (int k = 0; k < BIGLS; k++) {
         const box_t *q = &G.look[k];
         const int on = b->look == k;
@@ -669,18 +660,9 @@ static void d_look(const ui_t *u, canvas_t *cv)
             gfx_line(cv, cx - (float)uu(10), hy + (float)uu(1), cx + (float)uu(10), hy + (float)uu(1), lw(1.5f), DUSK, a);
         } else {                                       // the moon: a disc with a disc taken out of it
             gfx_disc(cv, cx, cy, (float)uu(6), C_FOCUS, a);
-            gfx_disc(cv, cx + (float)uu(3.4f), cy - (float)uu(2.2f), (float)uu(5.4f), on ? mixc(C_BG0, C_PRIM, 0.24f) : C_BG0, 255);
+            gfx_disc(cv, cx + (float)uu(3.4f), cy - (float)uu(2.2f), (float)uu(5.4f), on ? blend(paint, C_PRIM, 61) & 0xFFFFFFu : paint, 255);
         }
     }
-    // its line round it
-    const uint32_t lc = C_PRIM;
-    const int la = 115;
-    fill(cv, x0 + c, y0, x1 - x0 - c, 1, lc, la);
-    fill(cv, x1 - 1, y0 + 1, 1, y1 - y0 - c - 1, lc, la);
-    gfx_line(cv, (float)(x1 - 1), (float)(y1 - 1 - c), (float)(x1 - 1 - c), (float)(y1 - 1), 1.0f, lc, la);
-    fill(cv, x0, y1 - 1, x1 - x0 - c - 1, 1, lc, la);
-    fill(cv, x0, y0 + c, 1, y1 - y0 - c - 1, lc, la);
-    gfx_line(cv, (float)x0, (float)(y0 + c), (float)(x0 + c), (float)y0, 1.0f, lc, la);
 }
 
 static void d_top(const ui_t *u, canvas_t *cv)
@@ -688,24 +670,25 @@ static void d_top(const ui_t *u, canvas_t *cv)
     const bigdesk_t *b = &u->big;
     if (!gfx_touches(cv, 0, uu(44))) return;
     const box_t pb = place_box(u);
-    chip(cv, &pb, b->place, 1);
+    if (b->home_hint) chip(cv, &pb, b->place, 1, K_TL);
+    else txt(cv, &FONT_MEDIUM, b->place, (float)pb.x, (float)uu(28), ink2(), 255, T_LEFT, T_SHADOW);
     gear(cv, &G.gear);
     d_look(u, cv);
-    // the board's own words: names cyan, numbers amber, slashes dim (the desk's rule)
+    // the board's own words on the place's baseline: names quiet, values the mid ink, the slashes quieter
     static const char *const NAME[5] = { "", "", "UP ", "IN ", "OUT " };
-    float x = (float)(pb.x + pb.w + uu(14));
-    const float y = (float)uu(27);
+    float x = (float)(pb.x + pb.w + (b->home_hint ? uu(14) : uu(18)));
+    const float y = (float)uu(28);
     for (int k = 0; k < 5; k++) {
-        if (k) x += (float)txt(cv, &FONT_SMALL, " / ", x, y, C_DIM, 153, T_LEFT, T_SHADOW);
-        if (NAME[k][0]) x += (float)txt(cv, &FONT_SMALL, NAME[k], x, y, C_PRIM, 255, T_LEFT, T_SHADOW);
-        x += (float)txt(cv, &FONT_SMALL, b->words[k], x, y, C_LOW, 255, T_LEFT, T_SHADOW);
+        if (k) x += (float)txt(cv, &FONT_SMALL, " / ", x, y, C_QUIET, 153, T_LEFT, T_SHADOW);
+        if (NAME[k][0]) x += (float)txt(cv, &FONT_SMALL, NAME[k], x, y, C_QUIET, 255, T_LEFT, T_SHADOW);
+        x += (float)txt(cv, &FONT_SMALL, b->words[k], x, y, C_DIM, 255, T_LEFT, T_SHADOW);
     }
     const int gx = BW - uu(44);
     for (int k = 0; k < 4; k++) {                      // the WiFi's bars
         const int on = k < b->bars;
-        fill(cv, gx - uu(30) + k * uu(6), uu(28) - (k + 1) * uu(4), uu(4), (k + 1) * uu(4), on ? C_PRIM : C_QUIET, on ? 255 : 128);
+        fill(cv, gx - uu(30) + k * uu(6), uu(28) - (k + 1) * uu(4), uu(4), (k + 1) * uu(4), on ? icon_ink() : C_QUIET, on ? 255 : 128);
     }
-    txt(cv, &FONT_MEDIUM, b->clock, (float)(gx - uu(38)), (float)uu(23), C_FOCUS, 255, T_RIGHT, T_SHADOW);
+    txt(cv, &FONT_MEDIUM, b->clock, (float)(gx - uu(38)), (float)uu(23), ink2(), 255, T_RIGHT, T_SHADOW);
     if (b->date[0]) txt(cv, &FONT_TINY, b->date, (float)(gx - uu(38)), (float)uu(37), C_DIM, 255, T_RIGHT, T_SHADOW);
 }
 
@@ -713,10 +696,10 @@ static void d_top(const ui_t *u, canvas_t *cv)
 static void window_title(canvas_t *cv, int k, const char *state, uint32_t sc)
 {
     const box_t *w = &G.win[k];
-    const int x = w->x + uu(12), y = w->y + uu(22);
-    fill(cv, x, y - uu(10), uu(8), uu(8), C_PRIM, 255);   // the site's window has its mark before the name
-    const int nw = txt(cv, &FONT_SMALL, WIN_NAME[k], (float)(x + uu(16)), (float)y, C_PRIM, 255, T_LEFT, T_BOLD | T_SPACED);
-    const int sx = x + uu(16) + nw + uu(8), room = w->x + w->w - uu(10) - sx;
+    const int x = w->x + uu(14), y = w->y + uu(22);     // no tag before the name: a bar there reads as I
+    const int nw = txt(cv, &FONT_SMALL, WIN_NAME[k], (float)x, (float)y, title_ink(), 255, T_LEFT, T_SPACED);
+    const int sx = x + nw + uu(8), room = w->x + w->w - uu(10) - sx;
+    if (sc == C_FOCUS) sc = ink2();                    // a state that is well: the values' ink. a trouble keeps its colour
     char s[32];
     snprintf(s, sizeof s, "%s", state);
     char *sp;
@@ -724,20 +707,18 @@ static void window_title(canvas_t *cv, int k, const char *state, uint32_t sc)
     if (s[0] && tw(&FONT_SMALL, s, T_SPACED) <= room) txt(cv, &FONT_SMALL, s, (float)sx, (float)y, sc, 255, T_LEFT, T_SPACED);
 }
 
-static void src_chip(canvas_t *cv, int k, const char *s)   /* where the window's data comes from, at its foot */
+static void src_chip(canvas_t *cv, int k, const char *s)   /* where the window's data comes from: quiet words at its foot */
 {
     const box_t *w = &G.win[k];
-    const int cw = tw(&FONT_SMALL, s, 0) + uu(20);
-    const box_t b = { w->x + w->w - cw - uu(10), w->y + w->h - uu(30), cw, uu(22) };
-    dash_box(cv, &b, uu(2), uu(2), C_QUIET, 204);
-    txt(cv, &FONT_SMALL, s, (float)b.x + (float)b.w / 2.0f, (float)(b.y + uu(16)), C_QUIET, 255, T_CENTRE, 0);
+    const int right = w->x + w->w - uu(12) - (WIN_CUT[k] == K_BR ? uu(10) : 0);   // clear of a cut there
+    txt(cv, &FONT_TINY, s, (float)right, (float)(w->y + w->h - uu(12)), C_QUIET, 255, T_RIGHT, T_SPACED);
 }
 
 static void rows3(canvas_t *cv, int x, int y, const char *const k[3], const char *const v[3])   /* a name over its number, three */
 {
     for (int i = 0; i < 3; i++, y += uu(38)) {
         txt(cv, &FONT_TINY, k[i], (float)x, (float)y, C_QUIET, 255, T_LEFT, T_SPACED);
-        txt(cv, &FONT_SMALL, v[i], (float)x, (float)(y + uu(18)), C_FOCUS, 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, v[i], (float)x, (float)(y + uu(18)), ink2(), 255, T_LEFT, 0);
     }
 }
 
@@ -754,13 +735,13 @@ static void d_radar(const ui_t *u, canvas_t *cv)
         const float r0 = r + (float)uu(2), r1 = r + (float)uu(d % 90 == 0 ? 7.0f : 4.0f), s = sinf((float)d * D2R), c = cosf((float)d * D2R);
         gfx_line(cv, x + s * r0, y - c * r0, x + s * r1, y - c * r1, 1.0f, C_PRIM, 204);
     }
-    txt(cv, &FONT_SMALL, "N", x + 0.5f, y - r - (float)uu(9), C_FOCUS, 255, T_CENTRE, 0);
+    txt(cv, &FONT_SMALL, "N", x + 0.5f, y - r - (float)uu(9), ink2(), 255, T_CENTRE, 0);
     const float nx = x + r + (float)uu(12);
     float ny = (float)(w->y + uu(62));
     txt(cv, &FONT_TINY, "NEAREST", nx, ny, C_QUIET, 255, T_LEFT, T_SPACED);
     ny += (float)uu(20);
     for (int n = 0; n < b->nn; n++, ny += (float)uu(38)) {
-        txt(cv, &FONT_SMALL, b->near_f[n], nx, ny, C_FOCUS, 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, b->near_f[n], nx, ny, ink2(), 255, T_LEFT, 0);
         txt(cv, &FONT_SMALL, b->near_d[n], nx, ny + (float)uu(16), b->near_c[n], 255, T_LEFT, 0);
     }
 }
@@ -836,7 +817,7 @@ static void d_weather(const ui_t *u, canvas_t *cv)
                 deg_text(u, tt[i], t, sizeof t);
                 txt(cv, &FONT_TINY, t, qx + sinf(a) * (float)uu(12) + 0.5f, qy - cosf(a) * (float)uu(12) + (float)uu(4), C_FOCUS, 255, T_CENTRE, 0);
             }
-            txt(cv, &FONT_MEDIUM, b->now_t, x + 0.5f, y + (float)uu(8), C_FOCUS, 255, T_CENTRE, 0);
+            txt(cv, &FONT_MEDIUM, b->now_t, x + 0.5f, y + (float)uu(8), ink2(), 255, T_CENTRE, 0);
         }
         txt(cv, &FONT_TINY, b->clock, x + 0.5f, y + (float)uu(26), C_DIM, 255, T_CENTRE, 0);
         if (b->sky) {                                  // the now hand, the same on every page
@@ -954,8 +935,8 @@ static void d_ships(const ui_t *u, canvas_t *cv)
     }
     for (int n = 0; n < b->nship; n++, y += uu(44)) {
         ship_mark(cv, (float)(w->x + uu(22)), (float)(y - uu(5)), b->ship_c[n], b->ship_moving[n]);
-        txt(cv, &FONT_SMALL, b->ship_n[n], (float)(w->x + uu(38)), (float)y, C_FOCUS, 255, T_LEFT, 0);
-        txt(cv, &FONT_SMALL, b->ship_d[n], (float)(w->x + w->w - uu(12)), (float)y, C_FOCUS, 255, T_RIGHT, 0);
+        txt(cv, &FONT_SMALL, b->ship_n[n], (float)(w->x + uu(38)), (float)y, ink2(), 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, b->ship_d[n], (float)(w->x + w->w - uu(12)), (float)y, ink2(), 255, T_RIGHT, 0);
         txt(cv, &FONT_SMALL, b->ship_s[n], (float)(w->x + uu(38)), (float)(y + uu(17)), b->ship_c[n], 255, T_LEFT, 0);
     }
 }
@@ -985,7 +966,7 @@ static void d_owl(canvas_t *cv)
         eye(cv, x + (float)(s * uu(12)), y - (float)uu(1), 0, 0);
     }
     gfx_tri(cv, x - (float)uu(4), y + (float)uu(9), x + (float)uu(4), y + (float)uu(9), x, y + (float)uu(16), C_LOW, 255);   // the beak
-    txt(cv, &FONT_SMALL, "OWLOS", x + 0.5f, y + r + (float)uu(36), C_PRIM, 255, T_CENTRE, T_BOLD | T_SPACED | T_SHADOW);
+    txt(cv, &FONT_SMALL, "OWLOS", x + 0.5f, y + r + (float)uu(36), ink2(), 255, T_CENTRE, T_BOLD | T_SPACED | T_SHADOW);
 }
 
 /* where it looks now (ui_desk.c turns them), and shut a moment now and then */
@@ -1059,14 +1040,14 @@ void bigdesk_draw(ui_t *u, canvas_t *cv)
     }
     d_top(u, &g);
     for (int k = 0; k < WINS; k++) {
-        window_frame(&g, &G.win[k], b->press == 1 + WIN_APP[k]);
+        window_frame(&g, k, b->press == 1 + WIN_APP[k]);
         window_title(&g, k, k == W_SHIPS && b->nship ? b->ships_at : b->state[k], k == W_SHIPS && b->nship ? C_FOCUS : b->state_c[k]);
     }
     src_chip(&g, W_RADAR, u->net.server[0] ? u->net.server : "ADSB.LOL");
     src_chip(&g, W_WEATHER, "OPEN-METEO");
     src_chip(&g, W_SKY, "ON BOARD");
     src_chip(&g, W_SHIPS, "OPEN WATERS");
-    for (int k = 0; k < 2; k++) chip(&g, &G.chip[k], CHIP_NAME[k], b->press == 1 + CHIP_APP[k]);
+    for (int k = 0; k < 2; k++) chip(&g, &G.chip[k], CHIP_NAME[k], b->press == 1 + CHIP_APP[k], CHIP_CUT[k]);
     if (b->map) {                                      // whose map it is: the licence asks for the name to be read
         fill(&g, G.credit.x, G.credit.y, G.credit.w, G.credit.h, C_BG0, 115);
         txt(&g, &FONT_SMALL, CREDIT, (float)BW / 2.0f, (float)(G.credit.y + uu(14)), C_DIM, 242, T_CENTRE, 0);

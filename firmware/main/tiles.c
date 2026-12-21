@@ -11,6 +11,12 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_partition.h"
+#if RADAR_TUBE
+#include <stdlib.h>
+#include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#endif
 
 static const char *TAG = "tiles";
 
@@ -29,6 +35,29 @@ static int      s_n;
 static uint32_t s_wp, s_seq;           // where the next tile goes, and its number
 
 static uint32_t up4k(uint32_t v) { return (v + SECTOR - 1) & ~(SECTOR - 1); }
+
+/* the tube's two tasks read kept tiles while the fetch task writes new ones over the oldest: what is kept where, and the
+ * sectors under it, are one task's at a time. on the other boards one task does both */
+#if RADAR_TUBE
+static SemaphoreHandle_t s_tl;
+static void lock(void) { if (s_tl) xSemaphoreTake(s_tl, portMAX_DELAY); }
+static void unlock(void) { if (s_tl) xSemaphoreGive(s_tl); }
+#else
+static void lock(void) { }
+static void unlock(void) { }
+#endif
+
+/* out of the flash, 4 KB at a time. the driver reads into the PSRAM by way of the internal RAM, up to 16 KB of it at once
+ * or all there is in one piece: with the tube up, two maps being read left the WiFi 0.5 KB (the 7", 2026-12-21) */
+static int from_flash(uint32_t at, void *to, uint32_t n)
+{
+#if RADAR_TUBE
+    for (; n > SECTOR; at += SECTOR, to = (uint8_t *)to + SECTOR, n -= SECTOR) {
+        if (esp_partition_read(s_part, at, to, SECTOR) != ESP_OK) return 0;
+    }
+#endif
+    return esp_partition_read(s_part, at, to, n) == ESP_OK;
+}
 
 static int find(const tile_id_t *t)
 {
@@ -51,6 +80,9 @@ static void keep(const head_t *h, uint32_t off)
 
 int tiles_init(void)
 {
+#if RADAR_TUBE
+    if (!s_tl) s_tl = xSemaphoreCreateMutex();
+#endif
     s_part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "tiles");
     if (!s_part) { ESP_LOGW(TAG, "no tiles partition: no map"); return 0; }
     uint32_t newest = 0, total = 0;
@@ -69,18 +101,46 @@ int tiles_init(void)
     return 1;
 }
 
-int tiles_have(const tile_id_t *t) { return find(t) >= 0; }
+int tiles_have(const tile_id_t *t)
+{
+    lock();
+    const int have = find(t) >= 0;
+    unlock();
+    return have;
+}
 
 void tiles_drop(const tile_id_t *t)
 {
+    lock();
     int i = find(t);
-    if (i < 0) return;
-    /* its header's magic cleared in the flash (a write turns bits from 1 to 0 without an erase): the
-     * scan at power on passes it by, so it is not kept again after a restart either */
-    const uint32_t zero = 0;
-    esp_partition_write(s_part, s_kept[i].off, &zero, sizeof zero);
-    forget(i);
+    if (i >= 0) {
+        /* its header's magic cleared in the flash (a write turns bits from 1 to 0 without an erase): the
+         * scan at power on passes it by, so it is not kept again after a restart either */
+        const uint32_t zero = 0;
+        esp_partition_write(s_part, s_kept[i].off, &zero, sizeof zero);
+        forget(i);
+    }
+    unlock();
 }
+
+#if RADAR_TUBE
+uint8_t *tiles_copy(const tile_id_t *t, uint32_t *len)
+{
+    uint8_t *png = NULL;
+    lock();
+    const int i = s_part ? find(t) : -1;
+    if (i >= 0) {
+        *len = s_kept[i].len;
+        png = heap_caps_malloc(*len, MALLOC_CAP_SPIRAM);
+        if (png && !from_flash(s_kept[i].off + HEAD, png, *len)) {
+            free(png);
+            png = NULL;
+        }
+    }
+    unlock();
+    return png;
+}
+#endif
 
 int tiles_open(const tile_id_t *t, tile_src_t *s)
 {
@@ -95,7 +155,7 @@ int tiles_read(void *src, uint8_t *buf, int cap)
     tile_src_t *s = src;
     uint32_t n = s->len - s->at;
     if (n > (uint32_t)cap) n = (uint32_t)cap;
-    if (!n || esp_partition_read(s_part, s->off + s->at, buf, n) != ESP_OK) return 0;
+    if (!n || !from_flash(s->off + s->at, buf, n)) return 0;
     s->at += n;
     return (int)n;
 }
@@ -129,8 +189,10 @@ static int w_put(writer_t *w, const void *data, uint32_t n)
     if (w->bad) return 0;
     if (w->at + n > w->start + HEAD + MAX_TILE) { w->bad = w->big = 1; return 0; }
     while (w->erased < w->at + n) {                    // the next sector, and the tiles in it go
+        lock();
         for (int i = s_n - 1; i >= 0; i--)
             if (s_kept[i].off < w->erased + SECTOR && s_kept[i].off + HEAD + s_kept[i].len > w->erased) forget(i);
+        unlock();                                      // nobody finds them now, and who was reading one is done
         if (esp_partition_erase_range(s_part, w->erased, SECTOR) != ESP_OK) { w->bad = 1; return 0; }
         w->erased += SECTOR;
     }
@@ -145,7 +207,9 @@ static int w_end(writer_t *w, const tile_id_t *t)
     if (w->bad || len < 8) return 0;
     head_t h = { MAGIC, t->z, t->x, t->y, len, s_seq++, { 0, 0 } };
     if (esp_partition_write(s_part, w->start, &h, sizeof h) != ESP_OK) return 0;
+    lock();
     keep(&h, w->start);
+    unlock();
     s_wp = up4k(w->at);
     if (s_wp >= s_part->size) s_wp = 0;
     return 1;

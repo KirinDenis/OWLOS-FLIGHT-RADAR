@@ -90,154 +90,10 @@ static float now_at(const ui_t *u, const plane_t *p, float *x, float *y)
 
 /* --- the mock's marks --- */
 
-/* the inks, the second round's: white for what matters most (the planes, the picked one), a light ink for the values that
- * are read, the mid one (C_DIM) for the second lines, the quiet one for names and units. the buttons' pictures in the
- * radar's colour greyed to sit with them; a window's name between the quiet ink and the mid one */
-static uint32_t ink2(void) { return mixc(C_FOCUS, C_DIM, 0.6f); }
+/* the inks and the plates (ink2, icon_ink, title_ink, big_plate) are ui_big.h's: the desk paints with them too */
 /* the glass where the beam has long gone (the panel's fade, ovl.c): what a plane and its words go dimmer towards */
 static uint32_t faded_glass(void) { return blend(mixc(C_BG0, C_BG1, 0.35f), mixc(C_PANEL, C_GLASS, 0.35f), 236) & 0xFFFFFFu; }
-static uint32_t icon_ink(void) { return mixc(C_DIM, C_PRIM, 0.35f); }
-static uint32_t title_ink(void) { return mixc(C_QUIET, C_DIM, 0.5f); }
 #define C_SEL RGB(255, 214, 90)                        /* the picked one's marks: a yellow, apart from the low band's amber */
-
-/* the frames: the instruments' plate (ui_bigsix.c's, the mock's platePanel). a plate's corners are cut by these, each
- * where it meets the round scope or the open */
-enum { K_TL = 1, K_TR = 2, K_BR = 4, K_BL = 8 };
-
-/* a light of three steps across a box, its top left to its bottom right: the colours and their alphas at 0, mid and 1 */
-typedef struct {
-    float    x, y, dx, dy, k, mid;
-    uint32_t c[3];
-    float    a[3];
-} shade_t;
-
-static shade_t shade(int x, int y, int w, int h, float mid, uint32_t c0, float a0, uint32_t c1, float a1, uint32_t c2, float a2)
-{
-    const shade_t s = { (float)x, (float)y, (float)w, (float)h, 1.0f / fmaxf((float)(w * w + h * h), 1.0f), mid,
-                        { c0, c1, c2 }, { a0, a1, a2 } };
-    return s;
-}
-
-static void shade_at(const shade_t *s, float px, float py, uint32_t *c, float *a)
-{
-    const float t = clampf(((px - s->x) * s->dx + (py - s->y) * s->dy) * s->k, 0, 1);
-    if (t <= s->mid) {
-        const float f = t / s->mid;
-        *c = mixc(s->c[0], s->c[1], f);
-        *a = s->a[0] + (s->a[1] - s->a[0]) * f;
-        return;
-    }
-    const float f = (t - s->mid) / (1.0f - s->mid);
-    *c = mixc(s->c[1], s->c[2], f);
-    *a = s->a[1] + (s->a[2] - s->a[1]) * f;
-}
-
-/* a pixel of a plate's edge in its light, where its row is in this band */
-static void edge_px(canvas_t *cv, int px, int py, const shade_t *s)
-{
-    uint32_t *row = gfx_row(cv, py);
-    if (!row || px < 0 || px >= GFX_PW) return;
-    uint32_t c;
-    float a;
-    shade_at(s, (float)px, (float)py, &c, &a);
-    row[px] = blend(row[px], c, (uint32_t)(a * 256.0f)) | GFX_OPAQUE;
-}
-
-/* a line of it, lit as its middle is */
-static void edge_seg(canvas_t *cv, float x0, float y0, float x1, float y1, float w, const shade_t *s)
-{
-    uint32_t c;
-    float a;
-    shade_at(s, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, &c, &a);
-    gfx_seg(cv, x0, y0, x1, y1, w, c, al(a));         // its ends cut square: the next piece goes on from there, none over another
-}
-
-/* a cut's facet: along the cut and a little way on along both edges, p the four points */
-static void facet(canvas_t *cv, const float *p, float w, const shade_t *s)
-{
-    for (int i = 0; i < 3; i++) edge_seg(cv, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3], w, s);
-}
-
-/* the paint at a point, the light from the top left on it, no grain */
-static uint32_t paint_at(const shade_t *p, float px, float py, float lx, float ly, float ilr, float lk)
-{
-    uint32_t c;
-    float a;
-    shade_at(p, px, py, &c, &a);
-    const float d = sqrtf((px - lx) * (px - lx) + (py - ly) * (py - ly)) * ilr;
-    return d < 1.0f ? blend(c, 0x78AAE6u, (uint32_t)(lk * (1.0f - d) * 256.0f)) : c;
-}
-
-/* a button or a window as the instruments' plate: its paint light at the top left going dark to the bottom right, a grain
- * in it (on the panel's 16 bits the grain is what keeps that from banding), a light on it from the top left; its edge in
- * the same light, each cut a lit facet. lit: pressed, or the picked one's, a step brighter. back: the paint at (hx, hy),
- * for a hole cut in a picture on it (the gear's) */
-static uint32_t plate(canvas_t *cv, int x, int y, int w, int h, int c, int lit_up, int cuts, float hx, float hy)
-{
-    const int cut = (int)lroundf(fminf((float)imx(c, uu(7)), (float)h / 3.0f));
-    const shade_t paint = lit_up
-        ? shade(x, y, w, h, 0.55f, mixc(C_GLASS, C_PRIM, 0.22f), 1, mixc(C_PANEL, C_GLASS, 0.7f), 1, mixc(C_BG0, C_PANEL, 0.6f), 1)
-        : shade(x, y, w, h, 0.55f, mixc(C_PANEL, C_GLASS, 0.8f), 1, mixc(C_BG0, C_PANEL, 0.8f), 1, mixc(C_BG0, C_PANEL, 0.25f), 1);
-    const float lx = (float)x + (float)w * 0.25f, ly = (float)y + (float)h * 0.1f, ilr = 1.0f / ((float)imx(w, h) * 0.8f);
-    const float lk = lit_up ? 0.14f : 0.08f;
-    const uint32_t back = paint_at(&paint, hx, hy, lx, ly, ilr, lk);
-    if (!gfx_touches(cv, y - 1, y + h + 1)) return back;
-    const int tl = cuts & K_TL ? cut : 0, tr = cuts & K_TR ? cut : 0, br = cuts & K_BR ? cut : 0, bl = cuts & K_BL ? cut : 0;
-    for (int py = imx(y, cv->y0); py < imn(y + h, cv->y0 + cv->h); py++) {
-        uint32_t *row = cv->px + (py - cv->y0) * GFX_PW;
-        const int ry = py - y, ty = h - 1 - ry;
-        int a = 0, b = w - 1;                          // the row's first pixel and its last, the corners cut
-        if (ry < tl) a = imx(a, tl - ry);
-        if (ty < bl) a = imx(a, bl - ty);
-        if (ry < tr) b = imn(b, w - 1 - (tr - ry));
-        if (ty < br) b = imn(b, w - 1 - (br - ty));
-        for (int px = imx(x + a, 0); px <= imn(x + b, GFX_PW - 1); px++) {
-            uint32_t col = paint_at(&paint, (float)px, (float)py, lx, ly, ilr, lk);
-            uint32_t hsh = (uint32_t)px * 73856093u ^ (uint32_t)py * 19349663u;   // the grain, ui_bigsix.c's
-            hsh ^= hsh >> 13;
-            hsh *= 0x5BD1E995u;
-            hsh ^= hsh >> 15;
-            if (hsh % 6u == 0u) col = (hsh & 64u) ? blend(col, 0xFFFFFFu, 9) : blend(col, 0x000000u, 20);
-            row[px] = col | GFX_OPAQUE;
-        }
-    }
-    // its edge in the paint's light: bright at the top left, quiet at the bottom right
-    const shade_t edge = lit_up ? shade(x, y, w, h, 0.6f, C_FOCUS, 0.9f, C_PRIM, 0.5f, C_QUIET, 0.45f)
-                                : shade(x, y, w, h, 0.6f, C_PRIM, 0.55f, C_PRIM, 0.28f, C_QUIET, 0.25f);
-    const int X1 = x + w - 1, Y1 = y + h - 1;
-    if (gfx_row(cv, y)) for (int px = x + tl; px <= X1 - tr; px++) edge_px(cv, px, y, &edge);
-    if (gfx_row(cv, Y1)) for (int px = x + bl; px <= X1 - br; px++) edge_px(cv, px, Y1, &edge);
-    for (int py = imx(y + (tl ? tl : 1), cv->y0); py <= imn(Y1 - (bl ? bl : 1), cv->y0 + cv->h - 1); py++) edge_px(cv, x, py, &edge);
-    for (int py = imx(y + (tr ? tr : 1), cv->y0); py <= imn(Y1 - (br ? br : 1), cv->y0 + cv->h - 1); py++) edge_px(cv, X1, py, &edge);
-    const float fx = (float)x, fy = (float)y, fx1 = (float)X1, fy1 = (float)Y1;
-    if (tl) edge_seg(cv, fx + (float)tl - 1, fy + 1, fx + 1, fy + (float)tl - 1, 1.0f, &edge);
-    if (tr) edge_seg(cv, fx1 - (float)tr + 1, fy + 1, fx1 - 1, fy + (float)tr - 1, 1.0f, &edge);
-    if (br) edge_seg(cv, fx1 - 1, fy1 - (float)br + 1, fx1 - (float)br + 1, fy1 - 1, 1.0f, &edge);
-    if (bl) edge_seg(cv, fx + 1, fy1 - (float)bl + 1, fx + (float)bl - 1, fy1 - 1, 1.0f, &edge);
-    // each cut a lit facet, in the same light
-    const shade_t fc = lit_up ? shade(x, y, w, h, 0.6f, C_FOCUS, 1, C_PRIM, 0.6f, C_QUIET, 0.5f)
-                              : shade(x, y, w, h, 0.6f, C_PRIM, 0.62f, C_PRIM, 0.32f, C_QUIET, 0.3f);
-    /* on the edge's own pixels: a pixel's middle is on the whole number here (the mock's canvas has it at a half, and its
-     * numbers taken as they were laid the lit pieces between two rows, as if a second edge sat on the first) */
-    const float e = (float)uu(5), fw = lw(1.5f), C = (float)cut, l0 = fx, t0 = fy, r0 = fx1, b0 = fy1;
-    if (tl) {
-        const float p[8] = { l0, t0 + C + e, l0, t0 + C, l0 + C, t0, l0 + C + e, t0 };
-        facet(cv, p, fw, &fc);
-    }
-    if (tr) {
-        const float p[8] = { r0 - C - e, t0, r0 - C, t0, r0, t0 + C, r0, t0 + C + e };
-        facet(cv, p, fw, &fc);
-    }
-    if (br) {
-        const float p[8] = { r0, b0 - C - e, r0, b0 - C, r0 - C, b0, r0 - C - e, b0 };
-        facet(cv, p, fw, &fc);
-    }
-    if (bl) {
-        const float p[8] = { l0 + C + e, b0, l0 + C, b0, l0, b0 - C, l0, b0 - C - e };
-        facet(cv, p, fw, &fc);
-    }
-    return back;
-}
 
 /* the picked one: a yellow corner at each of its box's four, a cut one along its cut c. k: how far each goes along */
 static void sel_corners(canvas_t *cv, float x, float y, float w, float h, float k, float c)
@@ -1241,7 +1097,7 @@ static void corner_keys(const ui_t *u, canvas_t *cv)
         const box_t *b = k ? &L.more : &L.less;
         const int on = ui_pressing(u) && u->t_hit == (k ? HIT_BIGR_MORE : HIT_BIGR_LESS);
         const int end = fabsf(range_step(u->cfg.range, k ? 1 : -1) - u->cfg.range) < 0.01f;   // at the end of the ranges: greyed
-        plate(cv, b->x, b->y, b->w, b->h, uu(7), on, k ? K_BR : K_TL, 0, 0);
+        big_plate(cv, b->x, b->y, b->w, b->h, uu(7), on, k ? K_BR : K_TL, 0, 0);
         const float mx = (float)b->x + (float)b->w / 2.0f - 0.5f, my = (float)b->y + (float)b->h / 2.0f - 0.5f;
         const uint32_t c = on ? C_FOCUS : icon_ink();
         const int a = end ? al(0.3f) : 255;
@@ -1253,7 +1109,7 @@ static void corner_keys(const ui_t *u, canvas_t *cv)
     const int on = ui_pressing(u) && u->t_hit == HIT_BIGR_BEAM;
     txt(cv, &FONT_SMALL, "BEAM", (float)b->x, (float)(b->y - uu(26)), C_QUIET, 255, T_LEFT, 0);
     txt(cv, &FONT_SMALL, s->name, (float)b->x, (float)(b->y - uu(9)), C_DIM, 255, T_LEFT, 0);
-    plate(cv, b->x, b->y, b->w, b->h, uu(7), on, K_TR, 0, 0);
+    big_plate(cv, b->x, b->y, b->w, b->h, uu(7), on, K_TR, 0, 0);
     const float ix = (float)b->x + (float)b->w / 2.0f - 0.5f, iy = (float)b->y + (float)b->h / 2.0f - 0.5f, ir = (float)uu(10);
     gfx_ring(cv, ix, iy, ir, 1.0f, C_QUIET, al(0.95f));
     if (s->tail <= 0.0f) return;
@@ -1277,7 +1133,7 @@ static void home_button(const ui_t *u, canvas_t *cv)
     const box_t *b = &L.home;
     if (!gfx_touches(cv, b->y - 1, b->y + b->h + 1)) return;
     const int on = ui_pressing(u) && u->t_hit == HIT_DESK_HOME;
-    plate(cv, b->x, b->y, b->w, b->h, uu(7), on, K_TR, 0, 0);
+    big_plate(cv, b->x, b->y, b->w, b->h, uu(7), on, K_TR, 0, 0);
     /* the house the big face had before (ui_big.h big_home), on whole pixels: the mock's moved half a pixel blurred on
      * the panel. two pixels higher, the plate two shorter; the mock's door under its roof */
     const float x = (float)b->x, y = (float)b->y - (float)uu(2), w = lw(1.6f);
@@ -1296,24 +1152,11 @@ static void gear_button(const ui_t *u, canvas_t *cv)
     const box_t *b = &L.gear;
     if (!gfx_touches(cv, b->y - 1, b->y + b->h + 1)) return;
     const int on = ui_pressing(u) && u->t_hit == HIT_GEAR;
-    /* the gear the big face had before (ui_big.h big_gear), on whole pixels: the mock's moved half a pixel blurred */
+    /* the gear of ui_big.h, on whole pixels: the mock's moved half a pixel blurred */
     const float x = (float)(b->x + uu(23)), y = (float)(b->y + uu(17));
-    const uint32_t back = plate(cv, b->x, b->y, b->w, b->h, uu(7), on, K_BR, x, y);
+    const uint32_t back = big_plate(cv, b->x, b->y, b->w, b->h, uu(7), on, K_BR, x, y);
     const uint32_t c = on ? C_FOCUS : icon_ink();
-    float o[16];                                       // the sixteen corners' inner eight, the teeth on them
-    for (int k = 0; k < 8; k++) {
-        const float a = (float)(2 * k + 1) / 16.0f * 6.2831853f;
-        o[2 * k] = x + cosf(a) * 8.0f * BS;
-        o[2 * k + 1] = y + sinf(a) * 8.0f * BS;
-    }
-    gfx_poly(cv, o, 8, c, 255);
-    for (int k = 0; k < 8; k++) {
-        const float a0 = (float)(2 * k - 1) / 16.0f * 6.2831853f, a1 = (float)(2 * k) / 16.0f * 6.2831853f,
-                    a2 = (float)(2 * k + 1) / 16.0f * 6.2831853f;
-        gfx_tri(cv, x + cosf(a0) * 7.0f * BS, y + sinf(a0) * 7.0f * BS, x + cosf(a1) * 10.0f * BS, y + sinf(a1) * 10.0f * BS,
-                x + cosf(a2) * 7.0f * BS, y + sinf(a2) * 7.0f * BS, c, 255);
-    }
-    gfx_disc(cv, x, y, 3.5f * BS, back, 255);
+    big_gear_pic(cv, x, y, c, back);
 }
 
 /* the top line: the clock, the WiFi's bars beside it, the weather's warning after them */
@@ -1343,7 +1186,7 @@ static void side_view(const ui_t *u, canvas_t *cv)
 {
     const box_t *P = &L.prof;
     if (!gfx_touches(cv, P->y - 1, P->y + P->h + 1)) return;
-    plate(cv, P->x, P->y, P->w, P->h, uu(8), 0, K_TL, 0, 0);
+    big_plate(cv, P->x, P->y, P->w, P->h, uu(8), 0, K_TL, 0, 0);
     static const char *const FT[4] = { "GND", "<10K", "<25K", "HIGH" };
     static const char *const MT[4] = { "GND", "<3KM", "<7.6KM", "HIGH" };
     const char *const *name = u->cfg.alt_unit == ALT_M ? MT : FT;
@@ -1466,7 +1309,7 @@ static void strip(const ui_t *u, canvas_t *cv, const plane_t *p, const row_t *r)
     const int x = L.col.x, w = L.col.w, y = r->y, h = r->h;
     if (!gfx_touches(cv, y - 1, y + h + 1)) return;
     const uint32_t col = alt_colour(u, p);
-    plate(cv, x, y, w, h, uu(7), r->me, K_TL, 0, 0);
+    big_plate(cv, x, y, w, h, uu(7), r->me, K_TL, 0, 0);
     const float bx = (float)(x + uu(5)) + 1.5f * BS, by0 = (float)(y + uu(6)) + 2.0f * BS, by1 = (float)(y + h - uu(6)) - 2.0f * BS;
     gfx_line(cv, bx, by0, bx, by1, 4.0f * BS, col, 255);   // its height's colour, a bar with round ends
     gfx_disc(cv, bx, by0, 2.0f * BS, col, 255);
@@ -1544,13 +1387,13 @@ static void cards(const ui_t *u, canvas_t *cv)
     char t[32];
     if (note_box(u, &b, t, sizeof t) && gfx_touches(cv, b.y - 1, b.y + b.h + 1)) {
         const int pressed = ui_pressing(u) && u->t_hit == HIT_NEWS;
-        plate(cv, b.x, b.y, b.w, b.h, uu(5), pressed, K_TL, 0, 0);
+        big_plate(cv, b.x, b.y, b.w, b.h, uu(5), pressed, K_TL, 0, 0);
         txt(cv, &FONT_SMALL, t, (float)b.x + (float)b.w / 2.0f, (float)(b.y + uu(17)), C_FOCUS, 255, T_CENTRE, 0);
     }
     if (!demo_on(u)) return;
     const box_t d = demo_card_box();
     if (!gfx_touches(cv, d.y - 1, d.y + d.h + 1)) return;
-    plate(cv, d.x, d.y, d.w, d.h, uu(8), 0, K_TL | K_BR, 0, 0);
+    big_plate(cv, d.x, d.y, d.w, d.h, uu(8), 0, K_TL | K_BR, 0, 0);
     const float cx = (float)L.cx;
     txt(cv, &FONT_MEDIUM, "DEMO SKY", cx, (float)(d.y + uu(38)), C_FOCUS, 255, T_CENTRE, T_SPACED);   // (FONT_LARGE has figures, B, D, M alone)
     char why[64];
@@ -1563,7 +1406,7 @@ static void cards(const ui_t *u, canvas_t *cv)
 #if UI_WIFI_PAGE
     const box_t bt = demo_button();
     const int pressed = ui_pressing(u) && u->t_hit == HIT_WIFI;
-    plate(cv, bt.x, bt.y, bt.w, bt.h, uu(6), pressed, K_TL, 0, 0);
+    big_plate(cv, bt.x, bt.y, bt.w, bt.h, uu(6), pressed, K_TL, 0, 0);
     txt(cv, &FONT_SMALL, "SET UP WIFI", cx, (float)(bt.y + uu(21)), pressed ? C_FOCUS : ink2(), 255, T_CENTRE, T_SPACED);
 #else
     txt(cv, &FONT_SMALL, "SEND WIFI FROM THE SITE", cx, (float)(d.y + d.h - uu(18)), ink2(), 255, T_CENTRE, 0);
@@ -1575,7 +1418,7 @@ static void radar_toast(const ui_t *u, canvas_t *cv)
 {
     box_t b;
     if (!toast_box(u, &b) || !gfx_touches(cv, b.y - 1, b.y + b.h + 1)) return;
-    plate(cv, b.x, b.y, b.w, b.h, uu(7), 1, K_TL | K_BR, 0, 0);
+    big_plate(cv, b.x, b.y, b.w, b.h, uu(7), 1, K_TL | K_BR, 0, 0);
     txt(cv, &FONT_MEDIUM, u->toast, (float)(b.x + uu(18)), (float)(b.y + uu(28)), C_FOCUS, 255, T_LEFT, 0);
 }
 

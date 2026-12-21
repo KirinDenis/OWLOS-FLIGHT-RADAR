@@ -1,0 +1,5 @@
+# the boards with the big face (core/config.h RADAR_BIG) that have no moving layer: the Guition 5"
+# JC8048W550 and the CrowPanel 7.0. read after sdkconfig.defaults.s3rgb. its pictures and sprites
+# (core/gfx.h CORE_BIG) go in the PSRAM: in the internal RAM they were 84 KB too many to link. the
+# boards with the layer have the same line in sdkconfig.defaults.layer
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y

@@ -90,7 +90,12 @@ typedef struct {
     int        nbusy;
 } layer_t;
 
+#if RADAR_TUBE
+/* 23 KB, read here and there: where the tube is, the RAM goes to its tables and to what the WiFi and TLS need beside them */
+static EXT_RAM_BSS_ATTR layer_t s_l[4];             // shown, ready, planned for the next frame, being made
+#else
 static layer_t      s_l[4];                         // shown, ready, planned for the next frame, being made
+#endif
 static int          s_show = -1, s_ready = -1, s_build = -1;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static int          s_flip, s_next_y, s_full;
@@ -508,10 +513,45 @@ static uint32_t *s_stage;                              // the layer being made, 
 static uint32_t *s_cols;                               // and sorted, before the long runs are laid out for PIE (PSRAM)
 #endif
 
+#if RADAR_TUBE
+/* all of the layer's memory in the PSRAM as one piece: while the radar is a tube (tube.c) nothing is put over the
+ * frame, and the tube draws in it */
+static uint8_t *s_arena;
+static int      s_lent;
+#define ARENA_W    (OVL_CAP * sizeof(uint32_t))
+#define ARENA_ROWS ((size_t)OVL_BUSY_ROWS * GFX_PW * sizeof(uint16_t))
+#define ARENA_PRE  ((size_t)PRE_ROWS * GFX_PW * sizeof(uint16_t))
+#define ARENA_TMP  (GFX_PW * sizeof(uint32_t))
+_Static_assert(4 * (ARENA_W + ARENA_ROWS) + 2 * PRE_MAX * ARENA_PRE + ARENA_TMP <= OVL_ARENA, "the layer's memory is more than its piece");
+_Static_assert(!(ARENA_W & 63) && !(ARENA_ROWS & 63) && !(ARENA_PRE & 63), "each part of it starts on a cache line");
+
+static void arena_share(void)
+{
+    uint8_t *at = s_arena;
+    for (int p = 0; p < 2; p++) {
+        for (int k = 0; k < PRE_MAX; k++) {
+            s_pre[p][k] = (uint16_t *)at;
+            at += ARENA_PRE;
+        }
+    }
+    for (int i = 0; i < 4; i++) {
+        s_l[i].w = (uint32_t *)at;
+        at += ARENA_W;
+        s_l[i].rows = (uint16_t *)at;
+        at += ARENA_ROWS;
+    }
+    s_tmp = (uint32_t *)at;
+}
+#endif
+
 int ovl_init(void)
 {
 #if OVL_PIE
     pie_selftest();
+#endif
+#if RADAR_TUBE
+    if (!s_arena) s_arena = heap_caps_aligned_alloc(64, OVL_ARENA, MALLOC_CAP_SPIRAM);
+    if (s_arena) arena_share();                        // else piece by piece, as on the other boards, and no tube
 #endif
 #if RADAR_OVERLAY_COLS
     /* by columns: no busiest rows made whole (rows stays NULL); the heaviest chunks of each next frame
@@ -555,6 +595,41 @@ int ovl_init(void)
     }
     return 1;
 }
+
+#if RADAR_TUBE
+/* the layer's memory lent out: from now on nothing goes over the frame. what the fill had begun with it ends within
+ * two panel frames: the caller waits them out before it writes there */
+void *ovl_lend(void)
+{
+    if (!s_arena) return NULL;
+    portENTER_CRITICAL(&s_mux);
+    s_lent = 1;
+    s_show = s_ready = s_build = -1;
+    s_plan_layer = -1;
+    s_plan_frame = 0xFFFFFFFFu;
+    portEXIT_CRITICAL(&s_mux);
+    return s_arena;
+}
+
+// and given back: what was in it is gone, the layer is empty till the next one is made
+void ovl_back(void)
+{
+    if (!s_lent) return;
+    for (int p = 0; p < 2; p++) for (int c = 0; c < PRE_CHUNKS; c++) s_pre_slot[p][c] = -1;
+    for (int i = 0; i < 4; i++) {
+        s_l[i].n = 0;
+        memset(s_l[i].row, 0, sizeof s_l[i].row);
+        memset(s_l[i].busy, 0xFF, sizeof s_l[i].busy);
+        s_l[i].nbusy = 0;
+    }
+    portENTER_CRITICAL(&s_mux);
+    s_lent = 0;
+    portEXIT_CRITICAL(&s_mux);
+}
+#define LENT s_lent
+#else
+#define LENT 0
+#endif
 
 void ovl_flip(int on) { s_flip = on ? 1 : 0; }
 void ovl_source(const uint16_t *(*row)(int py)) { s_src = row; }
@@ -2015,6 +2090,7 @@ IRAM_ATTR const uint16_t *ovl_src(int y, int rows, uint32_t frame, void *ctx)
 {
     (void)rows; (void)ctx;
     frame_latch(frame);
+    if (LENT) return NULL;
     const int k = pre_slot(y, frame);
     if (k < 0) return NULL;
     s_st.pre_used++;
@@ -2025,7 +2101,7 @@ IRAM_ATTR bool ovl_want(int y, int rows, uint32_t frame, void *ctx)
 {
     (void)ctx;
     frame_latch(frame);
-    if (s_show < 0) return false;
+    if (LENT || s_show < 0) return false;
     if (pre_slot(y, frame) >= 0 && s_pre_what[frame & 1][y / PRE_ROWS] == (PRE_SWEEP | PRE_LAYER))
         return false;                                  // composed whole beforehand, copied from there
     const beam_t *M = &s_bf;
@@ -2110,7 +2186,7 @@ static uint32_t sweep_cost(const row_t *R)
 
 void ovl_plan_next(uint32_t period_us)
 {
-    if (!s_pre[0][0] || !period_us) return;
+    if (!s_pre[0][0] || !period_us || LENT) return;
     const uint32_t frame = s_frame, next = frame + 1;
     const int64_t start = s_latch_us;
     int li;

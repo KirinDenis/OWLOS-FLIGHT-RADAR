@@ -162,6 +162,11 @@
                    RADAR_DISPLAY == DISPLAY_CROW70_800x480 || RADAR_DISPLAY == DISPLAY_CROW50_800x480 || \
                    RADAR_DISPLAY == DISPLAY_WAVE7_800x480 || RADAR_DISPLAY == DISPLAY_WAVE7B_1024x600)
 
+/* its radar as a tube draws one, every pixel of the scope lit anew each frame (firmware/main/tube.c), with its side of
+ * pages and instruments (tube_side.c, tube_pages.c, tube_six.c): the Waveshare 7" so far, which has the third frame and
+ * the time for it. the others have ui_bigradar.c's */
+#define RADAR_TUBE (RADAR_DISPLAY == DISPLAY_WAVE7_800x480)
+
 #ifndef RADAR_ROUND
 #define RADAR_ROUND 0
 #endif

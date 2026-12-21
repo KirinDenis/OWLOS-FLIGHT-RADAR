@@ -109,6 +109,11 @@ enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEP_MEDIUM, SWEEP_CLASSIC, SWEEPS }; 
 #define SCOPE_OPT_KEPT offsetof(scope_opt_t, type)   /* the "scope" blob: up to here */
 void scope_opt_defaults(scope_opt_t *o);
 float range_km(const fr_cfg_t *c);                 /* the radius of the scope */
+#if RADAR_TUBE
+#define UI_TUBE(u) ((u)->tube)
+#else
+#define UI_TUBE(u) 0
+#endif
 float unit_km(int dist_unit);                      /* km in one of DIST_* */
 const char *unit_name(int dist_unit);              /* KM, NM or MI */
 
@@ -230,6 +235,7 @@ typedef struct {
     float    moon_el, moon_az, moon_ph;
     uint8_t  moon_lit;             /* percent */
     uint32_t pal[16], shore;       /* the map's kinds in this light (map.h M_*), and where the water meets the land */
+    uint32_t sea_pal[16];          /* the same for SHIPS' map: its night roads amber, the desk's white */
     uint32_t edge, ring;           /* the glass's edges round the map, the rings round home */
     uint8_t  edge_a;               /* how much of the edge's colour at the corners */
     char     place[28];            /* home's town, or SET YOUR HOME */
@@ -384,6 +390,9 @@ typedef struct {
     /* the desk's SHIPS (ui_sea.c): the radar's scope with the ships round home on it in place of the planes */
     const sea_t *sea;      /* the ships, NULL: none yet. the firmware hands them over like wx */
     uint8_t  sea_on;       /* the scope shows the ships */
+#if RADAR_TUBE
+    uint8_t  tube;         /* the scope is the firmware's tube.c: nothing of it is worked out here */
+#endif
     uint32_t sea_sel;      /* the picked ship's MMSI, 0 none */
     uint16_t dome_sel;     /* the desk's SKY: the picked one, 1 + AST_*, or a star, 1 + AST_N + its number in STAR. 0 none */
     int16_t  dome_up;      /* and the compass direction at the top of its dome, 0..359, 0 north: a finger on the dome

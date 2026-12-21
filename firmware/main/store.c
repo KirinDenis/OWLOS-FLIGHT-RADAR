@@ -225,6 +225,16 @@ void store_save_opt(const scope_opt_t *o)
     save_blob("beamspd", &o->beam_speed, sizeof o->beam_speed);
 }
 
+#if RADAR_TUBE
+// 0: none kept, or another version's
+int store_load_tube(tube_set_t *t)
+{
+    return load_blob(NS, "tube", t, sizeof *t) && t->version == TUBE_SET_VERSION;
+}
+
+void store_save_tube(const tube_set_t *t) { save_blob("tube", t, sizeof *t); }
+#endif
+
 int store_load_help(void)
 {
     uint8_t v = 0;

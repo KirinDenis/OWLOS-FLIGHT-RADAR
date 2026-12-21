@@ -2,6 +2,7 @@
  * each strip over, the driver sends it (LCD) or collects it for the next refresh (e-paper).
  * only one driver file is compiled in, see main/CMakeLists.txt */
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include "gfx.h"
 #include "board.h"
@@ -63,6 +64,21 @@ int         disp_bg_ready(void);
 void        disp_bg_begin(void);
 uint32_t    disp_frame_us(void);      // the panel's frame, as measured
 void        disp_log(void);           // the panel's and the layer's counters, for the 10 s log
+#endif
+#if DISP_S3_LAYER
+const uint16_t *disp_shown(int *flipped);   // the frame showing now, RGB565 (OWLOS SHOT); NULL: no panel
+#if RADAR_TUBE
+/* whole pictures, one after another (tube.c): three frames, 1 to 3. a picture goes into one that is neither shown nor
+ * waiting to be, is written back out of the cache piece by piece, and is then put up from the next panel frame on */
+int         disp_tube_ready(void);          // 0: no two frames, or the picture is turned over
+void        disp_tube_third(void *fb);      // the third frame, in memory of the caller's, 64-byte aligned; NULL: there is none again. not while it is shown
+uint16_t   *disp_tube_frame(int k);
+int         disp_tube_shown(void);          // the one on the panel
+int         disp_tube_next(void);           // the one that is there from the next panel frame on
+void        disp_tube_show(int k);
+void        disp_tube_written(const void *at, size_t bytes);
+uint32_t    disp_tube_frames(void);         // the panel's frames so far
+#endif
 #endif
 void        disp_pack_under(const canvas_t *under);
 void        disp_strip2(const canvas_t *cv, int under_rows);

@@ -44,6 +44,8 @@ const char *w7_model_name(void);
 void        w7_log(void);
 void        w7_written(const void *addr, size_t len);
 void        w7_profile(int p);
+void        w7_third(void *fb);
+uint32_t    w7_frames(void);
 
 static int s_ok, s_flip, s_draw = 1, s_two;
 
@@ -199,11 +201,30 @@ uint32_t disp_frame_us(void)
 
 void disp_log(void) { if (s_ok) w7_log(); }
 
+/* the frame the panel shows, for OWLOS SHOT (main.c): the background alone, what moves (ovl.c) is put over it as the
+ * panel is fed and is not in it. flipped: it holds the picture turned 180 degrees (disp_flip) */
+const uint16_t *disp_shown(int *flipped)
+{
+    if (flipped) *flipped = s_flip;
+    return s_ok ? w7_fb(w7_active()) : NULL;
+}
+
 void disp_flip(int on)
 {
     s_flip = on ? 1 : 0;
     ovl_flip(on);
 }
+
+#if RADAR_TUBE
+int       disp_tube_ready(void) { return s_ok && s_two && !s_flip; }
+void      disp_tube_third(void *fb) { w7_third(fb); }
+uint16_t *disp_tube_frame(int k) { return w7_fb(k); }
+int       disp_tube_shown(void) { return w7_active(); }
+int       disp_tube_next(void) { return w7_pending(); }
+void      disp_tube_show(int k) { w7_show(k); }
+void      disp_tube_written(const void *at, size_t bytes) { w7_written(at, bytes); }
+uint32_t  disp_tube_frames(void) { return w7_frames(); }
+#endif
 
 #if DISP_RGB_LAYER
 /* the two colour orders, BOOT in the first seconds or the site, as lcd_rgb.c has them. before disp_init: the

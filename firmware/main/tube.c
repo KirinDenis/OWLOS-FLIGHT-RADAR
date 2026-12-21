@@ -1,0 +1,3964 @@
+/* the radar as a tube on the 7" (config.h RADAR_TUBE), see tube.h.
+ *
+ * every pixel of the lens is worked out again each picture: how long ago the beam passed it (its bearing against the
+ * beam's), the light it kept since (the phosphor's afterglow), the ground's echo there (the map's kind of ground: water
+ * gives none, towns the most), the receiver's grain, new at each pass of the beam, and the echoes of the planes, left
+ * where they were when the beam found them. 16 bit colour is dithered, so the long fades have no steps.
+ *
+ * whole pictures, drawn by both cores straight into the panel's frames, three in turn; nothing is put over them, so the
+ * moving layer (ovl.c) is empty meanwhile and its memory is the tube's. who does what:
+ *   the ui task   a picture a pass (tube_frame): the planes moved on, core 0's half of the drawing, the frame put up
+ *   "tube"        core 1's half
+ *   "side"        the right side (core/tube_side.c), into a picture of its own; the cores copy what changed
+ *   "ground" x2   the map: the kept tiles into the ground's echo, a second or so, beside the pictures
+ *   the fetch task downloads the tiles there are not yet (tube_tiles)
+ * what is worked out each pixel is in the internal RAM: read from the PSRAM, while the panel's DMA reads it too, it took
+ * two thirds of the drawing. it lies in the strips' buffers, which nobody needs while the tube has the screen */
+#include "tube.h"
+
+#if RADAR_TUBE
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
+#include "esp_attr.h"
+#include "esp_cpu.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_task_wdt.h"
+#include "esp_timer.h"
+#include "esp_private/gdma.h"
+#include "hal/dma_types.h"
+#include "display.h"
+#include "font.h"
+#include "map.h"
+#include "net.h"
+#include "ovl.h"
+#include "png_decode.h"
+#include "store.h"
+#include "tiles.h"
+#include "tube_facts.h"
+
+static const char *TAG = "tube";
+
+#define PW   GFX_PW
+#define PH   GFX_PH
+#define RAD  224                       // the lens's radius: the screen's height, a margin of 16 each side
+_Static_assert(PW == 800 && PH == 480 && SIDE_X + SIDE_W == PW && SIDE_STRIDE == PW, "the tube is drawn for the 7\"");
+
+/* --- the look --- */
+typedef struct {
+    int turn_ms;                       // a turn of the beam: set by the speed (a hold), not by the look
+    int tau;                           // the afterglow, ms: a light falls to a third in it
+    int echo, floor, grain, twinkle, outside, beam, rings, dither, colour, blur, labels;
+    int digital;                       // 1: the small screens' radar, not a phosphor
+    int marks;                         // 1: the range rings and a line every 30 degrees are the beam's own, and fade as the rest
+} look_t;
+
+/* the afterglows are the times the looks had in degrees when he saw them: 200 and 90 degrees of a 4 s turn, 140 of a
+ * 5 s one */
+static const look_t TUBES[3] = {
+    // a tube: a long afterglow, the ground dark till the beam lights it, strong sparks
+    { .turn_ms = 4000, .tau = 2200, .echo = 110, .floor = 0, .grain = 35, .twinkle = 55, .outside = 16, .beam = 55,
+      .rings = 35, .dither = 1, .colour = 0, .blur = 2, .labels = 1, .marks = 1 },
+    // the digital one: all steady, the map sharp, the planes silhouettes; the beam a soft light over it
+    { .turn_ms = 4000, .tau = 1000, .echo = 90, .floor = 30, .grain = 0, .twinkle = 30, .outside = 22, .beam = 45,
+      .rings = 80, .dither = 1, .colour = 0, .blur = 2, .labels = 1, .digital = 1 },
+    // soft: a softer ground, more of the beam's own light, weak sparks
+    { .turn_ms = 4000, .tau = 1950, .echo = 100, .floor = 14, .grain = 12, .twinkle = 45, .outside = 22, .beam = 70,
+      .rings = 30, .dither = 1, .colour = 0, .blur = 3, .labels = 1 },
+};
+static look_t s_look;
+
+/* the beam's speed, apart from the look: a look taken keeps it. the fast beam has a phosphor of its own, as a ship's
+ * fast scope had: a short afterglow, the look's halved, so the whole lens does not glow */
+static const int SWEEP_MS[3] = { 8000, 4000, 2000 };
+static const int SWEEP_GLOW[3] = { 100, 100, 50 };   // the look's afterglow, % at this speed
+static volatile int s_sweep = 1;       // 0 slow, 1 medium, 2 fast
+
+// the afterglow now, ms: the look's, by the phosphor of the beam's speed
+static int glow_ms(void)
+{
+    const int t = s_look.tau * SWEEP_GLOW[s_sweep] / 100;
+    return t < 50 ? 50 : t;
+}
+/* the colour, apart from the look too */
+enum { AMBER, EMERALD, SCIFI, COLOURS };           // two phosphors of the real scopes, and a glow of its own
+static int    s_colour = AMBER;
+static int    s_preset = 1;            // the look: 1..3
+/* what the planes and the scope have written on them, apart from the look too */
+static volatile int s_show_labels = 1, s_show_lines = 1, s_show_rings = 1;
+static volatile int s_side_gen = 1;    // the side's colours: other ones since
+static volatile int s_side_set;        // SET is open
+static volatile int s_page;            // the side's page: PG_*
+static volatile int s_pressed;         // the key under the finger
+static int       s_sel = -1;           // the plane picked, its place in s_pl, -1 none
+static int       s_found = -1;         // the one the beam found, shown for a while
+static int64_t   s_found_at;
+static CORE_BIG uint16_t s_side_new[SIDE_CELLS];      // the side's cells: how often each has changed
+static CORE_BIG uint16_t s_side_has[3][SIDE_CELLS];   // and the count each frame has it at
+static int       s_side_take;          // the cores take them in turn
+static uint16_t *s_pan;                // the side as it stands: the right of s_out
+
+static int       s_raw[3];             // the frame holds another page's picture: all of it is painted first
+static volatile int s_on;              // the tube has the screen
+static volatile int s_mk_stop;         // it is leaving: a map being made is given up
+
+/* --- the place: home at a zoom --- */
+static int    s_z;                     // 0: none yet
+static float  s_at_lat, s_at_lon;      // home
+static double s_wx, s_wy;              // it in the world's pixels at s_z
+static float  s_kmpx;                  // a pixel, in km
+static int    s_cx, s_cy;              // the lens's middle on the screen
+
+static double merc_y(double lat, double w)
+{
+    const double f = lat * M_PI / 180.0;
+    return (1.0 - log(tan(f) + 1.0 / cos(f)) / M_PI) / 2.0 * w;
+}
+
+static void place_at(int z)
+{
+    const double w = 256.0 * (double)(1u << z);
+    s_z = z;
+    s_wx = ((double)s_at_lon + 180.0) / 360.0 * w;
+    s_wy = merc_y((double)s_at_lat, w);
+    s_kmpx = (float)(40075.017 * cos((double)s_at_lat * M_PI / 180.0) / w);
+}
+
+/* --- what the light is worked out from: a node every other pixel of every other row over the lens's square, each with
+ * its echo, its coast and its bearing from the lens's middle. the pixels between the nodes take their mean --- */
+#define NB    (RAD + 4)                // the nodes across the lens's square, and down it
+#define BAND  16                       // the rows a core draws at a time
+static uint8_t  s_order[PH / BAND];    // the bands with lens in them, the middle ones first
+static int      s_nband;
+static int      s_take;                // the next of them to draw: either core takes it
+#define AN_N  (NB / 8 + 2)             // a node row's bearings kept: every 8th node's; between them they go straight
+#define NEARN 52                       // round the middle, where straight would bend: each node's own
+static uint8_t  *s_nd;                 // NB x NB: a node's echo / 2, the bit 7 set on a coast
+#define GRAIN_N 2048
+static uint8_t  *s_grain;              // the nodes' own noise: a row takes NB of it, each row from another place
+static uint16_t *s_an;                 // AN_N a node row: the bearing, 1/65536 of a turn, clockwise from north
+static uint16_t *s_near;               // NEARN x NEARN nodes' own, from node (s_nu0, s_nw0)
+static int       s_bx0, s_by0;         // node (0, 0)'s pixel: both even
+static int       s_nu0, s_nw0;
+/* the map kept north up, a pixel a pixel, the lens's middle at (SCX, SCY): wide enough round the lens for the corners of
+ * the glass's left part, however it is turned */
+#define SW   720
+#define SH   704
+#define SCX  360
+#define SCY  352
+// its echo, softened: one of two pixels by two. (0, 0) of it are the map's pixels 1 and 2 of the rows 0 and 1, as the cells below are
+#define EW   (SW / 2)
+#define EH   (SH / 2)
+/* and for the nodes a cell every two pixels of it, the lens's middle in the middle: the echo / 2, the bit 7 set where a
+ * coast is. small enough for the cache: taken from the big one the nodes turned three times as slow */
+#define CELLS 256
+static uint8_t  *s_src;                // CELLS x CELLS
+static uint16_t  s_up;                 // the bearing at the top of the screen, 1/65536 of a turn
+static float     s_uc = 1.0f, s_us;    // its cosine and sine
+static uint16_t  s_up_want;      // where the finger wants it
+static int       s_turning;           // a finger turns it
+static int       s_nd_old;             // the nodes' echo is of another turn or map: taken again in the next picture
+#define OUT_ROWS 8
+#define OUT_N    (PH / OUT_ROWS)
+static int       s_out_take = OUT_N;   // the next rows of the outside to paint; OUT_N: all painted
+static uint16_t  s_out_up;             // the turn they are painted at
+static CORE_BIG uint16_t s_outv[256];          // the outside's light by its echo
+static int64_t   s_spare_until;        // the cores paint the outside till then
+/* the digital look's ground: each kind's light, the small screens' (their core/ui_scope.c). north up in tiles of 8 x 8, a
+ * cache line each, so it can be walked in any direction; and as the lens stands on the screen, row after row */
+#define DW     480                     // across and down, the lens's middle in the middle
+#define DT     (DW / 8 + 1)            // the tiles across: an odd number, or a walk down the map meets the same few places of
+                                       // the cache again and again (64 of them: 64 ms a picture at some turns)
+#define DM_SIZE (DT * (DW / 8) * 64)
+#define DM_AT(x, y) ((((y) >> 3) * DT + ((x) >> 3)) << 6 | ((y) & 7) << 3 | ((x) & 7))
+#define LW     (2 * NB)
+static uint8_t  *s_dm;                 // DW x DW, in tiles: DM_AT
+static CORE_BIG uint16_t s_dmx[DW];            // a column's part of DM_AT, and a row's: a turn asks for each pixel's
+static CORE_BIG uint32_t s_dmy[DW];
+static uint8_t  *s_lens;               // LW x LW, from the pixel (s_bx0, s_by0)
+#define FINE_ROWS 8
+#define FINE_N    (LW / FINE_ROWS)
+static int       s_fine_take = FINE_N; // the next rows of the lens to take again between the map's pixels, once it stands turned
+static int       s_fine_due;
+/* a pixel of the rings or the rim in a word: its column | how much of it, 0..31, << 10 | the rim << 15 | its bearing << 16 */
+#define LIT_X(w)   ((int)((w) & 1023))
+#define LIT_V(w)   ((int)(((w) >> 10) & 31))
+#define LIT_RIM    0x8000u
+#define MAX_LIT 12000
+static uint32_t *s_lit;                // the rings' and the rim's pixels in the lens, row after row
+static uint16_t *s_lit0;               // PH + 1: where each row's start in s_lit
+static uint16_t *s_out;                // the picture outside the lens, still
+static uint8_t  *s_cls;                // the ground's kind, SW x SH
+static uint8_t  *s_e;                  // the echo, softened, EW x EH
+static int16_t  *s_xa, *s_xb;          // the lens's pixels on each row (none: xa > xb)
+#define NFB 3
+static uint16_t *s_buf[NFB];           // the panel's frames
+
+// the ground's echo by its kind: water gives none, runways little (they are flat), towns the most
+static const uint8_t ECHO[16] = {
+    [M_LAND] = 38, [M_WATER] = 0, [M_WOOD] = 95, [M_GREEN] = 55, [M_URBAN] = 140, [M_BUILDING] = 205,
+    [M_ROAD] = 115, [M_MAJOR] = 165, [M_MOTOR] = 195, [M_RAIL] = 135, [M_BORDER] = 38, [M_TEXT] = 38,
+    [M_AERO] = 14, [M_HALO] = 38, [M_SOFT] = 38, [M_NONE] = 0,
+};
+
+typedef struct { const uint8_t *p; uint32_t len, at; } memsrc_t;
+typedef struct { int sx0, sy0; uint8_t cls[256]; uint32_t last_rgb; int last_cls; } dec_t;
+
+static int mem_read(void *ctx, uint8_t *buf, int cap)
+{
+    memsrc_t *m = ctx;
+    uint32_t n = m->len - m->at;
+    if (n > (uint32_t)cap) {
+        n = (uint32_t)cap;
+    }
+    memcpy(buf, m->p + m->at, n);
+    m->at += n;
+    return (int)n;
+}
+
+static int dec_head(void *ctx, const png_info_t *in)
+{
+    dec_t *c = ctx;
+    if (in->w != 256 || in->h != 256) {
+        return 0;
+    }
+    for (int i = 0; i < in->npal; i++) {
+        c->cls[i] = (uint8_t)map_class(in->pal[i][0], in->pal[i][1], in->pal[i][2]);
+    }
+    c->last_rgb = 0xFFFFFFFFu;
+    return 1;
+}
+
+static void dec_row(void *ctx, const png_info_t *in, int y, const uint8_t *row)
+{
+    dec_t *c = ctx;
+    const int sy = c->sy0 + y;
+    if (sy < 0 || sy >= SH) {
+        return;
+    }
+    for (int x = 0; x < 256; x++) {
+        const int sx = c->sx0 + x;
+        if (sx < 0 || sx >= SW) {
+            continue;
+        }
+        const uint8_t *px = row + x * in->bpp;
+        int k;
+        if (in->type == 3) {
+            k = c->cls[px[0]];
+        } else {
+            int r, g, b;
+            if (in->type < 2 || in->type == 4) {
+                r = g = b = px[0];
+            } else {
+                r = px[0];
+                g = px[1];
+                b = px[2];
+            }
+            const uint32_t rgb = (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
+            if (rgb != c->last_rgb) {
+                c->last_rgb = rgb;
+                c->last_cls = map_class(r, g, b);
+            }
+            k = c->last_cls;
+        }
+        s_cls[sy * SW + sx] = (uint8_t)k;
+    }
+}
+
+static void lens_middle(void)
+{
+    s_cx = 247;                                        // 0.618 of the width, the lens in its middle
+    s_cy = PH / 2;
+}
+
+static uint16_t bearing16(float fx, float fy)
+{
+    float a = atan2f(fx, -fy);
+    if (a < 0) {
+        a += 2.0f * (float)M_PI;
+    }
+    return (uint16_t)(int)(a * (65536.0f / (2.0f * (float)M_PI)));
+}
+
+static float cover(float d, float half) { const float c = 1.0f - fabsf(d) / half; return c < 0 ? 0 : c; }
+
+/* the tables the light is worked out with, and the node rows of the band each core is at: in the strips' buffers */
+#define PAST_N 2048                    // by how far the beam has gone past: so many steps a turn
+#define PAST(d) ((d) >> 5)
+typedef struct {
+    uint16_t col[16][1024];            // the colour of each light (0..1023), dithered, for each of 16 places in a 4x4
+    struct {
+        uint16_t pers;                 // a lit pixel's light by how far the beam has gone past it, Q8
+        uint16_t beam;                 // the beam's own light, 0..1023
+        uint16_t pe;                   // pers times the echo's gain, Q8
+        uint16_t coast;                // a coast's light
+    } past[PAST_N];
+    uint8_t  tw[256];                  // the ground's twinkle: what of its echo a pass leaves, Q8 (256: all)
+    uint16_t ga[256];                  // a speck of grain's light, before it fades
+    uint16_t fl[128];                  // the ground always lit, by echo / 2
+} lut_t;
+#define ROW_W 480                      // the lens's pixels are all left of this one
+typedef struct {
+    int16_t node[2][BAND / 2 + 1][NB + 1];             // a band's node rows, each core's; one more column, its last
+    int16_t extra[2][ROW_W];           // the rings', the rim's and the planes' light on a row's pixels: 0 between rows
+    int16_t lit_x[2][ROW_W];           // the pixels of the row with some
+} rows_t;
+static lut_t  *s_L;
+static rows_t *s_rows;
+static size_t  s_L_room, s_rows_room;  // the buffers' sizes: all of them 0 again when the tube leaves
+#define s_col     (s_L->col)
+#define s_tw      (s_L->tw)
+#define s_ga      (s_L->ga)
+#define s_fl      (s_L->fl)
+
+/* --- the map: the tiles round home into the ground's kinds, once for a place and a zoom, and from them the ground as
+ * the look wants it. it takes the two workers a second or so, beside the picture: till then the old map stands in, taken
+ * at the new range's scale. tiles that came since are put in, and the ground is made again --- */
+typedef struct { int z, blur, glow, odd; double wx, wy; float kmpx; uint32_t came; } made_t;   // no gaps: compared as bytes
+static made_t       s_made, s_doing;   // the map shown; the one being made
+static volatile int s_making;          // 1 the workers are at it, 2 it is ready
+static float        s_map_k = 1.0f;    // the map's pixels a pixel of the screen: not 1 while an old map stands in
+static uint8_t     *s_dm2, *s_src2;    // where the new one goes
+#define s_mk_n 2                       // how many make it
+static int          s_mk_at, s_mk_left, s_mk_wait[4];
+static int          s_mk_new;          // it has tiles the last one had not
+static int64_t      s_mk_from;
+static SemaphoreHandle_t s_mk_go[2];
+static uint32_t     s_in_cls;          // which tiles s_cls has, a bit each as map_grid counts them
+static made_t       s_cls_of;          // the place and the zoom it is of
+
+/* what the fetch task is asked for, and what it said. under s_ask_mux */
+typedef struct { uint32_t id; int z; double wx, wy; } ask_t;           // z 0: nothing
+static portMUX_TYPE s_ask_mux = portMUX_INITIALIZER_UNLOCKED;
+static ask_t        s_ask;
+static tile_id_t    s_bad[4];          // kept tiles that would not read: the fetch task drops them
+static int          s_nbad;
+static volatile uint32_t s_came;       // counts the times tiles came for the place asked for
+static volatile int s_tiles_kept;      // some of its tiles are kept: there is a map to make
+static volatile int s_refused;         // home's country is one no map is asked for
+
+#define TILES_MOST 16                  // SW by SH touches 4 by 4 of them at the most
+static void map_grid(double wx, double wy, int *tx0, int *ty0, int *nx, int *ny)
+{
+    const int ox = (int)lround(wx) - SCX, oy = (int)lround(wy) - SCY;
+    *tx0 = (int)floor(ox / 256.0);
+    *ty0 = (int)floor(oy / 256.0);
+    *nx = (int)floor((ox + SW - 1) / 256.0) - *tx0 + 1;
+    *ny = (int)floor((oy + SH - 1) / 256.0) - *ty0 + 1;
+}
+
+// the tiles of a place, the middle's first
+static int tiles_of(const ask_t *a, tile_id_t *t)
+{
+    int tx0, ty0, nx, ny, n = 0;
+    float far[TILES_MOST];
+    map_grid(a->wx, a->wy, &tx0, &ty0, &nx, &ny);
+    for (int k = 0; k < nx * ny && n < TILES_MOST; k++) {
+        const tile_id_t id = { a->z, tx0 + k % nx, ty0 + k / nx };
+        const float dx = (float)((id.x + 0.5) * 256.0 - a->wx), dy = (float)((id.y + 0.5) * 256.0 - a->wy), d = dx * dx + dy * dy;
+        if (id.y < 0 || id.y >= 1 << a->z) {
+            continue;
+        }
+        int i = n++;
+        for (; i > 0 && far[i - 1] > d; i--) {
+            far[i] = far[i - 1];
+            t[i] = t[i - 1];
+        }
+        far[i] = d;
+        t[i] = id;
+    }
+    return n;
+}
+
+static made_t made_want(void)
+{
+    made_t w;
+    memset(&w, 0, sizeof w);
+    w.z = s_z;
+    w.wx = s_wx;
+    w.wy = s_wy;
+    w.kmpx = s_kmpx;
+    w.blur = s_look.blur;
+    w.glow = s_look.colour == SCIFI;
+    w.odd = s_cx & 1;
+    w.came = s_came;
+    return w;
+}
+
+static void mk_meet(int k)                             // all the makers here before any goes on
+{
+    __atomic_fetch_add(&s_mk_wait[k], 1, __ATOMIC_ACQ_REL);
+    while (__atomic_load_n(&s_mk_wait[k], __ATOMIC_ACQUIRE) < s_mk_n) {
+        vTaskDelay(1);
+    }
+}
+
+static void map_decode(int part)
+{
+    const int ox = (int)lround(s_doing.wx) - SCX, oy = (int)lround(s_doing.wy) - SCY;
+    int tx0, ty0, nx, ny;
+    map_grid(s_doing.wx, s_doing.wy, &tx0, &ty0, &nx, &ny);
+    for (;;) {
+        const int t = __atomic_fetch_add(&s_mk_at, 1, __ATOMIC_RELAXED);
+        if (t >= nx * ny || s_mk_stop) {
+            break;
+        }
+        if (s_in_cls >> t & 1) {                       // it is there from the last time
+            continue;
+        }
+        const tile_id_t id = { s_doing.z, tx0 + t % nx, ty0 + t / nx };
+        dec_t d;
+        d.sx0 = id.x * 256 - ox;
+        d.sy0 = id.y * 256 - oy;
+        const int xa = d.sx0 < 0 ? 0 : d.sx0, xb = d.sx0 + 256 > SW ? SW : d.sx0 + 256;
+        for (int y = d.sy0 < 0 ? 0 : d.sy0; y < SH && y < d.sy0 + 256; y++) {
+            memset(s_cls + y * SW + xa, M_NONE, (size_t)(xb - xa));
+        }
+        uint32_t len = 0;
+        uint8_t *png = tiles_copy(&id, &len);
+        if (!png) {
+            continue;
+        }
+        memsrc_t m = { png, len, 0 };
+        const int r = png_decode(mem_read, &m, dec_head, dec_row, &d);
+        free(png);
+        if (r == PNG_OK) {
+            __atomic_fetch_or(&s_in_cls, 1u << t, __ATOMIC_RELAXED);
+        } else if (r == PNG_BAD) {
+            portENTER_CRITICAL(&s_ask_mux);
+            if (s_nbad < 4) {
+                s_bad[s_nbad++] = id;
+            }
+            portEXIT_CRITICAL(&s_ask_mux);
+        }
+    }
+    mk_meet(0);
+    for (int y = part * SH / s_mk_n; y < (part + 1) * SH / s_mk_n; y++) {   // a name's letters: the ground left of them goes on
+        uint8_t *r = s_cls + y * SW;
+        uint8_t last = M_LAND;
+        for (int x = 0; x < SW; x++) {
+            if (r[x] == M_TEXT || r[x] == M_SOFT || r[x] == M_HALO || r[x] == M_BORDER) {
+                r[x] = last;
+            } else if (r[x] <= M_BUILDING) {           // a field, a town: not a road, it would be a bar across the name
+                last = r[x] == M_BUILDING ? M_URBAN : r[x];
+            }
+        }
+    }
+}
+
+/* the ground's echo, softened as the look wants, and its coasts */
+#define ROWS_MOST 8
+static void echo_make(void)
+{
+    /* softened by 1 2 1 both ways, two or three times: across each row as it comes, its pixels then in twos; down in one go
+     * with the rows of twos, so 1 5 10 10 5 1 or 1 7 21 35 35 21 7 1 of them */
+    static CORE_BIG uint8_t  row[SW];
+    static CORE_BIG uint16_t twos[ROWS_MOST][EW];
+    static const uint8_t DOWN[4][ROWS_MOST] = { { 1, 1 }, { 1, 3, 3, 1 }, { 1, 5, 10, 10, 5, 1 }, { 1, 7, 21, 35, 35, 21, 7, 1 } };
+    const int p = s_doing.blur < 0 ? 0 : s_doing.blur > 3 ? 3 : s_doing.blur, n = 2 * p + 2, half = 1 << (2 * p + 1);
+    for (int y = -p, Y = 0; Y < EH && !s_mk_stop; y++) {
+        const uint8_t *c = s_cls + (y < 0 ? 0 : y > SH - 1 ? SH - 1 : y) * SW;
+        for (int x = 0; x < SW; x++) {
+            row[x] = ECHO[c[x] & 15];
+        }
+        for (int k = 0; k < p; k++) {
+            int a = row[0], b = row[0];
+            for (int x = 0; x < SW; x++) {
+                const int d = row[x < SW - 1 ? x + 1 : x];
+                row[x] = (uint8_t)((a + 2 * b + d + 2) >> 2);
+                a = b;
+                b = d;
+            }
+        }
+        uint16_t *to = twos[(y + p) % n];
+        for (int x = 0; x < EW; x++) {
+            to[x] = (uint16_t)(row[2 * x + 1] + row[2 * x + 2 < SW ? 2 * x + 2 : SW - 1]);
+        }
+        if (y != 2 * Y + 1 + p) {                      // not all of its rows yet
+            continue;
+        }
+        uint8_t *o = s_e + Y++ * EW;
+        for (int x = 0; x < EW; x++) {
+            int e = half;
+            for (int k = 0; k < n; k++) {
+                e += twos[(y + p + 1 + k) % n][x] * DOWN[p][k];
+            }
+            o[x] = (uint8_t)(e >> (2 * p + 2));
+        }
+    }
+    for (int j = 0; j < CELLS && !s_mk_stop; j++) {                  // north up a cell falls on a node: the middle's odd pixel kept in mind
+        for (int i = 0; i < CELLS; i++) {
+            const int e = s_e[(SCY / 2 + j - CELLS / 2) * EW + SCX / 2 + i - CELLS / 2];
+            int coast = 0;
+            for (int q = 0; q < 4; q++) {
+                const int x = SCX + 2 * (i - CELLS / 2) + s_doing.odd + (q & 1), y = SCY + 2 * (j - CELLS / 2) + (s_cy & 1) + (q >> 1);
+                const uint8_t *c = s_cls + y * SW + x;
+                if (*c == M_WATER) {
+                    const uint8_t n4[4] = { c[-1], c[1], c[-SW], c[SW] };
+                    for (int k = 0; k < 4; k++) {
+                        coast |= n4[k] != M_WATER && n4[k] != M_NONE;
+                    }
+                }
+            }
+            s_src2[j * CELLS + i] = (uint8_t)(e >> 1 | (coast ? 0x80 : 0));
+        }
+    }
+}
+
+/* the digital look's ground from the kinds: the towns brighter than the land and the roads than the towns, each as wide
+ * as it is; the water dark, its edge outlined. the fields and towns evened out over five pixels, the roads and the water
+ * left out of it: the tiles' towns are speckled. and the compass's cross, so it turns with the ground */
+#define GW (DW / 2)                     // the roads' glow: one of two pixels by two
+static void glow_line(uint8_t *p, int step, uint8_t *tmp)   // the mean of five of them along a row or a column
+{
+    int sum = 0;
+    for (int i = 0; i < GW; i++) {
+        tmp[i] = p[i * step];
+    }
+    for (int i = -2; i < 2; i++) {
+        sum += tmp[i < 0 ? 0 : i];
+    }
+    for (int i = 0; i < GW; i++) {
+        sum += tmp[i + 2 < GW ? i + 2 : GW - 1];
+        p[i * step] = (uint8_t)(sum / 5);
+        sum -= tmp[i - 2 < 0 ? 0 : i - 2];
+    }
+}
+
+static void ground_make(void)
+{
+    static const uint8_t AREA[16] = { [M_LAND] = 24, [M_WOOD] = 38, [M_GREEN] = 32, [M_URBAN] = 50, [M_BUILDING] = 58, [M_BORDER] = 24 };
+    static const uint8_t LINE[16] = { [M_ROAD] = 70, [M_MAJOR] = 112, [M_MOTOR] = 150, [M_RAIL] = 80, [M_AERO] = 140 };
+    // sci-fi: the light of the big roads spreads round them
+    uint8_t *glow = s_doing.glow ? heap_caps_calloc(GW * GW + GW, 1, MALLOC_CAP_SPIRAM) : NULL;
+    if (glow) {
+        for (int y = 0; y < DW; y++) {
+            const uint8_t *c = s_cls + (SCY - DW / 2 + y) * SW + SCX - DW / 2;
+            for (int x = 0; x < DW; x++) {
+                const int k = c[x];
+                glow[(y >> 1) * GW + (x >> 1)] += k == M_MOTOR || k == M_AERO ? 63 : k == M_MAJOR ? 50 : k == M_ROAD ? 10 : 0;
+            }
+        }
+        for (int pass = 0; pass < 2 && !s_mk_stop; pass++) {
+            for (int i = 0; i < GW; i++) {
+                glow_line(glow + i * GW, 1, glow + GW * GW);
+            }
+            for (int i = 0; i < GW; i++) {
+                glow_line(glow + i, GW, glow + GW * GW);
+            }
+        }
+    }
+    for (int i = 0; i < DW; i++) {
+        s_dmx[i] = (uint16_t)DM_AT(i, 0);
+        s_dmy[i] = (uint32_t)DM_AT(0, i);
+    }
+    // five rows' sums of each column, for the mean of five by five: how much ground, and how many pixels of it
+    uint16_t *col = heap_caps_calloc(DW + 4, sizeof *col, MALLOC_CAP_SPIRAM);
+    uint8_t *cnt = heap_caps_calloc(DW + 4, 1, MALLOC_CAP_SPIRAM);
+    if (!col || !cnt) {
+        heap_caps_free(col);
+        heap_caps_free(cnt);
+        heap_caps_free(glow);
+        return;
+    }
+    for (int y = -2; y < 2; y++) {
+        const uint8_t *c = s_cls + (SCY - DW / 2 + y) * SW + SCX - DW / 2 - 2;
+        for (int x = 0; x < DW + 4; x++) {
+            col[x] = (uint16_t)(col[x] + AREA[c[x]]);
+            cnt[x] = (uint8_t)(cnt[x] + (AREA[c[x]] > 0));
+        }
+    }
+    for (int y = 0; y < DW && !s_mk_stop; y++) {
+        const uint8_t *c = s_cls + (SCY - DW / 2 + y) * SW + SCX - DW / 2;
+        for (int x = 0; x < DW + 4; x++) {
+            const int in = AREA[c[2 * SW + x - 2]], go = y ? AREA[c[-3 * SW + x - 2]] : 0;
+            col[x] = (uint16_t)(col[x] + in - go);
+            cnt[x] = (uint8_t)(cnt[x] + (in > 0) - (go > 0));
+        }
+        int sum = col[0] + col[1] + col[2] + col[3], num = cnt[0] + cnt[1] + cnt[2] + cnt[3];
+        for (int x = 0; x < DW; x++) {
+            sum += col[x + 4] - (x ? col[x - 1] : 0);
+            num += cnt[x + 4] - (x ? cnt[x - 1] : 0);
+            const int k = c[x];
+            int v = LINE[k];
+            if (v) {                                   // a speck, not a road: less than two of the eight round it are one
+                int n = 0;
+                for (int j = -1; j <= 1; j++) {
+                    for (int i = -1; i <= 1; i++) {
+                        n += LINE[c[j * SW + x + i]] > 0;
+                    }
+                }
+                v = n < 3 ? 0 : v;
+            }
+            if (k == M_WATER) {
+                const uint8_t n4[4] = { c[x - 1], c[x + 1], c[x - SW], c[x + SW] };
+                for (int q = 0; q < 4; q++) {
+                    v = n4[q] != M_WATER && n4[q] != M_NONE ? 96 : v;
+                }
+            } else if (!v) {
+                v = num ? sum / num : 0;
+            }
+            const int ax = abs(2 * x + 1 - DW) >> 1, ay = abs(2 * y + 1 - DW) >> 1;
+            v += (ax == 0 && ay > 9) || (ay == 0 && ax > 9) ? 18 : 0;
+            v += glow ? glow[(y >> 1) * GW + (x >> 1)] * 3 / 4 : 0;
+            s_dm2[DM_AT(x, y)] = (uint8_t)(9 + v * 150 / 256);          // its light, of 1023, by four: the glass's and its own
+        }
+    }
+    heap_caps_free(col);
+    heap_caps_free(cnt);
+    heap_caps_free(glow);
+}
+
+/* a maker's share of a map: the tiles between them, then one the echo, the other the ground */
+static void make_part(int part)
+{
+    if (s_mk_new) {
+        map_decode(part);
+        mk_meet(1);
+    }
+    if (part == 0) {
+        echo_make();
+    }
+    if (part == s_mk_n - 1) {
+        ground_make();
+    }
+    if (__atomic_sub_fetch(&s_mk_left, 1, __ATOMIC_ACQ_REL) == 0) {
+        s_making = 2;
+    }
+}
+
+static void make_task(void *arg)
+{
+    const int part = (int)(intptr_t)arg;
+    for (;;) {
+        xSemaphoreTake(s_mk_go[part], portMAX_DELAY);
+        make_part(part);
+    }
+}
+
+static void make_begin(void)
+{
+    s_doing = made_want();
+    const int moved = s_cls_of.z != s_doing.z || s_cls_of.wx != s_doing.wx || s_cls_of.wy != s_doing.wy;
+    s_mk_new = moved || s_cls_of.came != s_doing.came;
+    s_in_cls = moved ? 0 : s_in_cls;
+    s_cls_of = s_doing;
+    memset(s_mk_wait, 0, sizeof s_mk_wait);
+    s_mk_at = 0;
+    s_mk_left = s_mk_n;
+    s_mk_from = esp_timer_get_time();
+    s_making = 1;
+    xSemaphoreGive(s_mk_go[0]);
+    xSemaphoreGive(s_mk_go[1]);
+}
+
+static uint32_t s_made_ms;             // how long the last map took, for the log
+static void make_take(void)                            // the new map in the old one's place
+{
+    uint8_t *t = s_dm;
+    s_dm = s_dm2;
+    s_dm2 = t;
+    t = s_src;
+    s_src = s_src2;
+    s_src2 = t;
+    s_made = s_doing;
+    s_making = 0;
+    s_map_k = s_kmpx / s_made.kmpx;
+    s_nd_old = 1;
+    s_fine_take = FINE_N;
+    s_fine_due = 1;
+    s_out_up = s_up;
+    s_out_take = 0;                                    // the outside after it, as the cores have time
+    s_made_ms = (uint32_t)((esp_timer_get_time() - s_mk_from) / 1000);
+}
+
+/* rows of the lens taken again at rest: between the map's pixels, so a road lies smooth at any turn */
+static void fine_rows(int from, int n)
+{
+    const int c = (int)lroundf(s_uc * 256.0f * 64.0f), sn = (int)lroundf(s_us * 256.0f * 64.0f);      // 1/16384 pixel
+    for (int y = s_by0 + from; y < s_by0 + from + n; y++) {
+        if (y < 0 || y >= PH || s_xa[y] > s_xb[y]) {
+            continue;
+        }
+        const float fx = (float)(s_xa[y] - s_cx) + 0.5f, fy = (float)(y - s_cy) + 0.5f;
+        int mx = (int)lroundf(((float)(DW / 2) - 0.5f + fx * s_uc - fy * s_us) * 16384.0f);
+        int my = (int)lroundf(((float)(DW / 2) - 0.5f + fx * s_us + fy * s_uc) * 16384.0f);
+        uint8_t *o = s_lens + (y - s_by0) * LW - s_bx0;
+        for (int x = s_xa[y]; x <= s_xb[y]; x++, mx += c, my += sn) {
+            const int ix = mx >> 14, iy = my >> 14, u = (mx >> 6) & 255, v = (my >> 6) & 255;
+            const int a = s_dm[DM_AT(ix, iy)] * (256 - u) + s_dm[DM_AT(ix + 1, iy)] * u;
+            const int b = s_dm[DM_AT(ix, iy + 1)] * (256 - u) + s_dm[DM_AT(ix + 1, iy + 1)] * u;
+            o[x] = (uint8_t)((a * (256 - v) + b * v) >> 16);
+        }
+    }
+}
+
+/* the range rings and the rim. the rings stand at whole distances, as a radar's marks do: the smallest of the usual
+ * steps that gives no more than three */
+static float s_ring[3], s_ring_n[3];   // each one's pixels from the middle, its distance in the person's unit
+static int   s_nring;
+static float s_unit = 1.852f;          // that unit, km
+static const char *s_unit_word = "NM";
+static int   s_rings_old = 1;                          // to be made again whatever they stand at: their memory was lent out
+static void rings_make(void)
+{
+    static int marks = -1;
+    static float kmpx, unit;
+    if (!s_rings_old && marks == s_look.marks && kmpx == s_kmpx && unit == s_unit) {
+        return;
+    }
+    s_rings_old = 0;
+    unit = s_unit;
+    marks = s_look.marks;
+    kmpx = s_kmpx;
+    float ring[3] = { 0 };
+    int nr = 0;
+    {
+        static const float STEP[] = { 0.5f, 1, 2, 5, 10, 20, 50, 100, 200, 500 };
+        const float nm = s_unit / s_kmpx, most = RAD - 16.0f;          // a mile or a km in pixels; clear of the rim
+        int k = 0;
+        while (k < 9 && STEP[k] * nm * 4.0f <= most) {
+            k++;
+        }
+        for (nr = 0; nr < 3 && STEP[k] * nm * (float)(nr + 1) <= most; nr++) {
+            ring[nr] = STEP[k] * nm * (float)(nr + 1);
+            s_ring[nr] = ring[nr];
+            s_ring_n[nr] = STEP[k] * (float)(nr + 1);
+        }
+        s_nring = nr;
+    }
+    int n = 0;
+    for (int y = 0; y < PH; y++) {
+        const float fy = (float)y + 0.5f - (float)s_cy;
+        s_lit0[y] = (uint16_t)n;
+        for (int x = s_xa[y]; x <= s_xb[y] && n < MAX_LIT; x++) {
+            const float fx = (float)x + 0.5f - (float)s_cx, r2 = fx * fx + fy * fy;
+            int v = 0, rim = 0;
+            for (int k = 0; k < nr; k++) {
+                if (r2 > (ring[k] - 1.0f) * (ring[k] - 1.0f) && r2 < (ring[k] + 1.0f) * (ring[k] + 1.0f)) {
+                    v = (int)(cover(sqrtf(r2) - ring[k], 1.0f) * (marks ? 31.9f : 25.0f));
+                }
+            }
+            if (r2 > (RAD - 2.1f) * (RAD - 2.1f)) {
+                v = (int)(cover(sqrtf(r2) - ((float)RAD - 0.8f), 1.3f) * 31.9f);
+                rim = 1;
+            }
+            if (v) {
+                s_lit[n++] = (uint32_t)x | (uint32_t)v << 10 | (rim ? LIT_RIM : 0) | (uint32_t)bearing16(fx, fy) << 16;
+            }
+        }
+    }
+    s_lit0[PH] = (uint16_t)n;
+}
+
+static uint32_t hashed(uint32_t h)
+{
+    h = (h ^ h >> 16) * 0x7feb352du;
+    return (h ^ h >> 15) * 0x846ca68bu;
+}
+
+/* the lens's shape on the screen: its rows, its nodes' bearings and noise, its bands. made as the tube opens */
+static void lens_make(void)
+{
+    for (int y = 0; y < PH; y++) {
+        const float fy = (float)y + 0.5f - (float)s_cy;
+        if (fabsf(fy) < RAD) {
+            const float half = sqrtf((float)(RAD * RAD) - fy * fy);
+            int xa = (int)ceilf((float)s_cx - half - 0.5f), xb = (int)floorf((float)s_cx + half - 0.5f);
+            s_xa[y] = (int16_t)(xa < 0 ? 0 : xa);
+            s_xb[y] = (int16_t)(xb > PW - 1 ? PW - 1 : xb);
+        } else {
+            s_xa[y] = 1;
+            s_xb[y] = 0;
+        }
+    }
+    s_bx0 = (s_cx - RAD - 2) & ~1;
+    s_by0 = (s_cy - RAD - 2) & ~1;
+    s_bx0 = s_bx0 < 0 ? 0 : s_bx0;
+    s_by0 = s_by0 < 0 ? 0 : s_by0;
+    for (int w = 0; w < NB; w++) {
+        const int y = s_by0 + 2 * w;
+        for (int k = 0; k < AN_N; k++) {
+            s_an[w * AN_N + k] = bearing16((float)(s_bx0 + 16 * k) + 0.5f - (float)s_cx, (float)y + 0.5f - (float)s_cy);
+        }
+    }
+    for (int i = 0; i < GRAIN_N + NB; i++) {
+        s_grain[i] = (uint8_t)(hashed((uint32_t)i) >> 24);
+    }
+    memset(s_nd, 0, NB * NB);
+    s_nband = 0;
+    for (int b = 0; b < PH / BAND; b++) {
+        if (s_xa[b * BAND] <= s_xb[b * BAND] || s_xa[b * BAND + BAND - 1] <= s_xb[b * BAND + BAND - 1]) {
+            s_order[s_nband++] = (uint8_t)b;
+        }
+    }
+    for (int i = 1; i < s_nband; i++) {                // by the distance of their middles from the lens's
+        const uint8_t b = s_order[i];
+        const int db = abs(b * BAND + BAND / 2 - s_cy);
+        int j = i;
+        while (j > 0 && abs(s_order[j - 1] * BAND + BAND / 2 - s_cy) > db) {
+            s_order[j] = s_order[j - 1];
+            j--;
+        }
+        s_order[j] = b;
+    }
+    s_nu0 = (s_cx - s_bx0) / 2 - NEARN / 2;
+    s_nw0 = (s_cy - s_by0) / 2 - NEARN / 2;
+    for (int j = 0; j < NEARN; j++) {
+        for (int i = 0; i < NEARN; i++) {
+            s_near[j * NEARN + i] = bearing16((float)(s_bx0 + 2 * (s_nu0 + i)) + 0.5f - (float)s_cx,
+                                              (float)(s_by0 + 2 * (s_nw0 + j)) + 0.5f - (float)s_cy);
+        }
+    }
+}
+
+/* the outside of the lens, rows y0..y1 (both even), at the turn s_out_up: the map dim, a shade round the rim; two pixels
+ * by two take one echo, it is soft and dark. into the still picture and the panel's frames that have it already */
+static void out_rows(int y0, int y1)
+{
+    const float an = (float)s_out_up * (2.0f * (float)M_PI / 65536.0f);
+    const int c = (int)lroundf(cosf(an) * 65536.0f), sn = (int)lroundf(sinf(an) * 65536.0f);
+    const int reach = (RAD + 10) * (RAD + 10);
+    for (int y = y0; y < y1; y += 2) {
+        const int fy = y + 1 - s_cy;
+        int sx = (SCX << 16) + (1 - s_cx) * c - fy * sn, sy = (SCY << 16) + (1 - s_cx) * sn + fy * c;
+        const int lens = s_xa[y] <= s_xb[y] || s_xa[y + 1] <= s_xb[y + 1];
+        const int in0 = lens ? (s_cx - s_xa[y] > s_cx - s_xa[y + 1] && s_xa[y] <= s_xb[y] ? s_xa[y] : s_xa[y + 1]) : PW;
+        const int xe = SIDE_X;
+        for (int x = 0; x < xe; x += 2, sx += 2 * c, sy += 2 * sn) {
+            if (lens && x > in0 + 2 && x < 2 * s_cx - in0 - 6) {
+                const int go = (2 * s_cx - in0 - 6 - x + 1) / 2;   // over the lens at once
+                x += 2 * (go - 1);
+                sx += 2 * c * (go - 1);
+                sy += 2 * sn * (go - 1);
+                continue;
+            }
+            const int px = sx >> 16, py = sy >> 16;
+            int v = 0;
+            if (px >= 0 && px < SW && py >= 0 && py < SH) {
+                v = s_outv[s_e[(py >> 1) * EW + ((px ? px - 1 : 0) >> 1)]];
+                if (s_out_up) {                        // where the kept map ends it fades, no edge
+                    int m = px < SW - 1 - px ? px : SW - 1 - px;
+                    m = py < m ? py : m;
+                    m = SH - 1 - py < m ? SH - 1 - py : m;
+                    v = m < 32 ? (v * m) >> 5 : v;
+                }
+            }
+            if (x > SIDE_X - 32) {           // it goes out before the side's words begin
+                v = (v * (SIDE_X - x) + SIDE_GROUND * (x + 32 - SIDE_X)) >> 5;
+            }
+            const int fx = x + 1 - s_cx, r2 = fx * fx + fy * fy;
+            if (r2 < reach) {
+                const float sh = (sqrtf((float)r2) - RAD) / 10.0f;
+                v = sh > 0 ? (int)((float)v * sh) : 0;
+            }
+            for (int j = 0; j < 2; j++) {
+                for (int i = 0; i < 2; i++) {
+                    if (x + i < s_xa[y + j] || x + i > s_xb[y + j]) {
+                        s_out[(y + j) * PW + x + i] = s_col[((y + j) & 3) << 2 | ((x + i) & 3)][v];
+                    }
+                }
+            }
+        }
+        for (int j = 0; j < 2; j++) {
+            const int r = (y + j) * PW, in = s_xa[y + j] <= s_xb[y + j];
+            const int a = in ? s_xa[y + j] : xe, b = in ? s_xb[y + j] + 1 : xe;
+            for (int f = 0; f < NFB; f++) {
+                if (!s_raw[f]) {
+                    memcpy(s_buf[f] + r, s_out + r, (size_t)a * 2);
+                    disp_tube_written(s_buf[f] + r, (size_t)a * 2);
+                    if (b < xe) {
+                        memcpy(s_buf[f] + r + b, s_out + r + b, (size_t)(xe - b) * 2);
+                        disp_tube_written(s_buf[f] + r + b, (size_t)(xe - b) * 2);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* the scale round the rim at a turn: a tick every 10 degrees, longer at 30, the letters N E S W upright. worked out once
+ * into a list of pixels; the last four turns' lists are kept, so each frame can take off the one it has */
+#define MAX_SC 1400
+typedef struct { uint32_t at; uint16_t c; } scpx_t;
+static struct { scpx_t *px; int n, gen; uint16_t up; } s_sc[4];
+static int s_sc_at;                    // the newest of them
+static int s_scale[NFB];               // which each frame has, -1 none
+static int s_scale_gen;                // counts the looks: its light changes with them
+
+static void sc_put(int x, int y, int v)
+{
+    if (v > 30 && x >= 0 && x < PW && y >= 0 && y < PH && s_sc[s_sc_at].n < MAX_SC) {
+        s_sc[s_sc_at].px[s_sc[s_sc_at].n++] = (scpx_t){ (uint32_t)(y * PW + x), s_col[(y & 3) << 2 | (x & 3)][v > 1023 ? 1023 : v] };
+    }
+}
+
+static void scale_make(uint16_t up)
+{
+    s_sc_at = (s_sc_at + 1) & 3;
+    s_sc[s_sc_at].n = 0;
+    s_sc[s_sc_at].up = up;
+    s_sc[s_sc_at].gen = s_scale_gen;
+    for (int k = 0; k < 36; k++) {
+        const float a = (float)k * (float)M_PI / 18.0f - (float)up * (2.0f * (float)M_PI / 65536.0f);
+        const float sa = sinf(a), ca = cosf(a);
+        if (k % 9 == 0) {
+            const glyph_t *g = NULL;
+            for (int i = 0; i < FONT_LABEL.count && !g; i++) {
+                g = FONT_LABEL.glyphs[i].cp == (uint8_t)"NESW"[k / 9] ? &FONT_LABEL.glyphs[i] : NULL;
+            }
+            const int gx = (int)lroundf((float)s_cx + sa * (RAD + 11.0f) - (float)g->w * 0.5f);
+            const int gy = (int)lroundf((float)s_cy - ca * (RAD + 11.0f) - (float)g->h * 0.5f);
+            const int lt = (k ? 9 : 19) * s_look.rings;
+            const uint8_t *b = FONT_LABEL.bitmap + g->off;
+            for (int r = 0; r < g->h; r++, b += (g->w + 1) / 2) {
+                for (int i = 0; i < g->w; i++) {
+                    sc_put(gx + i, gy + r, ((i & 1) ? b[i >> 1] & 15 : b[i >> 1] >> 4) * lt / 15);
+                }
+            }
+            continue;
+        }
+        const float r0 = RAD + 4.0f, r1 = r0 + (k % 3 ? 6.0f : 11.0f), lt = (k % 3 ? 3.75f : 5.75f) * (float)s_look.rings;
+        const int first = s_sc[s_sc_at].n;
+        const int steep = fabsf(ca) > fabsf(sa);       // more down than across: three pixels of each row, else of each column
+        const float m = steep ? -ca : sa, o = steep ? sa : -ca, mid = (float)(steep ? s_cy : s_cx), oth = (float)(steep ? s_cx : s_cy);
+        const float m0 = m * r0, m1 = m * r1;
+        const int from = (int)floorf(mid + (m0 < m1 ? m0 : m1) - 1.5f), to = (int)ceilf(mid + (m0 > m1 ? m0 : m1) + 1.5f);
+        for (int p = from; p <= to; p++) {
+            const float fm = (float)p + 0.5f - mid, on = fm * o / m;
+            const int q0 = (int)floorf(oth + on) - 1;
+            for (int q = q0; q <= q0 + 2; q++) {
+                const float fo = (float)q + 0.5f - oth, along = fm * m + fo * o;
+                if (along >= r0 && along < r1) {
+                    sc_put(steep ? q : p, steep ? p : q, (int)(cover((fo - on) * m, 0.9f) * lt));
+                }
+            }
+        }
+        scpx_t *px = s_sc[s_sc_at].px;                 // in the memory's order: a cache line is written back once
+        for (int i = first + 1; i < s_sc[s_sc_at].n; i++) {
+            const scpx_t v = px[i];
+            int j = i;
+            while (j > first && px[j - 1].at > v.at) {
+                px[j] = px[j - 1];
+                j--;
+            }
+            px[j] = v;
+        }
+    }
+}
+
+/* a list on a frame, or off it (the still picture back); only what falls on rows y0..y1. then its lines to the PSRAM */
+static void scale_put(int f, int k, int y0, int y1, int on)
+{
+    uint16_t *fb = s_buf[f];
+    const scpx_t *p = s_sc[k].px, *end = p + s_sc[k].n;
+    const uint32_t a = (uint32_t)(y0 * PW), b = (uint32_t)(y1 * PW);
+    uint32_t line = UINT32_MAX;
+    for (; p < end; p++) {
+        if (p->at < a || p->at >= b) {
+            continue;
+        }
+        if (p->at >> 5 != line) {                      // 32 pixels, a cache line
+            if (line != UINT32_MAX) {
+                disp_tube_written(fb + (line << 5), 64);
+            }
+            line = p->at >> 5;
+        }
+        fb[p->at] = on ? p->c : s_out[p->at];
+    }
+    if (line != UINT32_MAX) {
+        disp_tube_written(fb + (line << 5), 64);
+    }
+}
+
+/* no ground: another home, the map turned off, or none asked for there */
+static void ground_none(void)
+{
+    memset(s_e, 0, EW * EH);
+    memset(s_src, 0, CELLS * CELLS);
+    memset(s_dm, 9, DM_SIZE);
+    memset(s_lens, 9, LW * LW);
+    memset(&s_made, 0, sizeof s_made);
+    s_map_k = 1.0f;
+    s_nd_old = 1;
+    s_out_up = s_up;
+    s_out_take = 0;
+}
+
+/* the scale on the frame being drawn, if it has another: one of the two cores does it, beside the lens's bands */
+static int s_scale_job;
+static void scale_now(int f)
+{
+    if (s_sc[s_sc_at].up != s_up || s_sc[s_sc_at].gen != s_scale_gen) {
+        scale_make(s_up);
+    }
+    if (s_scale[f] != s_sc_at) {
+        if (s_scale[f] >= 0) {
+            scale_put(f, s_scale[f], 0, PH, 0);
+        }
+        scale_put(f, s_sc_at, 0, PH, 1);
+        s_scale[f] = s_sc_at;
+    }
+}
+
+static void scene_make(void)
+{
+    for (int i = 0; i < 256; i++) {
+        const int v = (int)((float)i * (float)s_look.outside * 0.04f);
+        s_outv[i] = (uint16_t)(v > 1023 ? 1023 : v);
+    }
+    s_nd_old = 1;
+    s_scale_gen++;
+    if (s_making != 1) {
+        s_out_up = s_up;
+        s_out_take = 0;                                // painted by the cores as they have time
+    }
+    rings_make();
+}
+
+/* --- the lights: how a lit pixel fades, the beam's own light, the colours --- */
+
+static void frame_luts(void)
+{
+    const int eg = s_look.echo * 7;                    // 100%: 700, Q8
+    const int cl = s_look.rings * 2;
+    for (int i = 0; i < PAST_N; i++) {
+        const int p = s_L->past[i].pers;
+        s_L->past[i].pe = (uint16_t)((p * eg) >> 8);
+        s_L->past[i].coast = (uint16_t)((150 * (cl + (p >> 2))) >> 8);
+    }
+    const int tk = s_look.twinkle * 256 / 100;
+    const int gk = 1 + s_look.grain / 12;
+    for (int i = 0; i < 256; i++) {
+        const int t = 256 - ((i * tk) >> 8);
+        s_tw[i] = (uint8_t)(t > 255 ? 255 : t);
+        s_ga[i] = (uint16_t)(i * gk);
+    }
+    for (int i = 0; i < 128; i++) {
+        s_fl[i] = (uint16_t)((i * 2 * s_look.floor * 2) >> 8);
+    }
+}
+/* a plane's echo: a short arc across the beam, as long as the beam is wide there. its light by the way from the arc's
+ * line, and by the way along it past 2 pixels short of its end; 1/8 pixel steps, Q8 */
+#define ARC_N 24
+static uint8_t  s_arc_r[ARC_N], s_arc_t[ARC_N];
+
+static const float RAMP[COLOURS][6][4] = {   // light 0..1, red, green, blue
+    { { 0, 2, 2, 1 }, { 0.1f, 40, 17, 0 }, { 0.35f, 152, 74, 4 }, { 0.65f, 242, 152, 32 }, { 0.85f, 255, 212, 112 }, { 1, 255, 246, 218 } },
+    { { 0, 0, 3, 2 }, { 0.1f, 2, 38, 20 }, { 0.35f, 14, 136, 74 }, { 0.65f, 70, 230, 138 }, { 0.85f, 168, 255, 202 }, { 1, 230, 255, 240 } },
+    { { 0, 0, 2, 5 }, { 0.1f, 0, 20, 48 }, { 0.35f, 0, 102, 136 }, { 0.65f, 24, 226, 190 }, { 0.85f, 140, 255, 226 }, { 1, 232, 255, 248 } },
+};
+/* the digital look's: the dark, the glass, the quiet and the main colour, white; and its planes' by the height: low, under
+ * 25 000 ft, above. amber, emerald, the sci-fi glow (blue in the depth, green
+ * where it is bright) */
+static const float DIG_AT[5] = { 0, 0.14f, 0.42f, 0.72f, 1 };
+static const struct { uint8_t ramp[5][3], plane[3][3]; } DIG[COLOURS] = {
+    { { { 8, 4, 0 }, { 56, 38, 8 }, { 152, 107, 23 }, { 255, 180, 40 }, { 255, 244, 214 } },
+      { { 110, 215, 255 }, { 255, 206, 92 }, { 255, 244, 214 } } },
+    { { { 0, 8, 4 }, { 5, 46, 26 }, { 20, 130, 72 }, { 46, 232, 126 }, { 220, 255, 234 } },
+      { { 255, 196, 76 }, { 152, 255, 188 }, { 232, 255, 242 } } },
+    { { { 0, 5, 18 }, { 0, 34, 70 }, { 0, 128, 152 }, { 24, 240, 196 }, { 224, 255, 246 } },
+      { { 255, 190, 80 }, { 150, 255, 220 }, { 236, 255, 250 } } },
+};
+static const uint8_t BAYER[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+
+/* the phosphor's two fades, both times: the afterglow (the look's T) and the flash right behind the beam */
+#define FLASH_MS        28             // the pixels' flash: 2.5 degrees of a 4 s turn
+#define FLASH_PLANE_MS  33             // the planes' echoes': 3 degrees of a 4 s turn
+
+/* how a lit pixel fades, by how far the beam has gone past it. the fade is a time, so the table is made again when the
+ * beam's speed changes: on a faster beam the same afterglow reaches further round. two products, no expf: it is made
+ * between two pictures */
+static void make_fade(void)
+{
+    const float ms_deg = (float)s_look.turn_ms / 360.0f;           // ms a degree of the beam's turn
+    const float k = 360.0f / (float)PAST_N;                               // degrees a step of the table
+    const float tau = (float)glow_ms() / ms_deg;                   // the afterglow, in degrees at this speed
+    const float flash = (float)FLASH_MS / ms_deg;
+    const float ra = expf(-k / tau), rb = expf(-k / flash);
+    float a = expf(-0.5f * k / tau), b = expf(-0.5f * k / flash);  // at the middle of the table's first step
+    for (int i = 0; i < PAST_N; i++) {
+        s_L->past[i].pers = (uint16_t)(256.0f * (0.8f * a + 0.4f * b) + 0.5f);
+        a = a < 1e-6f ? 0.0f : a * ra;                              // kept off the denormals
+        b = b < 1e-6f ? 0.0f : b * rb;
+    }
+}
+
+static void make_luts(void)
+{
+    make_fade();
+    for (int i = 0; i < PAST_N; i++) {
+        const float deg = ((float)i + 0.5f) * (360.0f / (float)PAST_N);
+        const float e = 1.0f - deg / 95.0f;
+        const float b = s_look.digital ? (e > 0.0f ? (float)s_look.beam * 3.2f * e * e : 0.0f)   // 95 degrees of soft trail
+                                       : (float)s_look.beam / 100.0f * (260.0f * expf(-deg / 1.0f) + 180.0f * expf(-deg / 4.0f));   // the beam's own width: an angle
+        s_L->past[i].beam = (uint16_t)(b > 1023.0f ? 1023 : lroundf(b));
+    }
+    const int c = s_look.colour >= 0 && s_look.colour < COLOURS ? s_look.colour : 0;
+    for (int v = 0; v < 1024; v++) {
+        const float t = (float)v / 1023.0f;
+        int k = 0;
+        while (k < 4 && t > RAMP[c][k + 1][0]) {
+            k++;
+        }
+        const float f = (t - RAMP[c][k][0]) / (RAMP[c][k + 1][0] - RAMP[c][k][0]);
+        int q = 0;
+        while (q < 3 && t > DIG_AT[q + 1]) {
+            q++;
+        }
+        const float fq = (t - DIG_AT[q]) / (DIG_AT[q + 1] - DIG_AT[q]);
+        float rgb[3];
+        for (int j = 0; j < 3; j++) {
+            rgb[j] = RAMP[c][k][j + 1] + (RAMP[c][k + 1][j + 1] - RAMP[c][k][j + 1]) * f;
+            if (s_look.digital) {
+                rgb[j] = DIG[c].ramp[q][j] + (float)(DIG[c].ramp[q + 1][j] - DIG[c].ramp[q][j]) * fq;
+            }
+        }
+        for (int p = 0; p < 16; p++) {
+            const float th = s_look.dither ? ((float)BAYER[p] + 0.5f) / 16.0f : 0.5f;
+            int r5 = (int)(rgb[0] * 31.0f / 255.0f + th), g6 = (int)(rgb[1] * 63.0f / 255.0f + th), b5 = (int)(rgb[2] * 31.0f / 255.0f + th);
+            r5 = r5 > 31 ? 31 : r5;
+            g6 = g6 > 63 ? 63 : g6;
+            b5 = b5 > 31 ? 31 : b5;
+            s_col[p][v] = (uint16_t)(r5 << 11 | g6 << 5 | b5);
+        }
+    }
+    for (int i = 0; i < ARC_N; i++) {
+        const float d = (float)i / 8.0f, e = 1.0f - d / 3.0f;
+        s_arc_r[i] = (uint8_t)lroundf(255.0f * expf(-d * d / (2.0f * 1.0f * 1.0f)));
+        s_arc_t[i] = (uint8_t)lroundf(255.0f * e * e * (3.0f - 2.0f * e));
+    }
+}
+
+/* --- the planes: the nearest of the sky's, each in a place of its own; an echo left where each was when the beam
+ * found it --- */
+#define NPL   24
+#define LBW   68                       // a label and the rim round it, at the most
+#define LBH   34
+#define LPX   1700                     // its pixels, at the most
+#define NHIT  8
+#define SPR_R 23                       // a silhouette's picture: its reach from the middle, the light round it too
+#define SPR_W (2 * SPR_R + 1)
+typedef struct {
+    uint32_t icao;                     // whose place it is, 0 nobody's
+    int      idx;                      // where the sky has it now (ui_t snap); -1: it left, its echoes and its label go out
+    float    x, y, vx, vy;             // pixels from the lens's middle, north up; pixels a second
+    uint32_t hit[NHIT];                // the beam's turn when it found it, absolute
+    float    mx[NHIT], my[NHIT];       // where it was then, as x and y
+    int16_t  hx[NHIT], hy[NHIT];       // that on the screen, as it is turned now
+    int16_t  tx[NHIT], ty[NHIT], hl[NHIT];   // the arc's way (across the beam) and half its length, 1/128
+    int      nh;
+    char     l1[16], l2[24];           // its label: the flight; the height and the speed
+    uint32_t *lpx;                     // its letters' pixels, row after row, as s_tx has them, x from the label's corner
+    uint16_t lrow[LBH + 1];            // where each row's start in lpx
+    int      made;                     // they are made
+    int      lab;                      // where its label should stand: 1 + the place in PLACE, 0 none
+    float    ox, oy, wx, wy;           // the label's corner from the plane: where it is, where it goes
+    uint8_t  la;                       // how much of it is seen, 0..16
+    int16_t  ax, ay;                   // the plane on the screen, as it flies on: between the beam's passes too
+    int      alt;                      // hundreds of feet
+    uint8_t  size;                     // which silhouette: SIL
+    // the digital look's own:
+    uint8_t  in;                       // it is in the lens
+    uint8_t  halo;                     // the light round it, 0..31: the beam has just been over it
+    float    head, spr_head;           // where it flies on the screen, and where its picture does: radians; spr_made 0: none yet
+    uint8_t  spr_made;
+    uint16_t *spr;                     // SPR_W x SPR_W: the plane's cover, the dark rim's, the light's, five bits each
+    int16_t  dot_x[NFB], dot_y[NFB];   // its grey dot outside the lens, in each frame
+    uint8_t  dot[NFB];
+} tplane_t;
+
+static CORE_BIG tplane_t s_pl[NPL];
+static volatile int s_relabel;         // the labels to be made again: a look, a map, a key
+
+static void place_free(tplane_t *p)    // its lists and the dots still on the frames stay
+{
+    const int k = (int)(p - s_pl);
+    p->icao = 0;
+    p->idx = -1;
+    p->nh = p->lab = p->made = 0;
+    p->la = p->in = p->spr_made = 0;
+    s_sel = s_sel == k ? -1 : s_sel;
+    s_found = s_found == k ? -1 : s_found;
+    s_relabel = 1;
+}
+
+static void plane_facts(tplane_t *p, const plane_t *q)   // its label's words, its silhouette
+{
+    char l1[sizeof p->l1], l2[sizeof p->l2];
+    tube_name(q, l1, 9);                               // a label is eight letters wide
+    const int kt = (int)(q->gs / 10.0f) % 100;
+    p->alt = q->has_alt && !q->ground ? (int)lroundf((float)q->alt / 100.0f) : 0;
+    p->alt = p->alt < 0 ? 0 : p->alt > 999 ? 999 : p->alt;
+    if (q->ground) {
+        snprintf(l2, sizeof l2, "GND %02d", kt);
+    } else if (q->has_alt) {
+        snprintf(l2, sizeof l2, "%03d %02d", p->alt, kt);
+    } else {
+        snprintf(l2, sizeof l2, "--- %02d", kt);
+    }
+    p->size = (uint8_t)tube_shape(q);
+    if (strcmp(l1, p->l1) || strcmp(l2, p->l2)) {
+        strcpy(p->l1, l1);
+        strcpy(p->l2, l2);
+        p->made = 0;
+        s_relabel = 1;
+    }
+}
+
+/* the sky as it was answered last into the places: the nearest to the middle that are on the glass, and the picked one
+ * however far. one that left keeps its place till its echoes are out, unless the place is wanted */
+static void planes_sync(const ui_t *u, uint32_t now)
+{
+    const sky_t *s = &u->snap;
+    int ord[NPL], n = 0;
+    float far[NPL];
+    const float most = RAD * 1.7f * s_kmpx;
+    for (int i = 0; i < s->n; i++) {
+        const plane_t *q = &s->p[i];
+        float x, y;
+        plane_now(s, q, now, &x, &y);
+        float d = x * x + y * y;
+        if (u->sel && q->icao == u->sel) {
+            d = -1.0f;
+        } else if (d > most * most || !tube_shows(u, q)) {
+            continue;
+        }
+        int at = n < NPL ? n : NPL;
+        for (; at > 0 && far[at - 1] > d; at--) {
+            if (at < NPL) {
+                far[at] = far[at - 1];
+                ord[at] = ord[at - 1];
+            }
+        }
+        if (at < NPL) {
+            far[at] = d;
+            ord[at] = i;
+            n += n < NPL;
+        }
+    }
+    for (int k = 0; k < NPL; k++) {
+        s_pl[k].idx = -1;
+    }
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < NPL; k++) {
+            if (s_pl[k].icao == s->p[ord[i]].icao) {
+                s_pl[k].idx = ord[i];
+                ord[i] = -1;
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if (ord[i] < 0) {
+            continue;
+        }
+        int at = -1;                                   // a free place, else one whose plane has left
+        for (int k = 0; k < NPL; k++) {
+            if (s_pl[k].idx < 0 && (at < 0 || (!s_pl[k].icao && s_pl[at].icao))) {
+                at = k;
+            }
+        }
+        if (at < 0) {
+            break;
+        }
+        place_free(&s_pl[at]);
+        s_pl[at].icao = s->p[ord[i]].icao;
+        s_pl[at].idx = ord[i];
+    }
+    s_sel = -1;
+    for (int k = 0; k < NPL; k++) {
+        if (s_pl[k].idx >= 0) {
+            plane_facts(&s_pl[k], &s->p[s_pl[k].idx]);
+            s_sel = u->sel && s_pl[k].icao == u->sel ? k : s_sel;
+        }
+    }
+}
+
+// where a plane is now, as the sky guesses it on between two answers
+static void plane_fly(const ui_t *u, tplane_t *p, uint32_t now, float dt)
+{
+    if (p->idx >= 0 && (p->idx >= u->snap.n || u->snap.p[p->idx].icao != p->icao)) {      // the sky's list moved
+        p->idx = -1;
+        for (int i = 0; i < u->snap.n; i++) {
+            if (u->snap.p[i].icao == p->icao) {
+                p->idx = i;
+                break;
+            }
+        }
+    }
+    if (p->idx < 0) {
+        p->x += p->vx * dt;
+        p->y += p->vy * dt;
+        return;
+    }
+    const plane_t *q = &u->snap.p[p->idx];
+    float e, n;
+    plane_now(&u->snap, q, now, &e, &n);
+    p->x = e / s_kmpx;
+    p->y = -n / s_kmpx;
+    const float a = plane_track(&u->snap, q, now) * (float)M_PI / 180.0f;
+    const float v = (q->gs > 1.0f ? q->gs : 1.0f) * 0.000514444f / s_kmpx;     // never none: it points somewhere
+    p->vx = sinf(a) * v;
+    p->vy = -cosf(a) * v;
+}
+
+static void to_screen(float mx, float my, float *x, float *y)   // both from the lens's middle
+{
+    *x = mx * s_uc + my * s_us;
+    *y = my * s_uc - mx * s_us;
+}
+
+static void hit_place(tplane_t *p, int h)               // an echo's place on the screen, its arc across the beam there
+{
+    float x, y;
+    to_screen(p->mx[h], p->my[h], &x, &y);
+    const float r = sqrtf(x * x + y * y) + 1e-3f, half = r * 0.035f;   // a beam 4 degrees wide; near the middle still an arc
+    p->hx[h] = (int16_t)lroundf((float)s_cx + x - 0.5f);
+    p->hy[h] = (int16_t)lroundf((float)s_cy + y - 0.5f);
+    p->tx[h] = (int16_t)lroundf(-y / r * 128.0f);
+    p->ty[h] = (int16_t)lroundf(x / r * 128.0f);
+    p->hl[h] = (int16_t)lroundf((half < 3.5f ? 3.5f : half) * 128.0f);
+}
+
+/* --- the silhouettes: a shape's outline as the way to its edge, worked out once on a grid; from it a plane's picture at
+ * any size and heading: the plane, its dark rim and the light round it --- */
+#define SDF_N    64
+#define SDF_S    1.8f                  // the grid's reach, in the shape's units; the value: 127 a unit
+static int8_t  *s_sdf[2];              // SDF_N x SDF_N: a jet, a propeller plane
+static const struct { uint8_t shape; float s; } SIL[3] = { { 0, 13.0f }, { 0, 16.0f }, { 1, 11.0f } };
+// the outline's right half, nose up, a unit each side (the radar's core/ui_bigradar.c)
+static const float SHAPE[2][10][2] = {
+    { { 0, -1 }, { .11f, -.78f }, { .11f, -.22f }, { .95f, .18f }, { .95f, .32f }, { .11f, .14f }, { .09f, .66f }, { .36f, .86f },
+      { .36f, .98f }, { 0, .9f } },
+    { { 0, -1 }, { .1f, -.9f }, { .1f, -.42f }, { 1, -.42f }, { 1, -.16f }, { .1f, -.16f }, { .07f, .62f }, { .4f, .66f },
+      { .4f, .86f }, { 0, .82f } },
+};
+
+static void sdf_make(void)
+{
+    for (int k = 0; k < 2; k++) {
+        for (int j = 0; j < SDF_N; j++) {
+            for (int i = 0; i < SDF_N; i++) {
+                const float x = fabsf(((float)i + 0.5f) * (2.0f * SDF_S / SDF_N) - SDF_S), y = ((float)j + 0.5f) * (2.0f * SDF_S / SDF_N) - SDF_S;
+                float best = 9.0f;
+                int in = 0;
+                for (int e = 0; e < 9; e++) {          // both halves alike: the right one's edges do
+                    const float ax = SHAPE[k][e][0], ay = SHAPE[k][e][1], bx = SHAPE[k][e + 1][0], by = SHAPE[k][e + 1][1];
+                    const float ex = bx - ax, ey = by - ay;
+                    float t = ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey);
+                    t = t < 0 ? 0 : t > 1 ? 1 : t;
+                    const float dx = x - ax - ex * t, dy = y - ay - ey * t, d = dx * dx + dy * dy;
+                    best = d < best ? d : best;
+                    if ((ay > y) != (by > y) && x < ax + (y - ay) * ex / ey) {
+                        in ^= 1;
+                    }
+                }
+                const float d = sqrtf(best) * (in ? -127.0f : 127.0f);
+                s_sdf[k][j * SDF_N + i] = (int8_t)lroundf(d > 127 ? 127 : d < -127 ? -127 : d);
+            }
+        }
+    }
+}
+
+static void spr_make(tplane_t *p)
+{
+    const float sz = SIL[p->size].s, k = (float)SDF_N / (2.0f * SDF_S * sz);     // grid steps a pixel
+    uint16_t of[256];                                       // what a pixel gets by its way to the edge
+    for (int i = 0; i < 256; i++) {
+        const float d = (float)(i - 128) * sz / 127.0f;            // pixels
+        const float ink = 0.5f - d, rim = 2.1f - d, li = d > 0 ? 1.0f - d / 7.0f : 1.0f;
+        const int a = (int)lroundf(31.0f * (ink < 0 ? 0 : ink > 1 ? 1 : ink)), b = (int)lroundf(31.0f * (rim < 0 ? 0 : rim > 1 ? 1 : rim));
+        const int l = li > 0 ? (int)lroundf(31.0f * li * li) : 0;
+        of[i] = (uint16_t)(a | b << 5 | l << 10);
+    }
+    const float c = cosf(p->head) * k, n = sinf(p->head) * k;
+    const int dgx = (int)lroundf(c * 256.0f), dgy = (int)lroundf(-n * 256.0f);
+    const int8_t *g = s_sdf[SIL[p->size].shape];
+    memset(p->spr, 0, SPR_W * SPR_W * 2);
+    for (int j = 0; j < SPR_W; j++) {
+        const int dy = j - SPR_R, half = (int)sqrtf((float)(SPR_R * SPR_R - dy * dy));
+        int gx = (int)lroundf(((float)-half * c + (float)dy * n + SDF_N / 2 - 0.5f) * 256.0f);
+        int gy = (int)lroundf(((float)half * n + (float)dy * c + SDF_N / 2 - 0.5f) * 256.0f);
+        uint16_t *o = p->spr + j * SPR_W + SPR_R;
+        for (int i = -half; i <= half; i++, gx += dgx, gy += dgy) {
+            const int ix = gx >> 8, iy = gy >> 8;
+            if ((unsigned)ix < SDF_N - 1 && (unsigned)iy < SDF_N - 1) {
+                const int8_t *q = g + iy * SDF_N + ix;
+                const int u = gx & 255, v = gy & 255;
+                const int d = ((q[0] * (256 - u) + q[1] * u) * (256 - v) + (q[SDF_N] * (256 - u) + q[SDF_N + 1] * u) * v) >> 16;
+                o[i] = of[d + 128];
+            }
+        }
+    }
+    p->spr_head = p->head;
+    p->spr_made = 1;
+}
+
+/* where the planes stand now; 1: one of them has moved a pixel, or come in or gone out */
+static int dig_place(void)
+{
+    int moved = 0;
+    for (int k = 0; k < NPL; k++) {
+        tplane_t *p = &s_pl[k];
+        float x, y;
+        to_screen(p->x, p->y, &x, &y);
+        const int in = p->idx >= 0 && x * x + y * y < (float)((RAD - 4) * (RAD - 4));
+        moved |= in != p->in;
+        x += (float)s_cx - 0.5f;
+        y += (float)s_cy - 0.5f;
+        if (in && (!p->in || fabsf(x - (float)p->ax) > 0.6f || fabsf(y - (float)p->ay) > 0.6f)) {
+            p->ax = (int16_t)lroundf(x);
+            p->ay = (int16_t)lroundf(y);
+            moved = 1;
+        }
+        p->in = (uint8_t)in;
+        p->head = atan2f(p->vx, -p->vy) - (float)s_up * (2.0f * (float)M_PI / 65536.0f);
+    }
+    return moved;
+}
+
+/* the pictures that are out by most made again: a few between two pictures of the screen, so a turn costs little at a time */
+static void sprites_step(int most)
+{
+    for (; most > 0; most--) {
+        tplane_t *worst = NULL;
+        float by = 0.014f;                             // 0.8 degrees
+        for (int k = 0; k < NPL; k++) {
+            tplane_t *p = &s_pl[k];
+            const float d = !p->spr_made ? 9.0f : fabsf(remainderf(p->head - p->spr_head, 2.0f * (float)M_PI));
+            if (p->in && d > by) {
+                by = d;
+                worst = p;
+            }
+        }
+        if (!worst) {
+            return;
+        }
+        spr_make(worst);
+    }
+}
+
+typedef struct { int16_t x, y; uint16_t amp; int16_t tx, ty, hl; int8_t bw, bh; } blip_t;   // bw, bh: half its box
+#define MAX_BLIPS (NPL * NHIT)
+static blip_t   *s_blip;               // MAX_BLIPS
+static int    s_nblip;
+
+/* --- the planes' labels, as a controller's scope writes them: drawn by the computer, so they do not fade with the
+ * echoes. only the echo waits for the beam: a label goes on with its plane, a pixel at a time, or each pass of the beam
+ * made it jump. it stands only where it covers no other label and no other plane; those that stand keep their place while
+ * they can, and one that must change its side glides there. a label's pixels are in its plane's list, the thin lines' in
+ * one of their own, row after row */
+/* a pixel in a word: its column | the text's own light, 0..1023, << 12 | how much of the ground stays, 0..64, << 24 */
+#define MAX_LAB  15                    // twelve planes' and the rings' numbers
+#define LAB_H    27                    // two lines
+#define LAB_LINE 13
+#define LAB_L    720                   // the text's light, of 1023
+static uint32_t *s_tx;
+#define MAX_LED  2400
+#define MAX_TX   MAX_LED
+static struct { uint32_t w; int16_t y; } *s_led;           // the leaders' pixels, in no order
+static int       s_nled;
+static uint16_t *s_tx0;                // PH + 1
+static int       s_ntx;
+static uint8_t  *s_lcov;               // a label's coverage while it is made: LBW x LBH
+static const int8_t PLACE[6][2] = { { 1, -1 }, { 1, 1 }, { -1, -1 }, { -1, 1 }, { 1, 0 }, { -1, 0 } };   // from the plane
+
+static uint32_t tx_word(int x, int light, int cov, int dim)
+{
+    return (uint32_t)x | (uint32_t)((light * cov) >> 8) << 12 | (uint32_t)(64 - (dim >> 2)) << 24;
+}
+
+static void led_put(int x, int y, int cov)
+{
+    if (cov >= 24 && s_nled < MAX_LED && y >= 0 && y < PH && x >= s_xa[y] && x <= s_xb[y]) {
+        s_led[s_nled].w = tx_word(x, s_look.digital ? 900 : LAB_L, cov, cov);
+        s_led[s_nled++].y = (int16_t)y;
+    }
+}
+
+static void lab_text(const char *t, int x, int y)
+{
+    for (; *t; t++) {
+        const glyph_t *g = NULL;
+        for (int k = 0; k < FONT_LABEL.count && !g; k++) {
+            g = FONT_LABEL.glyphs[k].cp == (uint8_t)*t ? &FONT_LABEL.glyphs[k] : NULL;
+        }
+        if (g) {
+            const uint8_t *b = FONT_LABEL.bitmap + g->off;
+            for (int r = 0; r < g->h; r++, b += (g->w + 1) / 2) {
+                for (int c = 0; c < g->w; c++) {
+                    const int v = ((c & 1) ? b[c >> 1] & 15 : b[c >> 1] >> 4) * 17;
+                    const int px = x + g->xo + c, py = y + g->yo + r;
+                    if (v && px >= 0 && px < LBW && py >= 0 && py < LBH) {
+                        s_lcov[py * LBW + px] = (uint8_t)v;
+                    }
+                }
+            }
+        }
+        x += 8;                                        // the font's figures and letters are each as wide; a space too
+    }
+}
+
+static void lab_make(tplane_t *p, int bw)
+{
+    int n = 0;
+    memset(s_lcov, 0, LBW * LBH);
+    lab_text(p->l1, 2, 2);
+    lab_text(p->l2, 2, 2 + LAB_LINE);
+    for (int y = 0; y < LBH; y++) {
+        p->lrow[y] = (uint16_t)n;
+        for (int x = 0; x < bw + 4; x++) {
+            const uint8_t *c = s_lcov + y * LBW + x;
+            int m = *c;                                // the ground put out a pixel round the letters: no box, a rim
+            for (int yy = y ? -1 : 0; yy <= (y < LBH - 1 ? 1 : 0); yy++) {
+                for (int xx = x ? -1 : 0; xx <= 1; xx++) {
+                    m = c[yy * LBW + xx] > m ? c[yy * LBW + xx] : m;
+                }
+            }
+            int light = LAB_L;
+            if (s_look.digital) {                      // the map under it is bright: a rim two pixels wide, the flight whitest
+                int far = 0;
+                for (int yy = y > 1 ? -2 : -y; yy <= (y < LBH - 2 ? 2 : LBH - 1 - y); yy++) {
+                    for (int xx = x > 1 ? -2 : -x; xx <= 2; xx++) {
+                        far = c[yy * LBW + xx] > far ? c[yy * LBW + xx] : far;
+                    }
+                }
+                m = far * 3 / 4 > m ? far * 3 / 4 : m;
+                light = y <= LAB_LINE ? 1020 : 800;
+            } else {
+                m = m * 3 / 4 > *c ? m * 3 / 4 : *c;
+            }
+            if (m >= 40 && n < LPX) {
+                p->lpx[n++] = tx_word(x, light, *c, m);
+            }
+        }
+    }
+    p->lrow[LBH] = (uint16_t)n;
+    p->made = 1;
+}
+
+static void leader(const tplane_t *p, int bx, int by, int bw)   // as much of it seen as of its label
+{
+    const float most = 110.0f * (float)p->la / 16.0f;
+    // the leader: from the arc's edge to the label's nearest side, thin and dimmer
+    const float x0 = p->ax, y0 = p->ay, clear = s_look.digital ? SIL[p->size].s + 4.0f : 9.0f;
+    const float x1 = x0 < bx ? bx - 3 : bx + bw + 2, y1 = by + LAB_LINE - 1;
+    const float dx = x1 - x0, dy = y1 - y0, ln = sqrtf(dx * dx + dy * dy);
+    const int steep = fabsf(dy) > fabsf(dx), n = (int)(steep ? fabsf(dy) : fabsf(dx));
+    for (int i = 0; i <= n && n; i++) {
+        const float f = (float)i / (float)n;
+        if (f * ln < clear) {
+            continue;
+        }
+        const float x = x0 + dx * f, y = y0 + dy * f, a = steep ? x : y, fr = a - floorf(a);
+        const int c0 = (int)(most * (1.0f - fr)), c1 = (int)(most * fr), at = (int)floorf(a);
+        led_put(steep ? at : (int)lroundf(x), steep ? (int)lroundf(y) : at, c0);
+        led_put(steep ? at + 1 : (int)lroundf(x), steep ? (int)lroundf(y) : at + 1, c1);
+    }
+}
+
+static void trail(const tplane_t *p)                    // where it came from: a line behind it, going out
+{
+    const float s = SIL[p->size].s, dx = -sinf(p->head), dy = cosf(p->head);
+    const int steep = fabsf(dy) > fabsf(dx);
+    const float step = 1.0f / (steep ? fabsf(dy) : fabsf(dx));
+    for (float r = s + 3.0f; r < s + 36.0f; r += step) {
+        const float x = (float)p->ax + dx * r, y = (float)p->ay + dy * r, a = steep ? x : y, fr = a - floorf(a);
+        const float l = 230.0f * (1.0f - (r - s - 3.0f) / 33.0f);
+        const int at = (int)floorf(a);
+        led_put(steep ? at : (int)lroundf(x), steep ? (int)lroundf(y) : at, (int)(l * (1.0f - fr)));
+        led_put(steep ? at + 1 : (int)lroundf(x), steep ? (int)lroundf(y) : at + 1, (int)(l * fr));
+    }
+}
+
+// the way it goes in a time that depends on the range, so that the lines are as long on each
+static float ahead_px(const tplane_t *p)
+{
+    static const int T[7] = { 5, 10, 15, 30, 60, 120, 300 };
+    int t = T[0];
+    for (int k = 1; k < 7; k++) {
+        t = 0.25f / s_kmpx * (float)T[k] <= 85.0f ? T[k] : t;      // a jet's 250 m/s
+    }
+    return sqrtf(p->vx * p->vx + p->vy * p->vy) * (float)t;
+}
+
+static CORE_BIG struct { int16_t x, y, a; const tplane_t *p; } s_dlab[NPL + 3];   // the labels seen: drawn from their planes' lists
+static int s_ndlab;
+
+static int lab_fresh(const tplane_t *p, uint32_t bnow)  // found by the beam in the last turn and a quarter
+{
+    if (s_look.digital || !p->in) {
+        return p->in;
+    }
+    return p->nh > 0 && bnow - p->hit[p->nh - 1] < 81920u;
+}
+
+static CORE_BIG tplane_t s_ringlab[3];            // the rings' numbers: labels of no plane
+
+static void ring_round(const tplane_t *p)               // the picked plane: a thin ring round it
+{
+    const float r = s_look.digital ? 21.0f : 13.0f;
+    const int n = (int)r + 2;
+    for (int y = -n; y <= n; y++) {
+        for (int x = -n; x <= n; x++) {
+            const float d2 = (float)(x * x + y * y);
+            if (d2 > (r - 1.3f) * (r - 1.3f) && d2 < (r + 1.3f) * (r + 1.3f)) {
+                led_put(p->ax + x, p->ay + y, (int)(cover(sqrtf(d2) - r, 1.3f) * 240.0f));
+            }
+        }
+    }
+}
+
+static int label_wide(const tplane_t *p)
+{
+    const int l1 = (int)strlen(p->l1), l2 = (int)strlen(p->l2);
+    return (l1 > l2 ? l1 : l2) * 8;
+}
+
+static int label_ok(const tplane_t *p, int bx, int by, int bw, const int16_t (*box)[4], int nb, uint32_t bnow)
+{
+    for (int c = 0; c < 4; c++) {                      // all of it in the lens
+        const int dx = (c & 1 ? bx + bw : bx) - s_cx, dy = (c & 2 ? by + LAB_H : by) - s_cy;
+        if (dx * dx + dy * dy >= (RAD - 5) * (RAD - 5)) {
+            return 0;
+        }
+    }
+    for (int b = 0; b < nb; b++) {
+        if (bx <= box[b][2] + 4 && bx + bw + 4 >= box[b][0] && by <= box[b][3] + 2 && by + LAB_H + 2 >= box[b][1]) {
+            return 0;
+        }
+    }
+    const int far = s_look.digital ? 13 : 6;
+    for (int k = 0; k < NPL; k++) {
+        const tplane_t *z = &s_pl[k];
+        if (z != p && lab_fresh(z, bnow) && z->ax >= bx - far && z->ax <= bx + bw + far && z->ay >= by - far && z->ay <= by + LAB_H + far) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int s_lab_moves;                // a label is on its way, or coming or going: again in the next picture
+
+static void labels_make(uint32_t bnow)
+{
+    s_nled = 0;
+    s_ndlab = 0;
+    int16_t box[MAX_LAB][4];
+    int nb = 0;
+    for (int k = 0; k < s_nring && s_show_rings; k++) {    // each ring's distance under it, right of the north line
+        tplane_t *p = &s_ringlab[k];
+        char t[16];
+        if (k == s_nring - 1) {
+            snprintf(t, sizeof t, "%g %s", (double)s_ring_n[k], s_unit_word);
+        } else {
+            snprintf(t, sizeof t, "%g", (double)s_ring_n[k]);
+        }
+        if (strcmp(t, p->l1)) {
+            strcpy(p->l1, t);
+            p->made = 0;
+        }
+        const int bw = label_wide(p);
+        if (!p->made) {
+            lab_make(p, bw);
+        }
+        box[nb][0] = (int16_t)(s_cx + 5);
+        box[nb][1] = (int16_t)(s_cy - (int)s_ring[k] + 2);
+        box[nb][2] = (int16_t)(box[nb][0] + bw);
+        box[nb][3] = (int16_t)(box[nb][1] + LAB_LINE);
+        s_dlab[s_ndlab].x = (int16_t)(box[nb][0] - 2);
+        s_dlab[s_ndlab].y = (int16_t)(box[nb++][1] - 2);
+        s_dlab[s_ndlab].a = 16;
+        s_dlab[s_ndlab++].p = p;
+    }
+    int ord[NPL], key[NPL], n = 0;                     // those that have a label first, then from the middle out
+    for (int k = 0; k < NPL; k++) {
+        const tplane_t *p = &s_pl[k];
+        if (!lab_fresh(p, bnow)) {
+            s_pl[k].lab = 0;
+            continue;
+        }
+        const int dx = p->ax - s_cx, dy = p->ay - s_cy, d = dx * dx + dy * dy + (p->lab ? 0 : 1 << 20);
+        int i = n++;
+        for (; i > 0 && key[i - 1] > d; i--) {
+            key[i] = key[i - 1];
+            ord[i] = ord[i - 1];
+        }
+        key[i] = d;
+        ord[i] = k;
+    }
+    for (int i = 0; i < n; i++) {
+        tplane_t *p = &s_pl[ord[i]];
+        const int was = p->lab, hx = p->ax, hy = p->ay, bw = label_wide(p), off = s_look.digital ? 22 : 19;
+        const float line = s_look.digital && s_show_lines ? ahead_px(p) : 0.0f, lx = sinf(p->head), ly = -cosf(p->head);
+        if (s_look.digital) {
+            trail(p);
+        }
+        if (ord[i] == s_sel) {
+            ring_round(p);
+        }
+        p->lab = 0;
+        /* the place it had first, then the six; with a line ahead of the plane, clear of it at first, then anywhere */
+        for (int t = was ? 0 : 1; s_look.labels && t < (line > 0 ? 14 : 7) && !p->lab && nb < MAX_LAB; t++) {
+            if (t == 7 && !was) {
+                continue;
+            }
+            const int q = t % 7 ? t % 7 - 1 : was - 1;
+            const int bx = PLACE[q][0] > 0 ? hx + off : hx - off - bw, by = hy - LAB_H / 2 + PLACE[q][1] * 20;
+            int ok = 1;
+            for (float r = SIL[p->size].s; r < line && r < 110.0f && t < 7 && ok; r += 5.0f) {
+                const float x = (float)hx + lx * r, y = (float)hy + ly * r;
+                ok = x < (float)(bx - 3) || x > (float)(bx + bw + 3) || y < (float)(by - 2) || y > (float)(by + LAB_H + 2);
+            }
+            if (ok && label_ok(p, bx, by, bw, box, nb, bnow)) {
+                box[nb][0] = (int16_t)bx;
+                box[nb][1] = (int16_t)by;
+                box[nb][2] = (int16_t)(bx + bw);
+                box[nb++][3] = (int16_t)(by + LAB_H);
+                p->lab = q + 1;
+                p->wx = (float)(bx - hx);
+                p->wy = (float)(by - hy);
+                if (!p->la) {                          // it comes where it belongs
+                    p->ox = p->wx;
+                    p->oy = p->wy;
+                }
+            }
+        }
+    }
+    s_lab_moves = 0;
+    for (int k = 0; k < NPL; k++) {                    // each a step on its way, and its brightness one
+        tplane_t *p = &s_pl[k];
+        p->la = (uint8_t)(p->lab ? (p->la < 16 ? p->la + 1 : 16) : p->la ? p->la - 1 : 0);
+        if (!p->la) {
+            continue;
+        }
+        const float dx = p->wx - p->ox, dy = p->wy - p->oy;
+        const int there = fabsf(dx) < 0.6f && fabsf(dy) < 0.6f;
+        p->ox = there ? p->wx : p->ox + dx * 0.11f;
+        p->oy = there ? p->wy : p->oy + dy * 0.11f;
+        s_lab_moves |= !there || p->la != (p->lab ? 16 : 0);
+        const int bw = label_wide(p), bx = p->ax + (int)lroundf(p->ox), by = p->ay + (int)lroundf(p->oy);
+        if (!p->made) {
+            lab_make(p, bw);
+        }
+        leader(p, bx, by, bw);
+        s_dlab[s_ndlab].x = (int16_t)(bx - 2);
+        s_dlab[s_ndlab].y = (int16_t)(by - 2);
+        s_dlab[s_ndlab].a = p->la;
+        s_dlab[s_ndlab++].p = p;
+    }
+    memset(s_tx0, 0, (PH + 1) * sizeof *s_tx0);                    // the lines into rows: how many each has, then put in from its end down
+    for (int i = 0; i < s_nled; i++) {
+        s_tx0[s_led[i].y + 1]++;
+    }
+    for (int y = 0; y < PH; y++) {
+        s_tx0[y + 1] = (uint16_t)(s_tx0[y + 1] + s_tx0[y]);
+    }
+    s_ntx = s_tx0[PH];
+    for (int i = 0; i < s_nled; i++) {
+        s_tx[--s_tx0[s_led[i].y + 1]] = s_led[i].w;
+    }
+    for (int y = 0; y < PH; y++) {
+        s_tx0[y] = s_tx0[y + 1];
+    }
+    s_tx0[PH] = (uint16_t)s_ntx;
+}
+
+static volatile uint32_t s_frame_no;   // the pictures drawn so far
+
+static void planes_step(const ui_t *u, uint32_t now_ms, float dt, uint32_t bprev, uint32_t bnow)
+{
+    s_nblip = 0;
+    int again = s_lab_moves;
+    const uint32_t step = bnow - bprev;
+    const float ms_deg = (float)s_look.turn_ms / 360.0f;           // the fades are times: in degrees at this speed
+    const float tau = (float)glow_ms() * 2.2f / ms_deg;            // an echo is strong and stays longer than the ground: a trail
+    const float flash = (float)FLASH_PLANE_MS / ms_deg;
+    for (int k = 0; k < NPL; k++) {
+        tplane_t *p = &s_pl[k];
+        if (!p->icao) {
+            continue;
+        }
+        again |= p->lab && !lab_fresh(p, bnow);
+        plane_fly(u, p, now_ms, dt);
+        if (p->idx < 0 && !p->la && (!p->nh || bnow - p->hit[p->nh - 1] > 3u * 65536u)) {      // it left, and nothing of it is seen
+            place_free(p);
+            continue;
+        }
+        const float r = sqrtf(p->x * p->x + p->y * p->y);
+        if (p->idx >= 0 && r < RAD - 3 && step < 65536u) {
+            float x, y;
+            to_screen(p->x, p->y, &x, &y);
+            const uint16_t d = (uint16_t)(bearing16(x, y) - (uint16_t)bprev);
+            if (d < step) {                            // the beam went over it this frame: the oldest echo goes
+                if (p->nh == NHIT) {
+                    memmove(&p->hit[0], &p->hit[1], (NHIT - 1) * sizeof p->hit[0]);
+                    memmove(&p->mx[0], &p->mx[1], (NHIT - 1) * sizeof p->mx[0]);
+                    memmove(&p->my[0], &p->my[1], (NHIT - 1) * sizeof p->my[0]);
+                    memmove(&p->hx[0], &p->hx[1], (NHIT - 1) * sizeof p->hx[0]);
+                    memmove(&p->hy[0], &p->hy[1], (NHIT - 1) * sizeof p->hy[0]);
+                    memmove(&p->tx[0], &p->tx[1], (NHIT - 1) * sizeof p->tx[0]);
+                    memmove(&p->ty[0], &p->ty[1], (NHIT - 1) * sizeof p->ty[0]);
+                    memmove(&p->hl[0], &p->hl[1], (NHIT - 1) * sizeof p->hl[0]);
+                    p->nh--;
+                }
+                const int at = p->nh++;
+                p->hit[at] = bprev + d;
+                p->mx[at] = p->x;
+                p->my[at] = p->y;
+                hit_place(p, at);
+                again = 1;
+                const int64_t now = esp_timer_get_time();
+                if (s_found < 0 || now - s_found_at > (s_page == PG_GAUGES ? 20000000 : 4500000)) {   // long enough to read the one before
+                    s_found = k;
+                    s_found_at = now;
+                }
+            }
+        }
+        if (s_look.digital) {                          // steady: only the light round it follows the beam
+            float x, y;
+            to_screen(p->x, p->y, &x, &y);
+            const float e = 1.0f - (float)(uint16_t)((uint16_t)bnow - bearing16(x, y)) * (360.0f / 65536.0f) / 110.0f;
+            p->halo = (uint8_t)(5.0f + (e > 0 ? 17.0f * e * e : 0.0f));
+            continue;
+        }
+        for (int h = 0; h < p->nh; h++) {
+            const float deg = (float)(bnow - p->hit[h]) * (360.0f / 65536.0f);
+            const float a = 1023.0f * (0.85f * expf(-deg / tau) + 0.35f * expf(-deg / flash));
+            if (a >= 16.0f && s_nblip < MAX_BLIPS) {
+                const int tx = p->tx[h], ty = p->ty[h], hl = p->hl[h];
+                s_blip[s_nblip++] = (blip_t){ p->hx[h], p->hy[h], (uint16_t)(a > 1300.0f ? 1300 : a), (int16_t)tx, (int16_t)ty,
+                                              (int16_t)hl, (int8_t)((abs(tx) * (hl + 128) + abs(ty) * 384) / 16384 + 1),
+                                              (int8_t)((abs(ty) * (hl + 128) + abs(tx) * 384) / 16384 + 1) };
+            }
+        }
+    }
+    again |= s_relabel;                                // asked for from outside, or by a plane at another height
+    s_relabel = 0;
+    again |= (again || !(s_frame_no & 3)) && dig_place();
+    if (s_look.digital) {
+        sprites_step(2);
+    }
+    if (again) {
+        labels_make(bnow);
+    }
+}
+
+/* --- the lens's rows on their way to the frame ---
+ * drawn straight into it, a third of the drawing was waiting: the cache reads every line out of the PSRAM before it is
+ * written over, while the panel reads there too. so four rows at a time are drawn in the internal RAM and go by DMA, each
+ * core's own channel, while it draws the next four. what the cache holds of the frames there is never written: only the
+ * ends of a row, less than a cache line each, go by hand, the scale beside them is in the same lines */
+#define STR_W 480                      // the lens's columns
+#define STR_H 4
+typedef struct {
+    uint16_t px[2][STR_H][STR_W];      // one half is drawn while the other goes
+    dma_descriptor_t tx[2][STR_H], rx[2][STR_H];
+    int half;                          // being drawn
+    volatile dma_descriptor_t *last;   // the last of the rows on their way, NULL: none
+} strip_t;
+static strip_t *s_strip[2];            // a core's own; in the internal RAM
+static gdma_channel_handle_t s_dma_tx[2], s_dma_rx[2];
+
+static int strip_dma(void)             // once: the two channels, set as the display library sets its own
+{
+    for (int c = 0; c < 2; c++) {
+        gdma_channel_alloc_config_t tc = { .direction = GDMA_CHANNEL_DIRECTION_TX, .flags.reserve_sibling = 1 };
+        if (gdma_new_ahb_channel(&tc, &s_dma_tx[c]) != ESP_OK) {
+            return 0;
+        }
+        gdma_channel_alloc_config_t rc = { .direction = GDMA_CHANNEL_DIRECTION_RX, .sibling_chan = s_dma_tx[c] };
+        if (gdma_new_ahb_channel(&rc, &s_dma_rx[c]) != ESP_OK) {
+            return 0;
+        }
+        gdma_trigger_t from = GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_M2M, 0);
+        uint32_t mask = 0;
+        if (gdma_get_free_m2m_trig_id_mask(s_dma_tx[c], &mask) == ESP_OK && mask) {
+            from.instance_id = __builtin_ctz(mask);
+        }
+        const gdma_strategy_config_t plain = { 0 };
+        const gdma_transfer_config_t by = { .max_data_burst_size = 64, .access_ext_mem = true };
+        if (gdma_connect(s_dma_rx[c], from) != ESP_OK || gdma_connect(s_dma_tx[c], from) != ESP_OK ||
+            gdma_apply_strategy(s_dma_tx[c], &plain) != ESP_OK || gdma_apply_strategy(s_dma_rx[c], &plain) != ESP_OK ||
+            gdma_config_transfer(s_dma_tx[c], &by) != ESP_OK || gdma_config_transfer(s_dma_rx[c], &by) != ESP_OK) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void IRAM_ATTR strip_wait(strip_t *S)   // the rows sent before are there: the DMA gives its last descriptor back
+{
+    const uint32_t from = esp_cpu_get_cycle_count();
+    while (S->last && S->last->dw0.owner == DMA_DESCRIPTOR_BUFFER_OWNER_DMA && esp_cpu_get_cycle_count() - from < 240u * 2000u) {
+    }
+    S->last = NULL;
+}
+
+static void __attribute__((noinline)) IRAM_ATTR strip_send(int core, uint16_t *fb, int y0)
+{
+    strip_t *S = s_strip[core];
+    const int h = S->half;
+    int n = 0;
+    for (int r = 0; r < STR_H; r++) {
+        const int xa = s_xa[y0 + r], xb = s_xb[y0 + r] + 1;
+        uint16_t *px = S->px[h][r], *to = fb + (y0 + r) * PW;
+        if (xa >= xb) {
+            continue;
+        }
+        int a = (xa + 31) & ~31, b = xb & ~31;
+        if (a < b) {
+            const uint32_t bytes = (uint32_t)(b - a) * 2;
+            dma_descriptor_t *t = &S->tx[h][n], *w = &S->rx[h][n];
+            t->dw0 = (typeof(t->dw0)){ .size = bytes, .length = bytes, .owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA };
+            w->dw0 = (typeof(w->dw0)){ .size = bytes, .owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA };
+            t->buffer = px + a;
+            w->buffer = to + a;
+            t->next = w->next = NULL;
+            if (n) {
+                S->tx[h][n - 1].next = t;
+                S->rx[h][n - 1].next = w;
+            }
+            n++;
+        } else {
+            a = b = xb;                                // a short row: all of it by hand
+        }
+        if (xa < a) {
+            memcpy(to + xa, px + xa, (size_t)(a - xa) * 2);
+            disp_tube_written(to + xa, (size_t)(a - xa) * 2);
+        }
+        if (b < xb) {
+            memcpy(to + b, px + b, (size_t)(xb - b) * 2);
+            disp_tube_written(to + b, (size_t)(xb - b) * 2);
+        }
+    }
+    strip_wait(S);
+    if (n) {
+        S->tx[h][n - 1].dw0.suc_eof = 1;
+        S->last = &S->rx[h][n - 1];
+        gdma_start(s_dma_rx[core], (intptr_t)S->rx[h]);
+        gdma_start(s_dma_tx[core], (intptr_t)S->tx[h]);
+        S->half = !h;
+    }
+}
+
+/* the picture turned to a bearing at the top: the echoes go round with the ground, and so the beam passed each when it
+ * passed the bearing it has now. the nodes take their echo again, the labels are set again */
+static void turn_to(uint16_t up, uint32_t bnow)
+{
+    s_up = up;
+    s_uc = cosf((float)up * (2.0f * (float)M_PI / 65536.0f));
+    s_us = sinf((float)up * (2.0f * (float)M_PI / 65536.0f));
+    for (int k = 0; k < NPL; k++) {
+        tplane_t *p = &s_pl[k];
+        for (int h = 0; h < p->nh; h++) {
+            float x, y;
+            to_screen(p->mx[h], p->my[h], &x, &y);
+            const uint32_t turns = (bnow - p->hit[h]) >> 16;
+            p->hit[h] = bnow - ((uint16_t)((uint16_t)bnow - bearing16(x, y)) | turns << 16);
+            hit_place(p, h);
+        }
+    }
+    s_nd_old = 1;
+    s_fine_take = FINE_N;
+    s_fine_due = 1;
+    s_relabel = 1;
+}
+
+/* the planes past the rim: a dart on it for each, its tip the way that plane is, as on the small boards' radar. over the
+ * lens, under it and left of it the glass has no room for their dots. the nearer the plane, the brighter; the beam lights
+ * it as it goes by, and it dims to a light that stays. the picked plane's is there however far that is */
+#define DART_L   12.0f                 // from its tip to its base
+#define DART_W   5.5f                  // half its base
+#define DART_FAR 1.6f                  // no dart for a plane past so many of the lens's radii
+#define DART_BOX 8                     // half the box it lies in
+typedef struct { float x, y, ox, oy; int amp, lit; uint32_t ink; int k; } dart_t;     // its middle, the way out, its light in both looks
+static dart_t s_dart[NPL];
+static int    s_ndart;
+
+static uint32_t s_dig_col[3];          // the planes' colours by their height, a pixel's fields apart: red and blue low, green high
+
+static void darts_make(uint32_t bnow)
+{
+    s_ndart = 0;
+    for (int k = 0; k < NPL; k++) {
+        const tplane_t *p = &s_pl[k];
+        float x, y;
+        to_screen(p->x, p->y, &x, &y);
+        const float r = sqrtf(x * x + y * y);
+        if (p->idx < 0 || r < RAD - 4 || (r > DART_FAR * RAD && k != s_sel)) {
+            continue;
+        }
+        const float far = (r / RAD - 1.0f) / (DART_FAR - 1.0f), near = far < 0 ? 1.0f : far > 1.0f ? 0 : 1.0f - far;
+        const float e = 1.0f - (float)(uint16_t)((uint16_t)bnow - bearing16(x, y)) * (360.0f / 65536.0f) / 110.0f;
+        const float flash = e > 0 ? e * e : 0;
+        dart_t *d = &s_dart[s_ndart++];
+        d->k = k;
+        d->ox = x / r;
+        d->oy = y / r;
+        d->x = (float)s_cx - 0.5f + d->ox * (RAD - 3.0f - DART_L * 0.5f);
+        d->y = (float)s_cy - 0.5f + d->oy * (RAD - 3.0f - DART_L * 0.5f);
+        d->amp = k == s_sel ? 900 : (int)((150.0f + 170.0f * near) * (1.0f + 1.2f * flash));
+        d->lit = k == s_sel ? 32 : (int)(10.0f + 12.0f * near + 10.0f * flash);
+        d->ink = s_dig_col[p->alt < 100 ? 0 : p->alt < 250 ? 1 : 2];
+    }
+}
+
+static inline __attribute__((always_inline)) float dart_in(const dart_t *d, float dx, float dy)   // how far inside its edge, pixels
+{
+    const float on = dx * d->ox + dy * d->oy, off = fabsf(dx * d->oy - dy * d->ox), back = on + DART_L * 0.5f;
+    const float side = ((DART_L * 0.5f - on) * (DART_W / DART_L) - off) * 0.909f;      // 0.909: L by the side's length
+    return back < side ? back : side;
+}
+
+// the planes outside the lens: a small grey dot each, put back to the still picture where it was in that frame
+static void dot_written(uint16_t *fb, int cx, int cy)
+{
+    for (int y = cy - 1; y <= cy + 1; y++) {
+        if (y >= 0 && y < PH && cx >= 1 && cx < PW - 1) {
+            disp_tube_written(fb + y * PW + cx - 1, 6);
+        }
+    }
+}
+
+static void planes_outside(int f)
+{
+    uint16_t *fb = s_buf[f];
+    for (int k = 0; k < NPL; k++) {
+        tplane_t *p = &s_pl[k];
+        if (p->dot[f]) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int x = p->dot_x[f] + dx, y = p->dot_y[f] + dy;
+                    if (x >= 0 && x < PW && y >= 0 && y < PH && (x < s_xa[y] || x > s_xb[y])) {
+                        fb[y * PW + x] = s_out[y * PW + x];
+                    }
+                }
+            }
+            dot_written(fb, p->dot_x[f], p->dot_y[f]);
+            p->dot[f] = 0;
+        }
+        if (p->idx < 0) {
+            continue;
+        }
+        float dx, dy;
+        to_screen(p->x, p->y, &dx, &dy);
+        const int cx = (int)lroundf((float)s_cx + dx - 0.5f), cy = (int)lroundf((float)s_cy + dy - 0.5f);
+        if (dx * dx + dy * dy < (float)((RAD + 19) * (RAD + 19)) || cx < 1 || cx >= SIDE_X - 12 || cy < 1 || cy >= PH - 1) {
+            continue;
+        }
+        for (int yy = -1; yy <= 1; yy++) {
+            for (int xx = -1; xx <= 1; xx++) {
+                const int x = cx + xx, y = cy + yy;
+                if (x >= s_xa[y] && x <= s_xb[y]) {
+                    continue;
+                }
+                const int g = (xx == 0 && yy == 0) ? 20 : (xx == 0 || yy == 0) ? 14 : 9;      // grey, 5 bit
+                fb[y * PW + x] = (uint16_t)(g << 11 | (g * 2) << 5 | g);
+            }
+        }
+        dot_written(fb, cx, cy);
+        p->dot_x[f] = (int16_t)cx;
+        p->dot_y[f] = (int16_t)cy;
+        p->dot[f] = 1;
+    }
+}
+
+/* --- the frame: drawn by both cores, a band of 16 rows each in turn --- */
+static uint32_t          s_babs;       // this frame's beam: turns << 16 | its bearing
+static int               s_back;       // the frame being drawn
+static int               s_shown;
+static SemaphoreHandle_t s_go, s_done;               // core 1's half: asked for, drawn
+static uint32_t          s_core_us[2];
+
+static uint32_t          s_step;       // the beam's way since the frame before, 1/65536 of a turn
+
+typedef struct {
+    const lut_t *L; uint32_t babs; uint16_t bl; int dens, cl, step, core, slope;
+    int turn, x0, y0, c, s;            // the nodes' echo taken again: node (0, 0)'s cell and the way of one, 1/65536
+    int far;                           // the lens reaches past the map standing in
+} sh_t;
+
+/* the light: every other pixel of every other row (a node) worked out, the pixels between the nodes their mean; the
+ * rings, the rim and the planes' echoes then on each pixel. the light is soft, a speck of grain two pixels across
+ * reads as one; the work is a quarter. a node row's nodes cover the rows next to it, the ones that take their mean */
+/* a node row's light: the bearings first, each node's into nv; then the light, in place. its echo lit as long ago as
+ * the beam passed it, the grain new at each pass, the beam's own light; the node's noise byte r and the pass n make
+ * its twinkle and its grain, each pass another of them. in one loop with the bearings' anchors the values to hand
+ * would not fit the registers: 90 instructions a node */
+static void IRAM_ATTR node_row(const sh_t *K, int w, int ulo, int uhi, int16_t *restrict nv)
+{
+    if (K->turn) {                                     // two cores may do a row each: the same values
+        uint8_t *to = s_nd + w * NB;
+        const uint8_t *src = s_src;
+        const int du = K->c, dv = K->s;
+        int x = K->x0 - w * dv + ulo * du, y = K->y0 + w * du + ulo * dv;
+        for (int u = ulo; u <= uhi && K->far; u++) {
+            const int in = (unsigned)(x >> 16) < CELLS && (unsigned)(y >> 16) < CELLS;
+            to[u] = in ? src[(y >> 16) * CELLS + (x >> 16)] : 0;
+            x += du;
+            y += dv;
+        }
+        for (int u = ulo; u <= uhi && !K->far; u++) {
+            to[u] = src[(y >> 16) * CELLS + (x >> 16)];
+            x += du;
+            y += dv;
+        }
+    }
+    const uint8_t *nd = s_nd + w * NB;
+    uint32_t gh = (uint32_t)w * 0x7feb352du;
+    gh = (gh ^ gh >> 15) * 0x846ca68bu;
+    const uint8_t *gr = s_grain + (gh >> 21);          // of GRAIN_N
+    const uint16_t *an = s_an + w * AN_N;
+    const int near_rows = (unsigned)(w - s_nw0) < (unsigned)NEARN;
+    const uint16_t *nr = s_near + (near_rows ? (w - s_nw0) * NEARN : 0) - s_nu0;
+    for (int u = ulo; u <= uhi; u++) {
+        if (near_rows && u >= s_nu0 && u < s_nu0 + NEARN) {
+            nv[u] = (int16_t)nr[u];
+        } else {
+            const int k = u >> 3;
+            const int a0 = an[k];
+            const int st = (int)(int16_t)(uint16_t)(an[k + 1] - a0);   // over the 8 nodes
+            nv[u] = (int16_t)(a0 + (((u & 7) * st) >> 3));
+        }
+    }
+    {
+        const uint16_t bl = K->bl;
+        const uint32_t babs = K->babs;
+        const int dens = K->dens, step = K->step, core = K->core, slope = K->slope;
+        const uint8_t *tw = K->L->tw;
+        const uint16_t *ga = K->L->ga, *fl = K->L->fl;
+        const typeof(K->L->past[0]) *past = K->L->past;
+        for (int u = ulo; u <= uhi; u++) {
+            const uint32_t px = nd[u];
+            const uint16_t d = (uint16_t)(bl - (uint16_t)nv[u]);
+            const uint32_t n = (babs - d) >> 16;       // the pass of the beam that lit it last
+            const uint32_t r = gr[u];
+            const int e7 = (int)(px & 127);
+            const typeof(past[0]) *t = &past[PAST(d)];
+            int val = ((((e7 * tw[(r + n * 97u) & 255]) >> 7) * t->pe) >> 8) + fl[e7] + t->beam;
+            if ((int)((r * 5u + n * 61u) & 255) < dens) {
+                val += (ga[(r ^ (n * 29u)) & 255] * t->pers) >> 8;
+            }
+            if (px & 0x80) {
+                val += t->coast;
+            }
+            if (d < step) {                            // swept since the last frame: the beam's trace, as the eye keeps it
+                val += core - (int)(((uint32_t)d * (uint32_t)slope) >> 16);
+            }
+            nv[u] = (int16_t)val;
+        }
+    }
+    nv[uhi + 1] = nv[uhi];                             // the pixel right of the last node takes it whole
+}
+
+#define CLAMP_L(l) ((l) > 1023 ? 1023 : (l) < 0 ? 0 : (l))
+/* a pixel's light from the nodes: on a node's column the mean of the node rows above and below it (on a node row the
+ * node itself), between two columns the mean of four. u2: the pixel's column from node (0, 0)'s */
+static inline __attribute__((always_inline)) int light_at(const int16_t *n0, const int16_t *n1, int u2)
+{
+    const int i = u2 >> 1;
+    return (u2 & 1) ? (n0[i] + n1[i] + n0[i + 1] + n1[i + 1]) >> 2 : (n0[i] + n1[i]) >> 1;
+}
+
+static void __attribute__((noinline)) IRAM_ATTR draw_half(int core, const sh_t *K)
+{
+    uint16_t *fb = s_buf[s_back];
+    const int lk = s_look.rings * 2;
+    int16_t *ex = s_rows->extra[core], *lx = s_rows->lit_x[core];
+    const int marks = s_look.marks, rings = s_show_rings;
+    struct { float bs, bc, ibc, amp; } ray[12];          // the bearing lines with light left: one age all along a line
+    int nray = 0;
+    for (int k = 0; k < 12 && marks && s_show_lines; k++) {
+        const uint16_t at = (uint16_t)(k * 65536 / 12 - s_up);
+        const float a = (float)at * (2.0f * (float)M_PI / 65536.0f);
+        const int amp = (K->L->past[PAST((uint16_t)(K->bl - at))].pers * lk * (k % 3 ? 19 : 27)) >> 10;
+        if (amp >= 5) {
+            const float bc = cosf(a);
+            ray[nray].bs = sinf(a);
+            ray[nray].bc = bc;
+            ray[nray].ibc = fabsf(bc) < 0.004f ? 0.0f : 1.0f / bc;     // 0: it lies along the rows
+            ray[nray++].amp = (float)amp;
+        }
+    }
+    for (;;) {
+        const int t = __atomic_fetch_add(&s_take, 1, __ATOMIC_RELAXED);
+        if (t >= s_nband) {
+            break;
+        }
+        const int y0 = s_order[t] * BAND;
+        int any = 0;
+        for (int j = 0; j <= BAND / 2; j++) {
+            int y = y0 + 2 * j;
+            y = y > PH - 2 ? PH - 2 : y;
+            const int w = (y - s_by0) >> 1;
+            if (w < 0 || w >= NB) {
+                continue;
+            }
+            int lo = PW, hi = -1;
+            for (int r = y - 1; r <= y + 1; r++) {
+                if (r < 0 || r >= PH || s_xa[r] > s_xb[r]) {
+                    continue;
+                }
+                const int a = s_xa[r] & ~1, b = (s_xb[r] + 1) & ~1;
+                lo = a < lo ? a : lo;
+                hi = b > hi ? b : hi;
+            }
+            if (lo <= hi) {
+                int ulo = (lo - s_bx0) >> 1, uhi = (hi - s_bx0) >> 1;
+                ulo = ulo < 0 ? 0 : ulo;
+                uhi = uhi > NB - 2 ? NB - 2 : uhi;
+                node_row(K, w, ulo, uhi, s_rows->node[core][j]);
+                any = 1;
+            }
+        }
+        if (!any) {
+            continue;
+        }
+        const int y1 = y0 + BAND < PH ? y0 + BAND : PH;
+        uint8_t near_b[MAX_BLIPS];
+        int nnear = 0;
+        for (int b = 0; b < s_nblip; b++) {
+            if (s_blip[b].y + s_blip[b].bh >= y0 && s_blip[b].y - s_blip[b].bh < y1) {
+                near_b[nnear++] = (uint8_t)b;
+            }
+        }
+        for (int y = y0; y < y1; y++) {
+            if (!(y & 3) && y > y0) {
+                strip_send(core, fb, y - 4);
+            }
+            const int xa = s_xa[y], xb = s_xb[y];
+            if (xa > xb) {
+                continue;
+            }
+            const int j = (y - y0) >> 1;
+            const int16_t *n0 = s_rows->node[core][j];
+            const int16_t *n1 = (y & 1) ? s_rows->node[core][j + 1] : n0;
+            uint16_t *o = s_strip[core]->px[s_strip[core]->half][y & 3];
+            const int py = (y & 3) << 2;
+            const uint16_t *cp[4];
+            for (int p = 0; p < 4; p++) {
+                cp[p] = K->L->col[py | p];
+            }
+            /* the light and its colour in one pass: four pixels at a time from a node column on, each of the four
+             * places in the dither's row its own table */
+            int x = xa;
+            for (; x <= xb && (x & 3); x++) {
+                o[x] = cp[x & 3][CLAMP_L(light_at(n0, n1, x - s_bx0))];
+            }
+            const uint16_t *c0 = cp[0], *c1 = cp[1], *c2 = cp[2], *c3 = cp[3];
+            for (; x + 3 <= xb; x += 4) {
+                const int i = (x - s_bx0) >> 1;          // x a multiple of 4 and node (0, 0)'s even: a node's column
+                const int a0 = n0[i] + n1[i], a1 = n0[i + 1] + n1[i + 1], a2 = n0[i + 2] + n1[i + 2];
+                const int l0 = a0 >> 1, l1 = (a0 + a1) >> 2, l2 = a1 >> 1, l3 = (a1 + a2) >> 2;
+                o[x] = c0[CLAMP_L(l0)];
+                o[x + 1] = c1[CLAMP_L(l1)];
+                o[x + 2] = c2[CLAMP_L(l2)];
+                o[x + 3] = c3[CLAMP_L(l3)];
+            }
+            for (; x <= xb; x++) {
+                o[x] = cp[x & 3][CLAMP_L(light_at(n0, n1, x - s_bx0))];
+            }
+            /* the rings, the rim and the planes' echoes added where they are, and those pixels coloured again. each
+             * pixel listed once: when its extra light goes from none to some */
+            int nl = 0;
+            for (int k = s_lit0[y]; k < s_lit0[y + 1]; k++) {
+                const uint32_t w = s_lit[k];
+                const int px = LIT_X(w);
+                int add = (LIT_V(w) * lk) >> 5;
+                if (!rings && !(w & LIT_RIM)) {
+                    continue;
+                }
+                if (marks && !(w & LIT_RIM)) {         // as long ago as the beam passed it
+                    add = (LIT_V(w) * lk * K->L->past[PAST((uint16_t)(K->bl - (uint16_t)(w >> 16)))].pers) >> 10;
+                }
+                if (add > 0) {
+                    if (!ex[px]) {
+                        lx[nl++] = (int16_t)px;
+                    }
+                    ex[px] = (int16_t)(ex[px] + add);
+                }
+            }
+            const float ry = (float)(y - s_cy) + 0.5f;
+            for (int k = 0; k < nray; k++) {
+                const float bs = ray[k].bs, bc = ray[k].bc, al = -ry * ray[k].ibc;    // how far along it crosses the row
+                float l0, l1;
+                if (ray[k].ibc != 0.0f) {
+                    if (al < 8.0f || al > RAD + 2.0f) {
+                        continue;
+                    }
+                    const float wide = fabsf(ray[k].ibc) + 0.5f;
+                    l0 = (float)s_cx + al * bs - wide - 0.5f;
+                    l1 = (float)s_cx + al * bs + wide;
+                } else {
+                    if (fabsf(ry) >= 1.0f) {
+                        continue;
+                    }
+                    l0 = bs > 0 ? (float)s_cx : (float)xa;
+                    l1 = bs > 0 ? (float)xb : (float)s_cx;
+                }
+                const int a = l0 < (float)xa ? xa : (int)l0, b = l1 > (float)xb ? xb : (int)l1;
+                const float rx = (float)(a - s_cx) + 0.5f;
+                float off = rx * bc + ry * bs, on = rx * bs - ry * bc;
+                for (int px = a; px <= b; px++, off += bc, on += bs) {
+                    const float c = 1.0f - fabsf(off);
+                    if (c <= 0.0f || on < 10.0f) {
+                        continue;
+                    }
+                    const int add = (int)(ray[k].amp * c * (on < 30.0f ? (on - 10.0f) * 0.05f : 1.0f));    // not a blot in the middle
+                    if (add > 0) {
+                        if (!ex[px]) {
+                            lx[nl++] = (int16_t)px;
+                        }
+                        ex[px] = (int16_t)(ex[px] + add);
+                    }
+                }
+            }
+            for (int q = 0; q < nnear; q++) {
+                const blip_t *b = &s_blip[near_b[q]];
+                const int dy = y - b->y, tx = b->tx, ty = b->ty, bw = b->bw;
+                if (dy < -b->bh || dy > b->bh) {
+                    continue;
+                }
+                int across = -bw * ty - dy * tx - ty, along = -bw * tx + dy * ty - tx;   // 1/128 pixel
+                const int hl = b->hl;
+                for (int dx = -bw; dx <= bw; dx++) {
+                    across += ty;
+                    along += tx;
+                    const int off = abs(across) >> 4;   // from the arc's line, 1/8 pixel
+                    if (off >= ARC_N) {
+                        continue;
+                    }
+                    int end = ((abs(along) - hl) >> 4) + 16;
+                    if (end >= ARC_N) {
+                        continue;
+                    }
+                    end = end < 0 ? 0 : end;
+                    const int px = b->x + dx, add = (int)(((uint32_t)b->amp * s_arc_r[off] * s_arc_t[end]) >> 16);
+                    if (px >= xa && px <= xb && add > 0) {
+                        if (!ex[px]) {
+                            lx[nl++] = (int16_t)px;
+                        }
+                        ex[px] = (int16_t)(ex[px] + add);
+                    }
+                }
+            }
+            for (int q = 0; q < s_ndart; q++) {        // the darts on the rim
+                const dart_t *d = &s_dart[q];
+                const float dy = (float)y - d->y;
+                if (fabsf(dy) > (float)DART_BOX) {
+                    continue;
+                }
+                const int a = (int)d->x - DART_BOX, b = (int)d->x + DART_BOX + 1;
+                for (int px = a < xa ? xa : a; px <= b && px <= xb; px++) {
+                    const float c = dart_in(d, (float)px - d->x, dy) + 0.5f;
+                    const int add = c <= 0 ? 0 : (int)((c > 1.0f ? 1.0f : c) * (float)d->amp);
+                    if (add > 0) {
+                        if (!ex[px]) {
+                            lx[nl++] = (int16_t)px;
+                        }
+                        ex[px] = (int16_t)(ex[px] + add);
+                    }
+                }
+            }
+            for (int k = 0; k < nl; k++) {
+                const int px = lx[k];
+                o[px] = cp[px & 3][CLAMP_L(light_at(n0, n1, px - s_bx0) + ex[px])];
+                ex[px] = 0;
+            }
+            for (int k = s_tx0[y]; k < s_tx0[y + 1]; k++) {        // the labels over all of it
+                const uint32_t w = s_tx[k];
+                const int px = (int)(w & 0xFFF), l = n0[(px - s_bx0) >> 1];   // the node's own light: it is put out mostly
+                const int v = (((l < 0 ? 0 : l) * (int)(w >> 24)) >> 6) + (int)((w >> 12) & 0xFFF);
+                o[px] = cp[px & 3][v > 1023 ? 1023 : v];
+            }
+            for (int i = 0; i < s_ndlab; i++) {
+                const int r = y - s_dlab[i].y;
+                if (r < 0 || r >= LBH) {
+                    continue;
+                }
+                const tplane_t *p = s_dlab[i].p;
+                const uint32_t *w = p->lpx + p->lrow[r], *end = p->lpx + p->lrow[r + 1];
+                const int seen = s_dlab[i].a;
+                for (; w < end; w++) {
+                    const int px = s_dlab[i].x + (int)(*w & 0xFFF);
+                    if (px < xa || px > xb) {
+                        continue;
+                    }
+                    const int l = n0[(px - s_bx0) >> 1], stay = 1024 - (64 - (int)(*w >> 24)) * seen;
+                    const int v = (((l < 0 ? 0 : l > 1023 ? 1023 : l) * stay) >> 10) + (((int)((*w >> 12) & 0xFFF) * seen) >> 4);
+                    o[px] = cp[px & 3][v > 1023 ? 1023 : v];
+                }
+            }
+        }
+        strip_send(core, fb, y1 - 4);
+    }
+}
+
+/* --- the digital look --- */
+
+/* a node row's light of the beam alone: the bearings, then the trail and what was swept since the last picture */
+#define TRAIL16  17400                 // the trail's end, 95 degrees, 1/65536 of a turn
+static void IRAM_ATTR beam_row(const sh_t *K, int w, int ulo, int uhi, int16_t *restrict nv)
+{
+    const uint16_t *an = s_an + w * AN_N;
+    const int n0 = s_nu0, own = (unsigned)(w - s_nw0) < (unsigned)NEARN;
+    const uint16_t *nr = s_near + (own ? (w - s_nw0) * NEARN : 0) - n0;
+    const uint16_t bl = K->bl;
+    const int step = K->step, core = K->core, slope = K->slope;
+    const typeof(K->L->past[0]) *past = K->L->past;
+    for (int u = ulo; u <= uhi;) {
+        const int k = u >> 3, q0 = u & 7, a0 = an[k], st = (int)(int16_t)(uint16_t)(an[k + 1] - a0);
+        const int end = k * 8 + 7 < uhi ? k * 8 + 7 : uhi, mine = own && k * 8 + 7 >= n0 && k * 8 < n0 + NEARN;
+        if (!mine && (uint16_t)(bl - a0) > TRAIL16 && (uint16_t)(bl - an[k + 1]) > TRAIL16) {
+            for (; u <= end; u++) {                    // the trail is not here
+                nv[u] = 0;
+            }
+            continue;
+        }
+        for (int q = q0; u <= end; u++, q++) {
+            const int a = mine && u >= n0 && u < n0 + NEARN ? nr[u] : a0 + ((q * st) >> 3);
+            const uint16_t d = (uint16_t)(bl - (uint16_t)a);
+            int val = past[PAST(d)].beam;
+            if (d < step) {
+                val += core - (int)(((uint32_t)d * (uint32_t)slope) >> 16);
+            }
+            nv[u] = (int16_t)val;
+        }
+    }
+    nv[uhi + 1] = nv[uhi];
+}
+
+// a pixel's light: the glass, the ground, more of it where the beam has just been, and the beam's own
+#define DIG_L(t, b) (((b) << 2) + (t) + (((b) * (t) * 5) >> 8))
+
+static void __attribute__((noinline)) IRAM_ATTR draw_digital(int core, const sh_t *K)
+{
+    uint16_t *fb = s_buf[s_back];
+    const int lk = s_look.rings * 2;
+    const int rings = s_show_rings, lines = s_show_lines;
+    const float ba = (float)K->bl * (2.0f * (float)M_PI / 65536.0f), bs = sinf(ba), bc = cosf(ba);
+    for (;;) {
+        const int t = __atomic_fetch_add(&s_take, 1, __ATOMIC_RELAXED);
+        if (t >= s_nband) {
+            break;
+        }
+        const int y0 = s_order[t] * BAND, y1 = y0 + BAND < PH ? y0 + BAND : PH;
+        for (int j = 0; j <= BAND / 2; j++) {
+            int y = y0 + 2 * j;
+            y = y > PH - 2 ? PH - 2 : y;
+            const int w = (y - s_by0) >> 1;
+            if (w < 0 || w >= NB) {
+                continue;
+            }
+            int lo = PW, hi = -1;
+            for (int r = y - 1; r <= y + 1; r++) {
+                if (r >= 0 && r < PH && s_xa[r] <= s_xb[r]) {
+                    lo = (s_xa[r] & ~1) < lo ? s_xa[r] & ~1 : lo;
+                    hi = ((s_xb[r] + 1) & ~1) > hi ? (s_xb[r] + 1) & ~1 : hi;
+                }
+            }
+            if (lo <= hi) {
+                int ulo = (lo - s_bx0) >> 1, uhi = (hi - s_bx0) >> 1;
+                beam_row(K, w, ulo < 0 ? 0 : ulo, uhi > NB - 2 ? NB - 2 : uhi, s_rows->node[core][j]);
+            }
+        }
+        struct { float x, y, dx, dy, idy, from, to; uint32_t ink; } line[NPL];   // the lines ahead that cross the band
+        int nline = 0;
+        for (int k = 0; k < NPL && lines; k++) {
+            const tplane_t *p = &s_pl[k];
+            const float dx = sinf(p->head), dy = -cosf(p->head), from = SIL[p->size].s + 4.0f, to = ahead_px(p);
+            const float ya = (float)p->ay + dy * from, yb = (float)p->ay + dy * to;
+            if (p->in && to > from && (ya < yb ? ya : yb) < (float)y1 + 2.0f && (ya > yb ? ya : yb) > (float)y0 - 2.0f) {
+                line[nline].x = (float)p->ax;
+                line[nline].y = (float)p->ay;
+                line[nline].dx = dx;
+                line[nline].dy = dy;
+                line[nline].idy = fabsf(dy) < 0.02f ? 0.0f : 1.0f / dy;            // 0: it lies along the rows
+                line[nline].from = from;
+                line[nline].to = to;
+                line[nline++].ink = s_dig_col[p->alt < 100 ? 0 : p->alt < 250 ? 1 : 2];
+            }
+        }
+        uint8_t near_p[NPL];
+        int nnear = 0;
+        for (int k = 0; k < NPL; k++) {
+            if (s_pl[k].in && s_pl[k].spr_made && s_pl[k].ay + SPR_R >= y0 && s_pl[k].ay - SPR_R < y1) {
+                near_p[nnear++] = (uint8_t)k;
+            }
+        }
+        for (int y = y0; y < y1; y++) {
+            if (!(y & 3) && y > y0) {
+                strip_send(core, fb, y - 4);
+            }
+            const int xa = s_xa[y], xb = s_xb[y];
+            if (xa > xb) {
+                continue;
+            }
+            uint8_t *g = s_lens + (y - s_by0) * LW - s_bx0;
+            if (K->turn) {                             // the ground under the row as it is turned now
+                const int rx = xa - s_cx, ry = y - s_cy, c = K->c, sn = K->s;
+                int mx = (DW / 2 << 16) + rx * c - ry * sn + ((c - sn) >> 1), my = (DW / 2 << 16) + rx * sn + ry * c + ((sn + c) >> 1);
+                const uint8_t *m = s_dm;
+                const uint16_t *tx = s_dmx;
+                const uint32_t *ty = s_dmy;
+                for (int x = xa; x <= xb && K->far; x++, mx += c, my += sn) {
+                    g[x] = (unsigned)(mx >> 16) < DW && (unsigned)(my >> 16) < DW ? m[tx[mx >> 16] + ty[my >> 16]] : 9;
+                }
+                for (int x = xa; x <= xb && !K->far; x++, mx += c, my += sn) {
+                    g[x] = m[tx[mx >> 16] + ty[my >> 16]];
+                }
+            }
+            const int j = (y - y0) >> 1;
+            const int16_t *n0 = s_rows->node[core][j], *n1 = (y & 1) ? s_rows->node[core][j + 1] : n0;
+            uint16_t *o = s_strip[core]->px[s_strip[core]->half][y & 3];
+            const uint16_t *cp[4];
+            for (int p = 0; p < 4; p++) {
+                cp[p] = K->L->col[(y & 3) << 2 | p];
+            }
+            int x = xa;
+            for (; x <= xb && (x & 3); x++) {
+                const int tr = light_at(n0, n1, x - s_bx0);
+                o[x] = cp[x & 3][CLAMP_L(DIG_L(tr, g[x]))];
+            }
+            const uint16_t *c0 = cp[0], *c1 = cp[1], *c2 = cp[2], *c3 = cp[3];
+            for (; x + 3 <= xb; x += 4) {
+                const int i = (x - s_bx0) >> 1;
+                const int a0 = n0[i] + n1[i], a1 = n0[i + 1] + n1[i + 1], a2 = n0[i + 2] + n1[i + 2];
+                if (!(a0 | a1 | a2)) {                 // no beam here: the ground as it is
+                    o[x] = c0[g[x] * 4];
+                    o[x + 1] = c1[g[x + 1] * 4];
+                    o[x + 2] = c2[g[x + 2] * 4];
+                    o[x + 3] = c3[g[x + 3] * 4];
+                    continue;
+                }
+                const int t0 = a0 >> 1, t1 = (a0 + a1) >> 2, t2 = a1 >> 1, t3 = (a1 + a2) >> 2;
+                const int l0 = DIG_L(t0, g[x]), l1 = DIG_L(t1, g[x + 1]), l2 = DIG_L(t2, g[x + 2]), l3 = DIG_L(t3, g[x + 3]);
+                o[x] = c0[l0 > 1023 ? 1023 : l0];
+                o[x + 1] = c1[l1 > 1023 ? 1023 : l1];
+                o[x + 2] = c2[l2 > 1023 ? 1023 : l2];
+                o[x + 3] = c3[l3 > 1023 ? 1023 : l3];
+            }
+            for (; x <= xb; x++) {
+                const int tr = light_at(n0, n1, x - s_bx0);
+                o[x] = cp[x & 3][CLAMP_L(DIG_L(tr, g[x]))];
+            }
+            for (int k = s_lit0[y]; k < s_lit0[y + 1]; k++) {      // the rings and the rim
+                if (!rings && !(s_lit[k] & LIT_RIM)) {
+                    continue;
+                }
+                const int px = LIT_X(s_lit[k]), l = DIG_L(light_at(n0, n1, px - s_bx0), g[px]) + ((LIT_V(s_lit[k]) * lk) >> 5);
+                o[px] = cp[px & 3][CLAMP_L(l)];
+            }
+            {                                          // the beam's edge: a line from the middle, two pixels wide
+                const int flat = fabsf(bc) < 0.004f;   // it lies along the row, or misses it
+                const float dy = (float)(y - s_cy) + 0.5f, wide = !flat ? 1.6f / fabsf(bc) : fabsf(dy) < 3.0f ? 999.0f : -9.0f;
+                const float at = !flat ? -dy * bs / bc : 0.0f;
+                float l0 = (float)s_cx + at - wide - 0.5f, l1 = (float)s_cx + at + wide + 0.5f;
+                l0 = l0 < (float)xa ? (float)xa : l0;
+                l1 = l1 > (float)xb ? (float)xb : l1;
+                for (int px = (int)l0; px <= (int)l1; px++) {
+                    const float dx = (float)(px - s_cx) + 0.5f, off = 1.6f - fabsf(dx * bc + dy * bs), al = dx * bs - dy * bc;
+                    if (off > 0.0f && al > 1.0f) {
+                        const int l = DIG_L(light_at(n0, n1, px - s_bx0), g[px]) + (int)(620.0f * (off > 1.0f ? 1.0f : off));
+                        o[px] = cp[px & 3][CLAMP_L(l)];
+                    }
+                }
+            }
+            for (int k = 0; k < nline; k++) {          // where each plane is going: a thin line in its colour, a dark rim
+                const float ry = (float)y - line[k].y, bs = line[k].dx, dy = line[k].dy;
+                float l0, l1;
+                if (line[k].idy != 0.0f) {
+                    const float al = ry * line[k].idy, wide = 2.4f * fabsf(line[k].idy);
+                    if (al < line[k].from - wide || al > line[k].to + wide) {
+                        continue;
+                    }
+                    l0 = line[k].x + al * bs - wide;
+                    l1 = line[k].x + al * bs + wide + 1.0f;
+                } else {
+                    l0 = line[k].x + (bs > 0 ? line[k].from : -line[k].to);
+                    l1 = line[k].x + (bs > 0 ? line[k].to : -line[k].from) + 1.0f;
+                }
+                const int a = l0 < (float)xa ? xa : (int)l0, b = l1 > (float)xb ? xb : (int)l1;
+                const float rx = (float)a - line[k].x;
+                float off = rx * dy - ry * bs, on = rx * bs + ry * dy;
+                const uint32_t M = 0x07E0F81F, ink = line[k].ink;
+                for (int px = a; px <= b; px++, off += dy, on += bs) {
+                    const float f = fabsf(off);
+                    if (f >= 2.3f || on < line[k].from || on > line[k].to) {
+                        continue;
+                    }
+                    const uint32_t c = f < 1.1f ? (uint32_t)((1.1f - f) * 29.0f) : 0, d = f < 1.3f ? 20 : (uint32_t)((2.3f - f) * 20.0f);
+                    uint32_t u = o[px];
+                    u = (u | u << 16) & M;
+                    u = ((u * (32 - d)) >> 5) & M;
+                    u = ((u * (32 - c) + ink * c) >> 5) & M;
+                    o[px] = (uint16_t)(u | u >> 16);
+                }
+            }
+            for (int q = 0; q < s_ndart; q++) {        // the darts on the rim, a dark edge round each
+                const dart_t *d = &s_dart[q];
+                const float dy = (float)y - d->y;
+                if (fabsf(dy) > (float)DART_BOX) {
+                    continue;
+                }
+                const uint32_t M = 0x07E0F81F;
+                const int a = (int)d->x - DART_BOX, b = (int)d->x + DART_BOX + 1;
+                for (int px = a < xa ? xa : a; px <= b && px <= xb; px++) {
+                    const float in = dart_in(d, (float)px - d->x, dy), c = in + 0.5f, e = in + 1.8f;
+                    if (e <= 0) {
+                        continue;
+                    }
+                    const uint32_t dark = (uint32_t)((e > 1.0f ? 1.0f : e) * 20.0f);
+                    const uint32_t lit = c <= 0 ? 0 : (uint32_t)((c > 1.0f ? 1.0f : c) * (float)d->lit);
+                    uint32_t u = o[px];
+                    u = (u | u << 16) & M;
+                    u = ((u * (32 - dark)) >> 5) & M;
+                    u = ((u * (32 - lit) + d->ink * lit) >> 5) & M;
+                    o[px] = (uint16_t)(u | u >> 16);
+                }
+            }
+            for (int k = s_tx0[y]; k < s_tx0[y + 1]; k++) {        // the labels, the leaders, the trails
+                const uint32_t w = s_tx[k];
+                const int px = (int)(w & 0xFFF), l = DIG_L(light_at(n0, n1, px - s_bx0), g[px]);
+                const int v = (((l > 1023 ? 1023 : l) * (int)(w >> 24)) >> 6) + (int)((w >> 12) & 0xFFF);
+                o[px] = cp[px & 3][v > 1023 ? 1023 : v];
+            }
+            for (int i = 0; i < s_ndlab; i++) {
+                const int r = y - s_dlab[i].y;
+                if (r < 0 || r >= LBH) {
+                    continue;
+                }
+                const tplane_t *p = s_dlab[i].p;
+                const uint32_t *w = p->lpx + p->lrow[r], *end = p->lpx + p->lrow[r + 1];
+                const int seen = s_dlab[i].a;
+                for (; w < end; w++) {
+                    const int px = s_dlab[i].x + (int)(*w & 0xFFF);
+                    if (px < xa || px > xb) {
+                        continue;
+                    }
+                    const int l = DIG_L(light_at(n0, n1, px - s_bx0), g[px]), stay = 1024 - (64 - (int)(*w >> 24)) * seen;
+                    const int v = (((l > 1023 ? 1023 : l) * stay) >> 10) + (((int)((*w >> 12) & 0xFFF) * seen) >> 4);
+                    o[px] = cp[px & 3][v > 1023 ? 1023 : v];
+                }
+            }
+            for (int q = 0; q < nnear; q++) {          // the planes over all of it
+                const tplane_t *p = &s_pl[near_p[q]];
+                const int r = y - p->ay + SPR_R;
+                if (r < 0 || r >= SPR_W) {
+                    continue;
+                }
+                const uint16_t *sp = p->spr + r * SPR_W - (p->ax - SPR_R);
+                const uint32_t M = 0x07E0F81F, ink = s_dig_col[p->alt < 100 ? 0 : p->alt < 250 ? 1 : 2];
+                const int a = p->ax - SPR_R < xa ? xa : p->ax - SPR_R, b = p->ax + SPR_R > xb ? xb : p->ax + SPR_R;
+                const uint32_t halo = p->halo;
+                for (int px = a; px <= b; px++) {
+                    const uint32_t w = sp[px];
+                    if (!w) {
+                        continue;
+                    }
+                    uint32_t u = o[px];
+                    u = (u | u << 16) & M;
+                    const uint32_t h = ((w >> 10) * halo) >> 5, d = (w >> 5) & 31, k = (w & 31) + ((w >> 4) & 1);
+                    u = ((u * (32 - h) + ink * h) >> 5) & M;
+                    u = ((u * (32 - d)) >> 5) & M;
+                    u = ((u * (32 - k) + ink * k) >> 5) & M;
+                    o[px] = (uint16_t)(u | u >> 16);
+                }
+            }
+        }
+        strip_send(core, fb, y1 - 4);
+    }
+}
+
+/* in the internal RAM, and kept a function of its own: folded into draw_task it ran from the PSRAM, three times as slow */
+static void __attribute__((noinline)) IRAM_ATTR draw_rows(int core)
+{
+    sh_t K;
+    K.L = s_L;
+    K.babs = s_babs;
+    K.bl = (uint16_t)K.babs;
+    K.cl = s_look.rings * 2;
+    K.dens = s_look.grain / 2;                         // specks of grain in 256
+    K.step = (int)s_step;
+    K.core = s_look.beam * 3;
+    K.slope = K.step > 0 ? (int)(((uint32_t)K.core << 15) / (uint32_t)K.step) : 0;
+    K.turn = s_nd_old;
+    const float mk = s_map_k;
+    K.far = mk > 1.001f;
+    K.c = (int)lroundf(s_uc * mk * 65536.0f);
+    K.s = (int)lroundf(s_us * mk * 65536.0f);
+    const float fx = (float)(s_bx0 - s_cx + 1), fy = (float)(s_by0 - s_cy + 1);   // a node's middle: it is two pixels across
+    K.x0 = (CELLS / 2 << 16) + (int)lroundf(((fx * s_uc - fy * s_us) * mk - (float)(s_cx & 1)) * 32768.0f);
+    K.y0 = (CELLS / 2 << 16) + (int)lroundf(((fx * s_us + fy * s_uc) * mk - (float)(s_cy & 1)) * 32768.0f);
+    if (s_look.digital) {
+        draw_digital(core, &K);
+    } else {
+        draw_half(core, &K);
+    }
+}
+
+/* the side where it changed, all of it: the three frames go round, and a frame shown with less than the one before it
+ * would show the needles going back and forth */
+static void side_copy(int f)
+{
+    for (;;) {
+        const int j = __atomic_fetch_add(&s_side_take, 1, __ATOMIC_RELAXED);
+        if (j >= SIDE_CELLS / SIDE_ACROSS) {
+            return;
+        }
+        uint16_t *has = s_side_has[f] + j * SIDE_ACROSS;
+        int from = -1;                                 // a run of cells side by side goes together
+        for (int i = 0; i <= SIDE_ACROSS; i++) {
+            const uint16_t g = i < SIDE_ACROSS ? __atomic_load_n(&s_side_new[j * SIDE_ACROSS + i], __ATOMIC_ACQUIRE) : 0;
+            if (i < SIDE_ACROSS && g != has[i]) {
+                has[i] = g;
+                from = from < 0 ? i : from;
+            } else if (from >= 0) {
+                const size_t w = (size_t)((i - from) * SIDE_CELL_W * 2);
+                for (int y = j * SIDE_CELL_H; y < (j + 1) * SIDE_CELL_H; y++) {
+                    uint16_t *to = s_buf[f] + y * PW + SIDE_X + from * SIDE_CELL_W;
+                    memcpy(to, s_pan + y * SIDE_STRIDE + from * SIDE_CELL_W, w);
+                    disp_tube_written(to, w);
+                }
+                from = -1;
+            }
+        }
+    }
+}
+
+// a core's share of a picture: the lens's bands, the side's rows, and what of the ground is due while there is time
+static void share(int core)
+{
+    const int64_t t = esp_timer_get_time();
+    if (__atomic_exchange_n(&s_scale_job, 0, __ATOMIC_RELAXED)) {
+        scale_now(s_back);
+    }
+    draw_rows(core);
+    side_copy(s_back);
+    s_core_us[core] = (uint32_t)(esp_timer_get_time() - t);
+    while (!s_nd_old && s_look.digital && __atomic_load_n(&s_fine_take, __ATOMIC_RELAXED) < FINE_N && esp_timer_get_time() < s_spare_until) {
+        const int k = __atomic_fetch_add(&s_fine_take, 1, __ATOMIC_RELAXED);
+        if (k < FINE_N) {
+            fine_rows(k * FINE_ROWS, FINE_ROWS);
+        }
+    }
+    for (int n = core; __atomic_load_n(&s_out_take, __ATOMIC_RELAXED) < OUT_N; n++) {   // the outside: core 1 some always
+        if (n != 1 && esp_timer_get_time() > s_spare_until) {
+            break;
+        }
+        const int k = __atomic_fetch_add(&s_out_take, 1, __ATOMIC_RELAXED);
+        if (k < OUT_N) {
+            out_rows(k * OUT_ROWS, (k + 1) * OUT_ROWS);
+        }
+    }
+}
+
+static void draw_task(void *arg)       // core 1's
+{
+    (void)arg;
+    for (;;) {
+        xSemaphoreTake(s_go, portMAX_DELAY);
+        share(1);
+        xSemaphoreGive(s_done);
+    }
+}
+
+/* --- the settings, the range, the keys and the finger: the ui task's --- */
+static tube_set_t s_set;
+static uint32_t   s_set_at;            // changed then, saved a few seconds after; 0 no
+static int        s_apply = 1;         // a look to take: 1..3
+static int        s_colour_want = -1, s_sweep_want = -1;
+static int        s_facts_due;         // the side's words at once, not at the next second
+
+static float unit_of(const ui_t *u) { return unit_km(u->cfg.dist_unit); }
+
+// the lens's radius at a zoom, in the person's unit
+static float zoom_range(const ui_t *u, int z)
+{
+    return (float)(RAD * 40075.017 * cos((double)u->cfg.lat * M_PI / 180.0) / (256.0 * (double)(1u << z))) / unit_of(u);
+}
+
+static int zoom_fits(const ui_t *u, int z)
+{
+    const float r = z > 1 && z < 18 ? zoom_range(u, z) : 0.0f;
+    return r >= RANGE_MIN && r <= RANGE_MAX;
+}
+
+// the zoom that shows most nearly what the range is set to: a map's zooms are twice each other
+static int zoom_for(const ui_t *u)
+{
+    int best = 10;
+    float by = 1e9f;
+    for (int z = 2; z < 18; z++) {
+        const float off = fabsf(logf(zoom_range(u, z) / u->cfg.range));
+        if (zoom_fits(u, z) && off < by) {
+            by = off;
+            best = z;
+        }
+    }
+    return best;
+}
+
+static uint32_t s_ask_at;              // the range was changed then: the sky and the tiles asked for when the finger rests
+
+static void range_step(ui_t *u, ui_cmd_t *cmd, int way, uint32_t t)
+{
+    const int z = zoom_for(u) + way;
+    if (!zoom_fits(u, z)) {
+        return;
+    }
+    const float r = zoom_range(u, z);
+    u->cfg.range = r >= 10.0f ? roundf(r) : roundf(r * 10.0f) / 10.0f;
+    cmd->cfg = 1;
+    s_ask_at = t | 1u;
+}
+
+static void set_changed(uint32_t t)
+{
+    s_set.look = (uint8_t)(s_preset - 1);
+    s_set.colour = (uint8_t)s_colour;
+    s_set.labels = (uint8_t)(s_show_labels != 0);
+    s_set.lines = (uint8_t)(s_show_lines != 0);
+    s_set.rings = (uint8_t)(s_show_rings != 0);
+    s_set.speed = (uint8_t)s_sweep;
+    s_set.page = (uint8_t)s_page;
+    s_set_at = t | 1u;
+}
+
+static void pick(ui_t *u, int k)       // this one shown from now on, -1 the one the beam finds
+{
+    s_sel = k;
+    u->sel = k >= 0 ? s_pl[k].icao : 0;
+    u->picked++;                       // by a hand, not by the watch list
+}
+
+static int s_near_k[3], s_nnear3;      // the list's planes, which they are
+
+/* a key does its work when the finger comes down, not when it leaves: on this glass that is what feels quick */
+static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
+{
+    if (k == K_HOME) {
+        s_side_set = 0;
+        ui_app_go(u, cmd, -1);
+    } else if (k == K_PAGE) {                          // out of SET back to the page, else the next one
+        s_page = s_side_set ? s_page : (s_page + 1) % PAGES;
+        s_side_set = 0;
+        set_changed(t);
+    } else if (k == K_LESS || k == K_MORE) {
+        range_step(u, cmd, k == K_LESS ? 1 : -1, t);
+    } else if (k == K_SET) {
+        s_side_set = !s_side_set;
+    } else if (k == K_CARD) {                          // the plane on the card held, or let go
+        if (s_page == PG_PLANE) {
+            pick(u, s_sel >= 0 ? -1 : s_found);
+        }
+    } else if (k >= K_ROW && k < K_ROW + 3) {
+        if (k - K_ROW < s_nnear3) {
+            pick(u, s_near_k[k - K_ROW] == s_sel ? -1 : s_near_k[k - K_ROW]);
+        }
+    } else if (k >= K_SEG && k < K_SEG + 3) {
+        s_apply = k - K_SEG + 1;
+    } else if (k >= K_SEG + 3 && k < K_SEG + 6) {
+        s_colour_want = k - K_SEG - 3;
+    } else if (k == K_SEG + 6) {
+        s_look.labels = s_show_labels = !s_show_labels;
+        set_changed(t);
+    } else if (k == K_SEG + 7) {
+        s_show_lines = !s_show_lines;
+        set_changed(t);
+    } else if (k == K_SEG + 8) {
+        s_show_rings = !s_show_rings;
+        set_changed(t);
+    } else if (k >= K_SEG + 9 && k < K_SEG + 12) {
+        s_sweep_want = k - K_SEG - 9;
+    }
+    s_relabel = 1;
+    s_facts_due = 1;
+}
+
+static void lens_tap(ui_t *u, int x, int y)            // the plane nearest the finger, or the one whose dart is, or none
+{
+    int best = -1, d2 = 36 * 36;
+    for (int k = 0; k < NPL; k++) {
+        const tplane_t *p = &s_pl[k];
+        const int dx = p->ax - x, dy = p->ay - y;
+        if (p->idx >= 0 && p->in && (s_look.digital || p->nh > 0) && dx * dx + dy * dy < d2) {
+            d2 = dx * dx + dy * dy;
+            best = k;
+        }
+    }
+    for (int q = 0; q < s_ndart; q++) {
+        const int dx = (int)s_dart[q].x - x, dy = (int)s_dart[q].y - y;
+        if (dx * dx + dy * dy < d2) {
+            d2 = dx * dx + dy * dy;
+            best = s_dart[q].k;
+        }
+    }
+    pick(u, best);
+    s_relabel = 1;
+    s_facts_due = 1;
+}
+
+/* --- the side's words: made on the ui task, which has the sky, once a second and when a key was pressed; the side's task
+ * takes them and draws what changed. under s_fa_lock, held for a copy --- */
+typedef struct {
+    side_status_t  st;
+    side_card_t    ca;
+    side_list_t    li;
+    side_keys_t    ke;
+    side_set_t     se;
+    side_gauges_t  ga;
+    side_heights_t hi;
+    side_sky_t     sk;
+    side_weather_t we;
+    int            shown;              // which plane they are about
+} facts_t;
+static CORE_BIG facts_t  s_fa;
+static SemaphoreHandle_t s_fa_lock;
+static CORE_BIG int      s_high_k[SIDE_NH];            // the heights' planes, which they are
+
+static void high_tap(ui_t *u, int x, int y)            // the plane nearest the finger there, or none
+{
+    int best = -1, d2 = 40 * 40;
+    for (int i = 0; i < s_fa.hi.n; i++) {
+        int px, py;
+        side_height_at(&s_fa.hi.p[i], &px, &py);
+        const int d = (px - x) * (px - x) + (py - y) * (py - y);
+        if (d < d2 && s_pl[s_high_k[i]].idx >= 0) {
+            d2 = d;
+            best = s_high_k[i];
+        }
+    }
+    pick(u, best);
+}
+
+/* a finger put down on the rim and dragged round turns the picture with it; let go within 4 degrees of north it goes to
+ * north up. this glass's touch now and then reports no finger for a moment while one is held: a lift counts only when no
+ * finger came back for LIFT_MS */
+#define LIFT_MS 90
+static int      s_down, s_rim, s_key, s_turn_on, s_x0, s_y0;
+static float    s_a0;
+static uint16_t s_up0;
+static uint32_t s_lift_at;             // a lift seen and not counted yet, 0 none
+static int      s_deaf;                // the finger that opened the tube, or left it, is still down: nobody's
+
+int tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t)
+{
+    if (!s_on && !s_deaf) {
+        return 0;
+    }
+    if (s_deaf) {
+        if (down) {
+            s_lift_at = 0;
+        } else if (!s_lift_at) {
+            s_lift_at = t | 1u;
+        } else if (t - s_lift_at >= LIFT_MS) {
+            s_deaf = 0;
+            s_lift_at = 0;
+        }
+        return 1;
+    }
+    if (s_ask_at && t - s_ask_at > 700u) {
+        s_ask_at = 0;
+        cmd->refetch = 1;
+    }
+    if (down) {
+        const float dx = (float)(x - s_cx), dy = (float)(s_cy - y), a = atan2f(dx, dy);
+        s_lift_at = 0;
+        if (!s_down) {
+            const float r = sqrtf(dx * dx + dy * dy);
+            s_down = 1;
+            s_turn_on = 0;
+            s_x0 = x;
+            s_y0 = y;
+            s_key = side_hit(x, y, s_side_set ? PG_SET : s_page);
+            s_rim = !s_key && r > RAD * 0.78f && r < RAD + 45;
+            if (s_key) {
+                s_pressed = s_key;
+                if (s_key == K_CARD && s_page == PG_HEIGHTS && !s_side_set) {
+                    high_tap(u, x, y);
+                }
+                key_do(u, cmd, s_key, t);
+            }
+        } else if (s_rim && !s_turn_on && abs(x - s_x0) + abs(y - s_y0) > 8) {
+            s_turn_on = s_turning = 1;                 // from here on, so it does not jump
+            s_a0 = a;
+            s_up0 = s_up_want;
+        } else if (s_turn_on) {
+            s_up_want = (uint16_t)(s_up0 - (int)lroundf((a - s_a0) * (65536.0f / (2.0f * (float)M_PI))));
+        }
+        return 1;
+    }
+    if (s_down && !s_lift_at) {
+        s_lift_at = t | 1u;
+    } else if (s_down && t - s_lift_at >= LIFT_MS) {
+        s_down = 0;
+        s_lift_at = 0;
+        if (s_turn_on) {
+            if (abs((int16_t)s_up_want) < 65536 * 4 / 360) {
+                s_up_want = 0;
+            }
+            s_turning = s_turn_on = 0;
+            u->cfg.up = (int16_t)((s_up_want * 360 + 32768) / 65536 % 360);
+            cmd->cfg = 1;
+        } else if (s_key) {
+            s_pressed = 0;
+        } else if (s_x0 < SIDE_X) {
+            lens_tap(u, s_x0, s_y0);
+        }
+    }
+    return 1;
+}
+
+static uint8_t hue_of(int alt) { return (uint8_t)(alt < 100 ? 0 : alt < 250 ? 1 : 2); }      // by hundreds of feet, as the lens has it
+
+static void side_plane_of(const ui_t *u, side_plane_t *to, int k)
+{
+    const tplane_t *p = &s_pl[k];
+    const plane_t *q = &u->snap.p[p->idx];
+    memset(to, 0, sizeof *to);
+    tube_name(q, to->flight, sizeof to->flight);
+    tube_what(q, to->what, sizeof to->what);
+    const float ft = q->has_alt && !q->ground ? (float)q->alt : 0.0f;
+    to->alt = u->cfg.alt_unit == ALT_M ? (int)lroundf(ft * 0.03048f) * 10 : (int)lroundf(ft / 100.0f) * 100;
+    to->kt = (int)lroundf(q->gs);
+    to->far10 = (int)lroundf(sqrtf(p->x * p->x + p->y * p->y) * s_kmpx * 10.0f / unit_of(u));
+    const int a = (int)lroundf((atan2f(p->vx, -p->vy) / (2.0f * (float)M_PI) - (float)s_up / 65536.0f) * 120.0f);
+    to->head = (a % 120 + 120) % 120 * 3;              // by three degrees: a turn does not draw it at each step
+    to->shape = SIL[p->size].shape;
+    to->hue = hue_of(p->alt);
+}
+
+static void heights_of(const ui_t *u, side_heights_t *h, int lit)
+{
+    memset(h, 0, sizeof *h);
+    h->left = (int)lroundf((float)s_up * 360.0f / 65536.0f) - 90;
+    for (int k = 0; k < NPL && h->n < SIDE_NH; k++) {
+        const tplane_t *p = &s_pl[k];
+        if (!p->in || p->idx < 0) {
+            continue;
+        }
+        const plane_t *q = &u->snap.p[p->idx];
+        side_high_t *to = &h->p[h->n];
+        s_high_k[h->n++] = k;
+        tube_name(q, to->flight, sizeof to->flight);
+        to->x = (float)(p->ax - s_cx) / (2.0f * RAD) + 0.5f;
+        to->alt = p->alt * 100;
+        to->vs = (int)lroundf((float)q->vrate / 100.0f) * 100;
+        to->right = sinf(p->head) >= 0;
+        to->lit = k == lit;
+        to->shape = SIL[p->size].shape;
+        to->hue = hue_of(p->alt);
+    }
+}
+
+static int in_lens(void)
+{
+    int n = 0;
+    for (int k = 0; k < NPL; k++) {
+        n += s_pl[k].idx >= 0 && s_pl[k].x * s_pl[k].x + s_pl[k].y * s_pl[k].y < (float)((RAD - 3) * (RAD - 3));
+    }
+    return n;
+}
+
+static void facts_make(const ui_t *u, uint32_t now)
+{
+    static uint32_t at;
+    static int      shown = -2;
+    int k = s_sel >= 0 ? s_sel : s_found;
+    k = k >= 0 && s_pl[k].idx < 0 ? -1 : k;
+    const int turned = s_turning || s_up != s_up_want;
+    const int all = s_facts_due || k != shown || now - at >= (turned ? 250u : 1000u);
+    if ((!all && s_page != PG_GAUGES) || !xSemaphoreTake(s_fa_lock, 0)) {      // the side is copying them: the next picture
+        return;
+    }
+    tube_gauges(u, k >= 0 ? &u->snap.p[s_pl[k].idx] : NULL, now, &s_fa.ga);
+    if (all) {
+        s_facts_due = 0;
+        shown = k;
+        at = now;
+        s_fa.shown = k;
+        tube_status(u, in_lens(), &s_fa.st);
+        tube_sky(u, &s_fa.sk);
+        tube_weather(u, &s_fa.we);
+        heights_of(u, &s_fa.hi, k);
+
+        side_card_t *c = &s_fa.ca;
+        memset(c, 0, sizeof *c);
+        c->have = k >= 0;
+        c->picked = s_sel >= 0;
+        snprintf(c->high, sizeof c->high, u->cfg.alt_unit == ALT_M ? "METRES" : "FEET");
+        snprintf(c->far, sizeof c->far, "%s", unit_name(u->cfg.dist_unit));
+        if (k >= 0) {
+            side_plane_of(u, &c->p, k);
+        }
+        float d[3] = { 0 };
+        s_nnear3 = 0;
+        for (int q = 0; q < NPL; q++) {
+            const tplane_t *p = &s_pl[q];
+            if (p->idx < 0) {
+                continue;
+            }
+            const float r2 = p->x * p->x + p->y * p->y;
+            int i = s_nnear3;
+            for (; i > 0 && r2 < d[i - 1]; i--) {
+                if (i < 3) {
+                    d[i] = d[i - 1];
+                    s_near_k[i] = s_near_k[i - 1];
+                }
+            }
+            if (i < 3) {
+                d[i] = r2;
+                s_near_k[i] = q;
+                s_nnear3 += s_nnear3 < 3;
+            }
+        }
+        side_list_t *l = &s_fa.li;
+        memset(l, 0, sizeof *l);
+        memcpy(l->high, c->high, sizeof l->high);
+        memcpy(l->far, c->far, sizeof l->far);
+        l->n = s_nnear3;
+        l->lit = -1;
+        for (int i = 0; i < s_nnear3; i++) {
+            side_plane_of(u, &l->p[i], s_near_k[i]);
+            l->lit = s_near_k[i] == k ? i : l->lit;
+        }
+
+        side_keys_t *e = &s_fa.ke;
+        memset(e, 0, sizeof *e);
+        const int z = zoom_for(u);
+        e->range = (int)lroundf(zoom_range(u, z));
+        e->less = zoom_fits(u, z + 1);
+        e->more = zoom_fits(u, z - 1);
+        memcpy(e->far, c->far, sizeof e->far);
+        side_set_t *g = &s_fa.se;
+        memset(g, 0, sizeof *g);
+        g->lit[0] = 1 << ((s_apply ? s_apply : s_preset) - 1);
+        g->lit[1] = 1 << (s_colour_want >= 0 ? s_colour_want : s_colour);
+        g->lit[2] = (s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0);
+        g->lit[3] = 1 << (s_sweep_want >= 0 ? s_sweep_want : s_sweep);
+    }
+    xSemaphoreGive(s_fa_lock);
+}
+
+/* --- the side's task: each part drawn again when it changed --- */
+static volatile int s_paging;          // a page is being made
+static volatile int s_side_idle = 1;   // it is not at the tube's memory
+static volatile int s_side_ready;      // the page is there since the tube opened
+
+/* no more than this a picture: the cores copy what is new since a frame's last turn, three pictures' worth. a new page goes
+ * whole: the pictures are at half their pace then and have the time */
+#define SIDE_A_PICTURE 60
+static void side_pace(int cells)
+{
+    static uint32_t at;
+    static int had;
+    if (s_frame_no != at) {
+        at = s_frame_no;
+        had = 0;
+    }
+    had += cells;
+    while (had >= SIDE_A_PICTURE && s_frame_no == at && !s_paging && s_on) {
+        vTaskDelay(1);
+    }
+}
+
+static void side_task(void *arg)
+{
+    (void)arg;
+    static CORE_BIG facts_t fa, was;
+    int64_t needles_at = 0, press_at = 0;
+    uint32_t needles_no = 0;
+    int press = 0, was_page = -1, was_gen = -1;
+    for (;;) {
+        if (!s_on) {
+            s_side_idle = 1;
+            was_page = -1;
+            press = 0;
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        s_side_idle = 0;
+        if (!s_on) {                                   // it left just now: not before the ui task has seen that
+            continue;
+        }
+        vTaskDelay(pdMS_TO_TICKS(was_page < 0 ? 1 : s_page == PG_GAUGES && !s_side_set ? 5 : 20));
+        const int64_t now = esp_timer_get_time();
+        if (s_pressed) {                               // a short tap's light is seen too
+            press = s_pressed;
+            press_at = now;
+        } else if (now - press_at > 140000) {
+            press = 0;
+        }
+        const int gen = s_side_gen * 4 + s_look.digital, page = s_side_set ? PG_SET : s_page;
+        const side_env_t env = { (const uint16_t (*)[1024])s_col, { s_sdf[0], s_sdf[1] },
+                                 s_look.digital ? DIG[s_look.colour].plane : NULL, s_pan, s_side_new, side_pace };
+        xSemaphoreTake(s_fa_lock, portMAX_DELAY);
+        fa = s_fa;
+        xSemaphoreGive(s_fa_lock);
+
+        const int fresh = page != was_page || gen != was_gen;
+        s_paging = fresh;                              // the pictures at half their pace: the time is for the page
+        if (was_page < 0) {
+            memset(&was, 255, sizeof was);
+        } else if (fresh) {                            // another page, or other colours: all of it again
+            memset(&was.ca, 255, sizeof was.ca);
+            memset(&was.li, 255, sizeof was.li);
+            memset(&was.se, 255, sizeof was.se);
+            memset(&was.hi, 255, sizeof was.hi);
+            memset(&was.sk, 255, sizeof was.sk);
+            memset(&was.we, 255, sizeof was.we);
+        }
+        was_page = page;
+        was_gen = gen;
+        fa.st.gen = fa.ca.gen = fa.li.gen = fa.ke.gen = fa.se.gen = fa.hi.gen = fa.sk.gen = fa.we.gen = gen;
+        fa.ke.page = s_page;
+        fa.ke.set = s_side_set;
+        fa.ke.pressed = press >= K_PAGE && press <= K_SET ? press : 0;
+        fa.st.pressed = press == K_HOME ? press : 0;
+        fa.li.pressed = press >= K_ROW && press < K_ROW + 3 ? press : 0;
+        fa.se.pressed = press >= K_SEG && press < K_END ? press : 0;
+        if (memcmp(&fa.ke, &was.ke, sizeof fa.ke)) {
+            was.ke = fa.ke;
+            side_keys(&env, &fa.ke);
+        }
+        if (page == PG_PLANE) {
+            if (memcmp(&fa.ca, &was.ca, sizeof fa.ca)) {
+                was.ca = fa.ca;
+                side_card(&env, &fa.ca);
+            }
+            if (memcmp(&fa.li, &was.li, sizeof fa.li)) {
+                was.li = fa.li;
+                side_list(&env, &fa.li);
+            }
+        } else if (page == PG_GAUGES) {
+            const uint32_t pic = s_frame_no;           // every other picture: even steps
+            if (fresh || pic - needles_no >= 2) {
+                const float dt = (float)(now - needles_at) / 1e6f;
+                side_gauges(&env, &fa.ga, dt > 0.2f ? 0.2f : dt, fresh);
+                needles_at = now;
+                needles_no = pic;
+            }
+        } else if (page == PG_HEIGHTS) {
+            if (memcmp(&fa.hi, &was.hi, sizeof fa.hi)) {
+                was.hi = fa.hi;
+                side_heights(&env, &fa.hi);
+            }
+        } else if (page == PG_SKY) {
+            if (memcmp(&fa.sk, &was.sk, sizeof fa.sk)) {
+                was.sk = fa.sk;
+                side_sky(&env, &fa.sk);
+            }
+        } else if (page == PG_WEATHER) {
+            if (memcmp(&fa.we, &was.we, sizeof fa.we)) {
+                was.we = fa.we;
+                side_weather(&env, &fa.we);
+            }
+        } else {
+            if (memcmp(&fa.se, &was.se, sizeof fa.se)) {
+                was.se = fa.se;
+                side_set(&env, &fa.se);
+            }
+        }
+        if (memcmp(&fa.st, &was.st, sizeof fa.st)) {
+            was.st = fa.st;
+            side_status(&env, &fa.st);
+        }
+        if (fresh) {
+            const uint32_t no = s_frame_no;
+            s_side_ready = 1;
+            for (int k = 0; k < 200 && s_frame_no - no < 4 && s_on; k++) {     // all three frames have it
+                vTaskDelay(1);
+            }
+            s_paging = 0;
+        }
+        if (page != PG_GAUGES) {                       // made ahead, a little at a time: the page is there at once
+            side_gauges_ahead(&env, 16);
+        }
+        if (page != PG_SKY) {
+            side_sky_ahead(&fa.sk, 2);
+        }
+    }
+}
+
+/* --- the tiles: the fetch task's --- */
+void tube_tiles(int most, int refused)
+{
+    static uint32_t tried, tried_at;                   // a round that did not bring them all: again 15 s on
+    static tile_id_t t[TILES_MOST], bad[4];
+    s_refused = refused;
+    portENTER_CRITICAL(&s_ask_mux);
+    const ask_t a = s_ask;
+    const int nb = s_nbad;
+    memcpy(bad, s_bad, sizeof bad);
+    s_nbad = 0;
+    portEXIT_CRITICAL(&s_ask_mux);
+    if (!s_on || refused || !a.z) {
+        return;
+    }
+    for (int k = 0; k < nb; k++) {
+        ESP_LOGW(TAG, "a kept tile not readable: dropped, asked for again");
+        tiles_drop(&bad[k]);
+    }
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    const int n = tiles_of(&a, t);
+    int miss = 0;
+    for (int k = 0; k < n; k++) {
+        if (!tiles_have(&t[k])) {
+            t[miss++] = t[k];
+        }
+    }
+    if (!miss || !net_up() || (tried == a.id && now - tried_at < 15000u)) {
+        return;
+    }
+    miss = miss < most ? miss : most;
+    const int got = tiles_fetch(t, miss);
+    if (got && s_ask.id == a.id) {
+        s_tiles_kept = 1;
+        s_came++;
+    }
+    tried = got < miss ? a.id : 0;
+    tried_at = (uint32_t)(esp_timer_get_time() / 1000);
+    ESP_LOGI(TAG, "zoom %d: %d of the %d tiles asked for came, %d kept before", a.z, got, miss, n - miss);
+}
+
+// the place and the zoom as they are now asked for, and what is kept of them looked at
+static void ask_tiles(void)
+{
+    static tile_id_t t[TILES_MOST];
+    portENTER_CRITICAL(&s_ask_mux);
+    s_ask.id++;
+    s_ask.z = s_z;
+    s_ask.wx = s_wx;
+    s_ask.wy = s_wy;
+    const ask_t a = s_ask;
+    portEXIT_CRITICAL(&s_ask_mux);
+    const int n = tiles_of(&a, t);
+    int have = 0;
+    for (int k = 0; k < n; k++) {
+        have += tiles_have(&t[k]);
+    }
+    s_tiles_kept = have > 0;
+}
+
+/* --- its memory --- */
+#define CACHE_LINE 64
+#define UP64(n) (((size_t)(n) + CACHE_LINE - 1) & ~(size_t)(CACHE_LINE - 1))
+
+static uint16_t *s_third;              // the panel's third frame
+static scpx_t   *s_scpx;
+static int arena_take(void)            // the moving layer's: the pictures' big pieces
+{
+    uint8_t *at = ovl_lend();
+    if (!at) {
+        return 0;
+    }
+#define PIECE(p, n) (p) = (void *)at, at += UP64(n)
+    PIECE(s_third, PW * PH * 2);
+    PIECE(s_out, PW * PH * 2);
+    PIECE(s_cls, SW * SH);
+    PIECE(s_dm, DM_SIZE);
+    PIECE(s_dm2, DM_SIZE);
+    PIECE(s_lens, LW * LW);
+    PIECE(s_src, CELLS * CELLS);
+    PIECE(s_src2, CELLS * CELLS);
+    PIECE(s_nd, NB * NB);
+    PIECE(s_lcov, LBW * LBH);
+    PIECE(s_lit, MAX_LIT * sizeof *s_lit);
+    PIECE(s_tx, MAX_TX * sizeof *s_tx);
+    PIECE(s_led, MAX_LED * sizeof *s_led);
+    PIECE(s_scpx, 4 * MAX_SC * sizeof *s_scpx);
+#undef PIECE
+    _Static_assert(2 * UP64(PW * PH * 2) + UP64(SW * SH) + 2 * UP64(DM_SIZE) + UP64(LW * LW) + 2 * UP64(CELLS * CELLS) + UP64(NB * NB) +
+                   UP64(LBW * LBH) + UP64(MAX_LIT * sizeof *s_lit) + UP64(MAX_TX * sizeof *s_tx) + UP64(MAX_LED * sizeof *s_led) +
+                   UP64(4 * MAX_SC * sizeof *s_scpx) <= OVL_ARENA, "more than the layer has");
+    s_pan = s_out + SIDE_X;
+    for (int k = 0; k < 4; k++) {
+        s_sc[k].px = s_scpx + k * MAX_SC;
+    }
+    return 1;
+}
+
+/* the lists and the side's own room, from the PSRAM's heap while the tube has the screen: the other pages have it after */
+#define HEAPS 5
+static void *s_heap[HEAPS];
+/* what every node and every row asks for: in the internal RAM, as long as that leaves the WiFi enough. out of the PSRAM,
+ * which the panel reads too, the tables cost each core 1.5 ms a picture */
+#define FASTS 4
+#define FAST_LEAVES (24u * 1024u)
+static void *s_fast[FASTS];
+static void heap_give(void)
+{
+    side_begin(NULL, NULL);
+    for (int k = 0; k < HEAPS; k++) {
+        free(s_heap[k]);
+        s_heap[k] = NULL;
+    }
+    for (int k = 0; k < FASTS; k++) {
+        free(s_fast[k]);
+        s_fast[k] = NULL;
+    }
+}
+
+static int heap_take(void)
+{
+    static const size_t BYTES[HEAPS] = { SIDE_ROOM, SIDE_SIX_ROOM, EW * EH, (NPL + 3) * LPX * sizeof(uint32_t), NPL * SPR_W * SPR_W * 2 };
+    static const size_t FAST[FASTS] = { sizeof(strip_t), sizeof(strip_t), NB * AN_N * 2, NEARN * NEARN * 2 + 2 * (PH + 1) * sizeof(uint16_t) + 2 * PH * sizeof(int16_t) +
+                                        MAX_BLIPS * sizeof(blip_t) + GRAIN_N + NB };
+    for (int k = 0; k < HEAPS; k++) {
+        s_heap[k] = heap_caps_malloc(BYTES[k], MALLOC_CAP_SPIRAM);
+        if (!s_heap[k]) {
+            ESP_LOGE(TAG, "no memory for the tube: %u bytes wanted, %u free, %u in one piece", (unsigned)BYTES[k],
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+            heap_give();
+            return 0;
+        }
+    }
+    for (int k = 0; k < FASTS; k++) {
+        const int strip = k < 2, room = strip || heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > FAST[k] + FAST_LEAVES;
+        s_fast[k] = room ? heap_caps_calloc(1, FAST[k], strip ? MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA : MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : NULL;
+        if (!s_fast[k] && !strip) {
+            s_fast[k] = heap_caps_calloc(1, FAST[k], MALLOC_CAP_SPIRAM);
+        }
+        if (!s_fast[k]) {
+            ESP_LOGE(TAG, "no memory for the lens's rows: RAM %u free, %u in one piece", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+            heap_give();
+            return 0;
+        }
+    }
+    s_strip[0] = s_fast[0];
+    s_strip[1] = s_fast[1];
+    s_an = s_fast[2];
+    s_blip = s_fast[3];                                // the widest first: each lies on its own width
+    s_near = (uint16_t *)(s_blip + MAX_BLIPS);
+    s_lit0 = s_near + NEARN * NEARN;
+    s_tx0 = s_lit0 + PH + 1;
+    s_xa = (int16_t *)(s_tx0 + PH + 1);
+    s_xb = s_xa + PH;
+    s_grain = (uint8_t *)(s_xb + PH);
+    side_begin(s_heap[0], s_heap[1]);
+    s_e = s_heap[2];
+    for (int k = 0; k < NPL; k++) {
+        s_pl[k].lpx = (uint32_t *)s_heap[3] + k * LPX;
+        s_pl[k].spr = (uint16_t *)s_heap[4] + k * SPR_W * SPR_W;
+    }
+    memset(s_heap[4], 0, BYTES[4]);
+    for (int k = 0; k < 3; k++) {
+        s_ringlab[k].lpx = (uint32_t *)s_heap[3] + (NPL + k) * LPX;
+    }
+    for (int k = 0; k < 4; k++) {
+        s_sc[k].n = 0;
+        s_sc[k].gen = -1;
+    }
+    return 1;
+}
+
+/* --- the pictures, one after another --- */
+static int      s_have;                // its tasks are there
+static int      s_broken;              // it cannot be here: no memory, no third frame. the radar as it was before
+static int      s_remake, s_rebuild, s_refade;
+static uint32_t s_beam;                // the beam: turns << 16 | its bearing
+static uint32_t s_due_prev;            // the panel frame the last picture is first shown in
+static uint32_t s_left_at[NFB];        // the panel frame from which a frame is free again
+static int      s_left_prev;           // the frame shown before the one shown now
+static uint32_t s_held = 1, s_calm, s_lates, s_seen;   // the panel frames a picture: as few as come in time
+static uint32_t s_ema;                 // the slower core's time, smoothed
+static uint32_t s_settle;              // pictures after a start or a new map: their lateness not held against the pace
+static int      s_at_up = -1;          // cfg.up as it was seen last
+static int      s_ground;              // there is a map to show here
+static struct { uint32_t n, late, us0, us1, most, plan, plan_most, maps, labels; int64_t from; } s_log;
+#define LEFT_W SIDE_X                  // the lens's part of the glass
+
+static void frame_paint(int f)         // the still picture over whatever the frame has
+{
+    for (int y = 0; y < PH; y++) {
+        memcpy(s_buf[f] + y * PW, s_out + y * PW, LEFT_W * 2);
+    }
+    disp_tube_written(s_buf[f], PW * PH * 2);
+    s_scale[f] = -1;
+    for (int k = 0; k < NPL; k++) {
+        s_pl[k].dot[f] = 0;
+    }
+    for (int c = 0; c < SIDE_CELLS; c++) {
+        s_side_has[f][c] = (uint16_t)(s_side_new[c] - 1);
+    }
+    s_raw[f] = 0;
+}
+
+static void look_take(void)            // what a key asked for: the look, the colour, the speed
+{
+    if (s_apply) {
+        s_preset = s_apply;
+        s_apply = 0;
+        for (int k = 0; k < NPL; k++) {
+            s_pl[k].made = 0;                          // the labels' letters are the look's
+        }
+        for (int k = 0; k < 3; k++) {
+            s_ringlab[k].made = 0;
+        }
+        s_look = TUBES[s_preset - 1];
+        s_look.colour = s_colour;
+        s_look.labels = s_show_labels;
+        s_look.turn_ms = SWEEP_MS[s_sweep];
+        s_remake = s_rebuild = 1;
+    }
+    if (s_colour_want >= 0) {
+        s_look.colour = s_colour = s_colour_want;
+        s_colour_want = -1;
+        s_remake = s_rebuild = 1;
+    }
+    if (s_sweep_want >= 0) {                           // the beam's pace and the fade table: no map made again
+        s_sweep = s_sweep_want;
+        s_sweep_want = -1;
+        s_look.turn_ms = SWEEP_MS[s_sweep];
+        s_refade = 1;
+    }
+    if (s_remake) {
+        make_luts();
+        s_side_gen++;
+    } else if (s_refade) {
+        make_fade();
+    }
+    s_remake = s_refade = 0;
+    frame_luts();
+    for (int k = 0; k < 3; k++) {
+        const uint8_t *q = DIG[s_look.colour].plane[k];
+        const uint32_t c = (uint32_t)((q[0] >> 3) << 11 | (q[1] >> 2) << 5 | q[2] >> 3);
+        s_dig_col[k] = (c | c << 16) & 0x07E0F81F;
+    }
+}
+
+static void place_take(const ui_t *u)  // home, the range and the turn as the settings have them now
+{
+    if (u->cfg.lat != s_at_lat || u->cfg.lon != s_at_lon) {        // another home: nothing of the old one stays
+        s_at_lat = u->cfg.lat;
+        s_at_lon = u->cfg.lon;
+        for (int k = 0; k < NPL; k++) {
+            place_free(&s_pl[k]);
+        }
+        if (s_making != 1) {
+            ground_none();
+            s_z = 0;
+        } else {
+            s_at_lat = 999.0f;                         // the makers are at it: at the next picture
+        }
+    }
+    if (s_unit != unit_of(u)) {                        // MILES, KM: the rings at whole ones of those
+        s_unit = unit_of(u);
+        s_unit_word = unit_name(u->cfg.dist_unit);
+        s_rebuild = 1;
+    }
+    const int z = zoom_for(u);
+    if (z != s_z && s_at_lat < 900.0f) {               // another range: the planes where they are, in its pixels
+        const float was = s_kmpx;
+        const int first = !s_z;
+        place_at(z);
+        ask_tiles();
+        s_map_k = s_made.z ? s_kmpx / s_made.kmpx : 1.0f;
+        const float k1 = first ? 1.0f : was / s_kmpx;
+        for (int k = 0; k < NPL; k++) {
+            tplane_t *p = &s_pl[k];
+            p->x *= k1;
+            p->y *= k1;
+            for (int h = 0; h < p->nh; h++) {
+                p->mx[h] *= k1;
+                p->my[h] *= k1;
+            }
+        }
+        s_rebuild = 1;
+    }
+    if (u->cfg.up != s_at_up && !s_turning) {
+        s_at_up = u->cfg.up;
+        s_up_want = (uint16_t)(s_at_up * 65536 / 360);
+    }
+    const int ground = u->cfg.map && !s_refused;
+    if (ground != s_ground && s_making != 1) {
+        s_ground = ground;
+        if (!ground) {
+            ground_none();
+        }
+    }
+}
+
+/* each picture is shown for the same number of panel frames, and the beam goes on by just that time: it steps evenly.
+ * a picture is given to the panel early in the panel frame before its own, so it is not sent a frame late */
+static void picture(ui_t *u, uint32_t now_ms)
+{
+    const uint32_t PANEL_US = disp_frame_us();
+    const int f = s_back;
+    while ((int32_t)(disp_tube_frames() - s_left_at[f]) < 0) {     // the panel is still at it
+        vTaskDelay(1);
+    }
+    const int64_t t0 = esp_timer_get_time();
+    look_take();
+    place_take(u);
+    if (s_rebuild) {
+        s_rebuild = 0;
+        scene_make();
+        s_settle = 16;                                 // the caches cold, the first pictures after it come late
+        turn_to(s_up, s_beam);
+    }
+    if (s_making == 2) {
+        make_take();
+        s_settle = 16;
+        s_log.maps++;
+    }
+    const made_t want = made_want();
+    if (!s_making && s_ground && s_tiles_kept && memcmp(&want, &s_made, sizeof want)) {
+        s_out_take = OUT_N;                            // its echo is about to change: painted when the map is taken
+        make_begin();
+        s_settle = 16;
+    }
+    // while a map is made each picture stays two panel frames: the makers get the time between
+    const uint32_t every = (s_making || s_paging) && s_held < 2 ? 2 : s_held;
+    uint32_t due = s_due_prev + every;                 // the panel frame this picture is first shown in
+    if ((int32_t)(due - (disp_tube_frames() + 1)) < 0) {           // too late for it already
+        due = disp_tube_frames() + every;
+    }
+    const uint32_t on = due - s_due_prev;
+    const float dt = (float)on * (float)PANEL_US / 1e6f;
+    const uint32_t bprev = s_beam;
+    s_beam += (uint32_t)((double)on * PANEL_US * 65536.0 / ((double)s_look.turn_ms * 1000.0));
+    const int away = (int16_t)(s_up_want - s_up);
+    if (away && (s_frame_no & 1)) {                    // every other picture: after the finger, softly
+        turn_to((uint16_t)(s_up + (abs(away) < 48 ? away : away * 5 / 8)), bprev);
+        s_settle = s_settle < 3 ? 3 : s_settle;        // a late picture or two while it turns does not slow it after
+    } else if (!away && !s_turning && s_out_up != s_up && !s_making) {
+        s_out_up = s_up;                               // it stands: the outside after it
+        s_out_take = 0;
+    }
+    if (s_fine_due && !away && !s_turning && s_map_k == 1.0f) {
+        s_fine_due = 0;
+        s_fine_take = s_up && s_look.digital ? 0 : FINE_N;
+    }
+    if (s_raw[f]) {
+        frame_paint(f);
+        s_settle = s_settle < 3 ? 3 : s_settle;
+    }
+    const int out0 = s_out_take;
+    if (!(s_frame_no & 7) || !in_lens()) {
+        planes_sync(u, now_ms);
+    }
+    const int64_t t1 = esp_timer_get_time();
+    planes_step(u, now_ms + 2 * PANEL_US / 1000, dt, bprev, s_beam);
+    darts_make(s_beam);
+    s_log.labels = (uint32_t)(esp_timer_get_time() - t1) > s_log.labels ? (uint32_t)(esp_timer_get_time() - t1) : s_log.labels;
+    facts_make(u, now_ms);
+    s_babs = s_beam;
+    s_step = s_beam - bprev;
+    __atomic_store_n(&s_take, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_side_take, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_scale_job, 1, __ATOMIC_RELAXED);
+    const int64_t t2 = esp_timer_get_time();
+    s_spare_until = t2 + (int64_t)on * PANEL_US - 4000;
+    xSemaphoreGive(s_go);
+    share(0);
+    xSemaphoreTake(s_done, portMAX_DELAY);
+    s_nd_old = 0;
+    if (out0 < OUT_N) {                                // rows of the outside painted: the scale again over them
+        s_out_take = s_out_take > OUT_N ? OUT_N : s_out_take;
+        for (int k = 0; k < NFB; k++) {
+            if (s_scale[k] >= 0 && !s_raw[k]) {
+                scale_put(k, s_scale[k], out0 * OUT_ROWS, s_out_take * OUT_ROWS, 1);
+            }
+        }
+    }
+    planes_outside(f);
+    while ((int32_t)(disp_tube_frames() - (due - 1)) < 0) {        // the panel frame before its own has begun
+        vTaskDelay(1);
+    }
+    if ((int32_t)(disp_tube_frames() - due) >= 0) {
+        s_log.late++;
+        s_lates += s_settle ? 0 : 1;
+    }
+    s_settle -= s_settle ? 1 : 0;
+    disp_tube_show(f + 1);                             // from the next panel frame on
+    s_left_at[s_shown] = disp_tube_frames() + 1;       // the one shown till now: free once this one shows, late or not
+    s_shown = f;
+    s_due_prev = due;
+    s_back = 3 - f - s_left_prev;                      // neither the one just given nor the one before it
+    s_left_prev = f;
+    /* a few late pictures: one panel frame more for each. none late for a while, and the drawing done in time for one
+     * less: one less. a late picture shows a frame after the beam it was drawn for, the beam stumbles */
+    const uint32_t slow = s_core_us[0] > s_core_us[1] ? s_core_us[0] : s_core_us[1];
+    s_ema = s_ema ? s_ema + (uint32_t)((int32_t)(slow - s_ema) / 16) : slow;
+    if (++s_seen >= 64) {
+        s_seen = 0;
+        s_lates = 0;
+    }
+    if (s_lates >= 3 && s_held < 4) {
+        s_held++;
+        s_lates = s_calm = s_seen = 0;
+    } else if (s_lates) {
+        s_calm = 0;
+    } else if (s_held > 1 && ++s_calm > 256 && s_ema + 300 < (s_held - 1) * PANEL_US) {
+        s_held--;
+        s_calm = 0;
+    }
+    s_frame_no++;
+    s_log.n++;
+    s_log.us0 += s_core_us[0];
+    s_log.us1 += s_core_us[1];
+    s_log.most = slow > s_log.most ? slow : s_log.most;
+    s_log.plan += (uint32_t)(t2 - t0);
+    s_log.plan_most = (uint32_t)(t2 - t0) > s_log.plan_most ? (uint32_t)(t2 - t0) : s_log.plan_most;
+}
+
+/* the settings kept, or as they come: a tube's own look, amber, a turn in 4 s, all of it written on */
+static void set_load(void)
+{
+    if (!store_load_tube(&s_set) || s_set.look > 2 || s_set.colour >= COLOURS || s_set.speed > 2 || s_set.page >= PAGES) {
+        s_set = (tube_set_t){ TUBE_SET_VERSION, 0, AMBER, 1, 1, 1, 1, PG_PLANE };
+    }
+    s_apply = s_set.look + 1;
+    s_colour = s_set.colour;
+    s_show_labels = s_set.labels;
+    s_show_lines = s_set.lines;
+    s_show_rings = s_set.rings;
+    s_sweep = s_set.speed;
+    s_page = s_set.page;
+}
+
+void tube_begin(void *a, size_t na, void *b, size_t nb)
+{
+    _Static_assert(ROW_W >= 247 + RAD, "the lens is in the rows");
+    if (!a || !b || na < sizeof(lut_t) || nb < sizeof(rows_t) || !esp_ptr_internal(a) || !esp_ptr_internal(b)) {
+        ESP_LOGE(TAG, "the strips' buffers do not hold the tables (%u and %u wanted): the radar as it was", (unsigned)sizeof(lut_t), (unsigned)sizeof(rows_t));
+        s_broken = 1;
+        return;
+    }
+    s_L = a;
+    s_rows = b;
+    s_L_room = na;
+    s_rows_room = nb;
+    s_go = xSemaphoreCreateBinary();
+    s_done = xSemaphoreCreateBinary();
+    s_fa_lock = xSemaphoreCreateMutex();
+    s_mk_go[0] = xSemaphoreCreateBinary();
+    s_mk_go[1] = xSemaphoreCreateBinary();
+    // core 1's drawing: its stack in the internal RAM, taken while there is some in one piece
+    if (!s_go || !s_done || !s_fa_lock || !s_mk_go[0] || !s_mk_go[1] || xTaskCreatePinnedToCore(draw_task, "tube", 3584, NULL, 5, NULL, 1) != pdPASS) {
+        s_broken = 1;
+    }
+}
+
+static int tasks_make(void)            // the side's and the map's, below the drawing, their stacks in the PSRAM
+{
+    if (s_have) {
+        return 1;
+    }
+    s_have = strip_dma() && xTaskCreatePinnedToCoreWithCaps(side_task, "side", 8192, NULL, 2, NULL, tskNO_AFFINITY, MALLOC_CAP_SPIRAM) == pdPASS;
+    for (int c = 0; c < 2 && s_have; c++) {
+        s_have = xTaskCreatePinnedToCoreWithCaps(make_task, "ground", 6144, (void *)(intptr_t)c, 1, NULL, c, MALLOC_CAP_SPIRAM) == pdPASS;
+    }
+    return s_have;
+}
+
+static void frames_wait(uint32_t n)
+{
+    const uint32_t from = disp_tube_frames();
+    for (int k = 0; k < 200 && disp_tube_frames() - from < n; k++) {
+        vTaskDelay(1);
+    }
+}
+
+static int s_short;                    // tries without the memory for it, one after another
+static int enter(ui_t *u, uint32_t now)
+{
+    static int first = 1;
+    const int64_t t0 = esp_timer_get_time();
+    if (!disp_tube_ready() || !tasks_make() || !heap_take()) {
+        if (!s_have || ++s_short >= 3) {               // the memory may only be late: the map of the page before
+            s_broken = 1;
+            ESP_LOGE(TAG, "the radar as it was before the tube");
+        }
+        return 0;
+    }
+    s_short = 0;
+    if (!s_sdf[0]) {
+        s_sdf[0] = heap_caps_malloc(2 * SDF_N * SDF_N, MALLOC_CAP_SPIRAM);
+        if (!s_sdf[0]) {
+            heap_give();
+            return 0;
+        }
+        s_sdf[1] = s_sdf[0] + SDF_N * SDF_N;
+        sdf_make();
+    }
+    if (!arena_take()) {
+        heap_give();
+        s_broken = 1;
+        return 0;
+    }
+    frames_wait(3);                                    // what the fill had begun with the layer is over
+    disp_tube_third(s_third);
+    if (first) {
+        first = 0;
+        set_load();
+    } else {
+        s_apply = s_preset;                            // the tables were lent out
+    }
+    memset(s_out, 0, PW * PH * 2);
+    memset(s_cls, M_NONE, SW * SH);
+    memset(s_rows, 0, sizeof *s_rows);
+    s_mk_stop = 0;
+    s_making = 0;
+    s_in_cls = 0;
+    memset(&s_cls_of, 0, sizeof s_cls_of);
+    lens_middle();
+    s_rings_old = 1;
+    s_ndlab = s_nled = s_ntx = s_nblip = s_ndart = 0;
+    memset(s_tx0, 0, (PH + 1) * sizeof *s_tx0);
+    for (int k = 0; k < NPL; k++) {
+        place_free(&s_pl[k]);
+        memset(s_pl[k].dot, 0, sizeof s_pl[k].dot);
+    }
+    for (int k = 0; k < 3; k++) {
+        s_ringlab[k].made = 0;
+    }
+    s_at_lat = s_at_lon = 999.0f;                      // home, the range and the turn are taken as another home's
+    s_at_up = u->cfg.up;
+    s_up = s_up_want = (uint16_t)(s_at_up * 65536 / 360);
+    s_turning = s_turn_on = s_down = s_key = 0;
+    s_pressed = s_side_set = 0;
+    s_ground = u->cfg.map && !s_refused;
+    s_sc_at = 0;
+    lens_make();
+    ground_none();
+    for (int f = 0; f < NFB; f++) {
+        s_buf[f] = disp_tube_frame(f + 1);
+        s_raw[f] = 1;
+        s_left_at[f] = 0;
+        s_scale[f] = -1;
+    }
+    look_take();
+    place_take(u);
+    s_rebuild = 0;
+    scene_make();
+    turn_to(s_up, s_beam);
+    out_rows(0, PH);
+    s_out_take = OUT_N;
+    s_shown = s_left_prev = disp_tube_shown() - 1;
+    s_back = (s_shown + 1) % NFB;
+    s_due_prev = disp_tube_frames();
+    s_left_at[0] = s_left_at[1] = s_left_at[2] = s_due_prev;
+    s_held = 1;
+    s_calm = s_lates = s_seen = s_ema = 0;
+    s_settle = 24;
+    s_facts_due = 1;
+    planes_sync(u, now);
+    facts_make(u, now);
+    memset(&s_log, 0, sizeof s_log);
+    s_log.from = esp_timer_get_time();
+    s_deaf = 1;                                        // till no finger has been down for a while
+    s_lift_at = 0;
+    s_side_ready = 0;
+    s_on = 1;
+    for (int k = 0; k < 400 && !s_side_ready; k++) {   // the side's page first: the glass goes over to it as a whole
+        vTaskDelay(1);
+    }
+    s_due_prev = disp_tube_frames();
+    ESP_LOGI(TAG, "opened in %d ms, zoom %d; its tables in the %s and the %s; RAM %u free, PSRAM %u free", (int)((esp_timer_get_time() - t0) / 1000), s_z,
+             esp_ptr_internal(s_an) ? "RAM" : "PSRAM", esp_ptr_internal(s_blip) ? "RAM" : "PSRAM",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    return 1;
+}
+
+static void leave(const ui_t *u)
+{
+    const int64_t t0 = esp_timer_get_time();
+    s_deaf = s_down || u->t_down;                      // the finger on HOME is not the desk's
+    s_lift_at = 0;
+    s_down = s_pressed = s_turning = 0;
+    s_on = 0;
+    s_mk_stop = 1;
+    while (s_making == 1 || !s_side_idle) {
+        esp_task_wdt_reset();
+        vTaskDelay(1);
+    }
+    /* the third frame is lent too: the last picture in one of the panel's own is on the glass before it goes */
+    if (disp_tube_shown() == 3 || disp_tube_next() == 3) {
+        disp_tube_show(s_shown == 2 ? 3 - s_shown - s_back + 1 : s_shown + 1);
+        for (int k = 0; k < 200 && (disp_tube_shown() == 3 || disp_tube_next() == 3); k++) {
+            vTaskDelay(1);
+        }
+        frames_wait(2);
+    }
+    disp_tube_third(NULL);
+    s_making = 0;
+    s_z = 0;
+    memset(s_L, 0, s_L_room);                                // the strips' canvases: nothing on them
+    memset(s_rows, 0, s_rows_room);
+    heap_give();
+    ovl_back();
+    ESP_LOGI(TAG, "left in %d ms", (int)((esp_timer_get_time() - t0) / 1000));
+}
+
+int tube_on(void) { return s_on; }
+
+static int tube_can(const ui_t *u)     // the radar is up, and it is the tube's
+{
+    int turned = 0;
+    disp_shown(&turned);
+    return !s_broken && !turned && u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !u->sea_on;
+}
+
+int tube_waits(const ui_t *u) { return tube_can(u) && !u->desk.trans_at && !s_on; }
+
+int tube_frame(ui_t *u, uint32_t now, int busy)
+{
+    const int can = tube_can(u);
+    u->tube = (uint8_t)can;                            // the big face's own radar is not worked out (ui.c)
+    if (!can) {
+        if (s_on) {
+            leave(u);
+            return -1;
+        }
+        return 0;
+    }
+    if (!s_on) {
+        if (u->t_down || u->desk.trans_at || busy || !disp_bg_ready()) {   // the desk's tile is still to be seen pressed, or being drawn
+            return 0;
+        }
+        if (!enter(u, now)) {
+            u->tube = 0;
+            return s_broken ? -1 : 0;
+        }
+    }
+    if (!(s_frame_no & 7)) {
+        ui_frame(u, now);                              // the clocks, the alerts, what the radar has to say
+    }
+    picture(u, now);
+    if (s_set_at && now - s_set_at > 3000u) {
+        s_set_at = 0;
+        store_save_tube(&s_set);
+    }
+    return 1;
+}
+
+void tube_log(void)
+{
+    const int64_t now = esp_timer_get_time();
+    if (!s_on || !s_log.n) {
+        return;
+    }
+    const uint32_t n = s_log.n;
+    ESP_LOGI(TAG, "%.1f pictures a second, %u panel frames each, %u late; the cores %u and %u us, %u at the most; before them %u us, %u at the most, "
+                  "the planes %u; look %d, zoom %d, %d planes in the lens, %u maps made, the last in %u ms",
+             (double)((float)n * 1e6f / (float)(now - s_log.from)), (unsigned)s_held, (unsigned)s_log.late, (unsigned)(s_log.us0 / n), (unsigned)(s_log.us1 / n),
+             (unsigned)s_log.most, (unsigned)(s_log.plan / n), (unsigned)s_log.plan_most, (unsigned)s_log.labels, s_preset, s_z, in_lens(),
+             (unsigned)s_log.maps, (unsigned)s_made_ms);
+    const int64_t from = now;
+    memset(&s_log, 0, sizeof s_log);
+    s_log.from = from;
+}
+
+#endif

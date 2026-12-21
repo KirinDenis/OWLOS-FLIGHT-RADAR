@@ -10,6 +10,10 @@ int  tiles_init(void);                       /* finds the partition and what it 
 int  tiles_have(const tile_id_t *t);
 /* a kept tile that would not read: forgotten for good, so the next tiles_fetch asks for it again */
 void tiles_drop(const tile_id_t *t);
+#if RADAR_TUBE
+/* a kept tile's whole PNG in the PSRAM, from any task; the caller frees it. NULL: not kept, or no memory */
+uint8_t *tiles_copy(const tile_id_t *t, uint32_t *len);
+#endif
 /* downloads those of these not kept yet, over one connection. how many are kept now */
 int  tiles_fetch(const tile_id_t *t, int n);
 

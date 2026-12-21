@@ -659,49 +659,56 @@ CORE_HOT static void convex(canvas_t *cv, const float *xy, int n, uint32_t c, in
     }
     if (fabsf(area) < 1e-3f) return;
     float sgn = area > 0 ? 1.0f : -1.0f, minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
-    int32_t ex[12], ey[12], e0[12];                    // inside when ex*x + ey*y + e0 >= 0
+    for (int i = 0; i < n; i++) {
+        minx = fminf(minx, xy[2 * i]); maxx = fmaxf(maxx, xy[2 * i]);
+        miny = fminf(miny, xy[2 * i + 1]); maxy = fmaxf(maxy, xy[2 * i + 1]);
+    }
+    /* the edges are counted from the shape's own corner (ox, oy), not the screen's: a slope rounded to 1/FX is off by
+     * up to half of that a pixel, and so many pixels from where it is counted. from the screen's corner that was a pixel
+     * and a half at the 7"'s right edge, a gear's tooth come off its body there with the ground in the gap */
+    const int ox = (int)floorf(minx), oy = (int)floorf(miny);
+    int32_t ex[12], ey[12], e0[12];                    // inside when ex*(x - ox) + ey*(y - oy) + e0 >= 0
     for (int i = 0; i < n; i++) {
         int j = (i + 1) % n;
-        float x0 = xy[2 * i], y0 = xy[2 * i + 1], x1 = xy[2 * j], y1 = xy[2 * j + 1];
+        float x0 = xy[2 * i] - (float)ox, y0 = xy[2 * i + 1] - (float)oy, x1 = xy[2 * j] - (float)ox, y1 = xy[2 * j + 1] - (float)oy;
         float vx = x1 - x0, vy = y1 - y0, l = gfx_sqrt(vx * vx + vy * vy);
         if (l < 1e-4f) l = 1e-4f;
         float nx = -vy / l * sgn, ny = vx / l * sgn;
         ex[i] = (int32_t)lroundf(nx * FX);
         ey[i] = (int32_t)lroundf(ny * FX);
         e0[i] = (int32_t)lroundf(-(nx * x0 + ny * y0) * FX);
-        minx = fminf(minx, x0); maxx = fmaxf(maxx, x0);
-        miny = fminf(miny, y0); maxy = fmaxf(maxy, y0);
     }
     int ya = (int)floorf(miny) - 1, yb = (int)ceilf(maxy) + 1;
     if (!clip_rows(cv, &ya, &yb)) return;
     int xa = imax((int)floorf(minx) - 1, 0), xb = imin((int)ceilf(maxx) + 1, GFX_PW - 1);
     for (int y = ya; y <= yb; y++) {
         uint32_t *row = gfx_row(cv, y);
+        const int32_t ry = y - oy;
         /* where on this row every edge leaves some coverage: edge i needs ex*x + c > -FX/2. a turned
-         * thin part fills a few pixels of its box a row, the rest is not walked. the division
-         * rounds towards zero, which only widens the span */
+         * thin part fills a few pixels of its box a row, the rest is not walked. each division rounds
+         * the way that widens the span (near the shape's corner its quotients go either side of 0) */
         int sa = xa, sb = xb;
         for (int i = 0; i < n && sa <= sb; i++) {
-            int32_t need = -FX / 2 + 1 - (ey[i] * y + e0[i]);
-            if (ex[i] > 0) sa = imax(sa, need / ex[i]);
-            else if (ex[i] < 0) sb = imin(sb, need / ex[i]);
+            int32_t need = -FX / 2 + 1 - (ey[i] * ry + e0[i]);
+            if (ex[i] > 0) sa = imax(sa, ox + div_floor(need, ex[i]));
+            else if (ex[i] < 0) sb = imin(sb, ox + div_ceil(need, ex[i]));
             else if (need > 0) sb = sa - 1;
         }
         if (sa > sb) continue;
         int ia = sa, ib = sb;                          // the inside: every edge FX / 2 off or more
         for (int i = 0; i < n && ia <= ib; i++) {
-            const int32_t need = FX / 2 - (ey[i] * y + e0[i]);
-            if (ex[i] > 0) ia = imax(ia, div_ceil(need, ex[i]));
-            else if (ex[i] < 0) ib = imin(ib, div_floor(need, ex[i]));
+            const int32_t need = FX / 2 - (ey[i] * ry + e0[i]);
+            if (ex[i] > 0) ia = imax(ia, ox + div_ceil(need, ex[i]));
+            else if (ex[i] < 0) ib = imin(ib, ox + div_floor(need, ex[i]));
             else if (need > 0) ib = ia - 1;
         }
         int32_t e[12];
-        for (int i = 0; i < n; i++) e[i] = ex[i] * sa + ey[i] * y + e0[i];
+        for (int i = 0; i < n; i++) e[i] = ex[i] * (sa - ox) + ey[i] * ry + e0[i];
         int x = sa;
         for (; x <= sb && x < ia; x++) convex_px(row, x, e, ex, n, c, a);
         if (x <= ib) {
             for (; x <= ib; x++) plot(row, x, c, a);
-            for (int i = 0; i < n; i++) e[i] = ex[i] * x + ey[i] * y + e0[i];
+            for (int i = 0; i < n; i++) e[i] = ex[i] * (x - ox) + ey[i] * ry + e0[i];
         }
         for (; x <= sb; x++) convex_px(row, x, e, ex, n, c, a);
     }

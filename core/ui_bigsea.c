@@ -259,7 +259,7 @@ static void ground(const ui_t *u, canvas_t *cv)
                 const int iu = (int)(gu >> 16), iv = (int)(gv >> 16);
                 if (iu >= 0 && iu < m->w && iv >= 0 && iv < m->h) {
                     const int kd = map_at(m, iu, iv);
-                    c = b->pal[kd];
+                    c = b->sea_pal[kd];
                     if (kd == M_WATER) {               // where the water meets the land: its edge in light
                         const int l = iu > 0 ? map_at(m, iu - 1, iv) : kd, rt = iu < m->w - 1 ? map_at(m, iu + 1, iv) : kd;
                         const int a = iv > 0 ? map_at(m, iu, iv - 1) : kd, bl = iv < m->h - 1 ? map_at(m, iu, iv + 1) : kd;

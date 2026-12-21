@@ -1,5 +1,6 @@
 #pragma once
 #include "nets.h"
+#include "tube.h"
 #include "ui.h"
 
 /* kept in NVS: what the screen shows (fr_cfg_t), the secrets the site sent, the touch alignment
@@ -69,6 +70,10 @@ int  store_load_map_light(void);   /* the desk's MAP light (1) or dark (0); -1: 
 void store_save_map_light(int light);
 int  store_load_map_ships(void);   /* and what stands on it: the planes (0, never kept too) or the ships (1) */
 void store_save_map_ships(int ships);
+#if RADAR_TUBE
+int  store_load_tube(tube_set_t *t);   /* the tube's look, colour, what is written on it, its speed and page (tube.h) */
+void store_save_tube(const tube_set_t *t);
+#endif
 int  store_load_start(void);       /* the app it starts in, core/ui.h ui_start_now's: 0 the desk (never kept too) */
 void store_save_start(int start);
 /* how long this run has lasted, s, saved once a minute: the next start says how long the run

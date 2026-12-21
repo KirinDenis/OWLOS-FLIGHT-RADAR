@@ -39,6 +39,13 @@ extern const font_t FONT_FIG_S;
 /* its radar's plane labels (ui_bigradar.c): Cascadia Mono, 13.65 px, its figures each as wide */
 extern const font_t FONT_LABEL;
 #endif
+#if RADAR_TUBE
+/* the side of the radar as a tube (tube_side.c): Cascadia Mono too, 18.77, 30.72 and 49.49 px, 11, 18 and 29 a letter.
+ * the largest has figures and capitals alone */
+extern const font_t FONT_SIDE_S;
+extern const font_t FONT_SIDE_M;
+extern const font_t FONT_SIDE_L;
+#endif
 // e-paper dashboard: DejaVu Sans Bold, read from across the room like ViewOwl's plates
 extern const font_t FONT_PAPER_S;  // ~10 px, small labels
 extern const font_t FONT_PAPER_M;  // ~13 px, names

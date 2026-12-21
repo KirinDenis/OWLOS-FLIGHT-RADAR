@@ -22,7 +22,7 @@ endif()
 # a board whose settings differ from the rest on its chip: its own file goes after
 # sdkconfig.defaults and sdkconfig.defaults.<chip> and wins over them. read only when a build
 # folder's sdkconfig is made
-if(RADAR_DISPLAY EQUAL 7 OR RADAR_DISPLAY EQUAL 9 OR RADAR_DISPLAY EQUAL 21 OR RADAR_DISPLAY EQUAL 23)   # the S3 boards with an LCD (21: the Freenove FNK0104N, 23: an ILI9488 by hand)
+if(RADAR_DISPLAY EQUAL 7 OR RADAR_DISPLAY EQUAL 9 OR RADAR_DISPLAY EQUAL 21 OR RADAR_DISPLAY EQUAL 23 OR RADAR_DISPLAY EQUAL 27)   # the S3 boards with an LCD (21: the Freenove FNK0104N, 23: an ILI9488 by hand, 27: the Guition JC4827W543)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3lcd")
 elseif(RADAR_DISPLAY EQUAL 24 OR RADAR_DISPLAY EQUAL 26)   # S3 boards with an LCD and their PSRAM on four lines: the WT32S3-28S PRO (N8R2), the Waveshare 1.28 (S3R2)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3lcd;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3quad")

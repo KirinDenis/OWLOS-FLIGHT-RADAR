@@ -88,6 +88,8 @@ Flight Radar's builds, by `RADAR_DISPLAY` number (core/config.h; WiFi Radar uses
   Built, experimental.
 - 26 [wave128](references/boards/wave128.md): Waveshare ESP32-S3-Touch-LCD-1.28, S3, round GC9A01, CST816S with its reset
   on a GPIO (`CST816_RESET`). Built, experimental.
+- 27 [jc4827w543](references/boards/jc4827w543.md): Guition JC4827W543 4.3", S3, NV3041A 480x272 on QSPI, GT911 (C) or
+  XPT2046 (R), asked at the start. Run on a C.
 
 Boards without a build of their own:
 

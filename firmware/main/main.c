@@ -1714,6 +1714,8 @@ static const char *board_name(void)
     return "hw656";
 #elif RADAR_DISPLAY == DISPLAY_WAVE128_240x240
     return "wave128";
+#elif RADAR_DISPLAY == DISPLAY_JC4827W543_480x272
+    return "jc4827w543";
 #else
     return "other";
 #endif
@@ -2502,7 +2504,7 @@ static void pick_screen(int screen, uint32_t now, const char *by)
  * turns with it, so it needs no new crosses */
 static void screen_flip(int on)
 {
-#if DISP_LCD_SPI || DISP_LCD_RGB || DISP_LCD_DSI || DISP_ILI9486 || DISP_ST77922 || DISP_S3_LAYER || DISP_JC8012
+#if DISP_LCD_SPI || DISP_LCD_RGB || DISP_LCD_DSI || DISP_ILI9486 || DISP_ST77922 || DISP_NV3041A || DISP_S3_LAYER || DISP_JC8012
     disp_flip(on);
 #endif
 #if RADAR_TOUCH_CAL
@@ -3611,7 +3613,7 @@ static void ui_task(void *arg)
     ovl_waiter(xTaskGetCurrentTaskHandle());
     ovl_planner_start(disp_frame_us, 0, 6);            // the next frame's busiest chunks, beside and above this task
 #else
-#if DISP_LCD_SPI || DISP_LCD_RGB || DISP_LCD_DSI || DISP_ILI9486 || DISP_ST77922
+#if DISP_LCD_SPI || DISP_LCD_RGB || DISP_LCD_DSI || DISP_ILI9486 || DISP_ST77922 || DISP_NV3041A
     disp_flip(c.flip);
 #endif
     disp_init();

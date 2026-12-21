@@ -7,7 +7,7 @@
  *    match the screen, that's fine, the 5 cross alignment in ui.c sorts out swaps and mirrors
  *    for every kind
  *  GT911 capacitive on I2C: the 3.5" CYD's C version, asked for before the XPT2046 of the R
- *    version, and the 5" boards, where it is the only one
+ *    version, the same on the Guition JC4827W543, and the 5" boards, where it is the only one
  *  the ST77922's own touch on I2C (Freenove FNK0104N)
  * boards without touch get tp_read() that never presses
  */
@@ -124,9 +124,31 @@ static void irq_init(void)
 
 #if TOUCH_XPT_BITBANG
 #include "esp_rom_sys.h"
+#ifdef PIN_GT_RST
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 
 void tp_init(void)
 {
+#if TOUCH_GT911_TOO
+#ifdef PIN_GT_RST
+    /* the GT911's reset, INT low through it for 0x5D. on a board with the XPT2046 these are its chip select
+     * and its pen line (the Guition JC4827W543): nothing is clocked, so it takes no notice */
+    gpio_config_t rst = { .pin_bit_mask = 1ULL << PIN_GT_RST | 1ULL << PIN_GT_INT, .mode = GPIO_MODE_OUTPUT };
+    gpio_config(&rst);
+    gpio_set_level(PIN_GT_INT, 0);
+    gpio_set_level(PIN_GT_RST, 0);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    gpio_set_level(PIN_GT_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    gpio_config_t let_go = { .pin_bit_mask = 1ULL << PIN_GT_INT, .mode = GPIO_MODE_INPUT };
+    gpio_config(&let_go);
+    vTaskDelay(pdMS_TO_TICKS(60));
+#endif
+    if (gt_find()) return;
+    i2c_bus_free();                                  // nobody there: it is the version with the XPT2046
+#endif
     gpio_config_t out = {
         .pin_bit_mask = (1ULL << PIN_T_CLK) | (1ULL << PIN_T_MOSI) | (1ULL << PIN_T_CS),
         .mode = GPIO_MODE_OUTPUT,

@@ -42,6 +42,8 @@ const BOARDS = {
   jc8048w550: { name: '5" Guition JC8048W550', spec: 'ESP32-S3, 800x480, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two' },
   tab5: { name: '5" M5Stack Tab5', spec: 'ESP32-P4 and C6, 1280x720 IPS, capacitive touch, experimental', chip: 'p4', w: 1280, h: 720, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png' },
   esp4827s043: { name: '4.3" ESP32-4827S043C', spec: 'ESP32-S3, 480x272, capacitive touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'capacitive', twin: 'Twin5', shot: 'esp4827s043/02-live.png', screens: 'two' },
+  // 0.19 beta: the same size, another board, its panel on QSPI. one build for the C (GT911) and the R (XPT2046)
+  jc4827w543: { name: '4.3" Guition JC4827W543', spec: 'ESP32-S3, 480x272 IPS, touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'resistive or capacitive', twin: 'Twin5', shot: 'esp4827s043/02-live.png', screens: 'negative' },
   // its BOOT is the screen's clock line: nothing to press while it runs
   crow70: { name: '7" CrowPanel 7.0', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two', noboot: true },
   // Michael Caldwell-Waller's (chipguyhere): the sweep at the panel's own frame rate. on the 7 and the
@@ -1900,6 +1902,7 @@ function unitFacts(u) {
 /* the boards sold with more than one screen: the board can't tell which it has. the page switches it
  * at once, BOOT in the first 8 seconds does the same on the board itself. the order is board.h's */
 const SCREENS = {
+  negative: { names: ['NORMAL', 'INVERTED'], words: 'Colours like a negative? This board is sold with two screens, try the other:' },
   three: { names: ['V1', 'V2', 'V3'], words: 'Picture mirrored, upside down, like a negative or in wrong colours? This board is sold with three screens, try the others:' },
   two: { names: ['RGB', 'BGR'], words: 'Red and blue swapped? Try the other colour order:' },
 };

@@ -121,7 +121,7 @@ on a PC and in a web page.
 - **4.3" Guition JC4827W543**: ESP32-S3 with 4 MB of flash and 8 MB of PSRAM, NV3041A 480x272 IPS on QSPI,
   the same layout. Its C version has capacitive touch (GT911), its R version resistive (XPT2046), and the
   firmware finds out which. Experimental, new in the 0.19 beta. Run on a C by its owner: the picture, the
-  colours and the touch are right. Not run on an R yet.
+  colours, the touch and the WiFi are right. Not run on an R yet.
 - **7" Elecrow CrowPanel 7.0**, the plain one (DIS08070H), not the Advance: ESP32-S3, 800x480 on the RGB
   bus, capacitive touch (GT911), the 5" boards' layout. Experimental, never run on a real board here: the
   pins come from Elecrow's examples and its V3.0 schematic. Its BOOT button is the screen's clock line, so

@@ -198,7 +198,7 @@ on the site; none of the built ones here has been run on that board yet unless i
 - Not driven: the amplifier, the SD slot (its chip select is held up).
 - Run on a C 2026-12-21: the picture steady, the right way up with the USB on the left, 8 fps on the desktop, 86 KB of RAM free, the
   touch right after the five crosses.
-- The colours right with the inversion off. To learn: the WiFi; anything at all from an R.
+- The colours right with the inversion off, the WiFi and live planes. To learn: anything at all from an R.
 
 ## Elecrow CrowPanel Advance 5.0": built 2026-11-05, experimental, runs on a viewer's V1.3
 

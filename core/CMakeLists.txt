@@ -18,7 +18,7 @@ if(RADAR_DISPLAY EQUAL 5 OR RADAR_DISPLAY EQUAL 6)
 endif()
 idf_component_register(SRCS "sky.c" "sea.c" "demo.c" "gfx.c" "font.c" "ui.c" "ui_scope.c" "ui_pages.c" "ui_wifi.c" "paper.c" "ui_paper.c"
                             "ui_about.c" "ui_desk.c" "ui_bigdesk.c" "ui_bigradar.c" "ui_bigsea.c" "ui_bigsix.c" "ui_sea.c" "ui_dome.c" "astro.c" "stars.c" "air.c" "ui_air.c" "desk_icons.c" "ui_weather.c" "wx_parse.c" "wx_alert.c" "qr_site.c" "map.c" "png_decode.c" "watch.c" "light.c" "sun.c" "airlines.c"
-                            "tube_side.c" "tube_pages.c" "tube_six.c" "tube_facts.c"
+                            "tube_side.c" "tube_pages.c" "tube_six.c" "tube_dial.c" "tube_ship.c" "tube_facts.c"
                             ${FONTS}
                        INCLUDE_DIRS ".")
 # -fno-finite-math-only: fast-math alone lets GCC take isnan() as 0 and isfinite() as 1, and a null in an

@@ -328,12 +328,21 @@ void side_card(const side_env_t *e, const side_card_t *s)
         return;
     }
     text(L, 105, s->picked ? "YOU PICKED" : "FOUND BY THE BEAM", &FONT_SIDE_S, DIM);
-    text(L - 3, 153, s->p.flight, strlen(s->p.flight) > 7 ? &FONT_SIDE_M : &FONT_SIDE_L, BRIGHT);
+    const size_t n = strlen(s->p.flight);
+    text(L - 3, n > 12 ? 148 : 153, s->p.flight, n > 12 ? &FONT_SIDE_S : n > 7 ? &FONT_SIDE_M : &FONT_SIDE_L, BRIGHT);
     text(L, 180, s->p.what, &FONT_SIDE_S, TEXT);
-    number(t, sizeof t, s->p.alt);
+    if (s->p.ship && !s->p.alt) {
+        snprintf(t, sizeof t, "--");
+    } else {
+        number(t, sizeof t, s->p.alt);
+    }
     text(L, 228, t, &FONT_SIDE_M, BRIGHT);
     text(L, 250, s->high, &FONT_SIDE_S, DIM);
-    snprintf(t, sizeof t, "%d", s->p.kt);
+    if (s->p.ship) {
+        far_text(t, sizeof t, s->p.kt);
+    } else {
+        snprintf(t, sizeof t, "%d", s->p.kt);
+    }
     text(646, 228, t, &FONT_SIDE_M, BRIGHT);
     text(646, 250, "KNOTS", &FONT_SIDE_S, DIM);
     far_text(t, sizeof t, s->p.far10);
@@ -345,24 +354,42 @@ void side_card(const side_env_t *e, const side_card_t *s)
     part_close(e);
 }
 
+static void ten_of(char *t, const char *name)          // what the column has room for: whole words, if they say enough
+{
+    snprintf(t, 11, "%s", name);
+    if (strlen(name) > 10 && name[10] != ' ') {
+        char *cut = strrchr(t, ' ');
+        if (cut && cut - t >= 4) {
+            *cut = 0;
+        }
+    }
+}
+
 void side_list(const side_env_t *e, const side_list_t *s)
 {
+    const int step = s->via[0] ? 27 : 29;              // a line under them: a little closer
     char t[32];
     part_rows(272, 128);
     text(L, 298, "NEAREST", &FONT_SIDE_S, DIM);
     text_r(706, 298, s->high, &FONT_SIDE_S, DIM);
     text_r(R, 298, s->far, &FONT_SIDE_S, DIM);
     for (int k = 0; k < s->n; k++) {
-        const int y = 326 + k * 29, ink = s->pressed == K_ROW + k || s->lit == k ? BRIGHT : 720;
-        text(L + 26, y, s->p[k].flight, &FONT_SIDE_S, ink);
-        number(t, sizeof t, s->p[k].alt);
+        const int y = 326 + k * step, ink = s->pressed == K_ROW + k || s->lit == k ? BRIGHT : 720;
+        ten_of(t, s->p[k].flight);
+        text(L + 26, y, t, &FONT_SIDE_S, ink);
+        if (s->p[k].ship) {
+            far_text(t, sizeof t, s->p[k].kt);
+        } else {
+            number(t, sizeof t, s->p[k].alt);
+        }
         text_r(706, y, t, &FONT_SIDE_S, ink);
         far_text(t, sizeof t, s->p[k].far10);
         text_r(R, y, t, &FONT_SIDE_S, ink);
     }
+    text(L, 398, s->via, &FONT_LABEL, 330);
     part_colour(e);
     for (int k = 0; k < s->n; k++) {
-        plane(e, s->p[k].shape, s->p[k].hue, (float)s->p[k].head, L + 9, 320 + k * 29, 9.0f);
+        plane(e, s->p[k].shape, s->p[k].hue, (float)s->p[k].head, L + 9, 320 + k * step, 9.0f);
     }
     part_close(e);
 }
@@ -405,8 +432,8 @@ int side_hit(int x, int y, int page)
         return x >= 708 ? K_HOME : K_NONE;
     }
     if (page == PG_SET) {
-        const int k = (y - 80) / 80, i = (x - L + 5) / 94;
-        return K_SEG + (k > 3 ? 3 : k) * 3 + (i > 2 ? 2 : i);
+        const int k = (y - 80) / SET_ROW, i = (x - L + 5) / 94;
+        return K_SEG + (k > 4 ? 4 : k) * 3 + (i > 2 ? 2 : i);
     }
     if (page != PG_PLANE || y < 272) {
         return K_CARD;

@@ -769,6 +769,53 @@ static void wx_service(const fr_cfg_t *c)
 }
 
 #if DESK_SQUARE
+#if RADAR_TUBE
+/* SHIPS at a point of its own on the tube: the forecast there, for its WEATHER page and nothing else. asked while they are on
+ * the screen, as home's: every half an hour, and at once for another point */
+static EXT_RAM_BSS_ATTR weather_t s_sea_wx[2];
+static int   s_sea_wx_cur = -1;                        // the one the screen reads, -1: none of this point. under s_lock
+static void sea_wx_service(float at_lat, float at_lon)
+{
+    static uint32_t asked;
+    static int heard;
+    static float for_lat = 999, for_lon = 999;
+    const float lat = roundf(at_lat * 10.0f) / 10.0f, lon = roundf(at_lon * 10.0f) / 10.0f;
+    const uint32_t now = now_ms();
+    const int other = lat != for_lat || lon != for_lon;
+    if (!other && asked && now - asked < (heard ? WX_EVERY_MS : WX_RETRY_MS)) {
+        return;
+    }
+    if (other) {                                       // the last point's is not shown here
+        lock();
+        s_sea_wx_cur = -1;
+        unlock();
+    }
+    for_lat = lat;
+    for_lon = lon;
+    asked = now ? now : 1;
+    heard = 0;
+    char *buf = malloc(WX_BUF);
+    if (!buf) {
+        return;
+    }
+    static char url[512];
+    text_t t = { buf, 0, WX_BUF };
+    int status = 0;
+    buf[0] = 0;
+    wx_url_forecast(url, sizeof url, lat, lon);
+    net_get(url, NULL, to_text, &t, &status);
+    weather_t *w = &s_sea_wx[s_sea_wx_cur == 0 ? 1 : 0];
+    if (status == 200 && t.n < WX_BUF - 1 && wx_parse_forecast(buf, w)) {
+        lock();
+        s_sea_wx_cur = w == &s_sea_wx[0] ? 0 : 1;
+        unlock();
+        heard = 1;
+    }
+    ESP_LOGI(TAG, "weather where SHIPS looks: HTTP %d, %d bytes, %s", status, t.n, heard ? "read" : "not read");
+    free(buf);
+}
+#endif
+
 /* --- the desk's SHIPS (core/ui_sea.c): Open Waters AIS round home, every SEA_EVERY_MS while they are on the
  * screen and only then, as the map's tiles (the desk says ON DEMAND). their two tables, 4.5 KB, are made at the
  * first question and let go SEA_KEEP_MS after the ships left the screen, by the screen task, never while one is
@@ -819,6 +866,7 @@ static int page_there(void);
  * point they were asked round (SHIPS' own point is in the CFG line: ships_lat) */
 static void sea_out(void)
 {
+    enum { TELL = 24 };                                // the nearest so many: a line each, half a kilobyte, at 115200 baud
     static vessel_t v;                                 // only the fetch task: off its stack
     static char line[640];
     if (!page_there()) return;
@@ -834,8 +882,11 @@ static void sea_out(void)
         lock();
         const int here = s_sea && s_sea_cur >= 0 && i < s_sea[s_sea_cur].n;
         if (here) v = s_sea[s_sea_cur].v[i];
+        int nearer = 0;
+        for (int k = 0; here && n > TELL && k < s_sea[s_sea_cur].n; k++) nearer += s_sea[s_sea_cur].v[k].dist < v.dist;
         unlock();
         if (!here) break;
+        if (nearer >= TELL) continue;
         if (sea_feature_json(line, sizeof line, &v, now, utc) > 0) printf("OWLOS SHIP %s\n", line);
     }
     printf("OWLOS SEA END %d\n", n);
@@ -862,9 +913,24 @@ static void sea_service(const fr_cfg_t *c, int demo)
     const float lat = vague(away ? at.lat : c->lat), lon = vague(away ? at.lon : c->lon);
     float km_e, km_n;
     sea_reach(c, &km_e, &km_n);
+    float lens = 0;
+    int less = 0;
+#if RADAR_TUBE
+    static int heavy;                                  // the last answer's bytes
+    if (c->look == LOOK_RADAR) {                       // the lens and a rim round it: a port's answer is long as it is
+        lens = tube_lens_km(c, lat);
+        km_e = km_n = lens * 1.15f + 1.5f;
+        less = km_e < for_e * 0.6f;                    // a closer range: its table is thinned to it (sea.c keep)
+    }
+#endif
     // at once when they come on the screen, or home moved, or the scope reaches past what was asked
-    const int news = !was_on || (shown && !was_shown) || lat != for_lat || lon != for_lon || km_e > for_e || km_n > for_n;
-    const uint32_t every = demo ? SEA_DEMO_MS : !shown && s_sea_none ? SEA_QUIET_MS : SEA_EVERY_MS;
+    const int news = !was_on || (shown && !was_shown) || lat != for_lat || lon != for_lon || km_e > for_e || km_n > for_n || less;
+#if RADAR_TUBE
+    const uint32_t each = heavy > 200 * 1024 ? 3 * SEA_EVERY_MS : SEA_EVERY_MS;    // SEA_GHOST_MS is four of them
+#else
+    const uint32_t each = SEA_EVERY_MS;
+#endif
+    const uint32_t every = demo ? SEA_DEMO_MS : !shown && s_sea_none ? SEA_QUIET_MS : each;
     if (asked && now - asked < (news ? SEA_SOON_MS : every)) return;
     static uint8_t tight;
     const unsigned room = (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT);
@@ -896,6 +962,7 @@ static void sea_service(const fr_cfg_t *c, int demo)
     }
     const uint32_t t0 = now_ms();
     int status = 0, len = 0, n = -1;
+    s->lens_km = lens;
     if (demo) {                                        // no WiFi: made up round home, as the planes are
         char *buf = malloc(SEA_DEMO_BYTES);
         if (buf) {
@@ -911,6 +978,9 @@ static void sea_service(const fr_cfg_t *c, int demo)
         sea_read_begin(rd, s, lat, lon, now, net_utc());
         len = net_get(url, NULL, to_sea, rd, &status);
     }
+#if RADAR_TUBE
+    heavy = len;
+#endif
     lock();
     if (status == 200 && len > 0 && (n = sea_read_end(rd)) >= 0) {
         s->demo = (uint8_t)demo;
@@ -1454,6 +1524,14 @@ static void fetch_task(void *arg)
             const int map_waits = c.map && !s_map_off && s_cfg.look != s_map_look;
             unlock();
             if (!map_waits) sea_service(&c, 0);        // the ships, once they were opened
+#if RADAR_TUBE
+            lock();
+            const sea_at_t point = s_sea_at;
+            unlock();
+            if (s_sea_shown && point.own) {
+                sea_wx_service(point.lat, point.lon);
+            }
+#endif
 #endif
         }
         lock();                                        // the LED's no data: the WiFi set is not there, or no answer
@@ -3823,7 +3901,12 @@ static void ui_task(void *arg)
         /* before the fetch task is woken: SHIPS on the screen, or RADAR and MAP with SHIPS round home, the ships
          * under the planes. where home has none, their tables go between the seldom questions */
         s_sea_shown = s_ui.sea_on && s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER;
-        s_sea_on = s_sea_shown || (s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER && !s_ui.sea_at.own && !UI_TUBE(&s_ui));
+#if RADAR_TUBE
+        const int under = !UI_TUBE(&s_ui) || tube_behind();    // the tube's SET: none behind the planes
+#else
+        const int under = 1;
+#endif
+        s_sea_on = s_sea_shown || (s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER && !s_ui.sea_at.own && under);
         if (s_sea_shown || (s_sea_on && !s_sea_none)) s_sea_seen = now;
         {   // SHIPS opened at a point of its own, or left: the map goes there, or back home, at once and not a round on
             static uint8_t was_away;
@@ -4179,6 +4262,9 @@ static void ui_task(void *arg)
             sea_gone = 1;
         }
         s_ui.sea = s_sea && s_sea_cur >= 0 ? &s_sea[s_sea_cur] : NULL;   // the desk's SHIPS, the table not being filled
+#if RADAR_TUBE
+        s_ui.sea_wx = s_sea_wx_cur >= 0 ? &s_sea_wx[s_sea_wx_cur] : NULL;     // and the weather there
+#endif
 #endif
         unlock();
 #if DESK_SQUARE

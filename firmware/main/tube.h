@@ -1,4 +1,4 @@
-/* tube - the RADAR app on the 7" (config.h RADAR_TUBE): a cathode ray tube over the real map, its instruments beside it.
+/* tube - the RADAR and the SHIPS apps on the 7" (config.h RADAR_TUBE): a cathode ray tube over the real map, its instruments beside it.
  * the board draws every pixel of the lens anew each picture, some 34 a second, on both cores, straight into the panel's
  * frames: no strips, no background, no moving layer while it has the screen */
 #pragma once
@@ -7,8 +7,8 @@
 #include "config.h"
 
 /* the tube's settings, kept by themselves (store.c): a changed struct a new version */
-#define TUBE_SET_VERSION 1
-typedef struct { uint8_t version, look, colour, labels, lines, rings, speed, page; } tube_set_t;
+#define TUBE_SET_VERSION 2
+typedef struct { uint8_t version, look, colour, labels, lines, rings, speed, page, behind; } tube_set_t;    // behind: since version 2
 
 #if RADAR_TUBE
 #include "ui.h"
@@ -27,6 +27,8 @@ int  tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t);
 
 int  tube_on(void);                    // it has the screen
 int  tube_waits(const ui_t *u);        // it is about to: no background is begun any more
+int  tube_behind(void);                // the ships are wanted behind the planes
+float tube_lens_km(const fr_cfg_t *c, float lat);      // the lens's radius at the range the settings have
 void tube_tiles(int most, int refused);   // the fetch task: the map's tiles there are not yet, so many of them. refused: none for home
 void tube_log(void);                   // its counters, for the 10 s log
 #endif

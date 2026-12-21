@@ -392,6 +392,7 @@ typedef struct {
     uint8_t  sea_on;       /* the scope shows the ships */
 #if RADAR_TUBE
     uint8_t  tube;         /* the scope is the firmware's tube.c: nothing of it is worked out here */
+    const weather_t *sea_wx;   /* SHIPS at a point of its own: the forecast there, NULL: none yet */
 #endif
     uint32_t sea_sel;      /* the picked ship's MMSI, 0 none */
     uint16_t dome_sel;     /* the desk's SKY: the picked one, 1 + AST_*, or a star, 1 + AST_N + its number in STAR. 0 none */

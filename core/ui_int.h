@@ -345,7 +345,7 @@ int   clip_circle(float cx, float *ax, float *ay, float *bx, float *by, float r)
 int   card_a(const ui_t *u, int clear);             /* a label card's alpha: the options' CARDS */
 #define SCOPE_BOXES 14                              /* the most scope_boxes gives */
 int   scope_boxes(const ui_t *u, box_t *used);   /* what labels keep off: corners, ring numbers, buttons */
-#define SCOPE_USED (SKY_MAX * 2 + SCOPE_BOXES)
+#define SCOPE_USED ((SKY_MAX > SEA_MAX ? SKY_MAX : SEA_MAX) * 2 + SCOPE_BOXES)
 extern box_t scope_used[SCOPE_USED];   /* that and the labels so far, as they are placed: the planes' or the ships', in turn */
 void  home_coords(const ui_t *u, char *buf, int sz);
 #if !RADAR_ROUND
@@ -391,6 +391,8 @@ void sea_step(ui_t *u);                             /* the dial pressed: the nea
 int  paper_free_x(const ui_t *u, int y0, int y1);   /* ui_paper.c: where the printed radar's column may start */
 #endif
 /* RADAR and MAP with SHIPS round home: the ships faint under the planes, and on SHIPS the planes under the ships */
+const sea_t *sea_here(const ui_t *u);               /* the ships, if they were asked round the scope's middle, else NULL */
+const sea_t *sea_under(const ui_t *u);              /* the ones to stand under the planes: round home, and not old */
 void sea_ghost_frame(ui_t *u);                      /* once a frame, for scope_frame: where the ships stand */
 void sea_ghosts(ui_t *u, canvas_t *cv);             /* under the planes */
 /* the faint layer, the ships under the planes or the planes under the ships: dark on the light map, dim is light there */

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "tube_six.h"
+#include "tube_ship.h"
 #include "ui_int.h"
 
 #define KT_MS  0.514444f
@@ -23,8 +24,9 @@ static void upper(const char *from, char *to, int sz)              // capitals, 
     to[n] = 0;
 }
 
-void tube_status(const ui_t *u, int planes, side_status_t *s)
+void tube_status(const ui_t *u, const sea_t *sea, int n, side_status_t *s)
 {
+    const int planes = n;
     memset(s, 0, sizeof *s);
     s->hh = -1;
     if (u->net.utc) {                                              // home's clock, as the desk's
@@ -33,16 +35,22 @@ void tube_status(const ui_t *u, int planes, side_status_t *s)
         s->mm = (int)(t / 60u % 60u);
     }
     if (u->net.demo) {
-        snprintf(s->say, sizeof s->say, "DEMO SKY");
+        snprintf(s->say, sizeof s->say, SEA_ON(u) ? "DEMO SEA" : "DEMO SKY");
     } else if (!u->net.wifi) {
         snprintf(s->say, sizeof s->say, "NO WIFI");
+    } else if (SEA_ON(u) && !n && (!sea || !sea->updated)) {
+        snprintf(s->say, sizeof s->say, sea && sea->status >= SEA_HTTP ? "NO ANSWER" : "ASKING");
+    } else if (SEA_ON(u)) {
+        snprintf(s->say, sizeof s->say, n == 1 ? "%d SHIP" : "%d SHIPS", n);
     } else {
         snprintf(s->say, sizeof s->say, planes == 1 ? "%d PLANE" : "%d PLANES", planes);
     }
     if (u->toast_until && u->toast[0]) {                           // what the radar has to say, for its few seconds
         upper(u->toast, s->place, sizeof s->place);
+    } else if (SEA_AWAY(u) && !u->sea_at.place[0]) {               // a point of the sea has no name: its numbers
+        snprintf(s->place, sizeof s->place, "%.2f %.2f", (double)u->sea_at.lat, (double)u->sea_at.lon);
     } else {
-        upper(u->cfg.place[0] ? u->cfg.place : "HOME", s->place, sizeof s->place);
+        upper(SEA_AWAY(u) ? u->sea_at.place : u->cfg.place[0] ? u->cfg.place : "HOME", s->place, sizeof s->place);
     }
 }
 
@@ -50,9 +58,9 @@ void tube_sky(const ui_t *u, side_sky_t *s)
 {
     memset(s, 0, sizeof *s);
     s->minute = u->net.utc / 60u;
-    s->lat = u->cfg.lat;
-    s->lon = u->cfg.lon;
-    s->utc_min = u->wx ? u->wx->utc_min : 0;
+    s->lat = SEA_AWAY(u) ? u->sea_at.lat : u->cfg.lat;
+    s->lon = SEA_AWAY(u) ? u->sea_at.lon : u->cfg.lon;
+    s->utc_min = u->wx ? u->wx->utc_min : 0;                       // home's clock, as the time over it
 }
 
 void tube_weather(const ui_t *u, side_weather_t *w)
@@ -60,14 +68,15 @@ void tube_weather(const ui_t *u, side_weather_t *w)
     static const char *const KIND[WX_KINDS] = { "CLEAR", "PARTLY CLOUDY", "CLOUDY", "FOG", "DRIZZLE", "RAIN", "SNOW", "THUNDER" };
     static const char *const WIND[WIND_UNITS] = { "KMH", "KMH", "M/S", "MPH", "KT" };
     memset(w, 0, sizeof *w);
-    const weather_t *f = u->wx;
+    const weather_t *f = SEA_AWAY(u) ? u->sea_wx : u->wx;          // SHIPS at a point of its own: the weather there
     if (!f || !f->at) {
         return;
     }
+    const int utc_min = u->wx ? u->wx->utc_min : f->utc_min;       // by home's clock, as the time over it
     w->have = 1;
     int k0 = u->net.utc > f->at ? (int)((u->net.utc - f->at) / 3600u) : 0;     // the hour now, of the forecast's
     k0 = k0 > WX_HOURS - 1 ? WX_HOURS - 1 : k0;
-    w->hour = (int)((((int64_t)f->at + f->utc_min * 60) / 3600 + k0) % 24);
+    w->hour = (int)((((int64_t)f->at + utc_min * 60) / 3600 + k0) % 24);
     const int warm = wx_unit(u, WXU_TEMP) == TEMP_F;
     w->deg = warm ? 'F' : 'C';
 #define IN_DEG(t) (warm ? (t) * 9 / 5 + 320 : (t))
@@ -140,6 +149,135 @@ void tube_what(const plane_t *p, char *b, int sz)
 }
 
 int tube_shows(const ui_t *u, const plane_t *p) { return in_band(u, p); }
+
+/* --- the ships --- */
+
+const sea_t *tube_sea(const ui_t *u, int under) { return under ? sea_under(u) : sea_here(u); }
+
+void tube_sea_middle(const ui_t *u, float *lat, float *lon)
+{
+    *lat = SEA_AWAY(u) ? u->sea_at.lat : u->cfg.lat;
+    *lon = SEA_AWAY(u) ? u->sea_at.lon : u->cfg.lon;
+}
+
+void tube_sea_via(const sea_t *s, const vessel_t *v, char *b, int sz)
+{
+    const char *by = v ? sea_src_name(v->src) : NULL;
+    if (s->demo) {
+        snprintf(b, (size_t)sz, "MADE UP: NO WIFI");
+    } else if (by && v->src != SEAS_OPENWATERS) {
+        snprintf(b, (size_t)sz, "AIS: OPEN WATERS, %s", by);
+    } else {
+        snprintf(b, (size_t)sz, "AIS: OPEN WATERS");
+    }
+}
+
+void tube_ship_name(const vessel_t *v, char *b, int sz)
+{
+    char num[24];
+    const char *s = v->name[0] || sz > 13 ? sea_name(v, num, sizeof num) : sea_type_name(v);
+    upper(s, b, sz);
+    size_t n = strlen(b);
+    if (strlen(s) > n && s[n] != ' ') {                // too long: whole words of it, if they say enough
+        for (size_t k = n; k > 4; k--) {
+            if (b[k - 1] == ' ') {
+                n = k - 1;
+                break;
+            }
+        }
+    }
+    for (; n > 0 && b[n - 1] == ' '; n--) {
+    }
+    b[n] = 0;
+}
+
+void tube_ship_what(const vessel_t *v, char *b, int sz)
+{
+    char to[sizeof v->dest];
+    int n = 0;
+    upper(v->dest, to, sizeof to);
+    for (int i = 0; to[i]; i++) {                      // BEZEE<>GBPFT, there and back: the letters have no < and >
+        const char c = to[i] == '<' || to[i] == '>' ? '-' : to[i];
+        if (c != '-' || !n || to[n - 1] != '-') {
+            to[n++] = c;
+        }
+    }
+    to[n] = 0;
+    snprintf(b, (size_t)(sz < 25 ? sz : 25), "%s%s%s", sea_type_name(v), to[0] ? "  " : "", to);       // what the column has room for
+}
+
+int tube_ship_kind(const vessel_t *v)
+{
+    const int t = v->type;
+    if ((t >= 40 && t <= 49) || (t >= 60 && t <= 69)) {
+        return SK_PASSENGER;
+    }
+    if (t >= 80 && t <= 89) {
+        return SK_TANKER;
+    }
+    if (t >= 70 && t <= 79) {
+        return SK_CARGO;
+    }
+    if (t == 30) {
+        return SK_FISHING;
+    }
+    if (t == 31 || t == 32 || t == 52) {
+        return SK_TUG;
+    }
+    if (t == 36) {
+        return SK_SAIL;
+    }
+    if (t == 50) {
+        return SK_PILOT;
+    }
+    return v->has & SEA_DIM && v->len >= 90 ? SK_CARGO : SK_OTHER;  // it did not say: so long a one has a ship's shape, not a boat's
+}
+
+int tube_ship_hue(const vessel_t *v)
+{
+    const int c = sea_class(v);
+    return v->kind == SEAK_SAR || c == 1 ? 0 : c == 3 ? 2 : 1;
+}
+
+/* what a ship says of itself. AIS says no more than this: no depth under it, no rudder, no engine */
+#define SILENT_MS (20u * 60u * 1000u)
+void tube_ship(const sea_t *s, const vessel_t *v, uint32_t now, side_ship_t *g)
+{
+    memset(g, 0, sizeof *g);
+    g->nav = g->bow = g->port = -1;
+    if (!v) {
+        return;
+    }
+    float x, y;
+    const float head = vessel_head(v);
+    vessel_now(s, v, now, &x, &y);
+    g->have = 1;
+    g->id = v->mmsi;
+    tube_ship_name(v, g->name, sizeof g->name);
+    upper(sea_type_name(v), g->type, sizeof g->type);
+    g->kind = tube_ship_kind(v);
+    g->nav = v->has & SEA_NAV ? v->nav : -1;
+    g->moving = vessel_moving(v);
+    g->has_head = head >= 0;
+    g->has_cog = (v->has & SEA_COG) != 0;
+    g->kt = v->has & SEA_SOG ? (float)v->sog10 * 0.1f : 0.0f;
+    g->head = head >= 0 ? head : 0.0f;
+    g->cog = g->has_cog ? (float)v->cog10 * 0.1f : g->head;
+    g->us = atan2f(-x, -y) * 57.29578f;
+    if (v->has & SEA_DIM) {
+        g->len = (float)v->len;
+        g->beam = (float)v->beam;
+        g->bow = v->to_bow;
+        g->port = v->to_port;
+    }
+    g->draught = v->has & SEA_DRAUGHT ? (float)v->draught10 * 0.1f : 0.0f;
+    static const int8_t LAMP[9] = { -1, SL_ANCHOR, SL_NOCMD, SL_LIMITED, SL_LIMITED, SL_MOORED, SL_AGROUND, SL_FISHING, -1 };
+    if (g->nav >= 0 && g->nav < 9 && LAMP[g->nav] >= 0) {
+        g->lamps |= 1 << LAMP[g->nav];
+    }
+    g->lamps |= g->moving ? 1 << SL_MOVING : 0;
+    g->lamps |= (int32_t)(now - v->seen) > (int32_t)SILENT_MS ? 1 << SL_SILENT : 0;
+}
 
 int tube_shape(const plane_t *p)
 {

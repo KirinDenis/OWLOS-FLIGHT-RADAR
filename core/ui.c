@@ -688,7 +688,7 @@ void ui_frame(ui_t *u, uint32_t now)
     scope_frame(u);
 #if RADAR_BIG
     if (big_radar(u) && !UI_TUBE(u)) bigradar_frame(u);
-    if (big_ships(u)) bigsea_frame(u);
+    if (big_ships(u) && !UI_TUBE(u)) bigsea_frame(u);
 #endif
     {   /* a list grown shorter under its scroll (planes gone) back to its end: scrolled past every row the page stood
          * empty, with no NOTHING IN RANGE either, till a drag (the 2026-11-27 review) */

@@ -8,6 +8,7 @@
 #define R       784
 #define MID_Y   80                     // the pages' part of it: under the time, over the keys
 #define MID_H   320
+#define SET_ROW 63                     // a question of SET's
 #define DIM     400                    // a word that says what a number is
 #define TEXT    820
 #define BRIGHT  1010

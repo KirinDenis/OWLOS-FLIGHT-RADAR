@@ -1,8 +1,10 @@
-/* the pages in the side's middle: the instruments, the heights, the sun and the moon, the weather, and SET. see tube_side.h */
+/* the pages in the side's middle: the instruments, the heights, the ships' sizes, the sun and the moon, the weather, and SET.
+ * see tube_side.h */
 #include "tube_side.h"
 #if RADAR_TUBE
 #include "tube_ink.h"
 #include "tube_six.h"
+#include "tube_ship.h"
 #include "astro.h"
 #include <math.h>
 #include <stdio.h>
@@ -17,21 +19,21 @@ static float clip(float v, float a, float b) { return v < a ? a : v > b ? b : v;
 
 void side_set(const side_env_t *e, const side_set_t *s)
 {
-    static const char *const NAME[4] = { "LOOK", "COLOUR", "SHOW", "BEAM" };
-    static const char *const WORD[4][3] = { { "CLASSIC", "DIGITAL", "SOFT" }, { "AMBER", "EMERALD", "SCI-FI" },
-                                            { "LABELS", "LINES", "RINGS" }, { "SLOW", "MEDIUM", "FAST" } };
+    const char *const NAME[5] = { "LOOK", "COLOUR", "SHOW", "BEAM", s->ships ? "PLANES BEHIND THEM" : "SHIPS BEHIND THEM" };
+    static const char *const WORD[5][3] = { { "CLASSIC", "DIGITAL", "SOFT" }, { "AMBER", "EMERALD", "SCI-FI" },
+                                            { "LABELS", "LINES", "RINGS" }, { "SLOW", "MEDIUM", "FAST" }, { "NONE", "FAINT", "CLEAR" } };
     part_rows(MID_Y, MID_H);
-    for (int k = 0; k < 4; k++) {
-        const int y = MID_Y + k * 80;
-        text(L, y + 17, NAME[k], &FONT_SIDE_S, DIM);
+    for (int k = 0; k < 5; k++) {
+        const int y = MID_Y + 5 + k * SET_ROW;
+        text(L, y + 13, NAME[k], &FONT_SIDE_S, DIM);
         for (int i = 0; i < 3; i++) {
             const int down = s->pressed == K_SEG + k * 3 + i, on = s->lit[k] >> i & 1, x = L + i * 94;
-            face(x, y + 24, 84, 48, down, 1, 1);
-            text_c(x + 42, y + 52, WORD[k][i], &FONT_SIDE_S, down ? 0 : on ? BRIGHT : 480);
+            face(x, y + 18, 84, 42, down, 1, 1);
+            text_c(x + 42, y + 43, WORD[k][i], &FONT_SIDE_S, down ? 0 : on ? BRIGHT : 480);
             if (on && !down) {                         // the one taken: a lamp under its word
-                ink_bar(x + 22, y + 61, 40, 1, LIT * 2 / 3);
-                ink_bar(x + 21, y + 62, 42, 2, BRIGHT);
-                ink_bar(x + 22, y + 64, 40, 1, LIT * 2 / 3);
+                ink_bar(x + 22, y + 50, 40, 1, LIT * 2 / 3);
+                ink_bar(x + 21, y + 51, 42, 2, BRIGHT);
+                ink_bar(x + 22, y + 53, 40, 1, LIT * 2 / 3);
             }
         }
     }
@@ -42,12 +44,13 @@ void side_set(const side_env_t *e, const side_set_t *s)
 /* --- the instruments: the six on their plate (tube_six.c), and under them in words and numbers what they say --- */
 
 enum { W_NAME, W_TYPE, W_SAY, W_KT, W_ALT, W_HEAD, WORDS };
-static CORE_BIG char s_word[WORDS][48];        // the words over and under them, as drawn
+typedef char words_t[WORDS][48];
+static CORE_BIG words_t s_word;                // the words over and under them, as drawn
 static const struct { int16_t x0, x1, y0, h; } WORD_AT[WORDS] = {      // the place each has
     { L, 648, 88, 24 }, { 648, R, 88, 24 }, { L, R, 308, 24 }, { L, 576, 344, 31 }, { 584, 712, 344, 31 }, { 720, R + 2, 344, 31 },
 };
 
-static void gauge_words(const side_gauges_t *g, char t[WORDS][48])
+static void gauge_words(const side_gauges_t *g, words_t t)
 {
     char v[16];
     const int vs = (int)lroundf(g->vs / 100.0f) * 100;
@@ -81,32 +84,23 @@ static void gauge_word(int k)
     }
 }
 
-int side_gauges_ahead(const side_env_t *e, int rows) { return six_still(e, 0, rows); }
+static void words_all(const side_env_t *e, const words_t t, const char *a, const char *b, const char *c)     // the page begun: all of them
+{
+    memcpy(s_word, t, sizeof s_word);
+    part_rows(MID_Y, MID_H);
+    for (int k = 0; k < WORDS; k++) {
+        gauge_word(k);
+    }
+    text(L, 389, a, &FONT_SIDE_S, DIM);
+    text_c(648, 389, b, &FONT_SIDE_S, DIM);
+    text_r(R, 389, c, &FONT_SIDE_S, DIM);
+    part_colour(e);
+}
 
-void side_gauges(const side_env_t *e, const side_gauges_t *g, float dt, int fresh)
+static void words_step(const side_env_t *e, const words_t t)         // a word a step: the needles do not wait for them
 {
     static int next;
-    char t[WORDS][48];
-    if (!six_still(e, g->lamps, SIX_H)) {
-        return;
-    }
-    gauge_words(g, t);
-    if (fresh || six_lamps() != g->lamps) {            // the page whole: from its top down
-        memcpy(s_word, t, sizeof s_word);
-        part_rows(MID_Y, MID_H);
-        for (int k = 0; k < WORDS; k++) {
-            gauge_word(k);
-        }
-        text(L, 389, "KNOTS", &FONT_SIDE_S, DIM);
-        text_c(648, 389, "FEET", &FONT_SIDE_S, DIM);
-        text_r(R, 389, "TRACK", &FONT_SIDE_S, DIM);
-        part_colour(e);
-        six_move(e, g, dt, 1);
-        part_close(e);
-        return;
-    }
-    six_move(e, g, dt, 0);
-    for (int n = 0; n < WORDS; n++) {                  // a word a step: the needles do not wait for them
+    for (int n = 0; n < WORDS; n++) {
         next = (next + 1) % WORDS;
         if (strcmp(t[next], s_word[next])) {
             memcpy(s_word[next], t[next], 48);
@@ -117,6 +111,61 @@ void side_gauges(const side_env_t *e, const side_gauges_t *g, float dt, int fres
             break;
         }
     }
+}
+
+int side_gauges_ahead(const side_env_t *e, int rows) { return six_still(e, 0, rows); }
+int side_ship_ahead(const side_env_t *e, int rows) { return ship_still(e, ship_lamps() < 0 ? 0 : ship_lamps(), rows); }
+
+void side_gauges(const side_env_t *e, const side_gauges_t *g, float dt, int fresh)
+{
+    words_t t;
+    if (!six_still(e, g->lamps, SIX_H)) {
+        return;
+    }
+    gauge_words(g, t);
+    if (fresh || six_lamps() != g->lamps) {            // the page whole: from its top down
+        words_all(e, t, "KNOTS", "FEET", "TRACK");
+        six_move(e, g, dt, 1);
+        part_close(e);
+        return;
+    }
+    six_move(e, g, dt, 0);
+    words_step(e, t);
+}
+
+static void ship_words(const side_ship_t *g, words_t t)
+{
+    memset(t, 0, sizeof(words_t));
+    snprintf(t[W_NAME], 48, "%s", g->have ? g->name : "");
+    if (!g->have) {
+        snprintf(t[W_TYPE], 48, "WAITING");
+        return;
+    }
+    if (strlen(g->name) + strlen(g->type) < 24) {      // beside its name while there is room
+        snprintf(t[W_TYPE], 48, "%s", g->type);
+    }
+    ship_seen(g, t[W_SAY], 48);
+    snprintf(t[W_KT], 48, "%.1f", (double)g->kt);
+    snprintf(t[W_ALT], 48, g->draught > 0 ? "%.1f" : "--", (double)g->draught);
+    snprintf(t[W_HEAD], 48, g->has_head ? "%03d" : "---", ((int)lroundf(g->head) % 360 + 360) % 360);
+}
+
+void side_ship(const side_env_t *e, const side_ship_t *g, float dt, int fresh)
+{
+    words_t t;
+    if (!ship_still(e, g->lamps, SIX_H)) {
+        return;
+    }
+    ship_words(g, t);
+    // a long name goes over the type's place: another ship is another page
+    if (fresh || ship_lamps() != g->lamps || strcmp(t[W_NAME], s_word[W_NAME]) || strcmp(t[W_TYPE], s_word[W_TYPE])) {
+        words_all(e, t, "KNOTS", "DRAUGHT", "BOW");
+        ship_move(e, g, dt, 1);
+        part_close(e);
+        return;
+    }
+    ship_move(e, g, dt, 0);
+    words_step(e, t);
 }
 
 static void waiting(const side_env_t *e, const char *t)      // a page with nothing to say yet
@@ -138,6 +187,120 @@ void side_height_at(const side_high_t *p, int *x, int *y)
 {
     *x = HX0 + (int)lroundf(p->x * (float)(HX1 - HX0));
     *y = HY0 - (int)lroundf(clip((float)p->alt, 0, 44000) * HY_PX / 1000.0f);
+}
+
+/* --- the ships from the side, all to one ruler --- */
+
+#define ZY0    112                     // the first one's row, and how tall a row is
+#define ZROW   54
+#define ZTOP   27                      // a ship over the water, pixels at the most
+
+typedef struct { float u, h; } edge_t; // the outline over the water from the stern to the bow, in lengths of the ship
+
+static const edge_t BOX[] = { { 0, .05f }, { .05f, .05f }, { .05f, .085f }, { .17f, .085f }, { .17f, .13f }, { .23f, .13f }, { .23f, .16f }, { .28f, .16f },
+                              { .28f, .09f }, { .9f, .09f }, { .9f, .045f }, { 1, .06f } };
+static const edge_t COASTER[] = { { 0, .07f }, { .04f, .07f }, { .04f, .17f }, { .08f, .17f }, { .08f, .2f }, { .13f, .2f }, { .13f, .15f }, { .17f, .15f },
+                                  { .17f, .055f }, { .9f, .055f }, { .9f, .08f }, { 1, .1f } };
+static const edge_t TANKER[] = { { 0, .05f }, { .05f, .05f }, { .05f, .1f }, { .08f, .1f }, { .08f, .13f }, { .15f, .13f }, { .15f, .035f }, { .47f, .035f },
+                                 { .47f, .07f }, { .49f, .07f }, { .49f, .035f }, { .93f, .035f }, { .93f, .055f }, { 1, .065f } };
+static const edge_t LINER[] = { { 0, .06f }, { .06f, .06f }, { .06f, .13f }, { .24f, .13f }, { .24f, .19f }, { .32f, .19f }, { .32f, .15f }, { .76f, .15f },
+                                { .8f, .1f }, { .86f, .1f }, { .88f, .06f }, { 1, .075f } };
+static const edge_t TUG[] = { { 0, .06f }, { .42f, .07f }, { .42f, .19f }, { .5f, .19f }, { .5f, .31f }, { .53f, .31f }, { .53f, .27f }, { .68f, .27f },
+                              { .7f, .17f }, { .78f, .17f }, { .78f, .11f }, { 1, .15f } };
+static const edge_t PILOT[] = { { 0, .07f }, { .3f, .08f }, { .34f, .22f }, { .6f, .22f }, { .72f, .1f }, { 1, .12f } };
+static const edge_t SAIL[] = { { 0, .07f }, { .12f, .07f }, { .12f, .16f }, { .55f, 1.0f }, { .57f, 1.0f }, { .57f, .1f }, { .6f, .84f }, { .97f, .1f }, { 1, .1f } };
+static const edge_t TRAWLER[] = { { 0, .08f }, { .08f, .08f }, { .08f, .3f }, { .11f, .3f }, { .11f, .09f }, { .52f, .1f }, { .52f, .27f }, { .74f, .27f },
+                                  { .77f, .13f }, { 1, .2f } };
+
+static float over_water(const edge_t *e, int n, float u)
+{
+    int k = 0;
+    while (k < n - 2 && u > e[k + 1].u) {
+        k++;
+    }
+    const float w = e[k + 1].u - e[k].u;
+    return w <= 0 ? e[k + 1].h : e[k].h + (e[k + 1].h - e[k].h) * (u - e[k].u) / w;
+}
+
+static void column_down(int x, float top, float foot, int ink)       // its ends as soft as they fall
+{
+    for (int y = (int)floorf(top); y < (int)ceilf(foot); y++) {
+        const float k = fminf((float)y + 1, foot) - fmaxf((float)y, top);
+        put(x, y, ink, (int)(clip(k, 0, 1) * 255.0f));
+    }
+}
+
+static void from_side(const side_size_t *p, int water, float px)
+{
+#define OF(t) { t, (int)(sizeof t / sizeof *t) }
+    static const struct { const edge_t *e; int n; } KIND[] = { OF(PILOT), OF(BOX), OF(TANKER), OF(LINER), OF(TUG), OF(PILOT), OF(SAIL), OF(TRAWLER) };
+#undef OF
+    const int small = p->kind == SK_CARGO && p->len < 130;
+    const edge_t *e = small ? COASTER : KIND[p->kind].e;
+    const int n = small ? (int)(sizeof COASTER / sizeof *COASTER) : KIND[p->kind].n, w = (int)lroundf(fmaxf(p->len * px, 6));
+    float most = 0;
+    for (int k = 0; k < n; k++) {
+        most = fmaxf(most, e[k].h);
+    }
+    const float tall = fminf(p->len * px, (float)ZTOP / most), deep = clip(p->draught > 0 ? p->draught * px : 0, 2, 6);
+    const int ink = p->lit ? BRIGHT : 600, dim = p->lit ? 420 : 250;
+    for (int i = 0; i < w; i++) {
+        const float u = ((float)i + 0.5f) / (float)w, top = (float)water - over_water(e, n, u) * tall;
+        const int gap = !small && p->kind == SK_CARGO && u > .3f && u < .89f && i % 7 == 0;       // between the boxes on its deck
+        column_down(L + i, gap ? (float)water - .045f * tall : top, (float)water, ink);
+        if (p->kind == SK_PASSENGER && tall > 90 && u > .09f && u < .74f && i % 4 > 1) {           // its rows of windows
+            for (int k = 0; k < 2; k++) {
+                put(L + i, water - (int)(tall * (.075f + .035f * (float)k)), 160, 255);
+            }
+        }
+        if (u > .015f && u < .985f) {                  // the hull under the water
+            column_down(L + i, (float)water + 1, (float)water + 1 + deep, dim);
+        }
+    }
+}
+
+int side_size_at(int y) { return y < ZY0 || y >= ZY0 + ZROW * SIDE_NZ ? -1 : (y - ZY0) / ZROW; }
+
+void side_sizes(const side_env_t *e, const side_sizes_t *s)
+{
+    char t[16];
+    int full = 100;
+    if (!s->n) {
+        waiting(e, "NO SIZES HEARD YET");
+        return;
+    }
+    while (full < 400 && (float)full < s->p[0].len) {
+        full *= 2;
+    }
+    if ((float)full < s->p[0].len) {
+        full = 500;                                    // SEA_LONGEST fits
+    }
+    const float px = (float)(R - L) / (float)full;
+    part_rows(MID_Y, MID_H);
+    text(L, 105, "SIZES", &FONT_SIDE_S, DIM);
+    text_r(R, 105, "METRES", &FONT_SIDE_S, DIM);
+    for (int k = 0; k < s->n; k++) {
+        const side_size_t *p = &s->p[k];
+        const int y = ZY0 + k * ZROW, ink = p->lit ? BRIGHT : TEXT;
+        text(L, y + 15, p->name, &FONT_SIDE_S, ink);
+        snprintf(t, sizeof t, "%d", (int)lroundf(p->len));
+        text_r(R, y + 15, t, &FONT_SIDE_S, ink);
+        ink_bar(L, y + 46, R - L, 1, 110);             // the water
+        from_side(p, y + 46, px);
+    }
+    const int foot = ZY0 + ZROW * SIDE_NZ + 4;         // the ruler
+    ink_bar(L, foot, R - L, 1, DIM);
+    for (int k = 0; k <= 10; k++) {
+        const int x = L + (R - L - 1) * k / 10, h = k % 5 ? 4 : 8;
+        ink_bar(x, foot - h, 1, h, DIM);
+    }
+    snprintf(t, sizeof t, "%d", full / 2);
+    text_c((L + R) / 2, 399, t, &FONT_LABEL, DIM);
+    snprintf(t, sizeof t, "%d M", full);
+    text_r(R, 399, t, &FONT_LABEL, DIM);
+    text(L, 399, "0", &FONT_LABEL, DIM);
+    part_colour(e);
+    part_close(e);
 }
 
 static void way_word(char *t, size_t n, int deg)       // N, E, S, W, else the degrees

@@ -5,6 +5,9 @@
  * gives none, towns the most), the receiver's grain, new at each pass of the beam, and the echoes of the planes, left
  * where they were when the beam found them. 16 bit colour is dithered, so the long fades have no steps.
  *
+ * SHIPS is the same tube with the ships of sea.h on it (s_sea): a ship has a plane's place in the list, its hull, its line
+ * ahead in minutes; the water dark and the coast bright. whichever the lens shows, the others stand faint behind them.
+ *
  * whole pictures, drawn by both cores straight into the panel's frames, three in turn; nothing is put over them, so the
  * moving layer (ovl.c) is empty meanwhile and its memory is the tube's. who does what:
  *   the ui task   a picture a pass (tube_frame): the planes moved on, core 0's half of the drawing, the frame put up
@@ -92,6 +95,9 @@ static int    s_colour = AMBER;
 static int    s_preset = 1;            // the look: 1..3
 /* what the planes and the scope have written on them, apart from the look too */
 static volatile int s_show_labels = 1, s_show_lines = 1, s_show_rings = 1;
+static volatile int s_behind = 1;      // the ships behind the planes, the planes behind the ships: 0 none, 1 faint, 2 clear
+static volatile int s_sea;             // what the lens shows: 0 the planes, 1 the ships
+static const sea_t *s_tab;             // the ships' table in this picture, NULL: none yet, or the lens shows the planes
 static volatile int s_side_gen = 1;    // the side's colours: other ones since
 static volatile int s_side_set;        // SET is open
 static volatile int s_page;            // the side's page: PG_*
@@ -108,9 +114,9 @@ static int       s_raw[3];             // the frame holds another page's picture
 static volatile int s_on;              // the tube has the screen
 static volatile int s_mk_stop;         // it is leaving: a map being made is given up
 
-/* --- the place: home at a zoom --- */
+/* --- the place: home at a zoom, or the point SHIPS looks at --- */
 static int    s_z;                     // 0: none yet
-static float  s_at_lat, s_at_lon;      // home
+static float  s_at_lat, s_at_lon;      // it
 static double s_wx, s_wy;              // it in the world's pixels at s_z
 static float  s_kmpx;                  // a pixel, in km
 static int    s_cx, s_cy;              // the lens's middle on the screen
@@ -201,10 +207,14 @@ static int16_t  *s_xa, *s_xb;          // the lens's pixels on each row (none: x
 static uint16_t *s_buf[NFB];           // the panel's frames
 
 // the ground's echo by its kind: water gives none, runways little (they are flat), towns the most
-static const uint8_t ECHO[16] = {
-    [M_LAND] = 38, [M_WATER] = 0, [M_WOOD] = 95, [M_GREEN] = 55, [M_URBAN] = 140, [M_BUILDING] = 205,
-    [M_ROAD] = 115, [M_MAJOR] = 165, [M_MOTOR] = 195, [M_RAIL] = 135, [M_BORDER] = 38, [M_TEXT] = 38,
-    [M_AERO] = 14, [M_HALO] = 38, [M_SOFT] = 38, [M_NONE] = 0,
+// from the sea the land is one thing, and the harbours on it
+static const uint8_t ECHO[2][16] = {
+    { [M_LAND] = 38, [M_WATER] = 0, [M_WOOD] = 95, [M_GREEN] = 55, [M_URBAN] = 140, [M_BUILDING] = 205,
+      [M_ROAD] = 115, [M_MAJOR] = 165, [M_MOTOR] = 195, [M_RAIL] = 135, [M_BORDER] = 38, [M_TEXT] = 38,
+      [M_AERO] = 14, [M_HALO] = 38, [M_SOFT] = 38, [M_NONE] = 0 },
+    { [M_LAND] = 62, [M_WATER] = 0, [M_WOOD] = 78, [M_GREEN] = 66, [M_URBAN] = 105, [M_BUILDING] = 140,
+      [M_ROAD] = 70, [M_MAJOR] = 82, [M_MOTOR] = 90, [M_RAIL] = 74, [M_BORDER] = 62, [M_TEXT] = 62,
+      [M_AERO] = 50, [M_HALO] = 62, [M_SOFT] = 62, [M_NONE] = 0 },
 };
 
 typedef struct { const uint8_t *p; uint32_t len, at; } memsrc_t;
@@ -320,7 +330,7 @@ static size_t  s_L_room, s_rows_room;  // the buffers' sizes: all of them 0 agai
 /* --- the map: the tiles round home into the ground's kinds, once for a place and a zoom, and from them the ground as
  * the look wants it. it takes the two workers a second or so, beside the picture: till then the old map stands in, taken
  * at the new range's scale. tiles that came since are put in, and the ground is made again --- */
-typedef struct { int z, blur, glow, odd; double wx, wy; float kmpx; uint32_t came; } made_t;   // no gaps: compared as bytes
+typedef struct { int z, blur, glow, odd, sea, none; double wx, wy; float kmpx; uint32_t came; } made_t;   // no gaps: compared as bytes
 static made_t       s_made, s_doing;   // the map shown; the one being made
 static volatile int s_making;          // 1 the workers are at it, 2 it is ready
 static float        s_map_k = 1.0f;    // the map's pixels a pixel of the screen: not 1 while an old map stands in
@@ -385,8 +395,9 @@ static made_t made_want(void)
     w.wy = s_wy;
     w.kmpx = s_kmpx;
     w.blur = s_look.blur;
-    w.glow = s_look.colour == SCIFI;
+    w.glow = s_look.colour == SCIFI && !s_sea;
     w.odd = s_cx & 1;
+    w.sea = s_sea;
     w.came = s_came;
     return w;
 }
@@ -465,7 +476,7 @@ static void echo_make(void)
     for (int y = -p, Y = 0; Y < EH && !s_mk_stop; y++) {
         const uint8_t *c = s_cls + (y < 0 ? 0 : y > SH - 1 ? SH - 1 : y) * SW;
         for (int x = 0; x < SW; x++) {
-            row[x] = ECHO[c[x] & 15];
+            row[x] = ECHO[s_doing.sea][c[x] & 15];
         }
         for (int k = 0; k < p; k++) {
             int a = row[0], b = row[0];
@@ -513,7 +524,8 @@ static void echo_make(void)
 
 /* the digital look's ground from the kinds: the towns brighter than the land and the roads than the towns, each as wide
  * as it is; the water dark, its edge outlined. the fields and towns evened out over five pixels, the roads and the water
- * left out of it: the tiles' towns are speckled. and the compass's cross, so it turns with the ground */
+ * left out of it: the tiles' towns are speckled. and the compass's cross, so it turns with the ground. from the sea: the
+ * land a quiet field, only its big roads on it, its edge the brightest thing there */
 #define GW (DW / 2)                     // the roads' glow: one of two pixels by two
 static void glow_line(uint8_t *p, int step, uint8_t *tmp)   // the mean of five of them along a row or a column
 {
@@ -533,8 +545,16 @@ static void glow_line(uint8_t *p, int step, uint8_t *tmp)   // the mean of five 
 
 static void ground_make(void)
 {
-    static const uint8_t AREA[16] = { [M_LAND] = 24, [M_WOOD] = 38, [M_GREEN] = 32, [M_URBAN] = 50, [M_BUILDING] = 58, [M_BORDER] = 24 };
-    static const uint8_t LINE[16] = { [M_ROAD] = 70, [M_MAJOR] = 112, [M_MOTOR] = 150, [M_RAIL] = 80, [M_AERO] = 140 };
+    static const uint8_t AREAS[2][16] = {
+        { [M_LAND] = 24, [M_WOOD] = 38, [M_GREEN] = 32, [M_URBAN] = 50, [M_BUILDING] = 58, [M_BORDER] = 24 },
+        { [M_LAND] = 30, [M_WOOD] = 34, [M_GREEN] = 32, [M_URBAN] = 42, [M_BUILDING] = 46, [M_BORDER] = 30, [M_ROAD] = 36, [M_RAIL] = 36, [M_AERO] = 36 },
+    };
+    static const uint8_t LINES[2][16] = {
+        { [M_ROAD] = 70, [M_MAJOR] = 112, [M_MOTOR] = 150, [M_RAIL] = 80, [M_AERO] = 140 },
+        { [M_MAJOR] = 52, [M_MOTOR] = 60 },
+    };
+    const uint8_t *AREA = AREAS[s_doing.sea], *LINE = LINES[s_doing.sea];
+    const int edge = s_doing.sea ? 185 : 96;
     // sci-fi: the light of the big roads spreads round them
     uint8_t *glow = s_doing.glow ? heap_caps_calloc(GW * GW + GW, 1, MALLOC_CAP_SPIRAM) : NULL;
     if (glow) {
@@ -599,7 +619,7 @@ static void ground_make(void)
             if (k == M_WATER) {
                 const uint8_t n4[4] = { c[x - 1], c[x + 1], c[x - SW], c[x + SW] };
                 for (int q = 0; q < 4; q++) {
-                    v = n4[q] != M_WATER && n4[q] != M_NONE ? 96 : v;
+                    v = n4[q] != M_WATER && n4[q] != M_NONE ? edge : v;
                 }
             } else if (!v) {
                 v = num ? sum / num : 0;
@@ -1031,7 +1051,7 @@ static void frame_luts(void)
     for (int i = 0; i < PAST_N; i++) {
         const int p = s_L->past[i].pers;
         s_L->past[i].pe = (uint16_t)((p * eg) >> 8);
-        s_L->past[i].coast = (uint16_t)((150 * (cl + (p >> 2))) >> 8);
+        s_L->past[i].coast = (uint16_t)(((s_sea ? 290 : 150) * (cl + (p >> 2))) >> 8);
     }
     const int tk = s_look.twinkle * 256 / 100;
     const int gk = 1 + s_look.grain / 12;
@@ -1139,22 +1159,22 @@ static void make_luts(void)
 /* --- the planes: the nearest of the sky's, each in a place of its own; an echo left where each was when the beam
  * found it --- */
 #define NPL   24
-#define LBW   68                       // a label and the rim round it, at the most
+#define LBW   100                      // a label and the rim round it, at the most: twelve letters
 #define LBH   34
-#define LPX   1700                     // its pixels, at the most
+#define LPX   2200                     // its pixels, at the most
 #define NHIT  8
 #define SPR_R 23                       // a silhouette's picture: its reach from the middle, the light round it too
 #define SPR_W (2 * SPR_R + 1)
 typedef struct {
-    uint32_t icao;                     // whose place it is, 0 nobody's
-    int      idx;                      // where the sky has it now (ui_t snap); -1: it left, its echoes and its label go out
+    uint32_t icao;                     // whose place it is: a plane's address, a ship's radio number (MMSI). 0 nobody's
+    int      idx;                      // where the sky has it now (ui_t snap), or the sea (s_tab); -1: it left, its echoes and its label go out
     float    x, y, vx, vy;             // pixels from the lens's middle, north up; pixels a second
     uint32_t hit[NHIT];                // the beam's turn when it found it, absolute
     float    mx[NHIT], my[NHIT];       // where it was then, as x and y
     int16_t  hx[NHIT], hy[NHIT];       // that on the screen, as it is turned now
     int16_t  tx[NHIT], ty[NHIT], hl[NHIT];   // the arc's way (across the beam) and half its length, 1/128
     int      nh;
-    char     l1[16], l2[24];           // its label: the flight; the height and the speed
+    char     l1[16], l2[24];           // its label: the flight; the height and the speed. a ship's: its name; its speed
     uint32_t *lpx;                     // its letters' pixels, row after row, as s_tx has them, x from the label's corner
     uint16_t lrow[LBH + 1];            // where each row's start in lpx
     int      made;                     // they are made
@@ -1163,12 +1183,18 @@ typedef struct {
     uint8_t  la;                       // how much of it is seen, 0..16
     int16_t  ax, ay;                   // the plane on the screen, as it flies on: between the beam's passes too
     int      alt;                      // hundreds of feet
-    uint8_t  size;                     // which silhouette: SIL
+    uint8_t  shape, hue;               // its silhouette, SH_*; its colour of the look's three
+    uint8_t  mark;                     // a buoy: no label, no dart, and the beam does not find it
+    uint8_t  still;                    // it goes nowhere: no line ahead of it, no trail
+    float    sz;                       // the silhouette's size: its nose from its middle, pixels
+    float    echo;                     // how strong its echo is: 1 a plane's
+    float    nose, way;                // where it points and where it goes, radians from north: a ship's two are not the same
     // the digital look's own:
     uint8_t  in;                       // it is in the lens
     uint8_t  halo;                     // the light round it, 0..31: the beam has just been over it
-    float    head, spr_head;           // where it flies on the screen, and where its picture does: radians; spr_made 0: none yet
-    uint8_t  spr_made;
+    float    head, course;             // nose and way on the screen, as it is turned
+    float    spr_head, spr_sz;         // how its picture was made; spr_made 0: none yet
+    uint8_t  spr_made, spr_shape;
     uint16_t *spr;                     // SPR_W x SPR_W: the plane's cover, the dark rim's, the light's, five bits each
     int16_t  dot_x[NFB], dot_y[NFB];   // its grey dot outside the lens, in each frame
     uint8_t  dot[NFB];
@@ -1189,8 +1215,21 @@ static void place_free(tplane_t *p)    // its lists and the dots still on the fr
     s_relabel = 1;
 }
 
+static void label_is(tplane_t *p, const char *l1, const char *l2)
+{
+    if (strcmp(l1, p->l1) || strcmp(l2, p->l2)) {
+        strcpy(p->l1, l1);
+        strcpy(p->l2, l2);
+        p->made = 0;
+        s_relabel = 1;
+    }
+}
+
+static uint8_t hue_of(int alt) { return (uint8_t)(alt < 100 ? 0 : alt < 250 ? 1 : 2); }      // by hundreds of feet
+
 static void plane_facts(tplane_t *p, const plane_t *q)   // its label's words, its silhouette
 {
+    static const struct { uint8_t shape; float s; } SIL[3] = { { SH_JET, 13.0f }, { SH_JET, 16.0f }, { SH_PROPELLER, 11.0f } };
     char l1[sizeof p->l1], l2[sizeof p->l2];
     tube_name(q, l1, 9);                               // a label is eight letters wide
     const int kt = (int)(q->gs / 10.0f) % 100;
@@ -1203,52 +1242,191 @@ static void plane_facts(tplane_t *p, const plane_t *q)   // its label's words, i
     } else {
         snprintf(l2, sizeof l2, "--- %02d", kt);
     }
-    p->size = (uint8_t)tube_shape(q);
-    if (strcmp(l1, p->l1) || strcmp(l2, p->l2)) {
-        strcpy(p->l1, l1);
-        strcpy(p->l2, l2);
-        p->made = 0;
-        s_relabel = 1;
-    }
+    const int k = tube_shape(q);
+    p->shape = SIL[k].shape;
+    p->sz = SIL[k].s;
+    p->hue = hue_of(p->alt);
+    p->mark = p->still = 0;
+    p->echo = 1.0f;
+    label_is(p, l1, l2);
 }
 
-/* the sky as it was answered last into the places: the nearest to the middle that are on the glass, and the picked one
- * however far. one that left keeps its place till its echoes are out, unless the place is wanted */
-static void planes_sync(const ui_t *u, uint32_t now)
+/* how long its hull is drawn, half of it, pixels: by its length so that it can be seen, and as it is once the range shows
+ * it larger than that */
+static float hull_size(const vessel_t *v)
 {
-    const sky_t *s = &u->snap;
-    int ord[NPL], n = 0;
-    float far[NPL];
-    const float most = RAD * 1.7f * s_kmpx;
-    for (int i = 0; i < s->n; i++) {
-        const plane_t *q = &s->p[i];
-        float x, y;
-        plane_now(s, q, now, &x, &y);
-        float d = x * x + y * y;
-        if (u->sel && q->icao == u->sel) {
-            d = -1.0f;
-        } else if (d > most * most || !tube_shows(u, q)) {
-            continue;
+    const float len = v->has & SEA_DIM ? (float)v->len : 60.0f, real = len * 0.0005f / s_kmpx;
+    const float seen = len < 25 ? 6.5f : len < 90 ? 8.5f : len < 200 ? 11.0f : 13.0f;
+    return real <= seen ? seen : real > 18.0f ? 18.0f : real;
+}
+
+static int hull_shape(const vessel_t *v) { return v->kind != SEAK_VESSEL || vessel_head(v) < 0 ? SH_BUOY : SH_HULL; }    // it did not say where it points
+
+static void ship_facts(tplane_t *p, const vessel_t *v)
+{
+    char l1[sizeof p->l1], l2[sizeof p->l2] = "";
+    tube_ship_name(v, l1, 13);
+    p->still = !vessel_moving(v);
+    p->mark = v->kind == SEAK_ATON;
+    p->alt = 0;
+    p->shape = (uint8_t)hull_shape(v);
+    p->sz = p->mark ? 4.5f : p->shape == SH_BUOY ? 7.0f : hull_size(v);
+    p->hue = (uint8_t)tube_ship_hue(v);
+    p->echo = p->mark ? 0.45f : 0.7f + (v->has & SEA_DIM ? fminf((float)v->len, 300.0f) / 600.0f : 0.1f);
+    if (!p->still) {
+        snprintf(l2, sizeof l2, "%.1f KN", (double)v->sog10 * 0.1);
+    }
+    label_is(p, l1, l2);
+}
+
+/* the two tables alike, the sky's and the sea's (NULL: the sky's): how many, whose, where now (km east and north of the
+ * middle), and if it is to be seen at all: 0 not, 2 only after all the others */
+static int tab_n(const ui_t *u, const sea_t *sea) { return sea ? sea->n : u->snap.n; }
+static uint32_t tab_id(const ui_t *u, const sea_t *sea, int i) { return sea ? sea->v[i].mmsi : u->snap.p[i].icao; }
+
+static int tab_find(const ui_t *u, const sea_t *sea, int at, uint32_t id)      // where it is now, it was at `at`; -1: it left
+{
+    const int n = tab_n(u, sea);
+    if (at < 0 || (at < n && tab_id(u, sea, at) == id)) {
+        return at;
+    }
+    for (int i = 0; i < n; i++) {
+        if (tab_id(u, sea, i) == id) {
+            return i;
         }
-        int at = n < NPL ? n : NPL;
+    }
+    return -1;
+}
+
+static int tab_at(const ui_t *u, const sea_t *sea, int i, uint32_t now, float *x, float *y)
+{
+    if (sea) {
+        vessel_now(sea, &sea->v[i], now, x, y);
+        return sea->v[i].kind == SEAK_ATON ? 2 : 1;
+    }
+    plane_now(&u->snap, &u->snap.p[i], now, x, y);
+    return tube_shows(u, &u->snap.p[i]);
+}
+
+/* the nearest of a table within so many km into ord, the first the nearest: how many. sel is the first of all, however far */
+#define NTAB (SEA_MAX > SKY_MAX ? SEA_MAX : SKY_MAX)
+static int nearest(const ui_t *u, const sea_t *sea, uint32_t now, float most, uint32_t sel, int *ord, int cap)
+{
+    static CORE_BIG float far[NTAB];                   // cap: NTAB at the most
+    int n = 0;
+    for (int i = 0; i < tab_n(u, sea); i++) {
+        float x, y;
+        const int seen = tab_at(u, sea, i, now, &x, &y);
+        float d = x * x + y * y;
+        if (sel && tab_id(u, sea, i) == sel) {
+            d = -1.0f;
+        } else if (d > most * most || !seen) {
+            continue;
+        } else if (seen == 2) {
+            d += most * most;
+        }
+        int at = n < cap ? n : cap;
         for (; at > 0 && far[at - 1] > d; at--) {
-            if (at < NPL) {
+            if (at < cap) {
                 far[at] = far[at - 1];
                 ord[at] = ord[at - 1];
             }
         }
-        if (at < NPL) {
+        if (at < cap) {
             far[at] = d;
             ord[at] = i;
-            n += n < NPL;
+            n += n < cap;
         }
+    }
+    return n;
+}
+
+/* the sky as it was answered last, or the sea, into the places: the nearest to the middle that are on the glass, and the
+ * picked one however far. one that left keeps its place till its echoes are out, unless the place is wanted */
+/* which ships of the table have a place on the lens: not the nearest, those lie at one quay on top of each other, but as many
+ * as stand apart. those that sail first, then the longest, wide apart at first, then closer; the three nearest, the picked
+ * one and a distress beacon always. one that has a place keeps it a little more easily: no coming and going */
+typedef struct { int i; float x, y, key; uint8_t kind, has, taken; } cand_t;
+enum { CD_MUST, CD_SAILS, CD_LIES, CD_PAST };          // past the rim: a dart, for those that sail
+static CORE_BIG cand_t s_cand[SEA_MAX];
+
+static int ships_add(int kind, float gap, int m, int *ord, int n, int cap)
+{
+    for (int i = 0; i < m && n < cap; i++) {
+        cand_t *c = &s_cand[i];
+        if (c->kind != kind || c->taken) {
+            continue;
+        }
+        const float g = c->has ? gap * 0.7f : gap;
+        int clear = 1;
+        for (int k = 0; k < m && clear; k++) {
+            const cand_t *o = &s_cand[k];
+            clear = !o->taken || (c->x - o->x) * (c->x - o->x) + (c->y - o->y) * (c->y - o->y) >= g * g;
+        }
+        if (clear) {
+            c->taken = 1;
+            ord[n++] = c->i;
+        }
+    }
+    return n;
+}
+
+static int ships_choose(const ui_t *u, uint32_t now, uint32_t sel, int *ord)
+{
+    static CORE_BIG int all[SEA_MAX];
+    static const float GAP[3] = { 30.0f, 18.0f, 9.0f };            // pixels
+    const int in_reach = nearest(u, s_tab, now, RAD * 1.7f * s_kmpx, sel, all, SEA_MAX);
+    int near = 0, m = 0, n = 0;
+    for (int k = 0; k < in_reach; k++) {
+        const vessel_t *v = &s_tab->v[all[k]];
+        const int picked = sel && v->mmsi == sel, sails = vessel_moving(v), buoy = v->kind == SEAK_ATON;
+        cand_t c = { all[k], 0, 0, 0, 0, 0, 0 };
+        tab_at(u, s_tab, all[k], now, &c.x, &c.y);
+        c.x /= s_kmpx;
+        c.y /= s_kmpx;
+        for (int q = 0; q < NPL && !c.has; q++) {
+            c.has = s_pl[q].icao == v->mmsi && s_pl[q].idx >= 0;
+        }
+        near += !picked;
+        c.kind = v->kind == SEAK_SAR || picked || (near <= 3 && !buoy) ? CD_MUST :
+                 c.x * c.x + c.y * c.y >= (float)(RAD * RAD) ? CD_PAST : sails ? CD_SAILS : CD_LIES;
+        if (c.kind == CD_PAST && !sails) {
+            continue;
+        }
+        c.key = c.kind != CD_LIES ? (float)k : buoy ? 1000.0f + (float)k : v->has & SEA_DIM ? -(float)v->len : 0.0f;
+        c.key -= c.has ? 3.0f + fabsf(c.key) * 0.2f : 0.0f;
+        int i = m++;                                   // the small keys first
+        for (; i > 0 && s_cand[i - 1].key > c.key; i--) {
+            s_cand[i] = s_cand[i - 1];
+        }
+        s_cand[i] = c;
+    }
+    n = ships_add(CD_MUST, 0.0f, m, ord, n, NPL);
+    for (int g = 0; g < 3; g++) {
+        n = ships_add(CD_SAILS, GAP[g], m, ord, n, NPL * 2 / 3);
+    }
+    for (int g = 0; g < 3; g++) {
+        n = ships_add(CD_LIES, GAP[g], m, ord, n, NPL - 4);
+    }
+    n = ships_add(CD_SAILS, GAP[2], m, ord, n, NPL - 4);
+    return ships_add(CD_PAST, GAP[1], m, ord, n, NPL);
+}
+
+static void planes_sync(const ui_t *u, uint32_t now)
+{
+    int ord[NPL], n = 0;
+    const uint32_t sel = s_sea ? u->sea_sel : u->sel;
+    if (!s_sea) {
+        n = nearest(u, NULL, now, RAD * 1.7f * s_kmpx, sel, ord, NPL);
+    } else if (s_tab) {
+        n = ships_choose(u, now, sel, ord);
     }
     for (int k = 0; k < NPL; k++) {
         s_pl[k].idx = -1;
     }
     for (int i = 0; i < n; i++) {
         for (int k = 0; k < NPL; k++) {
-            if (s_pl[k].icao == s->p[ord[i]].icao) {
+            if (s_pl[k].icao == tab_id(u, s_tab, ord[i])) {
                 s_pl[k].idx = ord[i];
                 ord[i] = -1;
                 break;
@@ -1269,44 +1447,48 @@ static void planes_sync(const ui_t *u, uint32_t now)
             break;
         }
         place_free(&s_pl[at]);
-        s_pl[at].icao = s->p[ord[i]].icao;
+        s_pl[at].icao = tab_id(u, s_tab, ord[i]);
         s_pl[at].idx = ord[i];
     }
     s_sel = -1;
     for (int k = 0; k < NPL; k++) {
         if (s_pl[k].idx >= 0) {
-            plane_facts(&s_pl[k], &s->p[s_pl[k].idx]);
-            s_sel = u->sel && s_pl[k].icao == u->sel ? k : s_sel;
+            if (s_tab) {
+                ship_facts(&s_pl[k], &s_tab->v[s_pl[k].idx]);
+            } else {
+                plane_facts(&s_pl[k], &u->snap.p[s_pl[k].idx]);
+            }
+            s_sel = sel && s_pl[k].icao == sel ? k : s_sel;
         }
     }
 }
 
-// where a plane is now, as the sky guesses it on between two answers
+// where a plane is now, or a ship, as its table guesses it on between two answers
 static void plane_fly(const ui_t *u, tplane_t *p, uint32_t now, float dt)
 {
-    if (p->idx >= 0 && (p->idx >= u->snap.n || u->snap.p[p->idx].icao != p->icao)) {      // the sky's list moved
-        p->idx = -1;
-        for (int i = 0; i < u->snap.n; i++) {
-            if (u->snap.p[i].icao == p->icao) {
-                p->idx = i;
-                break;
-            }
-        }
-    }
+    p->idx = s_sea && !s_tab ? -1 : tab_find(u, s_tab, p->idx, p->icao);
     if (p->idx < 0) {
         p->x += p->vx * dt;
         p->y += p->vy * dt;
         return;
     }
-    const plane_t *q = &u->snap.p[p->idx];
-    float e, n;
-    plane_now(&u->snap, q, now, &e, &n);
-    p->x = e / s_kmpx;
-    p->y = -n / s_kmpx;
-    const float a = plane_track(&u->snap, q, now) * (float)M_PI / 180.0f;
-    const float v = (q->gs > 1.0f ? q->gs : 1.0f) * 0.000514444f / s_kmpx;     // never none: it points somewhere
-    p->vx = sinf(a) * v;
-    p->vy = -cosf(a) * v;
+    float east, north, kt;
+    tab_at(u, s_tab, p->idx, now, &east, &north);
+    p->x = east / s_kmpx;
+    p->y = -north / s_kmpx;
+    if (s_tab) {
+        const vessel_t *v = &s_tab->v[p->idx];
+        const float head = fmaxf(vessel_head(v), 0);
+        kt = vessel_moving(v) ? (float)v->sog10 * 0.1f : 0.0f;
+        p->nose = head * (float)M_PI / 180.0f;
+        p->way = v->has & SEA_COG && kt > 0 ? (float)v->cog10 * 0.1f * (float)M_PI / 180.0f : p->nose;
+    } else {
+        const plane_t *q = &u->snap.p[p->idx];
+        kt = q->gs;
+        p->nose = p->way = plane_track(&u->snap, q, now) * (float)M_PI / 180.0f;
+    }
+    p->vx = sinf(p->way) * kt * 0.000514444f / s_kmpx;
+    p->vy = -cosf(p->way) * kt * 0.000514444f / s_kmpx;
 }
 
 static void to_screen(float mx, float my, float *x, float *y)   // both from the lens's middle
@@ -1331,19 +1513,22 @@ static void hit_place(tplane_t *p, int h)               // an echo's place on th
  * any size and heading: the plane, its dark rim and the light round it --- */
 #define SDF_N    64
 #define SDF_S    1.8f                  // the grid's reach, in the shape's units; the value: 127 a unit
-static int8_t  *s_sdf[2];              // SDF_N x SDF_N: a jet, a propeller plane
-static const struct { uint8_t shape; float s; } SIL[3] = { { 0, 13.0f }, { 0, 16.0f }, { 1, 11.0f } };
-// the outline's right half, nose up, a unit each side (the radar's core/ui_bigradar.c)
-static const float SHAPE[2][10][2] = {
+static int8_t  *s_sdf[SHAPES];         // SDF_N x SDF_N each
+// the outline's right half, nose up, a unit each side: a jet, a propeller plane (the radar's core/ui_bigradar.c), a hull, a buoy
+static const float SHAPE[SHAPES][10][2] = {
     { { 0, -1 }, { .11f, -.78f }, { .11f, -.22f }, { .95f, .18f }, { .95f, .32f }, { .11f, .14f }, { .09f, .66f }, { .36f, .86f },
       { .36f, .98f }, { 0, .9f } },
     { { 0, -1 }, { .1f, -.9f }, { .1f, -.42f }, { 1, -.42f }, { 1, -.16f }, { .1f, -.16f }, { .07f, .62f }, { .4f, .66f },
       { .4f, .86f }, { 0, .82f } },
+    { { 0, -1 }, { .1f, -.82f }, { .19f, -.58f }, { .24f, -.25f }, { .24f, .25f }, { .24f, .72f }, { .23f, .85f }, { .2f, .96f },
+      { .1f, 1 }, { 0, 1 } },
+    { { 0, -.62f }, { .1f, -.52f }, { .2f, -.42f }, { .4f, -.22f }, { .62f, 0 }, { .4f, .22f }, { .2f, .42f }, { .1f, .52f },
+      { .05f, .57f }, { 0, .62f } },
 };
 
 static void sdf_make(void)
 {
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < SHAPES; k++) {
         for (int j = 0; j < SDF_N; j++) {
             for (int i = 0; i < SDF_N; i++) {
                 const float x = fabsf(((float)i + 0.5f) * (2.0f * SDF_S / SDF_N) - SDF_S), y = ((float)j + 0.5f) * (2.0f * SDF_S / SDF_N) - SDF_S;
@@ -1369,7 +1554,7 @@ static void sdf_make(void)
 
 static void spr_make(tplane_t *p)
 {
-    const float sz = SIL[p->size].s, k = (float)SDF_N / (2.0f * SDF_S * sz);     // grid steps a pixel
+    const float sz = p->sz, k = (float)SDF_N / (2.0f * SDF_S * sz);     // grid steps a pixel
     uint16_t of[256];                                       // what a pixel gets by its way to the edge
     for (int i = 0; i < 256; i++) {
         const float d = (float)(i - 128) * sz / 127.0f;            // pixels
@@ -1380,7 +1565,7 @@ static void spr_make(tplane_t *p)
     }
     const float c = cosf(p->head) * k, n = sinf(p->head) * k;
     const int dgx = (int)lroundf(c * 256.0f), dgy = (int)lroundf(-n * 256.0f);
-    const int8_t *g = s_sdf[SIL[p->size].shape];
+    const int8_t *g = s_sdf[p->shape];
     memset(p->spr, 0, SPR_W * SPR_W * 2);
     for (int j = 0; j < SPR_W; j++) {
         const int dy = j - SPR_R, half = (int)sqrtf((float)(SPR_R * SPR_R - dy * dy));
@@ -1398,6 +1583,8 @@ static void spr_make(tplane_t *p)
         }
     }
     p->spr_head = p->head;
+    p->spr_sz = sz;
+    p->spr_shape = p->shape;
     p->spr_made = 1;
 }
 
@@ -1419,7 +1606,8 @@ static int dig_place(void)
             moved = 1;
         }
         p->in = (uint8_t)in;
-        p->head = atan2f(p->vx, -p->vy) - (float)s_up * (2.0f * (float)M_PI / 65536.0f);
+        p->head = p->nose - (float)s_up * (2.0f * (float)M_PI / 65536.0f);
+        p->course = p->way - (float)s_up * (2.0f * (float)M_PI / 65536.0f);
     }
     return moved;
 }
@@ -1432,7 +1620,8 @@ static void sprites_step(int most)
         float by = 0.014f;                             // 0.8 degrees
         for (int k = 0; k < NPL; k++) {
             tplane_t *p = &s_pl[k];
-            const float d = !p->spr_made ? 9.0f : fabsf(remainderf(p->head - p->spr_head, 2.0f * (float)M_PI));
+            const float d = !p->spr_made ? 9.0f : p->spr_shape != p->shape || fabsf(p->spr_sz - p->sz) > 0.3f ? 8.0f :
+                            fabsf(remainderf(p->head - p->spr_head, 2.0f * (float)M_PI));
             if (p->in && d > by) {
                 by = d;
                 worst = p;
@@ -1461,9 +1650,9 @@ static int    s_nblip;
 #define LAB_LINE 13
 #define LAB_L    720                   // the text's light, of 1023
 static uint32_t *s_tx;
-#define MAX_LED  2400
+#define MAX_LED  5200
 #define MAX_TX   MAX_LED
-static struct { uint32_t w; int16_t y; } *s_led;           // the leaders' pixels, in no order
+static struct { uint32_t w; int16_t y; } *s_led;           // the leaders' pixels, the first over the last
 static int       s_nled;
 static uint16_t *s_tx0;                // PH + 1
 static int       s_ntx;
@@ -1548,7 +1737,7 @@ static void leader(const tplane_t *p, int bx, int by, int bw)   // as much of it
 {
     const float most = 110.0f * (float)p->la / 16.0f;
     // the leader: from the arc's edge to the label's nearest side, thin and dimmer
-    const float x0 = p->ax, y0 = p->ay, clear = s_look.digital ? SIL[p->size].s + 4.0f : 9.0f;
+    const float x0 = p->ax, y0 = p->ay, clear = s_look.digital ? p->sz + 4.0f : 9.0f;
     const float x1 = x0 < bx ? bx - 3 : bx + bw + 2, y1 = by + LAB_LINE - 1;
     const float dx = x1 - x0, dy = y1 - y0, ln = sqrtf(dx * dx + dy * dy);
     const int steep = fabsf(dy) > fabsf(dx), n = (int)(steep ? fabsf(dy) : fabsf(dx));
@@ -1566,7 +1755,7 @@ static void leader(const tplane_t *p, int bx, int by, int bw)   // as much of it
 
 static void trail(const tplane_t *p)                    // where it came from: a line behind it, going out
 {
-    const float s = SIL[p->size].s, dx = -sinf(p->head), dy = cosf(p->head);
+    const float s = p->sz, dx = -sinf(p->course), dy = cosf(p->course);
     const int steep = fabsf(dy) > fabsf(dx);
     const float step = 1.0f / (steep ? fabsf(dy) : fabsf(dx));
     for (float r = s + 3.0f; r < s + 36.0f; r += step) {
@@ -1581,10 +1770,11 @@ static void trail(const tplane_t *p)                    // where it came from: a
 // the way it goes in a time that depends on the range, so that the lines are as long on each
 static float ahead_px(const tplane_t *p)
 {
-    static const int T[7] = { 5, 10, 15, 30, 60, 120, 300 };
-    int t = T[0];
+    static const int T[2][7] = { { 5, 10, 15, 30, 60, 120, 300 }, { 60, 180, 360, 720, 1200, 2400, 3600 } };
+    const float fast = s_sea ? 0.0103f : 0.25f;        // a jet's 250 m/s, a ship's 20 knots
+    int t = T[s_sea][0];
     for (int k = 1; k < 7; k++) {
-        t = 0.25f / s_kmpx * (float)T[k] <= 85.0f ? T[k] : t;      // a jet's 250 m/s
+        t = fast / s_kmpx * (float)T[s_sea][k] <= 85.0f ? T[s_sea][k] : t;
     }
     return sqrtf(p->vx * p->vx + p->vy * p->vy) * (float)t;
 }
@@ -1604,7 +1794,7 @@ static CORE_BIG tplane_t s_ringlab[3];            // the rings' numbers: labels 
 
 static void ring_round(const tplane_t *p)               // the picked plane: a thin ring round it
 {
-    const float r = s_look.digital ? 21.0f : 13.0f;
+    const float r = s_look.digital ? fmaxf(21.0f, p->sz + 5.0f) : 13.0f;
     const int n = (int)r + 2;
     for (int y = -n; y <= n; y++) {
         for (int x = -n; x <= n; x++) {
@@ -1645,6 +1835,175 @@ static int label_ok(const tplane_t *p, int bx, int by, int bw, const int16_t (*b
     return 1;
 }
 
+/* --- the others behind them: the ships round home behind the planes, the planes over the sea behind the ships. silhouettes in
+ * the lamp's own colour, small and faint, no names and no echoes, the ground put out round each: the roads are of that
+ * colour too. each one's pixels are made when it turns --- */
+#define NGH    24
+#define GH_PX  340
+#define GH_R   13                      // the reach of one, pixels
+typedef struct {
+    uint32_t id;                       // whose: as a place's. 0 nobody's
+    int      idx;                      // where its table has it, -1: not wanted now
+    int16_t  x, y;                     // on the screen
+    uint8_t  in, shape, made, made_shape;
+    float    head, sz, made_head, made_sz;
+    int      n;
+    struct { int8_t x, y; uint8_t k, rim; } px[GH_PX];
+} ghost_t;
+static CORE_BIG ghost_t s_gh[NGH];
+static const sea_t *s_under;           // the ships behind the planes in this picture, NULL: none
+static int          s_over;            // the planes are behind the ships
+
+static void ghosts_sync(const ui_t *u, uint32_t now)   // which: the nearest that are in the lens, no two on one spot
+{
+    static CORE_BIG int all[NTAB];
+    int ord[NGH], n = 0;
+    float at[NGH][2];
+    const int m = s_under || s_over ? nearest(u, s_under, now, (RAD + 4) * s_kmpx, 0, all, NTAB) : 0;
+    for (int i = 0; i < m && n < NGH; i++) {
+        float x, y;
+        int clear = tab_at(u, s_under, all[i], now, &x, &y) == 1;
+        x /= s_kmpx;
+        y /= s_kmpx;
+        for (int k = 0; k < n && clear; k++) {
+            clear = (x - at[k][0]) * (x - at[k][0]) + (y - at[k][1]) * (y - at[k][1]) >= 14.0f * 14.0f;
+        }
+        if (clear) {
+            at[n][0] = x;
+            at[n][1] = y;
+            ord[n++] = all[i];
+        }
+    }
+    for (int k = 0; k < NGH; k++) {
+        s_gh[k].idx = -1;
+    }
+    for (int pass = 0; pass < 2; pass++) {             // those that have a place, then the new ones
+        for (int i = 0; i < n; i++) {
+            const uint32_t id = ord[i] < 0 ? 0 : tab_id(u, s_under, ord[i]);
+            for (int k = 0; k < NGH && id; k++) {
+                if (s_gh[k].idx < 0 && (pass || s_gh[k].id == id)) {
+                    s_gh[k].made = s_gh[k].id == id && s_gh[k].made;
+                    s_gh[k].id = id;
+                    s_gh[k].idx = ord[i];
+                    ord[i] = -1;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+static int ghosts_place(const ui_t *u, uint32_t now)   // where they stand now; 1: one has moved, or come or gone
+{
+    static const float SIZE[3] = { 8.0f, 10.0f, 7.0f };
+    int moved = 0;
+    for (int k = 0; k < NGH; k++) {
+        ghost_t *g = &s_gh[k];
+        float east = 0, north = 0, x = 0, y = 0, a;
+        g->idx = s_under || s_over ? tab_find(u, s_under, g->idx, g->id) : -1;
+        int in = g->idx >= 0 && tab_at(u, s_under, g->idx, now, &east, &north) == 1;         // no buoys behind the planes
+        if (in) {
+            to_screen(east / s_kmpx, -north / s_kmpx, &x, &y);
+            in = x * x + y * y < (float)((RAD - 6) * (RAD - 6));
+        }
+        moved |= in != g->in;
+        g->in = (uint8_t)in;
+        if (!in) {
+            continue;
+        }
+        x += (float)s_cx - 0.5f;
+        y += (float)s_cy - 0.5f;
+        if (fabsf(x - (float)g->x) > 0.6f || fabsf(y - (float)g->y) > 0.6f) {
+            g->x = (int16_t)lroundf(x);
+            g->y = (int16_t)lroundf(y);
+            moved = 1;
+        }
+        if (s_under) {
+            const vessel_t *v = &s_under->v[g->idx];
+            a = fmaxf(vessel_head(v), 0);
+            g->shape = (uint8_t)hull_shape(v);
+            g->sz = g->shape == SH_BUOY ? 5.0f : fminf(hull_size(v) * 0.8f, 10.0f);
+        } else {
+            const int s = tube_shape(&u->snap.p[g->idx]);
+            a = plane_track(&u->snap, &u->snap.p[g->idx], now);
+            g->shape = s == 2 ? SH_PROPELLER : SH_JET;
+            g->sz = SIZE[s];
+        }
+        g->head = a * (float)M_PI / 180.0f - (float)s_up * (2.0f * (float)M_PI / 65536.0f);
+    }
+    return moved;
+}
+
+static void ghost_make(ghost_t *g)
+{
+    const float k = (float)SDF_N / (2.0f * SDF_S * g->sz), c = cosf(g->head) * k, s = sinf(g->head) * k;
+    const int8_t *f = s_sdf[g->shape];
+    g->n = 0;
+    for (int y = -GH_R; y <= GH_R; y++) {
+        for (int x = -GH_R; x <= GH_R; x++) {
+            const float gx = (float)x * c + (float)y * s + SDF_N / 2 - 0.5f, gy = (float)y * c - (float)x * s + SDF_N / 2 - 0.5f;
+            const int ix = (int)gx, iy = (int)gy;
+            if (gx < 0 || gy < 0 || ix >= SDF_N - 1 || iy >= SDF_N - 1) {
+                continue;
+            }
+            const int8_t *q = f + iy * SDF_N + ix;
+            const float u = gx - (float)ix, v = gy - (float)iy;
+            const float d = (((float)q[0] * (1 - u) + (float)q[1] * u) * (1 - v) + ((float)q[SDF_N] * (1 - u) + (float)q[SDF_N + 1] * u) * v) * g->sz / 127.0f;
+            const int in = (int)((0.5f - d) * 255.0f), rim = (int)((2.6f - d) * 200.0f);
+            if (rim >= 40 && g->n < GH_PX) {
+                g->px[g->n].x = (int8_t)x;
+                g->px[g->n].y = (int8_t)y;
+                g->px[g->n].k = (uint8_t)(in < 0 ? 0 : in > 255 ? 255 : in);
+                g->px[g->n++].rim = (uint8_t)(rim > 200 ? 200 : rim);
+            }
+        }
+    }
+    g->made = 1;
+    g->made_head = g->head;
+    g->made_sz = g->sz;
+    g->made_shape = g->shape;
+}
+
+static int ghosts_step(int most)                       // the pictures that are out made again, a few at a time; 1: some were
+{
+    int done = 0;
+    for (int k = 0; k < NGH && done < most; k++) {
+        ghost_t *g = &s_gh[k];
+        if (g->in && (!g->made || g->made_shape != g->shape || fabsf(g->made_sz - g->sz) > 0.3f ||
+                      fabsf(remainderf(g->head - g->made_head, 2.0f * (float)M_PI)) > 0.05f)) {
+            ghost_make(g);
+            done++;
+        }
+    }
+    return done;
+}
+
+static void ghosts_put(void)
+{
+    static const int LIGHT[3][2] = { { 230, 420 }, { 470, 760 }, { 330, 620 } };       // the planes' ground is a bright one
+    const int light = LIGHT[!s_look.digital ? 0 : s_sea ? 2 : 1][s_behind > 1], dark = s_behind > 1 ? 256 : 190;
+    for (int k = 0; k < NGH; k++) {
+        const ghost_t *g = &s_gh[k];
+        for (int i = 0; i < g->n && g->in && g->made; i++) {
+            const int x = g->x + g->px[i].x, y = g->y + g->px[i].y;
+            if (s_nled < MAX_LED && y >= 0 && y < PH && x >= s_xa[y] && x <= s_xb[y]) {
+                const int rim = (g->px[i].rim * dark) >> 8;
+                s_led[s_nled].w = tx_word(x, light, g->px[i].k, g->px[i].k > rim ? g->px[i].k : rim);
+                s_led[s_nled++].y = (int16_t)y;
+            }
+        }
+    }
+}
+
+static int ghosts_in(void)             // for the log
+{
+    int n = 0;
+    for (int k = 0; k < NGH; k++) {
+        n += s_gh[k].in;
+    }
+    return n;
+}
+
 static int s_lab_moves;                // a label is on its way, or coming or going: again in the next picture
 
 static void labels_make(uint32_t bnow)
@@ -1681,11 +2040,12 @@ static void labels_make(uint32_t bnow)
     int ord[NPL], key[NPL], n = 0;                     // those that have a label first, then from the middle out
     for (int k = 0; k < NPL; k++) {
         const tplane_t *p = &s_pl[k];
-        if (!lab_fresh(p, bnow)) {
+        if (!lab_fresh(p, bnow) || p->mark) {
             s_pl[k].lab = 0;
             continue;
         }
-        const int dx = p->ax - s_cx, dy = p->ay - s_cy, d = dx * dx + dy * dy + (p->lab ? 0 : 1 << 20);
+        const int dx = p->ax - s_cx, dy = p->ay - s_cy;             // the ships that lie still after those that go, the picked one first
+        const int d = dx * dx + dy * dy + (p->lab ? 0 : 1 << 20) + (p->still ? 1 << 19 : 0) - (k == s_sel ? 1 << 22 : 0);
         int i = n++;
         for (; i > 0 && key[i - 1] > d; i--) {
             key[i] = key[i - 1];
@@ -1697,8 +2057,8 @@ static void labels_make(uint32_t bnow)
     for (int i = 0; i < n; i++) {
         tplane_t *p = &s_pl[ord[i]];
         const int was = p->lab, hx = p->ax, hy = p->ay, bw = label_wide(p), off = s_look.digital ? 22 : 19;
-        const float line = s_look.digital && s_show_lines ? ahead_px(p) : 0.0f, lx = sinf(p->head), ly = -cosf(p->head);
-        if (s_look.digital) {
+        const float line = s_look.digital && s_show_lines && !p->still ? ahead_px(p) : 0.0f, lx = sinf(p->course), ly = -cosf(p->course);
+        if (s_look.digital && !p->still) {
             trail(p);
         }
         if (ord[i] == s_sel) {
@@ -1713,7 +2073,7 @@ static void labels_make(uint32_t bnow)
             const int q = t % 7 ? t % 7 - 1 : was - 1;
             const int bx = PLACE[q][0] > 0 ? hx + off : hx - off - bw, by = hy - LAB_H / 2 + PLACE[q][1] * 20;
             int ok = 1;
-            for (float r = SIL[p->size].s; r < line && r < 110.0f && t < 7 && ok; r += 5.0f) {
+            for (float r = p->sz; r < line && r < 110.0f && t < 7 && ok; r += 5.0f) {
                 const float x = (float)hx + lx * r, y = (float)hy + ly * r;
                 ok = x < (float)(bx - 3) || x > (float)(bx + bw + 3) || y < (float)(by - 2) || y > (float)(by + LAB_H + 2);
             }
@@ -1754,6 +2114,7 @@ static void labels_make(uint32_t bnow)
         s_dlab[s_ndlab].a = p->la;
         s_dlab[s_ndlab++].p = p;
     }
+    ghosts_put();                                      // the last: under all of these
     memset(s_tx0, 0, (PH + 1) * sizeof *s_tx0);                    // the lines into rows: how many each has, then put in from its end down
     for (int i = 0; i < s_nled; i++) {
         s_tx0[s_led[i].y + 1]++;
@@ -1816,7 +2177,7 @@ static void planes_step(const ui_t *u, uint32_t now_ms, float dt, uint32_t bprev
                 hit_place(p, at);
                 again = 1;
                 const int64_t now = esp_timer_get_time();
-                if (s_found < 0 || now - s_found_at > (s_page == PG_GAUGES ? 20000000 : 4500000)) {   // long enough to read the one before
+                if (!p->mark && (s_found < 0 || now - s_found_at > (s_page == PG_GAUGES ? 20000000 : 4500000))) {   // long enough to read the one before
                     s_found = k;
                     s_found_at = now;
                 }
@@ -1831,7 +2192,7 @@ static void planes_step(const ui_t *u, uint32_t now_ms, float dt, uint32_t bprev
         }
         for (int h = 0; h < p->nh; h++) {
             const float deg = (float)(bnow - p->hit[h]) * (360.0f / 65536.0f);
-            const float a = 1023.0f * (0.85f * expf(-deg / tau) + 0.35f * expf(-deg / flash));
+            const float a = 1023.0f * p->echo * (0.85f * expf(-deg / tau) + 0.35f * expf(-deg / flash));
             if (a >= 16.0f && s_nblip < MAX_BLIPS) {
                 const int tx = p->tx[h], ty = p->ty[h], hl = p->hl[h];
                 s_blip[s_nblip++] = (blip_t){ p->hx[h], p->hy[h], (uint16_t)(a > 1300.0f ? 1300 : a), (int16_t)tx, (int16_t)ty,
@@ -1846,6 +2207,8 @@ static void planes_step(const ui_t *u, uint32_t now_ms, float dt, uint32_t bprev
     if (s_look.digital) {
         sprites_step(2);
     }
+    again |= !(s_frame_no & 3) && ghosts_place(u, now_ms);
+    again |= ghosts_step(2);
     if (again) {
         labels_make(bnow);
     }
@@ -1972,7 +2335,7 @@ static void turn_to(uint16_t up, uint32_t bnow)
     s_relabel = 1;
 }
 
-/* the planes past the rim: a dart on it for each, its tip the way that plane is, as on the small boards' radar. over the
+/* the planes past the rim, or the ships: a dart on it for each, its tip the way that one is, as on the small boards' radar. over the
  * lens, under it and left of it the glass has no room for their dots. the nearer the plane, the brighter; the beam lights
  * it as it goes by, and it dims to a light that stays. the picked plane's is there however far that is */
 #define DART_L   12.0f                 // from its tip to its base
@@ -1993,7 +2356,7 @@ static void darts_make(uint32_t bnow)
         float x, y;
         to_screen(p->x, p->y, &x, &y);
         const float r = sqrtf(x * x + y * y);
-        if (p->idx < 0 || r < RAD - 4 || (r > DART_FAR * RAD && k != s_sel)) {
+        if (p->idx < 0 || p->mark || r < RAD - 4 || (r > DART_FAR * RAD && k != s_sel)) {
             continue;
         }
         const float far = (r / RAD - 1.0f) / (DART_FAR - 1.0f), near = far < 0 ? 1.0f : far > 1.0f ? 0 : 1.0f - far;
@@ -2007,7 +2370,7 @@ static void darts_make(uint32_t bnow)
         d->y = (float)s_cy - 0.5f + d->oy * (RAD - 3.0f - DART_L * 0.5f);
         d->amp = k == s_sel ? 900 : (int)((150.0f + 170.0f * near) * (1.0f + 1.2f * flash));
         d->lit = k == s_sel ? 32 : (int)(10.0f + 12.0f * near + 10.0f * flash);
-        d->ink = s_dig_col[p->alt < 100 ? 0 : p->alt < 250 ? 1 : 2];
+        d->ink = s_dig_col[p->hue];
     }
 }
 
@@ -2045,7 +2408,7 @@ static void planes_outside(int f)
             dot_written(fb, p->dot_x[f], p->dot_y[f]);
             p->dot[f] = 0;
         }
-        if (p->idx < 0) {
+        if (p->idx < 0 || p->mark) {
             continue;
         }
         float dx, dy;
@@ -2474,7 +2837,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_digital(int core, const sh_
         int nline = 0;
         for (int k = 0; k < NPL && lines; k++) {
             const tplane_t *p = &s_pl[k];
-            const float dx = sinf(p->head), dy = -cosf(p->head), from = SIL[p->size].s + 4.0f, to = ahead_px(p);
+            const float dx = sinf(p->course), dy = -cosf(p->course), from = p->sz + 4.0f, to = ahead_px(p);
             const float ya = (float)p->ay + dy * from, yb = (float)p->ay + dy * to;
             if (p->in && to > from && (ya < yb ? ya : yb) < (float)y1 + 2.0f && (ya > yb ? ya : yb) > (float)y0 - 2.0f) {
                 line[nline].x = (float)p->ax;
@@ -2484,7 +2847,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_digital(int core, const sh_
                 line[nline].idy = fabsf(dy) < 0.02f ? 0.0f : 1.0f / dy;            // 0: it lies along the rows
                 line[nline].from = from;
                 line[nline].to = to;
-                line[nline++].ink = s_dig_col[p->alt < 100 ? 0 : p->alt < 250 ? 1 : 2];
+                line[nline++].ink = s_dig_col[p->hue];
             }
         }
         uint8_t near_p[NPL];
@@ -2656,7 +3019,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_digital(int core, const sh_
                     continue;
                 }
                 const uint16_t *sp = p->spr + r * SPR_W - (p->ax - SPR_R);
-                const uint32_t M = 0x07E0F81F, ink = s_dig_col[p->alt < 100 ? 0 : p->alt < 250 ? 1 : 2];
+                const uint32_t M = 0x07E0F81F, ink = s_dig_col[p->hue];
                 const int a = p->ax - SPR_R < xa ? xa : p->ax - SPR_R, b = p->ax + SPR_R > xb ? xb : p->ax + SPR_R;
                 const uint32_t halo = p->halo;
                 for (int px = a; px <= b; px++) {
@@ -2779,33 +3142,56 @@ static int        s_colour_want = -1, s_sweep_want = -1;
 static int        s_facts_due;         // the side's words at once, not at the next second
 
 static float unit_of(const ui_t *u) { return unit_km(u->cfg.dist_unit); }
+static int   seen_unit(const ui_t *u) { return s_sea ? DIST_NM : u->cfg.dist_unit; }          // what the lens is measured in: at sea it is miles
+
+static void middle_of(const ui_t *u, float *lat, float *lon)       // the lens's
+{
+    *lat = u->cfg.lat;
+    *lon = u->cfg.lon;
+    if (s_sea) {
+        tube_sea_middle(u, lat, lon);
+    }
+}
 
 // the lens's radius at a zoom, in the person's unit
+static float zoom_km(float lat, int z)                 // in km
+{
+    return (float)(RAD * 40075.017 * cos((double)lat * M_PI / 180.0) / (256.0 * (double)(1u << z)));
+}
+
 static float zoom_range(const ui_t *u, int z)
 {
-    return (float)(RAD * 40075.017 * cos((double)u->cfg.lat * M_PI / 180.0) / (256.0 * (double)(1u << z))) / unit_of(u);
+    float lat, lon;
+    middle_of(u, &lat, &lon);
+    return zoom_km(lat, z) / unit_of(u);
 }
 
-static int zoom_fits(const ui_t *u, int z)
-{
-    const float r = z > 1 && z < 18 ? zoom_range(u, z) : 0.0f;
-    return r >= RANGE_MIN && r <= RANGE_MAX;
-}
+static int range_fits(float r) { return r >= RANGE_MIN && r <= RANGE_MAX; }
+static int zoom_fits(const ui_t *u, int z) { return z > 1 && z < 18 && range_fits(zoom_range(u, z)); }
 
 // the zoom that shows most nearly what the range is set to: a map's zooms are twice each other
-static int zoom_for(const ui_t *u)
+static int zoom_near(float lat, float range, float unit)
 {
     int best = 10;
     float by = 1e9f;
     for (int z = 2; z < 18; z++) {
-        const float off = fabsf(logf(zoom_range(u, z) / u->cfg.range));
-        if (zoom_fits(u, z) && off < by) {
+        const float r = zoom_km(lat, z) / unit, off = fabsf(logf(r / range));
+        if (range_fits(r) && off < by) {
             by = off;
             best = z;
         }
     }
     return best;
 }
+
+static int zoom_for(const ui_t *u)
+{
+    float lat, lon;
+    middle_of(u, &lat, &lon);
+    return zoom_near(lat, u->cfg.range, unit_of(u));
+}
+
+float tube_lens_km(const fr_cfg_t *c, float lat) { return zoom_km(lat, zoom_near(lat, c->range, unit_km(c->dist_unit))); }
 
 static uint32_t s_ask_at;              // the range was changed then: the sky and the tiles asked for when the finger rests
 
@@ -2830,12 +3216,17 @@ static void set_changed(uint32_t t)
     s_set.rings = (uint8_t)(s_show_rings != 0);
     s_set.speed = (uint8_t)s_sweep;
     s_set.page = (uint8_t)s_page;
+    s_set.behind = (uint8_t)s_behind;
     s_set_at = t | 1u;
 }
 
 static void pick(ui_t *u, int k)       // this one shown from now on, -1 the one the beam finds
 {
     s_sel = k;
+    if (s_sea) {
+        u->sea_sel = k >= 0 ? s_pl[k].icao : 0;
+        return;
+    }
     u->sel = k >= 0 ? s_pl[k].icao : 0;
     u->picked++;                       // by a hand, not by the watch list
 }
@@ -2879,6 +3270,9 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
         set_changed(t);
     } else if (k >= K_SEG + 9 && k < K_SEG + 12) {
         s_sweep_want = k - K_SEG - 9;
+    } else if (k >= K_SEG + 12 && k < K_SEG + 15) {
+        s_behind = k - K_SEG - 12;
+        set_changed(t);
     }
     s_relabel = 1;
     s_facts_due = 1;
@@ -2890,7 +3284,7 @@ static void lens_tap(ui_t *u, int x, int y)            // the plane nearest the 
     for (int k = 0; k < NPL; k++) {
         const tplane_t *p = &s_pl[k];
         const int dx = p->ax - x, dy = p->ay - y;
-        if (p->idx >= 0 && p->in && (s_look.digital || p->nh > 0) && dx * dx + dy * dy < d2) {
+        if (p->idx >= 0 && p->in && !p->mark && (s_look.digital || p->nh > 0) && dx * dx + dy * dy < d2) {
             d2 = dx * dx + dy * dy;
             best = k;
         }
@@ -2919,15 +3313,27 @@ typedef struct {
     side_heights_t hi;
     side_sky_t     sk;
     side_weather_t we;
+    side_ship_t    sh;                 // while the lens shows the ships, in place of ga and hi
+    side_sizes_t   sz;
+    int            sea;
     int            shown;              // which plane they are about
 } facts_t;
 static CORE_BIG facts_t  s_fa;
 static SemaphoreHandle_t s_fa_lock;
 static CORE_BIG int      s_high_k[SIDE_NH];            // the heights' planes, which they are
+static uint32_t          s_size_id[SIDE_NZ];           // and the sizes' ships, their radios' numbers
+static int               s_resync;                     // the places are to be given again at once
 
 static void high_tap(ui_t *u, int x, int y)            // the plane nearest the finger there, or none
 {
     int best = -1, d2 = 40 * 40;
+    if (s_sea) {                                       // the ship whose row it is
+        const int i = side_size_at(y);                 // it may have no place on the lens yet: planes_sync gives it one
+        const uint32_t id = i >= 0 && i < s_fa.sz.n ? s_size_id[i] : 0;
+        u->sea_sel = id != u->sea_sel ? id : 0;
+        s_resync = 1;
+        return;
+    }
     for (int i = 0; i < s_fa.hi.n; i++) {
         int px, py;
         side_height_at(&s_fa.hi.p[i], &px, &py);
@@ -3018,23 +3424,82 @@ int tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t)
     return 1;
 }
 
-static uint8_t hue_of(int alt) { return (uint8_t)(alt < 100 ? 0 : alt < 250 ? 1 : 2); }      // by hundreds of feet, as the lens has it
-
 static void side_plane_of(const ui_t *u, side_plane_t *to, int k)
 {
     const tplane_t *p = &s_pl[k];
-    const plane_t *q = &u->snap.p[p->idx];
     memset(to, 0, sizeof *to);
-    tube_name(q, to->flight, sizeof to->flight);
-    tube_what(q, to->what, sizeof to->what);
-    const float ft = q->has_alt && !q->ground ? (float)q->alt : 0.0f;
-    to->alt = u->cfg.alt_unit == ALT_M ? (int)lroundf(ft * 0.03048f) * 10 : (int)lroundf(ft / 100.0f) * 100;
-    to->kt = (int)lroundf(q->gs);
-    to->far10 = (int)lroundf(sqrtf(p->x * p->x + p->y * p->y) * s_kmpx * 10.0f / unit_of(u));
-    const int a = (int)lroundf((atan2f(p->vx, -p->vy) / (2.0f * (float)M_PI) - (float)s_up / 65536.0f) * 120.0f);
+    if (s_tab) {
+        const vessel_t *v = &s_tab->v[p->idx];
+        to->ship = 1;
+        tube_ship_name(v, to->flight, sizeof to->flight);
+        tube_ship_what(v, to->what, sizeof to->what);
+        to->alt = v->has & SEA_DIM ? v->len : 0;
+        to->kt = vessel_moving(v) ? v->sog10 : 0;
+    } else {
+        const plane_t *q = &u->snap.p[p->idx];
+        tube_name(q, to->flight, 12);
+        tube_what(q, to->what, sizeof to->what);
+        const float ft = q->has_alt && !q->ground ? (float)q->alt : 0.0f;
+        to->alt = u->cfg.alt_unit == ALT_M ? (int)lroundf(ft * 0.03048f) * 10 : (int)lroundf(ft / 100.0f) * 100;
+        to->kt = (int)lroundf(q->gs);
+    }
+    to->far10 = (int)lroundf(sqrtf(p->x * p->x + p->y * p->y) * s_kmpx * 10.0f / unit_km(seen_unit(u)));
+    const int a = (int)lroundf((p->nose / (2.0f * (float)M_PI) - (float)s_up / 65536.0f) * 120.0f);
     to->head = (a % 120 + 120) % 120 * 3;              // by three degrees: a turn does not draw it at each step
-    to->shape = SIL[p->size].shape;
-    to->hue = hue_of(p->alt);
+    to->shape = p->shape;
+    to->hue = p->hue;
+}
+
+// how many ships the lens has, those without a place on it too
+static int ships_in(const ui_t *u, uint32_t now)
+{
+    if (s_tab && s_tab->lens_km > 0 && fabsf(s_tab->lens_km / ((float)RAD * s_kmpx) - 1.0f) < 0.03f) {
+        return s_tab->in_lens;                         // the answer had more than the table holds
+    }
+    int n = 0;
+    for (int i = 0; s_tab && i < s_tab->n; i++) {
+        float x, y;
+        tab_at(u, s_tab, i, now, &x, &y);
+        n += s_tab->v[i].kind != SEAK_ATON && x * x + y * y < (float)(RAD * RAD) * s_kmpx * s_kmpx;
+    }
+    return n;
+}
+
+// the ships of the lens that said how long they are: the longest first, and the one the pages are about always there
+static void sizes_of(const ui_t *u, side_sizes_t *z, uint32_t lit, uint32_t now)
+{
+    static CORE_BIG int ord[SEA_MAX];
+    int n = 0, at = -1;
+    memset(z, 0, sizeof *z);
+    for (int k = 0; s_tab && k < s_tab->n; k++) {
+        const vessel_t *v = &s_tab->v[k];
+        float x, y;
+        tab_at(u, s_tab, k, now, &x, &y);
+        if (v->kind == SEAK_ATON || !(v->has & SEA_DIM) || x * x + y * y >= (float)(RAD * RAD) * s_kmpx * s_kmpx) {
+            continue;
+        }
+        int i = n++;
+        for (; i > 0 && s_tab->v[ord[i - 1]].len < v->len; i--) {
+            ord[i] = ord[i - 1];
+        }
+        ord[i] = k;
+    }
+    for (int i = 0; i < n; i++) {
+        at = lit && s_tab->v[ord[i]].mmsi == lit ? i : at;
+    }
+    if (at >= SIDE_NZ) {
+        ord[SIDE_NZ - 1] = ord[at];                    // smaller than the rest: the last
+    }
+    z->n = n < SIDE_NZ ? n : SIDE_NZ;
+    for (int i = 0; i < z->n; i++) {
+        const vessel_t *v = &s_tab->v[ord[i]];
+        tube_ship_name(v, z->p[i].name, sizeof z->p[i].name);
+        z->p[i].len = (float)v->len;
+        z->p[i].draught = v->has & SEA_DRAUGHT ? (float)v->draught10 * 0.1f : 0.0f;
+        z->p[i].kind = (uint8_t)tube_ship_kind(v);
+        z->p[i].lit = lit && v->mmsi == lit;
+        s_size_id[i] = v->mmsi;
+    }
 }
 
 static void heights_of(const ui_t *u, side_heights_t *h, int lit)
@@ -3055,8 +3520,8 @@ static void heights_of(const ui_t *u, side_heights_t *h, int lit)
         to->vs = (int)lroundf((float)q->vrate / 100.0f) * 100;
         to->right = sinf(p->head) >= 0;
         to->lit = k == lit;
-        to->shape = SIL[p->size].shape;
-        to->hue = hue_of(p->alt);
+        to->shape = p->shape;
+        to->hue = p->hue;
     }
 }
 
@@ -3064,7 +3529,7 @@ static int in_lens(void)
 {
     int n = 0;
     for (int k = 0; k < NPL; k++) {
-        n += s_pl[k].idx >= 0 && s_pl[k].x * s_pl[k].x + s_pl[k].y * s_pl[k].y < (float)((RAD - 3) * (RAD - 3));
+        n += s_pl[k].idx >= 0 && !s_pl[k].mark && s_pl[k].x * s_pl[k].x + s_pl[k].y * s_pl[k].y < (float)((RAD - 3) * (RAD - 3));
     }
     return n;
 }
@@ -3080,23 +3545,32 @@ static void facts_make(const ui_t *u, uint32_t now)
     if ((!all && s_page != PG_GAUGES) || !xSemaphoreTake(s_fa_lock, 0)) {      // the side is copying them: the next picture
         return;
     }
-    tube_gauges(u, k >= 0 ? &u->snap.p[s_pl[k].idx] : NULL, now, &s_fa.ga);
+    s_fa.sea = s_sea;
+    if (s_sea) {
+        tube_ship(s_tab, k >= 0 && s_tab ? &s_tab->v[s_pl[k].idx] : NULL, now, &s_fa.sh);
+    } else {
+        tube_gauges(u, k >= 0 ? &u->snap.p[s_pl[k].idx] : NULL, now, &s_fa.ga);
+    }
     if (all) {
         s_facts_due = 0;
         shown = k;
         at = now;
         s_fa.shown = k;
-        tube_status(u, in_lens(), &s_fa.st);
+        tube_status(u, s_tab, s_sea ? ships_in(u, now) : in_lens(), &s_fa.st);
         tube_sky(u, &s_fa.sk);
         tube_weather(u, &s_fa.we);
-        heights_of(u, &s_fa.hi, k);
+        if (!s_sea) {
+            heights_of(u, &s_fa.hi, k);
+        } else {
+            sizes_of(u, &s_fa.sz, k >= 0 ? s_pl[k].icao : 0, now);
+        }
 
         side_card_t *c = &s_fa.ca;
         memset(c, 0, sizeof *c);
         c->have = k >= 0;
         c->picked = s_sel >= 0;
-        snprintf(c->high, sizeof c->high, u->cfg.alt_unit == ALT_M ? "METRES" : "FEET");
-        snprintf(c->far, sizeof c->far, "%s", unit_name(u->cfg.dist_unit));
+        snprintf(c->high, sizeof c->high, s_sea || u->cfg.alt_unit == ALT_M ? "METRES" : "FEET");
+        snprintf(c->far, sizeof c->far, "%s", unit_name(seen_unit(u)));
         if (k >= 0) {
             side_plane_of(u, &c->p, k);
         }
@@ -3104,7 +3578,7 @@ static void facts_make(const ui_t *u, uint32_t now)
         s_nnear3 = 0;
         for (int q = 0; q < NPL; q++) {
             const tplane_t *p = &s_pl[q];
-            if (p->idx < 0) {
+            if (p->idx < 0 || p->mark) {
                 continue;
             }
             const float r2 = p->x * p->x + p->y * p->y;
@@ -3123,8 +3597,11 @@ static void facts_make(const ui_t *u, uint32_t now)
         }
         side_list_t *l = &s_fa.li;
         memset(l, 0, sizeof *l);
-        memcpy(l->high, c->high, sizeof l->high);
+        snprintf(l->high, sizeof l->high, "%s", s_sea ? "KNOTS" : c->high);
         memcpy(l->far, c->far, sizeof l->far);
+        if (s_tab) {                                   // whose receivers heard them: their terms want it said
+            tube_sea_via(s_tab, k >= 0 ? &s_tab->v[s_pl[k].idx] : NULL, l->via, sizeof l->via);
+        }
         l->n = s_nnear3;
         l->lit = -1;
         for (int i = 0; i < s_nnear3; i++) {
@@ -3135,7 +3612,7 @@ static void facts_make(const ui_t *u, uint32_t now)
         side_keys_t *e = &s_fa.ke;
         memset(e, 0, sizeof *e);
         const int z = zoom_for(u);
-        e->range = (int)lroundf(zoom_range(u, z));
+        e->range = (int)lroundf(zoom_range(u, z) * unit_of(u) / unit_km(seen_unit(u)));
         e->less = zoom_fits(u, z + 1);
         e->more = zoom_fits(u, z - 1);
         memcpy(e->far, c->far, sizeof e->far);
@@ -3145,6 +3622,8 @@ static void facts_make(const ui_t *u, uint32_t now)
         g->lit[1] = 1 << (s_colour_want >= 0 ? s_colour_want : s_colour);
         g->lit[2] = (s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0);
         g->lit[3] = 1 << (s_sweep_want >= 0 ? s_sweep_want : s_sweep);
+        g->lit[4] = 1 << s_behind;
+        g->ships = s_sea;
     }
     xSemaphoreGive(s_fa_lock);
 }
@@ -3198,12 +3677,12 @@ static void side_task(void *arg)
         } else if (now - press_at > 140000) {
             press = 0;
         }
-        const int gen = s_side_gen * 4 + s_look.digital, page = s_side_set ? PG_SET : s_page;
-        const side_env_t env = { (const uint16_t (*)[1024])s_col, { s_sdf[0], s_sdf[1] },
-                                 s_look.digital ? DIG[s_look.colour].plane : NULL, s_pan, s_side_new, side_pace };
         xSemaphoreTake(s_fa_lock, portMAX_DELAY);
         fa = s_fa;
         xSemaphoreGive(s_fa_lock);
+        const int gen = s_side_gen * 4 + s_look.digital + (fa.sea ? 2 : 0), page = s_side_set ? PG_SET : s_page;
+        const side_env_t env = { (const uint16_t (*)[1024])s_col, { s_sdf[0], s_sdf[1], s_sdf[2], s_sdf[3] },
+                                 s_look.digital ? DIG[s_look.colour].plane : NULL, s_pan, s_side_new, side_pace };
 
         const int fresh = page != was_page || gen != was_gen;
         s_paging = fresh;                              // the pictures at half their pace: the time is for the page
@@ -3216,10 +3695,11 @@ static void side_task(void *arg)
             memset(&was.hi, 255, sizeof was.hi);
             memset(&was.sk, 255, sizeof was.sk);
             memset(&was.we, 255, sizeof was.we);
+            memset(&was.sz, 255, sizeof was.sz);
         }
         was_page = page;
         was_gen = gen;
-        fa.st.gen = fa.ca.gen = fa.li.gen = fa.ke.gen = fa.se.gen = fa.hi.gen = fa.sk.gen = fa.we.gen = gen;
+        fa.st.gen = fa.ca.gen = fa.li.gen = fa.ke.gen = fa.se.gen = fa.hi.gen = fa.sk.gen = fa.we.gen = fa.sz.gen = gen;
         fa.ke.page = s_page;
         fa.ke.set = s_side_set;
         fa.ke.pressed = press >= K_PAGE && press <= K_SET ? press : 0;
@@ -3243,9 +3723,18 @@ static void side_task(void *arg)
             const uint32_t pic = s_frame_no;           // every other picture: even steps
             if (fresh || pic - needles_no >= 2) {
                 const float dt = (float)(now - needles_at) / 1e6f;
-                side_gauges(&env, &fa.ga, dt > 0.2f ? 0.2f : dt, fresh);
+                if (fa.sea) {
+                    side_ship(&env, &fa.sh, dt > 0.2f ? 0.2f : dt, fresh);
+                } else {
+                    side_gauges(&env, &fa.ga, dt > 0.2f ? 0.2f : dt, fresh);
+                }
                 needles_at = now;
                 needles_no = pic;
+            }
+        } else if (page == PG_HEIGHTS && fa.sea) {
+            if (memcmp(&fa.sz, &was.sz, sizeof fa.sz)) {
+                was.sz = fa.sz;
+                side_sizes(&env, &fa.sz);
             }
         } else if (page == PG_HEIGHTS) {
             if (memcmp(&fa.hi, &was.hi, sizeof fa.hi)) {
@@ -3281,7 +3770,11 @@ static void side_task(void *arg)
             s_paging = 0;
         }
         if (page != PG_GAUGES) {                       // made ahead, a little at a time: the page is there at once
-            side_gauges_ahead(&env, 16);
+            if (fa.sea) {
+                side_ship_ahead(&env, 16);
+            } else {
+                side_gauges_ahead(&env, 16);
+            }
         }
         if (page != PG_SKY) {
             side_sky_ahead(&fa.sk, 2);
@@ -3537,11 +4030,28 @@ static void look_take(void)            // what a key asked for: the look, the co
     }
 }
 
-static void place_take(const ui_t *u)  // home, the range and the turn as the settings have them now
+static void mode_take(const ui_t *u)   // the planes, or the ships: nothing of the others stays
 {
-    if (u->cfg.lat != s_at_lat || u->cfg.lon != s_at_lon) {        // another home: nothing of the old one stays
-        s_at_lat = u->cfg.lat;
-        s_at_lon = u->cfg.lon;
+    s_sea = u->sea_on != 0;
+    for (int k = 0; k < NPL; k++) {
+        place_free(&s_pl[k]);
+    }
+    for (int k = 0; k < NGH; k++) {
+        s_gh[k].id = 0;
+        s_gh[k].idx = -1;
+        s_gh[k].in = s_gh[k].made = 0;
+    }
+    s_facts_due = 1;
+    s_relabel = 1;
+}
+
+static void place_take(const ui_t *u)  // the middle, the range and the turn as the settings have them now
+{
+    float lat, lon;
+    middle_of(u, &lat, &lon);
+    if (lat != s_at_lat || lon != s_at_lon) {          // another home: nothing of the old one stays
+        s_at_lat = lat;
+        s_at_lon = lon;
         for (int k = 0; k < NPL; k++) {
             place_free(&s_pl[k]);
         }
@@ -3552,9 +4062,9 @@ static void place_take(const ui_t *u)  // home, the range and the turn as the se
             s_at_lat = 999.0f;                         // the makers are at it: at the next picture
         }
     }
-    if (s_unit != unit_of(u)) {                        // MILES, KM: the rings at whole ones of those
-        s_unit = unit_of(u);
-        s_unit_word = unit_name(u->cfg.dist_unit);
+    if (s_unit != unit_km(seen_unit(u))) {             // MILES, KM: the rings at whole ones of those
+        s_unit = unit_km(seen_unit(u));
+        s_unit_word = unit_name(seen_unit(u));
         s_rebuild = 1;
     }
     const int z = zoom_for(u);
@@ -3645,8 +4155,12 @@ static void picture(ui_t *u, uint32_t now_ms)
         s_settle = s_settle < 3 ? 3 : s_settle;
     }
     const int out0 = s_out_take;
-    if (!(s_frame_no & 7) || !in_lens()) {
+    if (!(s_frame_no & 7) || !in_lens() || s_resync) {
+        s_resync = 0;
         planes_sync(u, now_ms);
+    }
+    if (!(s_frame_no & 7)) {
+        ghosts_sync(u, now_ms);
     }
     const int64_t t1 = esp_timer_get_time();
     planes_step(u, now_ms + 2 * PANEL_US / 1000, dt, bprev, s_beam);
@@ -3716,9 +4230,10 @@ static void picture(ui_t *u, uint32_t now_ms)
 /* the settings kept, or as they come: a tube's own look, amber, a turn in 4 s, all of it written on */
 static void set_load(void)
 {
-    if (!store_load_tube(&s_set) || s_set.look > 2 || s_set.colour >= COLOURS || s_set.speed > 2 || s_set.page >= PAGES) {
-        s_set = (tube_set_t){ TUBE_SET_VERSION, 0, AMBER, 1, 1, 1, 1, PG_PLANE };
+    if (!store_load_tube(&s_set) || s_set.look > 2 || s_set.colour >= COLOURS || s_set.speed > 2 || s_set.page >= PAGES || s_set.behind > 2) {
+        s_set = (tube_set_t){ TUBE_SET_VERSION, 0, AMBER, 1, 1, 1, 1, PG_PLANE, 1 };
     }
+    s_behind = s_set.behind;
     s_apply = s_set.look + 1;
     s_colour = s_set.colour;
     s_show_labels = s_set.labels;
@@ -3785,12 +4300,14 @@ static int enter(ui_t *u, uint32_t now)
     }
     s_short = 0;
     if (!s_sdf[0]) {
-        s_sdf[0] = heap_caps_malloc(2 * SDF_N * SDF_N, MALLOC_CAP_SPIRAM);
+        s_sdf[0] = heap_caps_malloc(SHAPES * SDF_N * SDF_N, MALLOC_CAP_SPIRAM);
         if (!s_sdf[0]) {
             heap_give();
             return 0;
         }
-        s_sdf[1] = s_sdf[0] + SDF_N * SDF_N;
+        for (int k = 1; k < SHAPES; k++) {
+            s_sdf[k] = s_sdf[0] + k * SDF_N * SDF_N;
+        }
         sdf_make();
     }
     if (!arena_take()) {
@@ -3817,8 +4334,8 @@ static int enter(ui_t *u, uint32_t now)
     s_rings_old = 1;
     s_ndlab = s_nled = s_ntx = s_nblip = s_ndart = 0;
     memset(s_tx0, 0, (PH + 1) * sizeof *s_tx0);
+    mode_take(u);
     for (int k = 0; k < NPL; k++) {
-        place_free(&s_pl[k]);
         memset(s_pl[k].dot, 0, sizeof s_pl[k].dot);
     }
     for (int k = 0; k < 3; k++) {
@@ -3908,7 +4425,21 @@ static int tube_can(const ui_t *u)     // the radar is up, and it is the tube's
 {
     int turned = 0;
     disp_shown(&turned);
-    return !s_broken && !turned && u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !u->sea_on;
+    return !s_broken && !turned && u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR;
+}
+
+int tube_behind(void) { return s_behind != 0; }
+
+// the tables this picture is made of: the screen's task may have another in the next
+static void tables_take(ui_t *u)
+{
+    const int sea = u->sea_on != 0;
+    if (s_on && s_sea != sea) {
+        mode_take(u);
+    }
+    s_tab = sea ? tube_sea(u, 0) : NULL;
+    s_under = !sea && s_behind ? tube_sea(u, 1) : NULL;
+    s_over = sea && s_behind && !u->sea_at.own;
 }
 
 int tube_waits(const ui_t *u) { return tube_can(u) && !u->desk.trans_at && !s_on; }
@@ -3924,6 +4455,7 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
         }
         return 0;
     }
+    tables_take(u);
     if (!s_on) {
         if (u->t_down || u->desk.trans_at || busy || !disp_bg_ready()) {   // the desk's tile is still to be seen pressed, or being drawn
             return 0;
@@ -3952,10 +4484,10 @@ void tube_log(void)
     }
     const uint32_t n = s_log.n;
     ESP_LOGI(TAG, "%.1f pictures a second, %u panel frames each, %u late; the cores %u and %u us, %u at the most; before them %u us, %u at the most, "
-                  "the planes %u; look %d, zoom %d, %d planes in the lens, %u maps made, the last in %u ms",
+                  "the planes %u; look %d, zoom %d, %d %s in the lens, %d behind them, %u maps made, the last in %u ms",
              (double)((float)n * 1e6f / (float)(now - s_log.from)), (unsigned)s_held, (unsigned)s_log.late, (unsigned)(s_log.us0 / n), (unsigned)(s_log.us1 / n),
              (unsigned)s_log.most, (unsigned)(s_log.plan / n), (unsigned)s_log.plan_most, (unsigned)s_log.labels, s_preset, s_z, in_lens(),
-             (unsigned)s_log.maps, (unsigned)s_made_ms);
+             s_sea ? "ships" : "planes", ghosts_in(), (unsigned)s_log.maps, (unsigned)s_made_ms);
     const int64_t from = now;
     memset(&s_log, 0, sizeof s_log);
     s_log.from = from;

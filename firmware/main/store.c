@@ -229,7 +229,16 @@ void store_save_opt(const scope_opt_t *o)
 // 0: none kept, or another version's
 int store_load_tube(tube_set_t *t)
 {
-    return load_blob(NS, "tube", t, sizeof *t) && t->version == TUBE_SET_VERSION;
+    if (load_blob(NS, "tube", t, sizeof *t) && t->version == TUBE_SET_VERSION) {
+        return 1;
+    }
+    // version 1 is this one without its last byte: all of it is kept
+    if (!load_blob(NS, "tube", t, offsetof(tube_set_t, behind)) || t->version != 1) {
+        return 0;
+    }
+    t->version = TUBE_SET_VERSION;
+    t->behind = 1;
+    return 1;
 }
 
 void store_save_tube(const tube_set_t *t) { save_blob("tube", t, sizeof *t); }

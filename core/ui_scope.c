@@ -2444,7 +2444,7 @@ void main_draw(ui_t *u, canvas_t *cv)
      * draw at the same time, which here both gave them back */
     weather_close();
 #endif
-#if RADAR_BIG
+#if BIG_OWN
     if (big_radar(u)) {                                // the big face's own (ui_bigradar.c)
         bigradar_draw(u, cv);
         ui_lap(u, cv, 4);
@@ -2455,6 +2455,8 @@ void main_draw(ui_t *u, canvas_t *cv)
         ui_lap(u, cv, 4);
         return;
     }
+#elif RADAR_BIG
+    if (big_radar(u) || big_ships(u)) return;          // the tube's board: the tube is its radar and its SHIPS (tube.c)
 #endif
 #if !RADAR_ROUND
     if (square_look(u)) {                              // the flat square: no glass, no rim, no rings
@@ -2576,7 +2578,7 @@ void main_top(ui_t *u, canvas_t *cv)
     if (u->view != VIEW_MAIN || u->cfg.look == LOOK_WEATHER) return;   // no planes over the weather
     const int was = cv->layer;
     cv->layer = UI_LAYER_TOP;
-#if RADAR_BIG
+#if BIG_OWN
     if (big_radar(u)) {
         bigradar_top(u, cv);
         cv->layer = was;
@@ -2584,6 +2586,11 @@ void main_top(ui_t *u, canvas_t *cv)
     }
     if (big_ships(u)) {
         bigsea_top(u, cv);
+        cv->layer = was;
+        return;
+    }
+#elif RADAR_BIG
+    if (big_radar(u) || big_ships(u)) {                // the tube's board: the tube is its radar and its SHIPS (tube.c)
         cv->layer = was;
         return;
     }
@@ -2609,8 +2616,12 @@ void ui_top_info(const ui_t *u, ui_top_t *t)
 {
 #if RADAR_BIG
     if (u->view == VIEW_DESK) { bigdesk_top_info(u, t); return; }   // the big face's desk: its radar's sweep, its map's planes
+#if BIG_OWN
     if (big_radar(u)) { bigradar_top_info(u, t); return; }
     if (big_ships(u)) { bigsea_top_info(u, t); return; }
+#else
+    if (big_radar(u) || big_ships(u)) { memset(t, 0, sizeof *t); return; }   // the tube's board: nothing of theirs moves here
+#endif
 #endif
     t->beam = u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !square_look(u) && u->opt.sweep != SWEEP_OFF;
     t->cx = scope_glass_cx(u);

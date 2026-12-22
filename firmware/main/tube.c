@@ -111,6 +111,8 @@ static volatile int s_sea;             // what the lens shows: 0 the planes, 1 t
 static const sea_t *s_tab;             // the ships' table in this picture, NULL: none yet, or the lens shows the planes
 static volatile int s_side_gen = 1;    // the side's colours: other ones since
 static volatile int s_side_set;        // SET is open
+static volatile int s_set_page;        // and its page: 0 the look's, then the window's own (tube_set_pages)
+static int          s_set_again;       // the keyboard was opened from SET: ON_* + 1, its window opens SET again on the way back
 static volatile int s_page;            // the side's page: PG_*
 static volatile int s_pressed;         // the key under the finger
 static int       s_sel = -1;           // the plane picked, its place in s_pl, -1 none
@@ -222,6 +224,15 @@ static uint8_t  *s_e;                  // the echo, softened, EW x EH
 static int16_t  *s_xa, *s_xb;          // the lens's pixels on each row (none: xa > xb)
 #define NFB 3
 static uint16_t *s_buf[NFB];           // the panel's frames
+/* the glass turned over (SET SCREEN), as it was when the tube came: all is drawn the right way up, and only what is written to
+ * a frame goes the other way round, pixel i (y * PW + x) to PW * PH - 1 - i */
+static int       s_turned;
+static inline int on_frame(int i) { return s_turned ? PW * PH - 1 - i : i; }
+static void run_to(uint16_t *fb, int i, const uint16_t *from, int n)            // a run of a frame's pixels, and to the PSRAM
+{
+    frame_run(fb, i, from, n, s_turned);
+    disp_tube_written(fb + (s_turned ? PW * PH - i - n : i), (size_t)n * 2);
+}
 
 // the ground's echo by its kind: water gives none, runways little (they are flat), towns the most
 // from the sea the land is one thing, and the harbours on it
@@ -1008,11 +1019,9 @@ static void out_rows(int y0, int y1)
             const int a = in ? s_xa[y + j] : xe, b = in ? s_xb[y + j] + 1 : xe;
             for (int f = 0; f < NFB; f++) {
                 if (!s_raw[f]) {
-                    memcpy(s_buf[f] + r, s_out + r, (size_t)a * 2);
-                    disp_tube_written(s_buf[f] + r, (size_t)a * 2);
+                    run_to(s_buf[f], r, s_out + r, a);
                     if (b < xe) {
-                        memcpy(s_buf[f] + r + b, s_out + r + b, (size_t)(xe - b) * 2);
-                        disp_tube_written(s_buf[f] + r + b, (size_t)(xe - b) * 2);
+                        run_to(s_buf[f], r + b, s_out + r + b, xe - b);
                     }
                 }
             }
@@ -1101,13 +1110,14 @@ static void scale_put(int f, int k, int y0, int y1, int on)
         if (p->at < a || p->at >= b) {
             continue;
         }
-        if (p->at >> 5 != line) {                      // 32 pixels, a cache line
+        const uint32_t q = (uint32_t)on_frame((int)p->at);
+        if (q >> 5 != line) {                          // 32 pixels, a cache line
             if (line != UINT32_MAX) {
                 disp_tube_written(fb + (line << 5), 64);
             }
-            line = p->at >> 5;
+            line = q >> 5;
         }
-        fb[p->at] = on ? p->c : s_out[p->at];
+        fb[q] = on ? p->c : s_out[p->at];
     }
     if (line != UINT32_MAX) {
         disp_tube_written(fb + (line << 5), 64);
@@ -2382,16 +2392,37 @@ static void IRAM_ATTR strip_wait(strip_t *S)   // the rows sent before are there
     S->last = NULL;
 }
 
+/* a strip's row the other way round in place, pixel x to STR_W - 1 - x: xa .. xb - 1 and where they go. two pixels a word:
+ * word i is word STR_W / 2 - 1 - i with its halves swapped */
+static inline __attribute__((always_inline)) void turn_row(uint16_t *px, int xa, int xb)
+{
+    typedef uint32_t __attribute__((may_alias)) word_t;
+    _Static_assert(STR_W % 2 == 0 && STR_W * 2 % 4 == 0, "a strip's rows are whole words");
+    word_t *w = (word_t *)(void *)px;
+    for (int i = (xa < STR_W - xb ? xa : STR_W - xb) >> 1, j = STR_W / 2 - 1 - i; i < j; i++, j--) {
+        const uint32_t a = w[i], b = w[j];
+        w[i] = b >> 16 | b << 16;
+        w[j] = a >> 16 | a << 16;
+    }
+}
+
 static void __attribute__((noinline)) IRAM_ATTR strip_send(int core, uint16_t *fb, int y0)
 {
     strip_t *S = s_strip[core];
     const int h = S->half;
     int n = 0;
     for (int r = 0; r < STR_H; r++) {
-        const int xa = s_xa[y0 + r], xb = s_xb[y0 + r] + 1;
+        int xa = s_xa[y0 + r], xb = s_xb[y0 + r] + 1;
         uint16_t *px = S->px[h][r], *to = fb + (y0 + r) * PW;
         if (xa >= xb) {
             continue;
+        }
+        if (s_turned) {                                // the row back to front: its pixel x is then the frame's PW - STR_W + x
+            turn_row(px, xa, xb);                      // of the row PH - 1 - y, a cache line's start still one
+            to = fb + (PH - 1 - (y0 + r)) * PW + (PW - STR_W);
+            const int was = xa;
+            xa = STR_W - xb;
+            xb = STR_W - was;
         }
         int a = (xa + 31) & ~31, b = xb & ~31;
         if (a < b) {
@@ -2503,7 +2534,8 @@ static void dot_written(uint16_t *fb, int cx, int cy)
 {
     for (int y = cy - 1; y <= cy + 1; y++) {
         if (y >= 0 && y < PH && cx >= 1 && cx < PW - 1) {
-            disp_tube_written(fb + y * PW + cx - 1, 6);
+            const int i = y * PW + cx - 1;
+            disp_tube_written(fb + (s_turned ? PW * PH - i - 3 : i), 6);
         }
     }
 }
@@ -2518,7 +2550,7 @@ static void planes_outside(int f)
                 for (int dx = -1; dx <= 1; dx++) {
                     const int x = p->dot_x[f] + dx, y = p->dot_y[f] + dy;
                     if (x >= 0 && x < PW && y >= 0 && y < PH && (x < s_xa[y] || x > s_xb[y])) {
-                        fb[y * PW + x] = s_out[y * PW + x];
+                        fb[on_frame(y * PW + x)] = s_out[y * PW + x];
                     }
                 }
             }
@@ -2541,7 +2573,7 @@ static void planes_outside(int f)
                     continue;
                 }
                 const int g = (xx == 0 && yy == 0) ? 20 : (xx == 0 || yy == 0) ? 14 : 9;      // grey, 5 bit
-                fb[y * PW + x] = (uint16_t)(g << 11 | (g * 2) << 5 | g);
+                fb[on_frame(y * PW + x)] = (uint16_t)(g << 11 | (g * 2) << 5 | g);
             }
         }
         dot_written(fb, cx, cy);
@@ -3204,9 +3236,7 @@ static void side_copy(int f)
             } else if (from >= 0) {
                 const size_t w = (size_t)((i - from) * SIDE_CELL_W * 2);
                 for (int y = j * SIDE_CELL_H; y < (j + 1) * SIDE_CELL_H; y++) {
-                    uint16_t *to = s_buf[f] + y * PW + SIDE_X + from * SIDE_CELL_W;
-                    memcpy(to, s_pan + y * SIDE_STRIDE + from * SIDE_CELL_W, w);
-                    disp_tube_written(to, w);
+                    run_to(s_buf[f], y * PW + SIDE_X + from * SIDE_CELL_W, s_pan + y * SIDE_STRIDE + from * SIDE_CELL_W, (int)(w / 2));
                 }
                 from = -1;
             }
@@ -3408,6 +3438,8 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
     if (k == K_HOME) {
         s_side_set = 0;
         ui_app_go(u, cmd, -1);
+    } else if (k == K_PAGE && s_side_set && tube_set_pages(s_kind) > 1) {        // SET's next page
+        s_set_page = (s_set_page + 1) % tube_set_pages(s_kind);
     } else if (k == K_PAGE) {                          // out of SET back to the page, else the next one
         s_page = s_side_set ? s_page : (s_page + 1) % PAGES;
         s_side_set = 0;
@@ -3418,6 +3450,7 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
         range_step(u, cmd, k == K_LESS ? 1 : -1, t);
     } else if (k == K_SET) {
         s_side_set = !s_side_set;
+        s_set_page = 0;
     } else if (paged() && k >= K_CARD && k < K_SEG) {  // the network shown, or one of the list
         const int i = k - K_ROW;
         if (s_kind == ON_AIR && s_page == PG_PLANE) {
@@ -3441,7 +3474,10 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
         if (k - K_ROW < s_nnear3) {
             pick(u, s_near_k[k - K_ROW] == s_sel ? -1 : s_near_k[k - K_ROW]);
         }
-    } else if (k >= K_SEG && k < K_END) {              // SET's rows
+    } else if (k >= K_SEG && k < K_END && s_set_page) {        // SET's pages of the window's own: the core's rows
+        tube_set_press(u, s_kind, s_set_page, (k - K_SEG) / 4, (k - K_SEG) % 4, cmd);
+        s_set_again = u->kb_back ? s_kind + 1 : 0;
+    } else if (k >= K_SEG && k < K_END) {              // SET's rows, the look's
         const int row = (k - K_SEG) / 4, i = (k - K_SEG) % 4;
         if (row == 0) {
             s_apply = i + 1;
@@ -3495,6 +3531,33 @@ static void lens_tap(ui_t *u, int x, int y)            // the plane nearest the 
     pick(u, best);
     s_relabel = 1;
     s_facts_due = 1;
+}
+
+/* SET's page as it is now: the look's, its answers lit here, or one of the window's own (the core's) */
+static void set_facts(const ui_t *u, side_set_t *g)
+{
+    memset(g, 0, sizeof *g);
+    s_set_page = s_set_page < tube_set_pages(s_kind) ? s_set_page : 0;
+    if (s_set_page) {
+        tube_set_page(u, s_kind, s_set_page, g);
+        return;
+    }
+    side_set_look(g, s_kind);
+    g->a[0].lit = (uint8_t)(1 << ((s_apply ? s_apply : s_preset) - 1));
+    g->a[1].lit = (uint8_t)(1 << (s_colour_want >= 0 ? s_colour_want : s_colour));
+    if (s_kind == ON_SKY) {
+        g->a[2].lit = (uint8_t)s_sky_show;
+        g->a[3].lit = (uint8_t)(u->dome_up % 90 == 0 ? 1 << ((u->dome_up / 90 + 2) % 4) : 0);
+    } else if (s_kind == ON_WEATHER) {
+        for (int row = 2; row < 5; row++) {
+            g->a[row].lit = (uint8_t)(1 << tube_unit(u, row - 2));
+            snprintf(g->a[row].note, sizeof g->a[row].note, "%s", tube_unit_set(u, row - 2) ? "" : "BY COUNTRY");
+        }
+    } else if (s_kind != ON_AIR) {
+        g->a[2].lit = (uint8_t)((s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0));
+        g->a[3].lit = (uint8_t)(1 << (s_sweep_want >= 0 ? s_sweep_want : s_sweep));
+        g->a[4].lit = (uint8_t)(1 << s_behind);
+    }
 }
 
 /* --- the side's words: made on the ui task, which has the sky, once a second and when a key was pressed; the side's task
@@ -3611,7 +3674,7 @@ int tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t)
             s_turn_on = 0;
             s_x0 = x;
             s_y0 = y;
-            s_key = side_hit(x, y, side_page());
+            s_key = side_hit(x, y, side_page(), &s_fa.se);
             s_rim = !s_key && r < RAD + 45 && (paged() ? s_kind == ON_SKY && r > RAD * 0.25f : r > RAD * 0.78f);     // SKY's turns from anywhere on it
             s_dragged = 0;
             s_scroll0 = u->air_scroll;
@@ -3865,14 +3928,7 @@ static void facts_make(const ui_t *u, uint32_t now)
         e->less = zoom_fits(u, z + 1);
         e->more = zoom_fits(u, z - 1);
         memcpy(e->far, c->far, sizeof e->far);
-        side_set_t *g = &s_fa.se;
-        memset(g, 0, sizeof *g);
-        g->lit[0] = 1 << ((s_apply ? s_apply : s_preset) - 1);
-        g->lit[1] = 1 << (s_colour_want >= 0 ? s_colour_want : s_colour);
-        g->lit[2] = (s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0);
-        g->lit[3] = 1 << (s_sweep_want >= 0 ? s_sweep_want : s_sweep);
-        g->lit[4] = 1 << s_behind;
-        g->on = s_kind;
+        set_facts(u, &s_fa.se);
     }
     xSemaphoreGive(s_fa_lock);
 }
@@ -3914,19 +3970,7 @@ static void page_facts(const ui_t *u, uint32_t now)
         memset(e, 0, sizeof *e);
         e->which = left_which(u, &e->of);
         snprintf(e->word, sizeof e->word, "%s", s_kind == ON_SKY ? "PICK" : s_kind == ON_AIR ? AIR[e->which] : WX[e->which]);
-        side_set_t *g = &s_fa.se;
-        memset(g, 0, sizeof *g);
-        g->on = s_kind;
-        g->lit[0] = 1 << ((s_apply ? s_apply : s_preset) - 1);
-        g->lit[1] = 1 << (s_colour_want >= 0 ? s_colour_want : s_colour);
-        if (s_kind == ON_SKY) {
-            g->lit[2] = s_sky_show;
-            g->lit[3] = u->dome_up % 90 == 0 ? 1 << ((u->dome_up / 90 + 2) % 4) : 0;
-        }
-        for (int row = 2; row < 5 && s_kind == ON_WEATHER; row++) {
-            g->lit[row] = 1 << tube_unit(u, row - 2);
-            g->own[row] = !tube_unit_set(u, row - 2);
-        }
+        set_facts(u, &s_fa.se);
     }
     xSemaphoreGive(s_fa_lock);
 }
@@ -4013,7 +4057,9 @@ static void side_task(void *arg)
         fa.st.gen = fa.ca.gen = fa.li.gen = fa.ke.gen = fa.se.gen = fa.hi.gen = fa.sk.gen = fa.we.gen = fa.sz.gen = gen;
         fa.no.gen = fa.da.gen = fa.ne.gen = fa.ch.gen = fa.ta.gen = fa.al.gen = fa.ss.gen = fa.ni.gen = gen;
         fa.ss.ready = sky && side_night_ahead(&fa.ni, 0);             // a body's times are there once the days are reckoned
-        fa.ke.page = s_page;
+        const int sets = s_side_set ? tube_set_pages(fa.on) : 1;      // SET's lamps where it has pages of its own
+        fa.ke.page = sets > 1 ? s_set_page : s_page;
+        fa.ke.pages = sets > 1 ? sets : PAGES;
         fa.ke.set = s_side_set;
         fa.ke.pressed = press >= K_PAGE && press <= K_SET ? press : 0;
         fa.st.pressed = press == K_HOME ? press : 0;
@@ -4304,7 +4350,7 @@ static int heap_take(void)
 
 /* --- the pictures, one after another --- */
 static int      s_have;                // its tasks are there
-static int      s_broken;              // the radar as it was before: 1 the tube cannot be here at all, 2 its memory did not come, till the app is left
+static int      s_broken;              // the desk stays (back_home): 1 the tube cannot be here at all, 2 its memory did not come, till the desk is up
 static int      s_remake, s_rebuild, s_refade;
 static uint32_t s_beam;                // the beam: turns << 16 | its bearing
 static uint32_t s_due_prev;            // the panel frame the last picture is first shown in
@@ -4327,7 +4373,7 @@ static void side_paint(int f)          // the frame has none of the side
 static void frame_paint(int f)         // the still picture over whatever the frame has
 {
     for (int y = 0; y < PH; y++) {
-        memcpy(s_buf[f] + y * PW, s_out + y * PW, LEFT_W * 2);
+        frame_run(s_buf[f], y * PW, s_out + y * PW, LEFT_W, s_turned);
     }
     disp_tube_written(s_buf[f], PW * PH * 2);
     s_scale[f] = -1;
@@ -4663,7 +4709,7 @@ void tube_begin(void *a, size_t na, void *b, size_t nb)
     _Static_assert(ROW_W >= 247 + RAD, "the lens is in the rows");
     _Static_assert(UP64(sizeof s_L->col) + PAGE_STRIP <= sizeof(lut_t), "a page's strip behind the lights");
     if (!a || !b || na < sizeof(lut_t) || nb < sizeof(rows_t) || nb < PAGE_STRIP || !esp_ptr_internal(a) || !esp_ptr_internal(b)) {
-        ESP_LOGE(TAG, "the strips' buffers do not hold the tables (%u and %u wanted): the radar as it was", (unsigned)sizeof(lut_t), (unsigned)sizeof(rows_t));
+        ESP_LOGE(TAG, "the strips' buffers do not hold the tables (%u and %u wanted): its apps cannot open", (unsigned)sizeof(lut_t), (unsigned)sizeof(rows_t));
         s_broken = 1;
         return;
     }
@@ -4832,7 +4878,7 @@ static void page_start(ui_t *u, uint32_t now)
     }
     const size_t strip1 = UP64(sizeof s_L->col), bands = UP64(strip1 + PAGE_STRIP);     // what of the lights' room the strip leaves
     page_bands(s_L_room > bands ? (uint8_t *)s_L + bands : NULL, s_L_room > bands ? s_L_room - bands : 0);
-    page_open(s_kind, s_page_room, s_buf, (uint32_t *)s_rows, (uint32_t *)((uint8_t *)s_L + strip1));
+    page_open(s_kind, s_page_room, s_buf, (uint32_t *)s_rows, (uint32_t *)((uint8_t *)s_L + strip1), s_turned);
     page_go(u, now);
 }
 
@@ -4847,7 +4893,7 @@ static int enter(ui_t *u, uint32_t now)
     const int64_t t0 = esp_timer_get_time();
     if (!tasks_make()) {
         s_broken = 1;
-        ESP_LOGE(TAG, "no tasks for the tube: the radar as it was before");
+        ESP_LOGE(TAG, "no tasks for the tube: its apps cannot open");
         return 0;
     }
     if (s_short_at && now - tried < 100u) {
@@ -4860,7 +4906,7 @@ static int enter(ui_t *u, uint32_t now)
             s_short_at = now | 1u;
         } else if ((int32_t)(now - s_short_at) > (int32_t)WAIT_MOST) {
             s_broken = 2;
-            ESP_LOGE(TAG, "no memory for the tube in %u s: the radar as it was before, till another app is opened", (unsigned)(WAIT_MOST / 1000u));
+            ESP_LOGE(TAG, "no memory for the tube in %u s: the desk again, asked anew at the next app", (unsigned)(WAIT_MOST / 1000u));
         }
         return 0;
     }
@@ -4893,10 +4939,16 @@ static int enter(ui_t *u, uint32_t now)
         s_apply = s_preset;                            // the tables were lent out
     }
     s_page = *page_kept();
+    int turned = 0;
+    disp_shown(&turned);
+    s_turned = turned;
     memset(s_out, 0, PW * PH * 2);
     s_mk_stop = 0;
     s_turning = s_turn_on = s_down = s_key = 0;
-    s_pressed = s_side_set = 0;
+    s_pressed = 0;
+    s_side_set = s_set_again == s_kind + 1;            // back from the keyboard SET opened: SET again, on that page
+    s_set_page = s_side_set && s_set_page < tube_set_pages(s_kind) ? s_set_page : 0;
+    s_set_again = 0;
     for (int f = 0; f < NFB; f++) {
         s_buf[f] = disp_tube_frame(f + 1);
         s_raw[f] = 1;
@@ -4996,9 +5048,7 @@ static int kind_of(const ui_t *u)      // which of its five the person has open:
 
 static int tube_can(const ui_t *u)     // one is, and it is the tube's
 {
-    int turned = 0;
-    disp_shown(&turned);
-    return !s_broken && !turned && kind_of(u) >= 0;
+    return !s_broken && kind_of(u) >= 0;
 }
 
 int tube_behind(void) { return s_behind != 0; }
@@ -5022,6 +5072,16 @@ static void tables_take(ui_t *u)
 
 int tube_waits(const ui_t *u) { return tube_can(u) && !u->desk.trans_at && !s_on; }
 
+/* one of its apps is open and the tube cannot be there: this board has no other pages for them (ui_int.h BIG_OWN), so
+ * the desk again and a word why. s_broken 2 is let go on the desk: the next app asks for the memory anew */
+static void back_home(ui_t *u, uint32_t now)
+{
+    ui_app_go(u, NULL, -1);
+    snprintf(u->toast, sizeof u->toast, "NOT ENOUGH MEMORY");
+    u->toast_until = now + 5000u;                      // the desk takes ~1.6 s to draw on the 7": up long enough to be read
+    ESP_LOGW(TAG, "no room for the app: the desk again");
+}
+
 int tube_frame(ui_t *u, uint32_t now, int busy)
 {
     if (s_broken == 2 && kind_of(u) < 0) {             // on the desk again: the next app may have it
@@ -5029,16 +5089,25 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
         s_short_at = 0;
     }
     const int can = tube_can(u);
-    u->tube = (uint8_t)can;                            // the big face's own radar is not worked out (ui.c)
+    u->tube = (uint8_t)can;                            // its pages laid out as the tube's (ui_weather.c, ui_dome.c, ui_air.c)
     if (!can) {
         if (s_on) {
             leave(u);
             return -1;
         }
+        if (kind_of(u) >= 0) {
+            back_home(u, now);
+        }
         map_keep(u);
         return 0;
     }
     const int kind = kind_of(u);
+    int turned = 0;
+    disp_shown(&turned);
+    if (s_on && turned != s_turned) {                  // the glass turned over while it is up (the site): opened anew, the other way
+        leave(u);
+        return -1;
+    }
     if (s_on && kind != s_kind && (kind >= ON_WEATHER || paged())) {           // its memory is another one's: opened anew at the next pass
         leave(u);
         return -1;
@@ -5051,7 +5120,11 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
         }
         if (!enter(u, now)) {
             u->tube = 0;
-            return s_broken ? -1 : 0;
+            if (s_broken) {
+                back_home(u, now);
+                return -1;
+            }
+            return 0;
         }
     }
     if (paged()) {

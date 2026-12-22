@@ -158,13 +158,18 @@ static int box_in(const left_piece_t *p, float x0, float y0, float x1, float y1,
     return b[0] <= b[2] && b[1] <= b[3];
 }
 
-static inline uint16_t *row_of(const left_piece_t *p, int y) { return p->fb + (y - p->base) * (p->stride ? p->stride : GFX_PW); }
+/* a row's pixel 0; its pixels go on by step_of. a frame turned over has its rows last first, each back to front */
+static inline uint16_t *row_of(const left_piece_t *p, int y)
+{
+    return p->turned ? p->fb + (GFX_PH - 1 - y) * GFX_PW + GFX_PW - 1 : p->fb + (y - p->base) * (p->stride ? p->stride : GFX_PW);
+}
+static inline int step_of(const left_piece_t *p) { return p->turned ? -1 : 1; }
 
-// a mark's ink on a pixel of its row; bits: the row's pieces it lays on, given to the piece's had once the row is done
-static inline void put_on(uint16_t *row, int x, int y, uint32_t ink, int a, uint32_t *bits)
+// a mark's ink on a pixel of its row, s its step; bits: the row's pieces it lays on, given to the piece's had once the row is done
+static inline void put_on(uint16_t *row, int s, int x, int y, uint32_t ink, int a, uint32_t *bits)
 {
     if (a > 0) {
-        put(row + x, ink, a > 255 ? 255 : a, BAYER[y & 3][x & 3]);
+        put(row + s * x, ink, a > 255 ? 255 : a, BAYER[y & 3][x & 3]);
         *bits |= 1u << (x / LEFT_BIT);
     }
 }
@@ -181,6 +186,7 @@ static void mark_round(const left_piece_t *p, const mark_t *mark)              /
     }
     for (int y = b[1]; y <= b[3]; y++) {
         uint16_t *row = row_of(p, y);
+        const int s = step_of(p);
         uint32_t bits = 0;
         const float dy = (float)y - m->y0, h2 = m->x1 * m->x1 - dy * dy, half = m->kind == MARK_MOON && h2 > 0.0f ? root(h2) : 0.0f;
         for (int x = b[0]; x <= b[2]; x++) {
@@ -190,18 +196,18 @@ static void mark_round(const left_piece_t *p, const mark_t *mark)              /
             }
             if (m->kind == MARK_GLOW) {
                 const float f = 1.0f - d2 * over;
-                put_on(row, x, y, ink, (int)((float)m->a * f * f), &bits);
+                put_on(row, s, x, y, ink, (int)((float)m->a * f * f), &bits);
                 continue;
             }
             const float d = root(d2);
             if (m->kind == MARK_RING) {
                 const float in = m->w * 0.5f + 0.5f - fabsf(d - m->x1);
-                put_on(row, x, y, ink, (int)((float)m->a * (in > 1.0f ? 1.0f : in)), &bits);
+                put_on(row, s, x, y, ink, (int)((float)m->a * (in > 1.0f ? 1.0f : in)), &bits);
                 continue;
             }
             const float in = r - d, l = side * dx - k * half + 0.5f;           // the disc's edge; the sunlit side's (moon_pic)
             const float lit = l < 0.0f ? 0.0f : l > 1.0f ? 1.0f : l;
-            put_on(row, x, y, ink, (int)((float)m->a * (in > 1.0f ? 1.0f : in) * (0.16f + 0.84f * lit)), &bits);
+            put_on(row, s, x, y, ink, (int)((float)m->a * (in > 1.0f ? 1.0f : in) * (0.16f + 0.84f * lit)), &bits);
         }
         if (bits) {
             p->had[y] |= (uint16_t)bits;
@@ -251,6 +257,7 @@ static void mark_words(const left_piece_t *p, const mark_t *mark)
                 continue;
             }
             uint16_t *row = row_of(p, y);
+            const int s = step_of(p);
             uint32_t had = 0;
             for (int c = -rim; c < gl.w + rim; c++) {
                 const int x = pen + gl.xo + c;
@@ -265,11 +272,11 @@ static void mark_words(const left_piece_t *p, const mark_t *mark)
                         most = q > most ? q : most;
                         v = k == 4 ? q : v;
                     }
-                    put_on(row, x, y, dark, most * 12 * m->a / 255, &had);
+                    put_on(row, s, x, y, dark, most * 12 * m->a / 255, &had);
                 } else {
                     v = ink_at(bits, gl.w, gl.h, c, r);
                 }
-                put_on(row, x, y, ink, v * 17 * m->a / 255, &had);
+                put_on(row, s, x, y, ink, v * 17 * m->a / 255, &had);
             }
             if (had) {
                 p->had[y] |= (uint16_t)had;
@@ -335,6 +342,7 @@ void left_mark(const left_piece_t *p, const mark_t *m)
     const float reach = fabsf(dy) > 0.5f ? hw * sqrtf(l2) / fabsf(dy) + 0.5f : 1e6f;
     for (int y = ya; y <= yb; y++) {
         uint16_t *o = row_of(p, y);
+        const int s = step_of(p);
         uint32_t bits = 0;
         const uint8_t *cover = m->over || !p->cover ? NULL : p->cover + y * (LEFT_W / 8);
         const float py = (float)y - m->y0, at = reach < 1e5f ? m->x0 + dx * py / dy : 0.0f;
@@ -353,7 +361,7 @@ void left_mark(const left_piece_t *p, const mark_t *m)
             const float k = hw - root(d2);
             const int am = (int)(a * (k > 1.0f ? 1.0f : k));
             if (am > 0) {
-                put(&o[x], ink, am, BAYER[y & 3][x & 3]);
+                put(o + s * x, ink, am, BAYER[y & 3][x & 3]);
                 bits |= 1u << (x / LEFT_BIT);
             }
         }
@@ -369,6 +377,7 @@ void left_pic(const left_piece_t *p, const canvas_t *cv, const int box[4])
     for (int y = ya; y < yb; y++) {
         const uint32_t *row = cv->px + (y - cv->y0) * GFX_PW;
         uint16_t *o = row_of(p, y);
+        const int s = step_of(p);
         for (int x = box[0]; x < box[0] + box[2]; x++) {
             const uint32_t c = row[x];
             if (!c) {
@@ -377,7 +386,7 @@ void left_pic(const left_piece_t *p, const canvas_t *cv, const int box[4])
             const int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, a0 = (int)(c >> 24), most = r > g ? (r > b ? r : b) : g > b ? g : b;
             const int a = a0 > most ? a0 : most;       // drawn over black: as bright as it was, that much of it
             if (a) {
-                put(&o[x], ink_of(RGB(r * 255 / a, g * 255 / a, b * 255 / a)), a, BAYER[y & 3][x & 3]);
+                put(o + s * x, ink_of(RGB(r * 255 / a, g * 255 / a, b * 255 / a)), a, BAYER[y & 3][x & 3]);
                 p->had[y] |= (uint16_t)(1u << (x / LEFT_BIT));
             }
         }

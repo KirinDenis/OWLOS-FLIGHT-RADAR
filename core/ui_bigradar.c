@@ -14,7 +14,7 @@
  * elsewhere it is all drawn in one. a picked plane's instruments are where the side view is (ui_bigsix.c) */
 #include "ui_big.h"
 
-#if RADAR_BIG
+#if BIG_OWN                                            /* not on the tube's board (ui_int.h) */
 
 static CORE_BIG struct {                              /* (all of this file's own in PSRAM where the UI is: the internal RAM is short) */
     int     ready;
@@ -383,14 +383,7 @@ typedef struct {
     int8_t   l[SPR_W], r[SPR_W];                       /* each row's first and last pixel with anything, l > r: none */
     uint8_t  rim[SPR_W * SPR_W], ink[SPR_W * SPR_W];   /* each pixel's share of the rim and of the plane, 0..255 */
 } sprite_t;
-/* the UI task makes them, the moving layer reads them */
-#if RADAR_TUBE                                         /* the tube is the radar there, this one its stand-in: 72 KB when it first shows */
-static sprite_t *s_spr;
-static int spr_take(void) { return s_spr || (s_spr = calloc(SPR_N, sizeof *s_spr)); }
-#else
-static CORE_BIG sprite_t s_spr[SPR_N];
-static int spr_take(void) { return 1; }
-#endif
+static CORE_BIG sprite_t s_spr[SPR_N];                 /* the UI task makes them, the moving layer reads them */
 static uint32_t s_spr_frame;
 
 /* how much of each pixel the pieces cover together: at SPR_SUB heights in a row, where each piece crosses it, the spans
@@ -833,7 +826,7 @@ void bigradar_frame(ui_t *u)
         mk->spr = NO_SPR;
         if (sh) {
             shape_prep(mk, sh, sp->x, sp->y, sp->head, size);
-            if (!mk->cut && !mk->lines && spr_take()) {
+            if (!mk->cut && !mk->lines) {
                 const int e = spr_for(p->icao, sh, size, sp->head, sp->x, sp->y);
                 mk->spr = (uint8_t)e;
                 mk->sx = (int16_t)(s_spr[e].x - SPR_R);

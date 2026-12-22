@@ -61,6 +61,17 @@ void tube_status(const ui_t *u, const sea_t *sea, int n, side_status_t *s)
     } else {
         upper(SEA_AWAY(u) ? u->sea_at.place : u->cfg.place[0] ? u->cfg.place : "HOME", s->place, sizeof s->place);
     }
+    if (u->alarm_lit > 0 && u->alarm_lit <= LIGHT_EVENTS) {        // an alarm (light.h): the side's lamp, SET's LAMP page
+        static const char *const WORD[LIGHT_EVENTS] = {
+            [LIGHT_SOS] = "SOS", [LIGHT_RANGE] = "IN VIEW", [LIGHT_UP] = "TAKEOFF", [LIGHT_DOWN] = "LANDING",
+            [LIGHT_NEAR] = "NEAR", [LIGHT_NODATA] = "NO DATA", [LIGHT_WEATHER] = "WEATHER",
+        };
+        const int ev = u->alarm_lit - 1;
+        snprintf(s->lamp, sizeof s->lamp, "%s", WORD[ev]);
+        if (ev != LIGHT_NEAR) {                                    // the LED's white is the look's own colour here
+            light_screen_rgb(ev, s->rgb);
+        }
+    }
 }
 
 void tube_sky(const ui_t *u, side_sky_t *s)

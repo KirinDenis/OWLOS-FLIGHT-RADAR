@@ -38,11 +38,26 @@ enum { SH_JET, SH_PROPELLER, SH_HULL, SH_BUOY, SHAPES };          // the silhoue
 typedef struct { char flight[24]; char what[28]; int alt, kt, far10, head; uint8_t shape, hue, ship; } side_plane_t;
 
 /* what each part shows: a part is drawn again when its own struct changed. all fields set, the rest 0 */
-typedef struct { int gen, pressed, hh, mm; char say[12], place[26]; } side_status_t;      // hh -1: no clock yet; say: 12 PLANES, NO WIFI
+/* hh -1: no clock yet; say: 12 PLANES, NO WIFI. lamp: an alarm's word, its lamp in the say's place while it lasts; rgb: its
+ * colour in the digital look, 0 0 0 the look's own */
+typedef struct { int gen, pressed, hh, mm; char say[12], place[26], lamp[8]; uint8_t rgb[3]; } side_status_t;
 typedef struct { int gen, have, picked; char high[8], far[4]; side_plane_t p; } side_card_t;
 typedef struct { int gen, pressed, n, lit; char high[8], far[4], via[36]; side_plane_t p[3]; } side_list_t;   // via: whose the facts are
-typedef struct { int gen, page, set, pressed, range, less, more; char far[4], word[10]; int which, of; } side_keys_t;     // word: the rocker's in place of a range, which of so many
-typedef struct { int gen, pressed, on, lit[5], own[5]; } side_set_t;        // on: ON_*; lit: a bit a key, by rows; own: that row goes by the country
+typedef struct { int gen, page, pages, set, pressed, range, less, more; char far[4], word[10]; int which, of; } side_keys_t;     // pages: PAGE's lamps, page the lit one; word: the rocker's in place of a range, which of so many
+/* SET's page: a question a row, its answers on keys. PICK: up to four, a lamp under each taken (lit, a bit a key); STEP: a
+ * rocker, less at its left and more at its right (lit: bit 0 less can go, bit 1 more), where it stands on it (say); KEY: what
+ * it is now in words (say) and a key at the right (word[0]) that changes it on the keyboard. note: dim words at the right of
+ * its name. list: WATCH's, under the rows: who they are and what they do now, lit the near ones; none: three lines for nobody */
+enum { ASK_NONE, ASK_PICK, ASK_STEP, ASK_KEY };
+#define SIDE_ASKS 5
+#define SIDE_NL   8
+typedef struct { char name[20], note[20], word[4][8], say[16]; uint8_t kind, lit; } side_ask_t;
+typedef struct {
+    int gen, pressed, list, nl;
+    side_ask_t a[SIDE_ASKS];
+    struct { char name[12], say[12]; uint8_t lit; } l[SIDE_NL];
+    char none[3][28];
+} side_set_t;
 
 /* a plane's instruments. what they are to show; the needles go there by themselves, side_gauges is called again and again */
 typedef struct { char flight[12], type[8]; int have, lamps; float kt, ias, mach, alt, vs, head, pitch, roll; } side_gauges_t;    // lamps: tube_six.h, a bit each
@@ -158,13 +173,15 @@ typedef struct {
 #define SIX_H     184
 #define SIDE_SIX_ROOM (SIX_W * (SIX_H * 2 + 16 * 4))   // and they
 void side_begin(void *room, void *six); // NULL: they are gone
-int  side_hit(int x, int y, int page); // the key under a finger, wider than it looks; page: PG_*
+int  side_hit(int x, int y, int page, const side_set_t *set);       // the key under a finger, wider than it looks; page: PG_*, set: SET's as drawn
 void side_status(const side_env_t *e, const side_status_t *s);
 void side_keys(const side_env_t *e, const side_keys_t *s);
 void side_card(const side_env_t *e, const side_card_t *s);
 void side_list(const side_env_t *e, const side_list_t *s);
 
 void side_set(const side_env_t *e, const side_set_t *s);
+void side_set_look(side_set_t *s, int on);                 // its first page, the look's questions and answers: what is lit is the caller's
+int  side_set_hit(const side_set_t *s, int x, int y);      // its key there, K_SEG + four a row
 void side_gauges(const side_env_t *e, const side_gauges_t *g, float dt, int fresh);   // fresh: all of it again
 int  side_gauges_ahead(const side_env_t *e, int rows);         // its still part made ahead, rows of it; 1: all of it is there
 void side_heights(const side_env_t *e, const side_heights_t *s);

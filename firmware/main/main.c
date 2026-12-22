@@ -4240,6 +4240,9 @@ static void ui_task(void *arg)
         light_expire(&s_light, now);                   // what is over is forgotten: the clock's wrap can't relight it
         light_colour(&s_light, &s_ui.light, now, rgb);
         ui_alarm(&s_ui, light_shown(&s_light, &s_ui.light, now));   // and on the screen: the look's button, the round's rim
+#if RADAR_TUBE
+        s_ui.alarm_lit = (uint8_t)(light_lit(&s_light, &s_ui.light, now) + 1);   // the side's lamp: steady, no blink
+#endif
         int red = light_red_gpio(&s_ui.light);
         unlock();
         led_red(red);                                  // SET's RED ON row or the site moved it

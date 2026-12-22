@@ -159,6 +159,11 @@ int light_shown(const light_t *l, const light_cfg_t *c, uint32_t now)
     return (now - l->since[ev]) % period < on ? ev : -1;
 }
 
+int light_lit(const light_t *l, const light_cfg_t *c, uint32_t now)
+{
+    return winner(l, c, now);
+}
+
 void light_screen_rgb(int ev, uint8_t rgb[3])
 {
     /* as the LED, made to read on a screen: the LED's blue is too dark behind dark letters, its white is the

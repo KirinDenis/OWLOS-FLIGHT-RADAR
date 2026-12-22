@@ -10,7 +10,7 @@
  * layer's, placed once a frame here (bigsea_frame) on the UI's own task; the panel adds the sweep itself */
 #include "ui_big.h"
 
-#if RADAR_BIG && DESK_SQUARE
+#if BIG_OWN && DESK_SQUARE                             /* not on the tube's board (ui_int.h) */
 
 #define LUT_N    (BIGR_R * BIGR_R / 64 + 2)
 #define DAY_EDGE RGB(23, 50, 79)                        /* the day map's dark (ui_bigdesk.c): the marks' rims by day */

@@ -15,8 +15,8 @@
 size_t page_room(void);                // the bytes of PSRAM it wants, on a cache line
 #define PAGE_STRIP (GFX_PW * 4 * sizeof(uint32_t))         // and of the internal RAM, twice
 
-/* kind: ON_WEATHER, ON_AIR or ON_SKY; buf: the panel's three frames */
-void page_open(int kind, void *room, uint16_t *const buf[3], uint32_t *strip0, uint32_t *strip1);
+/* kind: ON_WEATHER, ON_AIR or ON_SKY; buf: the panel's three frames; turned: the glass is turned over (SET SCREEN) */
+void page_open(int kind, void *room, uint16_t *const buf[3], uint32_t *strip0, uint32_t *strip1, int turned);
 void page_close(void);                 // back when no maker is at it
 void page_bands(void *at, size_t n);   // SKY's rows in the internal RAM, before page_open: n bytes there. none: slower
 
@@ -32,4 +32,8 @@ int  page_moves(const ui_t *u, uint32_t now);              // what moves, for th
 void page_paint(int f);                // the frame has something else on it: all of the left again
 void page_half(int core, int f);       // a core's half of a picture
 void page_said(uint32_t *rounds, uint32_t *ms, int *marks);                    // for the log: since it was asked last
+
+/* n pixels from pixel i (y * GFX_PW + x) of a frame, as from has them, into the frame fb. turned: the frame of a glass
+ * turned over has its pixels the other way round, so the run goes to the other end of it, back to front */
+void frame_run(uint16_t *fb, int i, const uint16_t *from, int n, int turned);
 #endif

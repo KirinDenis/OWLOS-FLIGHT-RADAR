@@ -37,6 +37,12 @@ void tube_dome_pick(ui_t *u, int id);                      // from 0; the same a
 void tube_dome_tap(ui_t *u, int x, int y);                 // the dome touched there, in the glass's pixels
 void tube_dome_where(int id, float *x, float *y);          // where that one is on it, -1 nowhere
 
+/* SET's pages after the look's, the window's own (the end of ui_pages.c). on: ON_*; page from 1. pages: how many in all, the
+ * look's too; a press: the key i of the row, a rocker's 0 less and 1 more. one that opens the keyboard comes back here */
+int  tube_set_pages(int on);
+void tube_set_page(const ui_t *u, int on, int page, side_set_t *s);
+void tube_set_press(ui_t *u, int on, int page, int row, int i, ui_cmd_t *cmd);
+
 /* the keys and the finger, what of them the core knows. which: 0 the temperature's unit, 1 the pressure's, 2 the wind's */
 int  tube_unit(const ui_t *u, int which);                  // the one in use, from 0; whether set or the country's own
 int  tube_unit_set(const ui_t *u, int which);              // 1: set by hand

@@ -216,7 +216,7 @@ void disp_flip(int on)
 }
 
 #if RADAR_TUBE
-int       disp_tube_ready(void) { return s_ok && s_two && !s_flip; }
+int       disp_tube_ready(void) { return s_ok && s_two; }     // turned over too: the tube writes its frames turned (tube.c)
 void      disp_tube_third(void *fb) { w7_third(fb); }
 uint16_t *disp_tube_frame(int k) { return w7_fb(k); }
 int       disp_tube_shown(void) { return w7_active(); }

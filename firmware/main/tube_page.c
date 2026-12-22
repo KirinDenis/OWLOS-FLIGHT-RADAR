@@ -28,6 +28,7 @@
 _Static_assert(LEFT_W == SIDE_X && ROWS % STRIP == 0, "the left ends where the side begins");
 
 static int       s_kind;
+static int       s_turned;             // the glass turned over: the frames' pixels the other way round (frame_run)
 static uint16_t *s_buf[3];
 static uint16_t *s_still[2];           // the still pictures, LEFT_W wide
 static uint8_t  *s_cover[2];
@@ -90,10 +91,11 @@ void page_bands(void *at, size_t n)
     s_band[1] = room ? (uint16_t *)((uint8_t *)at + SKY_BAND) : NULL;
 }
 
-void page_open(int kind, void *room, uint16_t *const buf[3], uint32_t *strip0, uint32_t *strip1)
+void page_open(int kind, void *room, uint16_t *const buf[3], uint32_t *strip0, uint32_t *strip1, int turned)
 {
     uint8_t *at = room;
     s_kind = kind;
+    s_turned = turned;
     for (int k = 0; k < 2; k++) {
         s_still[k] = (uint16_t *)at;
         at += UP64(STILL);
@@ -306,6 +308,51 @@ static void pic_put(const left_piece_t *p)             // core 0's: all of it is
     left_pic(p, &cv, s_box);
 }
 
+void frame_run(uint16_t *fb, int i, const uint16_t *from, int n, int turned)
+{
+    if (!turned) {
+        memcpy(fb + i, from, (size_t)n * sizeof *from);
+        return;
+    }
+    typedef uint32_t __attribute__((may_alias)) word_t;
+    uint16_t *to = fb + PW * PH - i - n;               // from[k] goes to to[n - 1 - k]
+    int k = 0;
+    if (n > 0 && ((uintptr_t)from & 2)) {
+        to[n - 1] = from[0];
+        k = 1;
+    }
+    if (!((((uintptr_t)to >> 1) + (uintptr_t)(n - k)) & 1)) {          // two pixels a word, both ways on a word
+        const word_t *w = (const word_t *)(const void *)(from + k);
+        for (; k + 1 < n; k += 2, w++) {
+            *(word_t *)(void *)(to + n - 2 - k) = *w >> 16 | *w << 16;
+        }
+    }
+    for (; k < n; k++) {
+        to[n - 1 - k] = from[k];
+    }
+}
+
+// a frame's pixels i .. e - 1 written: to the PSRAM, wherever they are on it
+static void frame_written(int f, int i, int e)
+{
+    disp_tube_written(s_buf[f] + (s_turned ? PW * PH - e : i), (size_t)(e - i) * sizeof(uint16_t));
+}
+
+// a row's pieces of bits onto frame f, those side by side together
+static void pieces_out(int f, int y, const uint16_t *from, uint32_t bits)
+{
+    for (int k = 0; bits >> k; k++) {
+        int n = 0;
+        while (bits >> (k + n) & 1) {
+            n++;
+        }
+        if (n) {
+            frame_run(s_buf[f], y * PW + k * LEFT_BIT, from + k * LEFT_BIT, n * LEFT_BIT, s_turned);
+            k += n;
+        }
+    }
+}
+
 // so many pieces of a row from one place to another: those of bits, side by side together
 static void pieces(uint16_t *to, const uint16_t *from, uint32_t bits)
 {
@@ -360,7 +407,7 @@ static void sky_half(int core, int f, int from, int to)
             left_mark(&p, &s_ls->mark[s_ls->band_list[i]]);
         }
         for (int r = 0; r < SKY_ROWS; r++) {
-            pieces(s_buf[f] + (y0 + r) * PW, band + r * LEFT_W, s_ls->all[y0 + r]);
+            pieces_out(f, y0 + r, band + r * LEFT_W, s_ls->all[y0 + r]);
         }
     }
     for (int y = from; y < to; y++) {                  // the rows written on the way to the panel: those side by side together
@@ -370,8 +417,7 @@ static void sky_half(int core, int f, int from, int to)
         }
         if (y > y0) {
             const int a = __builtin_ctz(s_ls->all[y0]), z = 32 - __builtin_clz((unsigned)s_ls->all[y - 1]);
-            const uint16_t *at = s_buf[f] + y0 * PW + a * LEFT_BIT;
-            disp_tube_written(at, (size_t)((s_buf[f] + (y - 1) * PW + z * LEFT_BIT) - at) * 2);
+            frame_written(f, y0 * PW + a * LEFT_BIT, (y - 1) * PW + z * LEFT_BIT);
         }
     }
 }
@@ -380,7 +426,7 @@ void page_half(int core, int f)
 {
     const int from = core ? PH / 2 : 0, to = from + PH / 2;
     const uint16_t *still = s_still[s_front];
-    const left_piece_t p = { .fb = s_buf[f], .cover = s_cover[s_front], .had = s_ls->now, .y0 = from, .y1 = to };
+    const left_piece_t p = { .fb = s_buf[f], .cover = s_cover[s_front], .had = s_ls->now, .y0 = from, .y1 = to, .turned = s_turned };
     if (s_half_no[f][core] == s_mark_no && !s_has_pic) {               // the same marks: only what the still picture has new
         int same = 1;
         for (int j = from / ROWS; j < to / ROWS && same; j++) {
@@ -414,7 +460,7 @@ void page_half(int core, int f)
                     n++;
                 }
                 if (n) {
-                    memcpy(s_buf[f] + y * PW + k * LEFT_BIT, still + y * LEFT_W + k * LEFT_BIT, (size_t)n * LEFT_BIT * 2);
+                    frame_run(s_buf[f], y * PW + k * LEFT_BIT, still + y * LEFT_W + k * LEFT_BIT, n * LEFT_BIT, s_turned);
                     k += n;
                 }
             }
@@ -434,8 +480,7 @@ void page_half(int core, int f)
         }
         if (y > y0) {
             const int a = __builtin_ctz(s_ls->all[y0] | s_ls->now[y0]), b = 32 - __builtin_clz((unsigned)(s_ls->all[y - 1] | s_ls->now[y - 1]));
-            const uint16_t *at = s_buf[f] + y0 * PW + a * LEFT_BIT;
-            disp_tube_written(at, (size_t)((s_buf[f] + (y - 1) * PW + b * LEFT_BIT) - at) * 2);
+            frame_written(f, y0 * PW + a * LEFT_BIT, (y - 1) * PW + b * LEFT_BIT);
         }
     }
 }

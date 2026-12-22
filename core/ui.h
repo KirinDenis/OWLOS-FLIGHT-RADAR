@@ -384,6 +384,7 @@ typedef struct {
     char     home_text[64];    /* a town, a postcode or "lat lon". ui_cmd_t.home hands it over */
     char     watch_text[WATCH_TEXT];   /* the watch list being typed. ui_cmd_t.watch hands it over */
     uint8_t  kb_mode;          /* KB_PASS, KB_HOME, KB_WATCH, KB_SHIPS: what the keyboard types */
+    uint8_t  kb_back;          /* it was opened from the tube's SET (the end of ui_pages.c): put away, it goes back to that window */
     watchlist_t watch;         /* the firmware's list, copied in like net: for SET */
     light_cfg_t light;         /* what lights the LED on the back (core/light.h), SET's LED rows */
     uint8_t  help;             /* counted on the site's map of boards: 0 never asked, 1 yes, 2 no. SET's COUNT ME */
@@ -447,6 +448,7 @@ typedef struct {
                               switched and kept another LCD profile (the 2026-11-27 review) */
     uint8_t  screen_alarm; /* SET's ON SCREEN, 1 at first. the firmware keeps it */
     uint8_t  alarm;        /* what lights now: LIGHT_* + 1, in the lit part of its blink; 0 none. ui_alarm, each frame */
+    uint8_t  alarm_lit;    /* the tube's lamp: LIGHT_* + 1 while it lasts, steady; 0 none. the firmware, each frame */
     uint32_t prof[6];      /* us spent a layer, summed till the firmware logs them: background, disc,
                               compass, planes, panel, the rest */
     uint8_t  key_last;     /* the e-paper's key pressed (KEY_*) and when, till ui_key takes it: its third of */

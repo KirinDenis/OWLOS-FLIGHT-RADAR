@@ -277,6 +277,27 @@ void plane(const side_env_t *e, int shape, int hue, float turn, int cx, int cy, 
 
 /* --- the time, the keys, the plane found --- */
 
+/* a lamp in its own colour as bright as its light, never brighter than the scope: the digital look's. a phosphor's is all
+ * in its own */
+static void tint(int cx, int cy, int r, const uint8_t rgb[3])
+{
+    for (int y = cy - r; y <= cy + r; y++) {
+        for (int x = cx - r; x <= cx + r; x++) {
+            const int px = x - SIDE_X, py = y - s_y0;
+            if (px < 0 || px >= SIDE_W || py < 0 || py >= s_h || s_l[py * SIDE_W + px] < 8) {
+                continue;
+            }
+            const int a = s_l[py * SIDE_W + px] * 256 / BRIGHT, k = 220;      // how much of it is the lamp's
+            const uint16_t was = s_c[py * SIDE_W + px];
+            const int wr = (was >> 11) * 255 / 31, wg = (was >> 5 & 63) * 255 / 63, wb = (was & 31) * 255 / 31;
+            const int cr = (wr * (256 - a) + rgb[0] * k / 255 * a) >> 8;
+            const int cg = (wg * (256 - a) + rgb[1] * k / 255 * a) >> 8;
+            const int cb = (wb * (256 - a) + rgb[2] * k / 255 * a) >> 8;
+            s_c[py * SIDE_W + px] = (uint16_t)((cr >> 3) << 11 | (cg >> 2) << 5 | cb >> 3);
+        }
+    }
+}
+
 void side_status(const side_env_t *e, const side_status_t *s)
 {
     char t[32];
@@ -290,12 +311,21 @@ void side_status(const side_env_t *e, const side_status_t *s)
     const font_t *f = strlen(s->place) > 17 ? &FONT_LABEL : &FONT_SIDE_S;      // a longer line in smaller letters
     snprintf(t, sizeof t, "%.24s", s->place);
     text(L, 68, t, f, TEXT);
-    // the planes beside the place, or over it where its name is long
-    text_r(706, L + wide(t, f) + 12 > 706 - wide(s->say, &FONT_SIDE_S) ? 41 : 68, s->say, &FONT_SIDE_S, DIM);
+    // the planes beside the place, or over it where its name is long. an alarm: its lamp and word in their place
+    const char *say = s->lamp[0] ? s->lamp : s->say;
+    const int sw = wide(say, &FONT_SIDE_S), lamp = s->lamp[0] ? 14 : 0;
+    const int sy = L + wide(t, f) + 12 > 706 - sw - lamp ? 41 : 68, lx = 706 - sw - 10, ly = sy - 6;
+    text_r(706, sy, say, &FONT_SIDE_S, lamp ? BRIGHT : DIM);
+    if (lamp) {
+        disc((float)lx, (float)ly, 4.0f, BRIGHT);
+    }
     const int on = s->pressed == K_HOME;
     face(720, 16, 64, 56, on, 1, 1);
     text_c(752, 50, "HOME", &FONT_SIDE_S, ink_on(on));
     part_colour(e);
+    if (lamp && e->hue && (s->rgb[0] | s->rgb[1] | s->rgb[2])) {
+        tint(lx, ly, 6, s->rgb);
+    }
     part_close(e);
 }
 
@@ -401,8 +431,8 @@ void side_keys(const side_env_t *e, const side_keys_t *s)
     int on = s->pressed == K_PAGE;
     face(L, 408, 60, 56, on, 1, 1);
     text_c(L + 30, 438, "PAGE", &FONT_SIDE_S, ink_on(on));
-    for (int k = 0; k < PAGES; k++) {                  // a lamp a page, this one's lit
-        ink_bar(L + 6 + k * 10, 448, 8, 3, on ? 0 : k == s->page ? BRIGHT : 300);
+    for (int k = 0; k < s->pages; k++) {               // a lamp a page, this one's lit; under SET a lamp each of its own
+        ink_bar(L + 31 - s->pages * 5 + k * 10, 448, 8, 3, on ? 0 : k == s->page ? BRIGHT : 300);
     }
     // the range: one rocker, less at its left, more at its right, what it stands at between them
     face(582, 408, 66, 56, s->pressed == K_LESS, 1, 0);
@@ -437,7 +467,7 @@ void side_keys(const side_env_t *e, const side_keys_t *s)
     part_close(e);
 }
 
-int side_hit(int x, int y, int page)
+int side_hit(int x, int y, int page, const side_set_t *set)
 {
     if (x < SIDE_X - 6) {
         return K_NONE;
@@ -449,9 +479,7 @@ int side_hit(int x, int y, int page)
         return x >= 708 ? K_HOME : K_NONE;
     }
     if (page >= PG_SET) {
-        const int k = (y - 80) / SET_ROW, row = k > 4 ? 4 : k, four = (page == PG_SET_WX && row == 4) || (page == PG_SET_SKY && row == 3);     // the wind's, the ways'
-        const int i = four ? (x - L + 4) / 70 : (x - L + 5) / 94, most = four ? 3 : page == PG_SET_WX && row == 2 ? 1 : 2;
-        return (page == PG_SET_AIR && row > 1) || (page == PG_SET_SKY && row > 3) ? K_NONE : K_SEG + row * 4 + (i > most ? most : i);
+        return side_set_hit(set, x, y);
     }
     if (page != PG_PLANE || y < 272) {
         return K_CARD;

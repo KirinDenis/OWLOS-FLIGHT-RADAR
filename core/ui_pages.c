@@ -215,6 +215,17 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
 enum { BT_SCREEN, BT_RADAR, BT_PLANES, BT_UNITS, BT_ALARM, BT_DATA, BTABS };
 #define BT_MAX 20
 static const int8_t BT_ROWS[BTABS][BT_MAX] = {
+#if RADAR_TUBE
+    /* the tube's board: each window's own SET has what is about that window (the end of this file); here the board's own
+     * alone, its screen and its data. the other tabs have nothing and are not on the rail */
+    { S_BACKLIGHT, S_NIGHT,
+#if RADAR_BL_GPIO6
+      S_DIMMING,
+#endif
+      S_FLIP, S_THEME, S_TOUCH, -1 },
+    { -1 }, { -1 }, { -1 }, { -1 },
+    { S_WIFI, S_HOME, S_SOURCE, S_SERVER, S_HELP, S_ABOUT, -1 },
+#else
     { S_BACKLIGHT, S_NIGHT,
 #if RADAR_BL_GPIO6
       S_DIMMING,
@@ -240,9 +251,8 @@ static const int8_t BT_ROWS[BTABS][BT_MAX] = {
       S_SHIPS,
 #endif
       S_SOURCE, S_SERVER, S_HELP, S_ABOUT, -1 },
+#endif
 };
-
-static int bt_tab(const ui_t *u) { return u->setup_tab >= 0 && u->setup_tab < BTABS ? u->setup_tab : 0; }
 
 // the k-th row of tab t this board has, -1 past the last
 static int brow(int t, int k)
@@ -259,6 +269,20 @@ static int brows(int t)
     int n = 0;
     while (brow(t, n) >= 0) n++;
     return n;
+}
+
+/* the tab shown: the one asked for if it has rows on this board, else the first that has */
+static int bt_tab(const ui_t *u)
+{
+    if (u->setup_tab >= 0 && u->setup_tab < BTABS && brows(u->setup_tab)) {
+        return u->setup_tab;
+    }
+    for (int t = 0; t < BTABS; t++) {
+        if (brows(t)) {
+            return t;
+        }
+    }
+    return 0;
 }
 
 static int bt_of(int row, int *at)                     /* the tab a row is in, and where in it */
@@ -1351,7 +1375,14 @@ int bigset_max(const ui_t *u)
     return m > 0 ? (int)ceilf((float)m / GFX_SCALE_F) : 0;
 }
 
-static box_t tab_box(int k) { return (box_t){ L.rail.x, L.rail.y + k * (L.tab_h + L.tab_gap), L.rail.w, L.tab_h }; }
+static box_t tab_box(int k)                            /* where tab k stands: after those before it that have rows here */
+{
+    int at = 0;
+    for (int t = 0; t < k; t++) {
+        at += brows(t) > 0;
+    }
+    return (box_t){ L.rail.x, L.rail.y + at * (L.tab_h + L.tab_gap), L.rail.w, L.tab_h };
+}
 
 static box_t row_box(const ui_t *u, int t, int k)
 {
@@ -1935,7 +1966,7 @@ static void rail(ui_t *u, canvas_t *cv, int t)
     const int is = imn(uu(48), L.tab_h - uu(14));
     for (int k = 0; k < BTABS; k++) {
         const box_t b = tab_box(k);
-        if (!gfx_touches(cv, b.y - 4, b.y + b.h + 4)) continue;
+        if (!brows(k) || !gfx_touches(cv, b.y - 4, b.y + b.h + 4)) continue;
         const int lit_up = k == t || pressing(u, HIT_BAR + k);
         win_frame(u, cv, &b, lit_up, uu(10));
         tab_icon(cv, k, b.x + uu(8), b.y + (b.h - is) / 2, is, lit_up);
@@ -2668,7 +2699,7 @@ static int bigset_hit(const ui_t *u, int x, int y)
     }
     for (int k = 0; k < BTABS; k++) {
         const box_t b = tab_box(k);
-        if (big_in(&b, gx, gy, uu(2))) return HIT_BAR + k;
+        if (brows(k) && big_in(&b, gx, gy, uu(2))) return HIT_BAR + k;
     }
     if (big_in(&L.list, gx, gy, 0)) {
         for (int k = 0, i; (i = brow(t, k)) >= 0; k++) {
@@ -2731,5 +2762,268 @@ static int bigset_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
         return 1;
     }
     return 1;
+}
+#endif
+
+#if RADAR_TUBE
+#include "tube_facts.h"
+#include <string.h>
+/* --- the tube's SET (firmware/main/tube.c): its first page is the look, the tube's own; the pages after it hold the rows of
+ * this file that are about what its window shows, laid out for the side (tube_side.h side_set_t). what is the board's own
+ * stays under the desk's gear (BT_ROWS). a press goes through setup_act's switch, as on the old SET --- */
+#define TS_PAGES 3                                     /* the most a window has after the look's */
+static const int8_t TUBE_ROWS[ONS][TS_PAGES][SIDE_ASKS] = {       /* to the first -1. the planes' third: the side's lamp */
+    { { S_DIST, S_ALT, S_GROUND, S_FL_LO, S_FL_HI }, { S_WATCH, -1 },
+      { S_LED_SOS, S_LED_RANGE, S_LED_NEAR_KM, S_LED_NODATA, S_LED_HOLD } },
+    { { S_SHIPS, -1 }, { -1 }, { -1 } },
+    { { S_RAIN, S_WX_STORM, S_WX_PRESSURE, S_WX_AIR, S_WX_RADIATION }, { -1 }, { -1 } },
+    { { -1 }, { -1 }, { -1 } },
+    { { -1 }, { -1 }, { -1 } },
+};
+
+int tube_set_pages(int on)
+{
+    int n = 1;
+    while (on >= 0 && on < ONS && n <= TS_PAGES && TUBE_ROWS[on][n - 1][0] >= 0) {
+        n++;
+    }
+    return n;
+}
+
+static int tube_row(int on, int page, int row)          /* its row of the old SET, -1 none */
+{
+    if (on < 0 || on >= ONS || page < 1 || page > TS_PAGES || row < 0 || row >= SIDE_ASKS) {
+        return -1;
+    }
+    for (int k = 0; k < row; k++) {
+        if (TUBE_ROWS[on][page - 1][k] < 0) {
+            return -1;
+        }
+    }
+    return TUBE_ROWS[on][page - 1][row];
+}
+
+static void ask_pick(side_ask_t *a, const char *name, const char *w0, const char *w1, const char *w2, int lit)
+{
+    a->kind = ASK_PICK;
+    a->lit = (uint8_t)lit;
+    snprintf(a->name, sizeof a->name, "%s", name);
+    snprintf(a->word[0], sizeof a->word[0], "%s", w0);
+    snprintf(a->word[1], sizeof a->word[1], "%s", w1);
+    snprintf(a->word[2], sizeof a->word[2], "%s", w2);
+}
+
+static void ascii_caps(const char *from, char *to, int sz)       /* capitals, of what the side's letters have */
+{
+    int n = 0;
+    for (; *from && n < sz - 1; from++) {
+        const char c = *from;
+        if (c >= ' ' && c < 127) {
+            to[n++] = (char)(c >= 'a' && c <= 'z' ? c - 32 : c);
+        }
+    }
+    to[n] = 0;
+}
+
+static void height_said(const ui_t *u, int fl, char *b, int sz)  /* FL100, 5000 FT, 1524 M; ANY: no limit */
+{
+    char h[10];
+    if (!fl) {
+        snprintf(b, (size_t)sz, "ANY");
+        return;
+    }
+    fmt_height(u, fl * 100, h, sizeof h);
+    snprintf(b, (size_t)sz, "%s%s", h, h[0] == 'F' ? "" : u->cfg.alt_unit == ALT_M ? " M" : " FT");
+}
+
+static const char *watch_said(const watch_t *w)
+{
+    return w->near ? "IN RANGE" : w->state == WATCH_AIR ? "FLYING" : w->state == WATCH_GROUND ? "ON GROUND" : w->state == WATCH_GONE ? "NOT HEARD" : "LOOKING";
+}
+
+void tube_set_page(const ui_t *u, int on, int page, side_set_t *s)
+{
+    static const char *const ALERT[4][2] = { { "STORM", "GUSTS, THUNDER" }, { "PRESSURE", "FAST CHANGE" }, { "AIR", "POOR OR WORSE" }, { "RADIATION", "ABOVE NORMAL" } };
+    const fr_cfg_t *c = &u->cfg;
+    for (int k = 0; k < SIDE_ASKS; k++) {
+        const int i = tube_row(on, page, k);
+        side_ask_t *a = &s->a[k];
+        if (i < 0) {
+            break;
+        }
+        switch (i) {
+        case S_DIST:
+            ask_pick(a, "DISTANCE", "KM", "NM", "MI", 1 << (c->dist_unit < 3 ? c->dist_unit : 0));
+            break;
+        case S_ALT:
+            ask_pick(a, "ALTITUDE", "FEET", "METRES", "", c->alt_unit == ALT_M ? 2 : 1);
+            break;
+        case S_GROUND:
+            ask_pick(a, "ON THE GROUND", "SHOWN", "HIDDEN", "", c->ground ? 1 : 2);
+            break;
+        case S_FL_LO:
+        case S_FL_HI: {                                /* a rocker: lit where a step changes it */
+            const int fl = i == S_FL_LO ? u->opt.fl_lo : u->opt.fl_hi, high = i == S_FL_HI;
+            a->kind = ASK_STEP;
+            a->lit = (uint8_t)((fl_step(fl, -1, high) != fl ? 1 : 0) | (fl_step(fl, 1, high) != fl ? 2 : 0));
+            snprintf(a->name, sizeof a->name, "%s", high ? "HIGHEST" : "LOWEST");
+            height_said(u, fl, a->say, sizeof a->say);
+            break;
+        }
+        case S_RAIN:
+            ask_pick(a, "RAIN", "MM", "INCHES", "", wx_unit(u, WXU_RAIN) == RAIN_IN ? 2 : 1);
+            snprintf(a->note, sizeof a->note, "%s", u->units.rain ? "" : "BY COUNTRY");
+            break;
+        case S_WX_STORM:
+        case S_WX_PRESSURE:
+        case S_WX_AIR:
+        case S_WX_RADIATION:
+            ask_pick(a, ALERT[i - S_WX_STORM][0], "ON", "OFF", "", u->alerts >> (i - S_WX_STORM) & 1 ? 1 : 2);
+            snprintf(a->note, sizeof a->note, "%s", ALERT[i - S_WX_STORM][1]);
+            break;
+        case S_WATCH: {                                /* and the list under it */
+            const int n = u->watch.n < SIDE_NL ? u->watch.n : SIDE_NL;
+            a->kind = ASK_KEY;
+            snprintf(a->name, sizeof a->name, "WATCH");
+            snprintf(a->note, sizeof a->note, "FLIGHTS TO FOLLOW");
+            snprintf(a->word[0], sizeof a->word[0], "%s", n ? "CHANGE" : "SET UP");
+            if (n) {
+                snprintf(a->say, sizeof a->say, "%c FLIGHT%s", '0' + n, n == 1 ? "" : "S");     // n is up to SIDE_NL
+            } else {
+                snprintf(a->say, sizeof a->say, "NONE YET");
+            }
+            s->list = 1;
+            s->nl = n;
+            for (int w = 0; w < n; w++) {
+                ascii_caps(u->watch.w[w].id, s->l[w].name, sizeof s->l[w].name);
+                snprintf(s->l[w].say, sizeof s->l[w].say, "%s", watch_said(&u->watch.w[w]));
+                s->l[w].lit = u->watch.w[w].near != 0;
+            }
+            snprintf(s->none[0], sizeof s->none[0], "NOTHING WATCHED YET");
+            snprintf(s->none[1], sizeof s->none[1], "CALLSIGNS: EZY12AB");
+            snprintf(s->none[2], sizeof s->none[2], "REGISTRATIONS: G-EUPT");
+            break;
+        }
+        case S_SHIPS:
+            a->kind = ASK_KEY;
+            snprintf(a->name, sizeof a->name, "SHIPS AT");
+            snprintf(a->word[0], sizeof a->word[0], "CHANGE");
+            if (!u->sea_at.own) {
+                snprintf(a->say, sizeof a->say, "HOME");
+            } else if (u->sea_at.place[0]) {
+                ascii_caps(u->sea_at.place, a->say, sizeof a->say);
+            } else {
+                snprintf(a->say, sizeof a->say, "%.2f %.2f", (double)u->sea_at.lat, (double)u->sea_at.lon);
+            }
+            break;
+        case S_LED_SOS:                                /* what lights the side's lamp (light.h, the LED's settings) */
+        case S_LED_NODATA: {
+            const int sos = i == S_LED_SOS;
+            ask_pick(a, sos ? "SOS" : "NO DATA", "ON", "OFF", "", u->light.on[sos ? LIGHT_SOS : LIGHT_NODATA] ? 1 : 2);
+            snprintf(a->note, sizeof a->note, "%s", sos ? "7500 7600 7700" : "");
+            break;
+        }
+        case S_LED_RANGE:                              /* a watched one comes, takes off, lands: each by itself */
+            ask_pick(a, "A WATCHED PLANE", "IN VIEW", "TAKEOFF", "LANDING",
+                     (u->light.on[LIGHT_RANGE] ? 1 : 0) | (u->light.on[LIGHT_UP] ? 2 : 0) | (u->light.on[LIGHT_DOWN] ? 4 : 0));
+            break;
+        case S_LED_NEAR_KM: {                          /* a rocker: off, then 1 2 5 10 of the distance unit */
+            const int near = u->light.on[LIGHT_NEAR] != 0;
+            a->kind = ASK_STEP;
+            a->lit = (uint8_t)((near ? 1 : 0) | (!near || u->light.near < LIGHT_NEARS - 1 ? 2 : 0));
+            snprintf(a->name, sizeof a->name, "ANY PLANE NEAR");
+            if (near) {
+                snprintf(a->say, sizeof a->say, "%d %s", light_near_units(&u->light), unit_name(c->dist_unit));
+            } else {
+                snprintf(a->say, sizeof a->say, "OFF");
+            }
+            break;
+        }
+        case S_LED_HOLD:
+            ask_pick(a, "LAMP STAYS TILL", "A TAP", "10 S", "IT ENDS", 1 << (u->light.hold < LIGHT_HOLDS ? u->light.hold : 0));
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void tube_set_press(ui_t *u, int on, int page, int row, int k, ui_cmd_t *cmd)
+{
+    const int i = tube_row(on, page, row);
+    fr_cfg_t *c = &u->cfg;
+    switch (i) {
+    case S_DIST:                                       /* the scope keeps about its size in the new unit */
+        if (k != c->dist_unit && k < 3) {
+            const float km = range_km(c);
+            c->dist_unit = (uint8_t)k;
+            c->range = range_snap(c, km / unit_km(c->dist_unit));
+            cmd->refetch = 1;
+            cmd->cfg = 1;
+        }
+        return;
+    case S_ALT:
+        c->alt_unit = (uint8_t)(k ? ALT_M : ALT_FT);
+        cmd->cfg = 1;
+        return;
+    case S_GROUND:
+        if ((k == 0) != (c->ground != 0)) {
+            setup_act(u, HIT_SBTN + i, 0, cmd);
+        }
+        return;
+    case S_FL_LO:
+    case S_FL_HI:
+        setup_act(u, (k ? HIT_SINC : HIT_SDEC) + i, 0, cmd);
+        return;
+    case S_RAIN:                                       /* this one; pressed again the country's own, as the others */
+        u->units.rain = (uint8_t)(u->units.rain == k + 1 ? RAIN_AUTO : k + 1);
+        cmd->units = 1;
+        return;
+    case S_WX_STORM:
+    case S_WX_PRESSURE:
+    case S_WX_AIR:
+    case S_WX_RADIATION:
+        if ((u->alerts >> (i - S_WX_STORM) & 1) != (k == 0)) {
+            setup_act(u, HIT_SBTN + i, 0, cmd);
+        }
+        return;
+    case S_WATCH:
+    case S_SHIPS:                                      /* the keyboard, and from it back to this window */
+        setup_act(u, HIT_SBTN + i, 0, cmd);
+        u->kb_back = u->view == VIEW_KEYS;
+        return;
+    case S_LED_SOS:                                    /* the LED's settings: kept as SET's LED rows keep them */
+    case S_LED_NODATA:
+        u->light.on[i == S_LED_SOS ? LIGHT_SOS : LIGHT_NODATA] = (uint8_t)(k == 0);
+        cmd->light = 1;
+        return;
+    case S_LED_RANGE:
+        if (k < 3) {
+            u->light.on[k == 0 ? LIGHT_RANGE : k == 1 ? LIGHT_UP : LIGHT_DOWN] ^= 1;
+            cmd->light = 1;
+        }
+        return;
+    case S_LED_NEAR_KM:                                /* more: on at the nearest, then farther; less: back, then off */
+        if (k && !u->light.on[LIGHT_NEAR]) {
+            u->light.on[LIGHT_NEAR] = 1;
+            u->light.near = 0;
+        } else if (k && u->light.near < LIGHT_NEARS - 1) {
+            u->light.near++;
+        } else if (!k && u->light.on[LIGHT_NEAR] && u->light.near > 0) {
+            u->light.near--;
+        } else if (!k) {
+            u->light.on[LIGHT_NEAR] = 0;
+        }
+        cmd->light = 1;
+        return;
+    case S_LED_HOLD:
+        if (k < LIGHT_HOLDS) {
+            u->light.hold = (uint8_t)k;
+            cmd->light = 1;
+        }
+        return;
+    default:
+        return;
+    }
 }
 #endif

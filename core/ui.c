@@ -756,9 +756,9 @@ void ui_frame(ui_t *u, uint32_t now)
 #endif
     grid_columns(u->view == VIEW_DESK ? GFX_Z(GFX_W / 2) : scope_glass_cx(u));   // the grid through the scope's middle, or the desk's
     scope_frame(u);
-#if RADAR_BIG
-    if (big_radar(u) && !UI_TUBE(u)) bigradar_frame(u);
-    if (big_ships(u) && !UI_TUBE(u)) bigsea_frame(u);
+#if BIG_OWN
+    if (big_radar(u)) bigradar_frame(u);
+    if (big_ships(u)) bigsea_frame(u);
 #endif
     {   /* a list grown shorter under its scroll (planes gone) back to its end: scrolled past every row the page stood
          * empty, with no NOTHING IN RANGE either, till a drag (the 2026-11-27 review) */
@@ -883,11 +883,15 @@ static void cal_touch(ui_t *u, int down, int rx, int ry, uint32_t now, ui_cmd_t 
 static int hit_at(const ui_t *u, int x, int y)
 {
     if (desk_covering(u)) return HIT_NONE;             // the app is not on the screen yet: a double tap's second is no tap on it
-#if RADAR_BIG
+#if BIG_OWN
     if (big_radar(u)) return bigradar_hit(u, x, y);   // its way home, its gear, its strips its own
+    if (big_ships(u)) return bigsea_hit(u, x, y);     // and SHIPS'
+#elif RADAR_BIG
+    if (big_radar(u) || big_ships(u)) return HIT_NONE;   // the tube's board: the tube has their taps (tube.c), none while it opens
+#endif
+#if RADAR_BIG
     if (big_weather(u)) return bigwx_hit(u, x, y);    // the weather's likewise, and its dial's pages
     if (big_sky(u)) return dome_hit(u, x, y);         // SKY's too, its column's
-    if (big_ships(u)) return bigsea_hit(u, x, y);     // and SHIPS'
 #if DESK_SQUARE
     if (big_air(u)) return air_page_hit(u, x, y);     // and WIFI SCAN's
 #endif
@@ -1242,7 +1246,7 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
             return;
         }
         if (hit == HIT_WXPAGE) { next_wx_page(u); return; }
-#if RADAR_BIG
+#if BIG_OWN
         if (big_radar(u) && hit == HIT_BIGR_BEAM) {    // the scope's corner: the beam's looks round, as SET's SWEEP has them
             static const uint8_t NEXT[SWEEPS] = { SWEEP_MEDIUM, SWEEP_FULL, SWEEP_FULL, SWEEP_CLASSIC, SWEEP_OFF };
             static const char *const NAME[SWEEPS] = { "SOFT", "SOFT", "OFF", "MEDIUM", "CLASSIC" };

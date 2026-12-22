@@ -15,11 +15,13 @@
 
 static float clip(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 
-/* --- SET: a row a question, up to four keys an answer each, a lamp in the one taken --- */
+/* --- SET: a row a question, its answers on keys: up to four with a lamp under the one taken, a rocker with where it stands
+ * on it, or what it is now and a key that changes it on the keyboard. its first page is the look's, the others the window's
+ * own (ui_pages.c's end) --- */
 
 typedef struct { const char *name, *word[4]; } ask_t;
 
-void side_set(const side_env_t *e, const side_set_t *s)
+void side_set_look(side_set_t *s, int on)
 {
     static const ask_t LOOK[2] = { { "LOOK", { "CLASSIC", "DIGITAL", "SOFT" } }, { "COLOUR", { "AMBER", "EMERALD", "SCI-FI" } } };
     static const ask_t ASK[ONS][3] = {
@@ -29,19 +31,46 @@ void side_set(const side_env_t *e, const side_set_t *s)
         { { NULL } },
         { { "SHOW", { "NAMES", "FIGURES", "RINGS" } }, { "THE WAY YOU FACE", { "N", "E", "S", "W" } }, { NULL } },
     };
-    part_rows(MID_Y, MID_H);
-    for (int k = 0; k < 5; k++) {
-        const ask_t *a = k < 2 ? &LOOK[k] : &ASK[s->on][k - 2];
-        const int y = MID_Y + 5 + k * SET_ROW, four = a->name && a->word[3], w = four ? 62 : 84, step = four ? 70 : 94;
+    for (int k = 0; k < SIDE_ASKS; k++) {
+        const ask_t *a = k < 2 ? &LOOK[k] : &ASK[on][k - 2];
         if (!a->name) {
             break;
         }
-        text(L, y + 13, a->name, &FONT_SIDE_S, DIM);
-        if (s->own[k]) {
-            text_r(R, y + 13, "BY COUNTRY", &FONT_SIDE_S, 300);
-        }
+        side_ask_t *q = &s->a[k];
+        q->kind = ASK_PICK;
+        snprintf(q->name, sizeof q->name, "%s", a->name);
         for (int i = 0; i < 4 && a->word[i]; i++) {
-            const int down = s->pressed == K_SEG + k * 4 + i, on = s->lit[k] >> i & 1, x = L + i * step, mid = x + w / 2;
+            snprintf(q->word[i], sizeof q->word[i], "%s", a->word[i]);
+        }
+    }
+}
+
+void side_set(const side_env_t *e, const side_set_t *s)
+{
+    part_rows(MID_Y, MID_H);
+    for (int k = 0; k < SIDE_ASKS && s->a[k].kind; k++) {
+        const side_ask_t *a = &s->a[k];
+        const int y = MID_Y + 5 + k * SET_ROW, four = a->word[3][0] != 0, w = four ? 62 : 84, step = four ? 70 : 94, key = K_SEG + k * 4;
+        text(L, y + 13, a->name, &FONT_SIDE_S, DIM);
+        if (a->note[0]) {
+            text_r(R, y + 13, a->note, &FONT_SIDE_S, 300);
+        }
+        if (a->kind == ASK_STEP) {                     // a rocker: less at its left, more at its right, where it stands on it
+            const int less = s->pressed == key, more = s->pressed == key + 1;
+            face(L, y + 18, 136, 42, less, 1, 0);
+            face(L + 136, y + 18, 136, 42, more, 0, 1);
+            ink_bar(L + 16, y + 38, 15, 3, less ? 0 : a->lit & 1 ? BRIGHT : 240);
+            ink_bar(R - 31, y + 38, 15, 3, more ? 0 : a->lit & 2 ? BRIGHT : 240);
+            ink_bar(R - 25, y + 32, 3, 15, more ? 0 : a->lit & 2 ? BRIGHT : 240);
+            text_c(L + 136, y + 43, a->say, &FONT_SIDE_S, BRIGHT);
+        } else if (a->kind == ASK_KEY) {               // what it is now, and the key that changes it
+            const int down = s->pressed == key;
+            fitted(L, y + 43, a->say, R - 84 - 12 - L, TEXT);
+            face(R - 84, y + 18, 84, 42, down, 1, 1);
+            text_c(R - 42, y + 43, a->word[0], &FONT_SIDE_S, ink_on(down));
+        }
+        for (int i = 0; a->kind == ASK_PICK && i < 4 && a->word[i][0]; i++) {
+            const int down = s->pressed == key + i, on = a->lit >> i & 1, x = L + i * step, mid = x + w / 2;
             face(x, y + 18, w, 42, down, 1, 1);
             text_c(mid, y + 43, a->word[i], &FONT_SIDE_S, down ? 0 : on ? BRIGHT : 480);
             if (on && !down) {                         // the one taken: a lamp under its word
@@ -51,8 +80,42 @@ void side_set(const side_env_t *e, const side_set_t *s)
             }
         }
     }
+    for (int k = 0; s->list && k < s->nl; k++) {       // under the rows, WATCH's: each one and what it does now, a lamp before the near
+        const int y = 175 + k * 26, lit = s->l[k].lit;
+        if (lit) {
+            ink_bar(L, y - 12, 4, 13, BRIGHT);
+        }
+        text(L + (lit ? 11 : 0), y, s->l[k].name, &FONT_SIDE_S, lit ? BRIGHT : TEXT);
+        text_r(R, y, s->l[k].say, &FONT_SIDE_S, lit ? BRIGHT : DIM);
+    }
+    if (s->list && !s->nl) {                           // nobody on it: what it is for
+        text(L, 175, s->none[0], &FONT_SIDE_S, TEXT);
+        text(L, 201, s->none[1], &FONT_SIDE_S, DIM);
+        text(L, 227, s->none[2], &FONT_SIDE_S, DIM);
+    }
     part_colour(e);
     part_close(e);
+}
+
+int side_set_hit(const side_set_t *s, int x, int y)
+{
+    const int k = (y - MID_Y) / SET_ROW, row = k > SIDE_ASKS - 1 ? SIDE_ASKS - 1 : k, key = K_SEG + row * 4;
+    const side_ask_t *a = &s->a[row];
+    if (a->kind == ASK_STEP) {
+        return key + (x >= L + 136);
+    }
+    if (a->kind == ASK_KEY) {                          // all of its row: the key is the one thing on it to press
+        return key;
+    }
+    if (a->kind != ASK_PICK) {
+        return K_NONE;
+    }
+    int most = 0;
+    while (most < 3 && a->word[most + 1][0]) {
+        most++;
+    }
+    const int i = a->word[3][0] ? (x - L + 4) / 70 : (x - L + 5) / 94;      // four answers are narrower keys
+    return key + (i > most ? most : i);
 }
 
 /* --- the instruments: the six on their plate (tube_six.c), and under them in words and numbers what they say --- */

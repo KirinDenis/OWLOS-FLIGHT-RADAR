@@ -665,6 +665,9 @@ static inline int  drawer_hit(const ui_t *u, int x, int y) { (void)u; (void)x; (
  * scope and panel. its weather: ui_weather.c's dial with a column of its own, its SKY ui_dome.c's dome where the radar
  * has the scope, with a column of its own too; its SHIPS (ui_bigsea.c) the radar's scope with the ships on it. the maps
  * keep theirs for now */
+/* its radar, SHIPS and a picked plane's instruments (ui_bigradar.c, ui_bigsea.c, ui_bigsix.c) are not on the tube's
+ * board: the tube draws its apps, and when it cannot the desk stays (firmware/main/tube.c) */
+#define BIG_OWN (RADAR_BIG && !RADAR_TUBE)
 #if RADAR_BIG
 static inline int big_radar(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !u->sea_on; }
 static inline int big_weather(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER; }

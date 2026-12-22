@@ -60,3 +60,4 @@ void light_colour(const light_t *l, const light_cfg_t *c, uint32_t now, uint8_t 
  * dark. the blink is slower where the LED's is short, the test is the LED's alone */
 int  light_shown(const light_t *l, const light_cfg_t *c, uint32_t now);
 void light_screen_rgb(int ev, uint8_t rgb[3]);                /* an event's colour on a screen */
+int  light_lit(const light_t *l, const light_cfg_t *c, uint32_t now);   /* the one that wins now, steady while it lasts: -1 none */

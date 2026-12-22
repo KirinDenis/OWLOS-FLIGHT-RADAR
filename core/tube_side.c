@@ -407,12 +407,29 @@ void side_keys(const side_env_t *e, const side_keys_t *s)
     // the range: one rocker, less at its left, more at its right, what it stands at between them
     face(582, 408, 66, 56, s->pressed == K_LESS, 1, 0);
     face(648, 408, 66, 56, s->pressed == K_MORE, 0, 1);
-    ink_bar(591, 435, 15, 3, s->pressed == K_LESS ? 0 : s->less ? BRIGHT : 240);
-    ink_bar(690, 435, 15, 3, s->pressed == K_MORE ? 0 : s->more ? BRIGHT : 240);
-    ink_bar(696, 429, 3, 15, s->pressed == K_MORE ? 0 : s->more ? BRIGHT : 240);
-    snprintf(t, sizeof t, "%d", s->range);
-    text_c(648, 438, t, &FONT_SIDE_M, BRIGHT);
-    text_c(648, 456, s->far, &FONT_SIDE_S, 560);
+    if (s->word[0]) {                                  // or the picture before this one, and the next
+        for (int k = -1; k <= 1; k += 2) {
+            const float x = (float)(648 + k * 54), y = 436, w = (float)k * 6.0f;
+            const int ink = s->pressed == (k < 0 ? K_LESS : K_MORE) ? 0 : BRIGHT;
+            line(x - w * 0.5f, y - 7, x + w * 0.5f, y, 2.4f, ink);
+            line(x + w * 0.5f, y, x - w * 0.5f, y + 7, 2.4f, ink);
+        }
+    } else {
+        ink_bar(591, 435, 15, 3, s->pressed == K_LESS ? 0 : s->less ? BRIGHT : 240);
+        ink_bar(690, 435, 15, 3, s->pressed == K_MORE ? 0 : s->more ? BRIGHT : 240);
+        ink_bar(696, 429, 3, 15, s->pressed == K_MORE ? 0 : s->more ? BRIGHT : 240);
+    }
+    if (s->word[0]) {                                  // which picture stands at the left, a lamp for each there is
+        text_c(648, 441, s->word, &FONT_SIDE_S, BRIGHT);
+        const int step = s->of > 6 ? 84 / s->of : 14;
+        for (int k = 0; k < s->of; k++) {
+            ink_bar(648 - s->of * step / 2 + 1 + k * step, 448, step > 3 ? step - 2 : step - 1, 3, k == s->which ? BRIGHT : 300);
+        }
+    } else {
+        snprintf(t, sizeof t, "%d", s->range);
+        text_c(648, 438, t, &FONT_SIDE_M, BRIGHT);
+        text_c(648, 456, s->far, &FONT_SIDE_S, 560);
+    }
     on = s->pressed == K_SET || s->set;
     face(724, 408, 60, 56, on, 1, 1);
     text_c(754, 442, s->set ? "DONE" : "SET", &FONT_SIDE_S, ink_on(on));
@@ -431,9 +448,10 @@ int side_hit(int x, int y, int page)
     if (y < 80) {
         return x >= 708 ? K_HOME : K_NONE;
     }
-    if (page == PG_SET) {
-        const int k = (y - 80) / SET_ROW, i = (x - L + 5) / 94;
-        return K_SEG + (k > 4 ? 4 : k) * 3 + (i > 2 ? 2 : i);
+    if (page >= PG_SET) {
+        const int k = (y - 80) / SET_ROW, row = k > 4 ? 4 : k, four = (page == PG_SET_WX && row == 4) || (page == PG_SET_SKY && row == 3);     // the wind's, the ways'
+        const int i = four ? (x - L + 4) / 70 : (x - L + 5) / 94, most = four ? 3 : page == PG_SET_WX && row == 2 ? 1 : 2;
+        return (page == PG_SET_AIR && row > 1) || (page == PG_SET_SKY && row > 3) ? K_NONE : K_SEG + row * 4 + (i > most ? most : i);
     }
     if (page != PG_PLANE || y < 272) {
         return K_CARD;

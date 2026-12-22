@@ -15,6 +15,11 @@ enum { WX_CLEAR, WX_PARTLY, WX_CLOUDY, WX_FOG, WX_DRIZZLE, WX_RAIN, WX_SNOW, WX_
 
 #define WX_NONE 255           /* a value the forecast did not give */
 
+/* the colours of how warm it is, at these tenths of a degree C and between them: frost violet, ice, a pale mild, amber, red */
+#define WX_WARM_N  7
+#define WX_WARM_AT { -150, -50, 0, 80, 160, 230, 300 }
+#define WX_WARM_IN { 0xA08CFFu, 0x6EA8FFu, 0xA5D4FFu, 0xD6ECF2u, 0xF6ECC4u, 0xFFC058u, 0xFF6854u }
+
 typedef struct {
     int16_t  t10;             /* the temperature */
     uint8_t  kind;            /* WX_* */

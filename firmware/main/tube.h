@@ -1,16 +1,19 @@
 /* tube - the RADAR and the SHIPS apps on the 7" (config.h RADAR_TUBE): a cathode ray tube over the real map, its instruments beside it.
  * the board draws every pixel of the lens anew each picture, some 34 a second, on both cores, straight into the panel's
- * frames: no strips, no background, no moving layer while it has the screen */
+ * frames: no strips, no background, no moving layer while it has the screen. the WEATHER, WIFI SCAN and SKY apps stand on the same
+ * glass, a page of theirs in the lens's place (tube_page.h) */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 #include "config.h"
 
 /* the tube's settings, kept by themselves (store.c): a changed struct a new version */
-#define TUBE_SET_VERSION 2
-typedef struct { uint8_t version, look, colour, labels, lines, rings, speed, page, behind; } tube_set_t;    // behind: since version 2
+#define TUBE_SET_VERSION 4
+// behind: since version 2, the weather's and the WiFi's own pages since 3, SKY's page and what its dome shows since 4
+typedef struct { uint8_t version, look, colour, labels, lines, rings, speed, page, behind, page_wx, page_air, page_sky, sky_show; } tube_set_t;
 
 #if RADAR_TUBE
+#include "map.h"
 #include "ui.h"
 
 /* once, at the start, while the internal RAM is still in one piece: a and b, the buffers of the moving layer's band and of
@@ -30,5 +33,9 @@ int  tube_waits(const ui_t *u);        // it is about to: no background is begun
 int  tube_behind(void);                // the ships are wanted behind the planes
 float tube_lens_km(const fr_cfg_t *c, float lat);      // the lens's radius at the range the settings have
 void tube_tiles(int most, int refused);   // the fetch task: the map's tiles there are not yet, so many of them. refused: none for home
+/* the board's one map (core/map.h), as the desk and the MAP app read it: the middle 800 x 480 of it, home in its middle. made here
+ * whenever they are on the screen without it; the lens has the same */
+const map_t *tube_map(void);
+int  tube_map_asks(void);              // 1, once: it wants tiles there are not, the fetch task is to look
 void tube_log(void);                   // its counters, for the 10 s log
 #endif

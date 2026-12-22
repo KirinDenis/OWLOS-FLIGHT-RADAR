@@ -1901,7 +1901,7 @@ static void corners(ui_t *u, canvas_t *cv)
             micro_text(cv, HUD_L, py - 7, cap, C_QUIET, 220, 1);
         }
         char d[16];
-        fmt_dist(u, range_km(&u->cfg), d, sizeof d);
+        fmt_dist(u, range_said(&u->cfg), d, sizeof d);
         const int yr = UI_DESK && !panel && GEAR_SHOWN(u) ? GEAR_Y(u) - (HUD_BIG ? 16 : 11) : y0;   // the range: over the gear in its corner, or the lowest line
         corner_text(cv, rim_right(u, HUD_TOP(yr), HUD_BOT(yr)), HUD_R(u), yr, d, C_PRIM, 240, 1);
         if (RADAR_HAS_TOUCH) {                         // how the fingers work it: both lines in their corner or neither

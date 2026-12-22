@@ -98,10 +98,15 @@ static void lay(void)
 
 void bigdesk_ground(const fr_cfg_t *c, float *kpx, int *w, int *h)
 {
+#if RADAR_TUBE
+    ui_ground_size(c, w, h, &(int){ 0 });              // the board's one map, at the range's scale
+    *kpx = ui_ground_kpx(c);
+#else
     // the tiles of zoom 12 a pixel a texel, as the mock: the town and the country round it
     *kpx = 256.0f * 4096.0f / (40075.016f * cosf(clampf(c->lat, -85.0f, 85.0f) * D2R));
     *w = BW;
     *h = BH;
+#endif
 }
 
 static float desk_kpx(const ui_t *u)
@@ -485,13 +490,23 @@ static void d_ground(const ui_t *u, canvas_t *cv)
     }
 }
 
-/* the rings round home, as on the site's map: 2 and 5 of the person's unit */
+/* the rings round home, as on the site's map: 2 and 5 of the person's unit. on the board's one map (config.h RADAR_TUBE)
+ * the two whole distances that stand well clear of the owl at its scale */
 static void d_rings(const ui_t *u, canvas_t *cv)
 {
     const bigdesk_t *b = &u->big;
     if (!b->map) return;
     const float k = desk_kpx(u) * unit_km(u->cfg.dist_unit);
+#if RADAR_TUBE
+    static const int WHOLE[] = { 1, 2, 5, 10, 20, 50, 100, 200 };
+    int in = 0;
+    while (in < 6 && (float)WHOLE[in + 1] * k <= (float)uu(115)) {
+        in++;
+    }
+    const int R[2] = { WHOLE[in], WHOLE[in + 1] };
+#else
     static const int R[2] = { 2, 5 };
+#endif
     for (int i = 0; i < 2; i++) {
         const float r = (float)R[i] * k;
         dash_ring(cv, (float)G.ox, (float)G.oy, r, (float)uu(2), (float)uu(5), b->ring, al(0.35f + 0.3f * b->day));
@@ -560,6 +575,11 @@ static int free_box(const box_t *b)
 static void d_map_planes(const ui_t *u, canvas_t *cv)
 {
     const float k = desk_kpx(u), top = (float)uu(40);
+#if RADAR_TUBE
+    enum { WORDS = 32 };
+    box_t said[WORDS];                                 // the words there are: at a far range the planes stand close
+    int ns = 0;
+#endif
     for (int i = 0; i < u->snap.n; i++) {
         const plane_t *p = &u->snap.p[i];
         if (!p->icao) continue;
@@ -582,6 +602,20 @@ static void d_map_planes(const ui_t *u, canvas_t *cv)
         const int w = tw(&FONT_LABEL, s, 0);
         const box_t right = { (int)sx + uu(11), (int)sy - uu(18), w, uu(14) }, left = { (int)sx - uu(11) - w, (int)sy - uu(18), w, uu(14) };
         const box_t *at = free_box(&right) ? &right : free_box(&left) ? &left : NULL;   // the words where the windows leave room
+#if RADAR_TUBE
+        for (int side = 0; side < 2; side++) {         // and no other plane's words are
+            const box_t *b = side ? &left : &right;
+            int clear = ns < WORDS && free_box(b);
+            for (int j = 0; j < ns && clear; j++) {
+                clear = !overlaps(b, &said[j]);
+            }
+            at = clear ? b : NULL;
+            if (at) {
+                said[ns++] = *at;
+                break;
+            }
+        }
+#endif
         if (at) txt(cv, &FONT_LABEL, s, (float)at->x, (float)(at->y + uu(11)), ink2(), 255, T_LEFT, T_SHADOW);
     }
 }

@@ -15,25 +15,39 @@
 
 static float clip(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 
-/* --- SET: a row a question, three keys an answer each, a lamp in the one taken --- */
+/* --- SET: a row a question, up to four keys an answer each, a lamp in the one taken --- */
+
+typedef struct { const char *name, *word[4]; } ask_t;
 
 void side_set(const side_env_t *e, const side_set_t *s)
 {
-    const char *const NAME[5] = { "LOOK", "COLOUR", "SHOW", "BEAM", s->ships ? "PLANES BEHIND THEM" : "SHIPS BEHIND THEM" };
-    static const char *const WORD[5][3] = { { "CLASSIC", "DIGITAL", "SOFT" }, { "AMBER", "EMERALD", "SCI-FI" },
-                                            { "LABELS", "LINES", "RINGS" }, { "SLOW", "MEDIUM", "FAST" }, { "NONE", "FAINT", "CLEAR" } };
+    static const ask_t LOOK[2] = { { "LOOK", { "CLASSIC", "DIGITAL", "SOFT" } }, { "COLOUR", { "AMBER", "EMERALD", "SCI-FI" } } };
+    static const ask_t ASK[ONS][3] = {
+        { { "SHOW", { "LABELS", "LINES", "RINGS" } }, { "BEAM", { "SLOW", "MEDIUM", "FAST" } }, { "SHIPS BEHIND THEM", { "NONE", "FAINT", "CLEAR" } } },
+        { { "SHOW", { "LABELS", "LINES", "RINGS" } }, { "BEAM", { "SLOW", "MEDIUM", "FAST" } }, { "PLANES BEHIND THEM", { "NONE", "FAINT", "CLEAR" } } },
+        { { "TEMPERATURE", { "\xB0" "C", "\xB0" "F" } }, { "PRESSURE", { "HPA", "MMHG", "INHG" } }, { "WIND", { "KM/H", "M/S", "MPH", "KNOTS" } } },
+        { { NULL } },
+        { { "SHOW", { "NAMES", "FIGURES", "RINGS" } }, { "THE WAY YOU FACE", { "N", "E", "S", "W" } }, { NULL } },
+    };
     part_rows(MID_Y, MID_H);
     for (int k = 0; k < 5; k++) {
-        const int y = MID_Y + 5 + k * SET_ROW;
-        text(L, y + 13, NAME[k], &FONT_SIDE_S, DIM);
-        for (int i = 0; i < 3; i++) {
-            const int down = s->pressed == K_SEG + k * 3 + i, on = s->lit[k] >> i & 1, x = L + i * 94;
-            face(x, y + 18, 84, 42, down, 1, 1);
-            text_c(x + 42, y + 43, WORD[k][i], &FONT_SIDE_S, down ? 0 : on ? BRIGHT : 480);
+        const ask_t *a = k < 2 ? &LOOK[k] : &ASK[s->on][k - 2];
+        const int y = MID_Y + 5 + k * SET_ROW, four = a->name && a->word[3], w = four ? 62 : 84, step = four ? 70 : 94;
+        if (!a->name) {
+            break;
+        }
+        text(L, y + 13, a->name, &FONT_SIDE_S, DIM);
+        if (s->own[k]) {
+            text_r(R, y + 13, "BY COUNTRY", &FONT_SIDE_S, 300);
+        }
+        for (int i = 0; i < 4 && a->word[i]; i++) {
+            const int down = s->pressed == K_SEG + k * 4 + i, on = s->lit[k] >> i & 1, x = L + i * step, mid = x + w / 2;
+            face(x, y + 18, w, 42, down, 1, 1);
+            text_c(mid, y + 43, a->word[i], &FONT_SIDE_S, down ? 0 : on ? BRIGHT : 480);
             if (on && !down) {                         // the one taken: a lamp under its word
-                ink_bar(x + 22, y + 50, 40, 1, LIT * 2 / 3);
-                ink_bar(x + 21, y + 51, 42, 2, BRIGHT);
-                ink_bar(x + 22, y + 53, 40, 1, LIT * 2 / 3);
+                ink_bar(mid - 20, y + 50, 40, 1, LIT * 2 / 3);
+                ink_bar(mid - 21, y + 51, 42, 2, BRIGHT);
+                ink_bar(mid - 20, y + 53, 40, 1, LIT * 2 / 3);
             }
         }
     }
@@ -43,8 +57,6 @@ void side_set(const side_env_t *e, const side_set_t *s)
 
 /* --- the instruments: the six on their plate (tube_six.c), and under them in words and numbers what they say --- */
 
-enum { W_NAME, W_TYPE, W_SAY, W_KT, W_ALT, W_HEAD, WORDS };
-typedef char words_t[WORDS][48];
 static CORE_BIG words_t s_word;                // the words over and under them, as drawn
 static const struct { int16_t x0, x1, y0, h; } WORD_AT[WORDS] = {      // the place each has
     { L, 648, 88, 24 }, { 648, R, 88, 24 }, { L, R, 308, 24 }, { L, 576, 344, 31 }, { 584, 712, 344, 31 }, { 720, R + 2, 344, 31 },
@@ -84,7 +96,7 @@ static void gauge_word(int k)
     }
 }
 
-static void words_all(const side_env_t *e, const words_t t, const char *a, const char *b, const char *c)     // the page begun: all of them
+void words_all(const side_env_t *e, const words_t t, const char *a, const char *b, const char *c)
 {
     memcpy(s_word, t, sizeof s_word);
     part_rows(MID_Y, MID_H);
@@ -97,7 +109,7 @@ static void words_all(const side_env_t *e, const words_t t, const char *a, const
     part_colour(e);
 }
 
-static void words_step(const side_env_t *e, const words_t t)         // a word a step: the needles do not wait for them
+void words_step(const side_env_t *e, const words_t t)
 {
     static int next;
     for (int n = 0; n < WORDS; n++) {
@@ -168,7 +180,7 @@ void side_ship(const side_env_t *e, const side_ship_t *g, float dt, int fresh)
     words_step(e, t);
 }
 
-static void waiting(const side_env_t *e, const char *t)      // a page with nothing to say yet
+void waiting(const side_env_t *e, const char *t)
 {
     part_rows(MID_Y, MID_H);
     text(L, 105, t, &FONT_SIDE_S, DIM);
@@ -396,8 +408,8 @@ static const int8_t MARE[15][4] = {
     { 28, 55, 7, 20 },
 };
 
-/* its disc, lit as it is: phase 0 new, 0.25 the right half, 0.5 full */
-static void moon(int cx, int cy, int r, float phase)
+/* phase 0 new, 0.25 the right half, 0.5 full */
+void moon(int cx, int cy, int r, float phase)
 {
     float m[15][3], reach[15];
     for (int k = 0; k < 15; k++) {
@@ -432,13 +444,13 @@ static void moon(int cx, int cy, int r, float phase)
     }
 }
 
-static void clock_text(char *t, size_t n, uint32_t utc, int utc_min)
+void clock_text(char *t, size_t n, uint32_t utc, int utc_min)
 {
     const uint32_t m = (utc + 30) / 60 + (uint32_t)utc_min;
     snprintf(t, n, "%02d:%02d", (int)(m / 60 % 24), (int)(m % 60));
 }
 
-static void three(const char *a, const char *an, int x, const char *b, const char *bn, const char *c, const char *cn)
+void three(const char *a, const char *an, int x, const char *b, const char *bn, const char *c, const char *cn)
 {
     text(L, 228, a, &FONT_SIDE_M, BRIGHT);
     text(L, 250, an, &FONT_SIDE_S, DIM);

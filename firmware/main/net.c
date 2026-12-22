@@ -473,6 +473,16 @@ static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *
         if (esp_http_client_perform(h) == ESP_OK) {
             *status = esp_http_client_get_status_code(h);
             if (s_fresh == fresh0) s_reused++;
+            /* an answer broken off is ESP_OK too, and its connection is kept as a good one. when it broke for want of
+             * memory, TLS has no buffer left in it, and the next request on it crashed the 7" (LoadProhibited, 2026-12-21).
+             * so a new connection next time, and no answer this time, as on the boards below */
+            if ((esp_http_client_is_chunked_response(h) || esp_http_client_get_content_length(h) >= 0) &&
+                !esp_http_client_is_complete_data_received(h)) {
+                ESP_LOGW(TAG, "the answer broke off after %d bytes", s_body.len);
+                esp_http_client_close(h);
+                *status = 0;
+                return -1;
+            }
             return *status == 200 ? s_body.len : 0;
         }
         esp_http_client_close(h);                     // gone stale, or the request failed: a new connection

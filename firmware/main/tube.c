@@ -8,13 +8,18 @@
  * SHIPS is the same tube with the ships of sea.h on it (s_sea): a ship has a plane's place in the list, its hull, its line
  * ahead in minutes; the water dark and the coast bright. whichever the lens shows, the others stand faint behind them.
  *
+ * WEATHER and WIFI SCAN have no lens: a page of theirs stands in its place (tube_page.h), s_kind says which it is. the
+ * frames, the pace of the pictures, the side, the keys and the settings are the same.
+ *
  * whole pictures, drawn by both cores straight into the panel's frames, three in turn; nothing is put over them, so the
  * moving layer (ovl.c) is empty meanwhile and its memory is the tube's. who does what:
  *   the ui task   a picture a pass (tube_frame): the planes moved on, core 0's half of the drawing, the frame put up
  *   "tube"        core 1's half
  *   "side"        the right side (core/tube_side.c), into a picture of its own; the cores copy what changed
- *   "ground" x2   the map: the kept tiles into the ground's echo, a second or so, beside the pictures
+ *   "ground" x2   the map: the kept tiles into the one map, and from it the ground's echo; a page's drawing
  *   the fetch task downloads the tiles there are not yet (tube_tiles)
+ * the map is one for the whole board, at the one scale the range key has chosen: the planes, the ships and the desk all have
+ * it, each in its own light (s_cls, tube_map). it is taken when the board starts and never given back
  * what is worked out each pixel is in the internal RAM: read from the PSRAM, while the panel's DMA reads it too, it took
  * two thirds of the drawing. it lies in the strips' buffers, which nobody needs while the tube has the screen */
 #include "tube.h"
@@ -44,13 +49,18 @@
 #include "png_decode.h"
 #include "store.h"
 #include "tiles.h"
+#include "tube_air.h"
 #include "tube_facts.h"
+#include "tube_left.h"
+#include "tube_page.h"
+#include "tube_sky.h"
+#include "tube_wx.h"
 
 static const char *TAG = "tube";
 
 #define PW   GFX_PW
 #define PH   GFX_PH
-#define RAD  224                       // the lens's radius: the screen's height, a margin of 16 each side
+#define RAD  MAP_LENS                  // the lens's radius: the screen's height, a margin of 16 each side
 _Static_assert(PW == 800 && PH == 480 && SIDE_X + SIDE_W == PW && SIDE_STRIDE == PW, "the tube is drawn for the 7\"");
 
 /* --- the look --- */
@@ -96,6 +106,7 @@ static int    s_preset = 1;            // the look: 1..3
 /* what the planes and the scope have written on them, apart from the look too */
 static volatile int s_show_labels = 1, s_show_lines = 1, s_show_rings = 1;
 static volatile int s_behind = 1;      // the ships behind the planes, the planes behind the ships: 0 none, 1 faint, 2 clear
+static volatile int s_kind;            // what the glass has at its left: ON_*
 static volatile int s_sea;             // what the lens shows: 0 the planes, 1 the ships
 static const sea_t *s_tab;             // the ships' table in this picture, NULL: none yet, or the lens shows the planes
 static volatile int s_side_gen = 1;    // the side's colours: other ones since
@@ -127,13 +138,18 @@ static double merc_y(double lat, double w)
     return (1.0 - log(tan(f) + 1.0 / cos(f)) / M_PI) / 2.0 * w;
 }
 
-static void place_at(int z)
+static float place_in(float lat, float lon, int z, double *wx, double *wy)       // a pixel there, in km
 {
     const double w = 256.0 * (double)(1u << z);
+    *wx = ((double)lon + 180.0) / 360.0 * w;
+    *wy = merc_y((double)lat, w);
+    return map_px_km(lat, z);
+}
+
+static void place_at(int z)
+{
     s_z = z;
-    s_wx = ((double)s_at_lon + 180.0) / 360.0 * w;
-    s_wy = merc_y((double)s_at_lat, w);
-    s_kmpx = (float)(40075.017 * cos((double)s_at_lat * M_PI / 180.0) / w);
+    s_kmpx = place_in(s_at_lat, s_at_lon, z, &s_wx, &s_wy);
 }
 
 /* --- what the light is worked out from: a node every other pixel of every other row over the lens's square, each with
@@ -152,12 +168,13 @@ static uint16_t *s_an;                 // AN_N a node row: the bearing, 1/65536 
 static uint16_t *s_near;               // NEARN x NEARN nodes' own, from node (s_nu0, s_nw0)
 static int       s_bx0, s_by0;         // node (0, 0)'s pixel: both even
 static int       s_nu0, s_nw0;
-/* the map kept north up, a pixel a pixel, the lens's middle at (SCX, SCY): wide enough round the lens for the corners of
- * the glass's left part, however it is turned */
-#define SW   720
+/* the map, north up, a pixel a pixel, home at (SCX, SCY): as wide as the desk, and high enough round the lens for the
+ * corners of the glass's left part, however it is turned */
+#define SW   800
 #define SH   704
-#define SCX  360
+#define SCX  400
 #define SCY  352
+#define CLS_ROW (SW / 2)               // the bytes of its row: 4 bits a pixel, as core/map.h has them, the left one's the lower
 // its echo, softened: one of two pixels by two. (0, 0) of it are the map's pixels 1 and 2 of the rows 0 and 1, as the cells below are
 #define EW   (SW / 2)
 #define EH   (SH / 2)
@@ -200,7 +217,7 @@ static int       s_fine_due;
 static uint32_t *s_lit;                // the rings' and the rim's pixels in the lens, row after row
 static uint16_t *s_lit0;               // PH + 1: where each row's start in s_lit
 static uint16_t *s_out;                // the picture outside the lens, still
-static uint8_t  *s_cls;                // the ground's kind, SW x SH
+static uint8_t  *s_cls;                // the ground's kind, SW x SH: the map itself, there as long as the board is on
 static uint8_t  *s_e;                  // the echo, softened, EW x EH
 static int16_t  *s_xa, *s_xb;          // the lens's pixels on each row (none: xa > xb)
 #define NFB 3
@@ -252,8 +269,10 @@ static void dec_row(void *ctx, const png_info_t *in, int y, const uint8_t *row)
     if (sy < 0 || sy >= SH) {
         return;
     }
+    uint8_t *to = s_cls + sy * CLS_ROW;
+    int left = 0;
     for (int x = 0; x < 256; x++) {
-        const int sx = c->sx0 + x;
+        const int sx = c->sx0 + x;                     // even with x: a byte is one tile's, whoever reads the other
         if (sx < 0 || sx >= SW) {
             continue;
         }
@@ -277,7 +296,11 @@ static void dec_row(void *ctx, const png_info_t *in, int y, const uint8_t *row)
             }
             k = c->last_cls;
         }
-        s_cls[sy * SW + sx] = (uint8_t)k;
+        if (sx & 1) {
+            to[sx >> 1] = (uint8_t)(k << 4 | left);
+        } else {
+            left = k;
+        }
     }
 }
 
@@ -342,6 +365,10 @@ static int64_t      s_mk_from;
 static SemaphoreHandle_t s_mk_go[2];
 static uint32_t     s_in_cls;          // which tiles s_cls has, a bit each as map_grid counts them
 static made_t       s_cls_of;          // the place and the zoom it is of
+static float        s_cls_lat, s_cls_lon;
+static volatile int s_cls_whole;       // all the kept tiles there were are in it
+static int          s_mk_alone;        // only the map is made: the lens is not on the glass
+static uint8_t     *s_mk_room;         // what reading the tiles takes: then from the heap
 
 /* what the fetch task is asked for, and what it said. under s_ask_mux */
 typedef struct { uint32_t id; int z; double wx, wy; } ask_t;           // z 0: nothing
@@ -352,11 +379,16 @@ static int          s_nbad;
 static volatile uint32_t s_came;       // counts the times tiles came for the place asked for
 static volatile int s_tiles_kept;      // some of its tiles are kept: there is a map to make
 static volatile int s_refused;         // home's country is one no map is asked for
+static int          s_miss;            // the desk's map wants tiles there are not: the fetch task is to be woken
 
-#define TILES_MOST 16                  // SW by SH touches 4 by 4 of them at the most
+// the map's left edge and its top in the world's pixels. the left even: the two pixels of a byte are one tile's
+static int edge_x(double wx) { return 2 * (int)lround(wx * 0.5) - SCX; }
+static int edge_y(double wy) { return (int)lround(wy) - SCY; }
+
+#define TILES_MOST 20                  // SW by SH touches 5 by 4 of them at the most
 static void map_grid(double wx, double wy, int *tx0, int *ty0, int *nx, int *ny)
 {
-    const int ox = (int)lround(wx) - SCX, oy = (int)lround(wy) - SCY;
+    const int ox = edge_x(wx), oy = edge_y(wy);
     *tx0 = (int)floor(ox / 256.0);
     *ty0 = (int)floor(oy / 256.0);
     *nx = (int)floor((ox + SW - 1) / 256.0) - *tx0 + 1;
@@ -412,7 +444,11 @@ static void mk_meet(int k)                             // all the makers here be
 
 static void map_decode(int part)
 {
-    const int ox = (int)lround(s_doing.wx) - SCX, oy = (int)lround(s_doing.wy) - SCY;
+    /* what reading takes, 32 KB of a PNG's window and the file, lies where the new ground comes after it: from the heap it
+     * was some 180 KB for the two, just when the planes and the ships come in */
+    enum { MINE = DM_SIZE / 2, WINDOW = 32768 };
+    uint8_t *const window = (s_mk_alone ? s_mk_room : s_dm2) + part * MINE, *const file = window + WINDOW;
+    const int ox = edge_x(s_doing.wx), oy = edge_y(s_doing.wy);
     int tx0, ty0, nx, ny;
     map_grid(s_doing.wx, s_doing.wy, &tx0, &ty0, &nx, &ny);
     for (;;) {
@@ -429,16 +465,18 @@ static void map_decode(int part)
         d.sy0 = id.y * 256 - oy;
         const int xa = d.sx0 < 0 ? 0 : d.sx0, xb = d.sx0 + 256 > SW ? SW : d.sx0 + 256;
         for (int y = d.sy0 < 0 ? 0 : d.sy0; y < SH && y < d.sy0 + 256; y++) {
-            memset(s_cls + y * SW + xa, M_NONE, (size_t)(xb - xa));
+            memset(s_cls + y * CLS_ROW + xa / 2, M_NONE << 4 | M_NONE, (size_t)(xb - xa) / 2);
         }
         uint32_t len = 0;
-        uint8_t *png = tiles_copy(&id, &len);
+        uint8_t *png = tiles_copy(&id, file, MINE - WINDOW, &len);
         if (!png) {
             continue;
         }
         memsrc_t m = { png, len, 0 };
-        const int r = png_decode(mem_read, &m, dec_head, dec_row, &d);
-        free(png);
+        const int r = png_decode_with(mem_read, &m, dec_head, dec_row, &d, window, WINDOW);
+        if (png != file) {
+            free(png);
+        }
         if (r == PNG_OK) {
             __atomic_fetch_or(&s_in_cls, 1u << t, __ATOMIC_RELAXED);
         } else if (r == PNG_BAD) {
@@ -449,18 +487,79 @@ static void map_decode(int part)
             portEXIT_CRITICAL(&s_ask_mux);
         }
     }
-    mk_meet(0);
-    for (int y = part * SH / s_mk_n; y < (part + 1) * SH / s_mk_n; y++) {   // a name's letters: the ground left of them goes on
-        uint8_t *r = s_cls + y * SW;
-        uint8_t last = M_LAND;
-        for (int x = 0; x < SW; x++) {
-            if (r[x] == M_TEXT || r[x] == M_SOFT || r[x] == M_HALO || r[x] == M_BORDER) {
-                r[x] = last;
-            } else if (r[x] <= M_BUILDING) {           // a field, a town: not a road, it would be a bar across the name
-                last = r[x] == M_BUILDING ? M_URBAN : r[x];
+}
+
+/* what lies round a letter, a pixel each way: M_HALO, as core/map.c's halos have it for the other boards. the desk and MAP write
+ * the names light on dark, and without it each stood in a hole with a glow round it. no letter is made here, so the two
+ * makers may be at it side by side, and it may be done again when more tiles have come */
+static void map_halos(int part)
+{
+    static CORE_BIG uint8_t letter[2][3][SW];
+    uint8_t (*const l)[SW] = letter[part];
+    const int from = part * SH / s_mk_n, to = (part + 1) * SH / s_mk_n;
+    for (int y = from - 1; y <= to; y++) {
+        uint8_t *in = l[(y + 3) % 3];
+        memset(in, 0, SW);
+        if (y >= 0 && y < SH) {
+            const uint8_t *c = s_cls + y * CLS_ROW;
+            for (int x = 0; x < SW; x += 2) {
+                const int a = c[x >> 1] & 15, b = c[x >> 1] >> 4;
+                in[x] = a == M_TEXT || a == M_SOFT;
+                in[x + 1] = b == M_TEXT || b == M_SOFT;
             }
         }
+        if (y <= from) {
+            continue;
+        }
+        const uint8_t *mid = l[(y + 2) % 3];           // row y - 1, all three round it there
+        uint8_t *c = s_cls + (y - 1) * CLS_ROW;
+        int was = 0, now = l[0][0] | l[1][0] | l[2][0];
+        for (int x = 0; x < SW; x++) {
+            const int next = x + 1 < SW ? l[0][x + 1] | l[1][x + 1] | l[2][x + 1] : 0;
+            if ((was | now | next) && !mid[x]) {
+                const int up = x & 1 ? 4 : 0, k = c[x >> 1] >> up & 15;
+                if (k != M_NONE) {
+                    c[x >> 1] = (uint8_t)((c[x >> 1] & ~(15 << up)) | M_HALO << up);
+                }
+            }
+            was = now;
+            now = next;
+        }
     }
+}
+
+/* the map's rows as the lens reads them, a byte a pixel, without the names: a radar writes none, and turned they could not
+ * be read. where a letter is, the ground left of it goes on. a few rows are kept, a maker goes down the map */
+typedef struct { int at[8]; uint8_t row[8][SW]; } rows8_t;
+static CORE_BIG rows8_t s_rows8[2];
+
+static rows8_t *rows8(int k)
+{
+    for (int i = 0; i < 8; i++) {
+        s_rows8[k].at[i] = -1;
+    }
+    return &s_rows8[k];
+}
+
+static const uint8_t *cls_row(rows8_t *w, int y)
+{
+    uint8_t *r = w->row[y & 7];
+    if (w->at[y & 7] == y) {
+        return r;
+    }
+    w->at[y & 7] = y;
+    const uint8_t *c = s_cls + y * CLS_ROW;
+    uint8_t last = M_LAND;
+    for (int x = 0; x < SW; x++) {
+        const uint8_t k = (uint8_t)(x & 1 ? c[x >> 1] >> 4 : c[x >> 1] & 15);
+        r[x] = k;
+        if (k == M_TEXT || k == M_SOFT || k == M_HALO || k == M_BORDER) {
+            r[x] = last;
+        } else if (k <= M_BUILDING) {                  // a field, a town: not a road, it would be a bar across the name
+            last = k == M_BUILDING ? M_URBAN : k;
+        }
+    }
+    return r;
 }
 
 /* the ground's echo, softened as the look wants, and its coasts */
@@ -473,8 +572,9 @@ static void echo_make(void)
     static CORE_BIG uint16_t twos[ROWS_MOST][EW];
     static const uint8_t DOWN[4][ROWS_MOST] = { { 1, 1 }, { 1, 3, 3, 1 }, { 1, 5, 10, 10, 5, 1 }, { 1, 7, 21, 35, 35, 21, 7, 1 } };
     const int p = s_doing.blur < 0 ? 0 : s_doing.blur > 3 ? 3 : s_doing.blur, n = 2 * p + 2, half = 1 << (2 * p + 1);
+    rows8_t *const w = rows8(0);
     for (int y = -p, Y = 0; Y < EH && !s_mk_stop; y++) {
-        const uint8_t *c = s_cls + (y < 0 ? 0 : y > SH - 1 ? SH - 1 : y) * SW;
+        const uint8_t *c = cls_row(w, y < 0 ? 0 : y > SH - 1 ? SH - 1 : y);
         for (int x = 0; x < SW; x++) {
             row[x] = ECHO[s_doing.sea][c[x] & 15];
         }
@@ -509,9 +609,9 @@ static void echo_make(void)
             int coast = 0;
             for (int q = 0; q < 4; q++) {
                 const int x = SCX + 2 * (i - CELLS / 2) + s_doing.odd + (q & 1), y = SCY + 2 * (j - CELLS / 2) + (s_cy & 1) + (q >> 1);
-                const uint8_t *c = s_cls + y * SW + x;
+                const uint8_t *c = cls_row(w, y) + x;
                 if (*c == M_WATER) {
-                    const uint8_t n4[4] = { c[-1], c[1], c[-SW], c[SW] };
+                    const uint8_t n4[4] = { c[-1], c[1], cls_row(w, y - 1)[x], cls_row(w, y + 1)[x] };
                     for (int k = 0; k < 4; k++) {
                         coast |= n4[k] != M_WATER && n4[k] != M_NONE;
                     }
@@ -555,11 +655,13 @@ static void ground_make(void)
     };
     const uint8_t *AREA = AREAS[s_doing.sea], *LINE = LINES[s_doing.sea];
     const int edge = s_doing.sea ? 185 : 96;
+    enum { X0 = SCX - DW / 2, Y0 = SCY - DW / 2 };     // the lens's square in the map
+    rows8_t *const w = rows8(1);
     // sci-fi: the light of the big roads spreads round them
     uint8_t *glow = s_doing.glow ? heap_caps_calloc(GW * GW + GW, 1, MALLOC_CAP_SPIRAM) : NULL;
     if (glow) {
         for (int y = 0; y < DW; y++) {
-            const uint8_t *c = s_cls + (SCY - DW / 2 + y) * SW + SCX - DW / 2;
+            const uint8_t *c = cls_row(w, Y0 + y) + X0;
             for (int x = 0; x < DW; x++) {
                 const int k = c[x];
                 glow[(y >> 1) * GW + (x >> 1)] += k == M_MOTOR || k == M_AERO ? 63 : k == M_MAJOR ? 50 : k == M_ROAD ? 10 : 0;
@@ -588,16 +690,17 @@ static void ground_make(void)
         return;
     }
     for (int y = -2; y < 2; y++) {
-        const uint8_t *c = s_cls + (SCY - DW / 2 + y) * SW + SCX - DW / 2 - 2;
+        const uint8_t *c = cls_row(w, Y0 + y) + X0 - 2;
         for (int x = 0; x < DW + 4; x++) {
             col[x] = (uint16_t)(col[x] + AREA[c[x]]);
             cnt[x] = (uint8_t)(cnt[x] + (AREA[c[x]] > 0));
         }
     }
     for (int y = 0; y < DW && !s_mk_stop; y++) {
-        const uint8_t *c = s_cls + (SCY - DW / 2 + y) * SW + SCX - DW / 2;
+        const uint8_t *in2 = cls_row(w, Y0 + y + 2) + X0, *go3 = cls_row(w, Y0 + y - 3) + X0, *c = cls_row(w, Y0 + y) + X0;
+        const uint8_t *near[3] = { cls_row(w, Y0 + y - 1) + X0, c, cls_row(w, Y0 + y + 1) + X0 };
         for (int x = 0; x < DW + 4; x++) {
-            const int in = AREA[c[2 * SW + x - 2]], go = y ? AREA[c[-3 * SW + x - 2]] : 0;
+            const int in = AREA[in2[x - 2]], go = y ? AREA[go3[x - 2]] : 0;
             col[x] = (uint16_t)(col[x] + in - go);
             cnt[x] = (uint8_t)(cnt[x] + (in > 0) - (go > 0));
         }
@@ -611,13 +714,13 @@ static void ground_make(void)
                 int n = 0;
                 for (int j = -1; j <= 1; j++) {
                     for (int i = -1; i <= 1; i++) {
-                        n += LINE[c[j * SW + x + i]] > 0;
+                        n += LINE[near[j + 1][x + i]] > 0;
                     }
                 }
                 v = n < 3 ? 0 : v;
             }
             if (k == M_WATER) {
-                const uint8_t n4[4] = { c[x - 1], c[x + 1], c[x - SW], c[x + SW] };
+                const uint8_t n4[4] = { c[x - 1], c[x + 1], near[0][x], near[2][x] };
                 for (int q = 0; q < 4; q++) {
                     v = n4[q] != M_WATER && n4[q] != M_NONE ? edge : v;
                 }
@@ -640,12 +743,15 @@ static void make_part(int part)
 {
     if (s_mk_new) {
         map_decode(part);
+        mk_meet(0);
+        map_halos(part);
         mk_meet(1);
+        s_cls_whole = !s_mk_stop;
     }
-    if (part == 0) {
+    if (part == 0 && !s_mk_alone) {
         echo_make();
     }
-    if (part == s_mk_n - 1) {
+    if (part == s_mk_n - 1 && !s_mk_alone) {
         ground_make();
     }
     if (__atomic_sub_fetch(&s_mk_left, 1, __ATOMIC_ACQ_REL) == 0) {
@@ -658,17 +764,28 @@ static void make_task(void *arg)
     const int part = (int)(intptr_t)arg;
     for (;;) {
         xSemaphoreTake(s_mk_go[part], portMAX_DELAY);
-        make_part(part);
+        if (page_busy()) {
+            page_make(part);
+        } else {
+            make_part(part);
+        }
     }
 }
 
-static void make_begin(void)
+static CORE_BIG map_t s_view;          // the map as core/map.h has one, the desk's part of it
+static void make_begin(const made_t *w, float lat, float lon)
 {
-    s_doing = made_want();
+    s_doing = *w;
     const int moved = s_cls_of.z != s_doing.z || s_cls_of.wx != s_doing.wx || s_cls_of.wy != s_doing.wy;
-    s_mk_new = moved || s_cls_of.came != s_doing.came;
-    s_in_cls = moved ? 0 : s_in_cls;
+    s_mk_new = moved || s_cls_of.came != s_doing.came || !s_cls_whole;         // not whole: it was given up in the middle
+    if (moved) {
+        s_in_cls = 0;
+        s_view.ready = 0;
+    }
+    s_cls_whole = s_mk_new ? 0 : s_cls_whole;
     s_cls_of = s_doing;
+    s_cls_lat = lat;
+    s_cls_lon = lon;
     memset(s_mk_wait, 0, sizeof s_mk_wait);
     s_mk_at = 0;
     s_mk_left = s_mk_n;
@@ -3124,12 +3241,27 @@ static void share(int core)
     }
 }
 
+static int paged(void) { return s_kind >= ON_WEATHER; }            // a page in the lens's place
+static int s_sky_show = SHOW_NAMES | SHOW_FIGURES | SHOW_RINGS;     // what SKY's dome has on it
+
+static void page_share(int core)
+{
+    const int64_t t = esp_timer_get_time();
+    page_half(core, s_back);
+    side_copy(s_back);
+    s_core_us[core] = (uint32_t)(esp_timer_get_time() - t);
+}
+
 static void draw_task(void *arg)       // core 1's
 {
     (void)arg;
     for (;;) {
         xSemaphoreTake(s_go, portMAX_DELAY);
-        share(1);
+        if (paged()) {
+            page_share(1);
+        } else {
+            share(1);
+        }
         xSemaphoreGive(s_done);
     }
 }
@@ -3154,44 +3286,28 @@ static void middle_of(const ui_t *u, float *lat, float *lon)       // the lens's
 }
 
 // the lens's radius at a zoom, in the person's unit
-static float zoom_km(float lat, int z)                 // in km
-{
-    return (float)(RAD * 40075.017 * cos((double)lat * M_PI / 180.0) / (256.0 * (double)(1u << z)));
-}
-
 static float zoom_range(const ui_t *u, int z)
 {
     float lat, lon;
     middle_of(u, &lat, &lon);
-    return zoom_km(lat, z) / unit_of(u);
+    return map_lens_km(lat, z) / unit_of(u);
 }
 
-static int range_fits(float r) { return r >= RANGE_MIN && r <= RANGE_MAX; }
-static int zoom_fits(const ui_t *u, int z) { return z > 1 && z < 18 && range_fits(zoom_range(u, z)); }
-
-// the zoom that shows most nearly what the range is set to: a map's zooms are twice each other
-static int zoom_near(float lat, float range, float unit)
+static int zoom_fits(const ui_t *u, int z)
 {
-    int best = 10;
-    float by = 1e9f;
-    for (int z = 2; z < 18; z++) {
-        const float r = zoom_km(lat, z) / unit, off = fabsf(logf(r / range));
-        if (range_fits(r) && off < by) {
-            by = off;
-            best = z;
-        }
-    }
-    return best;
+    float lat, lon;
+    middle_of(u, &lat, &lon);
+    return map_zoom_fits(lat, z, unit_of(u));
 }
 
 static int zoom_for(const ui_t *u)
 {
     float lat, lon;
     middle_of(u, &lat, &lon);
-    return zoom_near(lat, u->cfg.range, unit_of(u));
+    return map_zoom_near(lat, u->cfg.range, unit_of(u));
 }
 
-float tube_lens_km(const fr_cfg_t *c, float lat) { return zoom_km(lat, zoom_near(lat, c->range, unit_km(c->dist_unit))); }
+float tube_lens_km(const fr_cfg_t *c, float lat) { return map_lens_km(lat, map_zoom_near(lat, c->range, unit_km(c->dist_unit))); }
 
 static uint32_t s_ask_at;              // the range was changed then: the sky and the tiles asked for when the finger rests
 
@@ -3207,17 +3323,29 @@ static void range_step(ui_t *u, ui_cmd_t *cmd, int way, uint32_t t)
     s_ask_at = t | 1u;
 }
 
-static void set_changed(uint32_t t)
+static uint8_t *page_kept(void)        // the side's page is each one's own; the planes and the ships share theirs
 {
-    s_set.look = (uint8_t)(s_preset - 1);
-    s_set.colour = (uint8_t)s_colour;
+    return s_kind == ON_WEATHER ? &s_set.page_wx : s_kind == ON_AIR ? &s_set.page_air : s_kind == ON_SKY ? &s_set.page_sky : &s_set.page;
+}
+
+static void set_changed(uint32_t t) { s_set_at = t | 1u; }
+
+static void set_keep(void)             // what changed, the look and the colour asked for just now too
+{
+    if (!s_set_at) {
+        return;
+    }
+    s_set_at = 0;
+    s_set.look = (uint8_t)((s_apply ? s_apply : s_preset) - 1);
+    s_set.colour = (uint8_t)(s_colour_want >= 0 ? s_colour_want : s_colour);
     s_set.labels = (uint8_t)(s_show_labels != 0);
     s_set.lines = (uint8_t)(s_show_lines != 0);
     s_set.rings = (uint8_t)(s_show_rings != 0);
-    s_set.speed = (uint8_t)s_sweep;
-    s_set.page = (uint8_t)s_page;
+    s_set.speed = (uint8_t)(s_sweep_want >= 0 ? s_sweep_want : s_sweep);
+    *page_kept() = (uint8_t)s_page;
     s_set.behind = (uint8_t)s_behind;
-    s_set_at = t | 1u;
+    s_set.sky_show = (uint8_t)s_sky_show;
+    store_save_tube(&s_set);
 }
 
 static void pick(ui_t *u, int k)       // this one shown from now on, -1 the one the beam finds
@@ -3233,6 +3361,47 @@ static void pick(ui_t *u, int k)       // this one shown from now on, -1 the one
 
 static int s_near_k[3], s_nnear3;      // the list's planes, which they are
 
+/* --- a page's own keys: the rocker goes through the pictures at the left --- */
+static uint16_t s_near_id[3];          // the networks' numbers of the side's list
+
+static int left_which(const ui_t *u, int *of)
+{
+    if (s_kind == ON_SKY) {                            // SKY's goes down what is up
+        return tube_dome_at(u, of);
+    }
+    *of = s_kind == ON_AIR ? AIR_PAGES + 1 : 2;
+    return s_kind != ON_AIR ? u->wx_page != WXP_DIAL : u->air_find && u->air_sel ? AIR_PAGES : u->air_page;
+}
+
+static void left_step(ui_t *u, int way)
+{
+    if (s_kind == ON_SKY) {
+        tube_dome_step(u, way);
+        return;
+    }
+    int of, k = left_which(u, &of);
+    k = (k + way + of) % of;
+    if (s_kind == ON_WEATHER) {
+        u->wx_page = k ? WXP_PRESSURE : WXP_DIAL;
+        return;
+    }
+    u->air_find = k == AIR_PAGES;
+    if (u->air_find && !u->air_sel) {                  // no one picked: the loudest is looked for
+        u->air_sel = u->air && u->air->nets ? u->air->net[u->air->order[0]].id : 0;
+    }
+    if (k < AIR_PAGES) {
+        u->air_page = (uint8_t)k;
+        u->air_ch = 0;
+        u->air_scroll = 0;
+    }
+}
+
+static void net_pick(ui_t *u, uint16_t id)             // this one, or let go where it was
+{
+    u->air_sel = id != u->air_sel ? id : 0;
+    u->air_find = u->air_find && u->air_sel;
+}
+
 /* a key does its work when the finger comes down, not when it leaves: on this glass that is what feels quick */
 static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
 {
@@ -3243,10 +3412,27 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
         s_page = s_side_set ? s_page : (s_page + 1) % PAGES;
         s_side_set = 0;
         set_changed(t);
+    } else if ((k == K_LESS || k == K_MORE) && paged()) {
+        left_step(u, k == K_LESS ? -1 : 1);
     } else if (k == K_LESS || k == K_MORE) {
         range_step(u, cmd, k == K_LESS ? 1 : -1, t);
     } else if (k == K_SET) {
         s_side_set = !s_side_set;
+    } else if (paged() && k >= K_CARD && k < K_SEG) {  // the network shown, or one of the list
+        const int i = k - K_ROW;
+        if (s_kind == ON_AIR && s_page == PG_PLANE) {
+            net_pick(u, i >= 0 ? s_near_id[i] : u->air_sel ? u->air_sel : s_near_id[0]);
+        } else if (s_kind == ON_SKY && s_page == PG_PLANE && i >= 0) {
+            if (s_near_id[i]) {
+                tube_dome_pick(u, s_near_id[i] - 1);
+            }
+        } else if (s_kind == ON_SKY && s_page == PG_PLANE) {           // the one shown held, or let go
+            if (u->dome_sel) {
+                tube_dome_pick(u, -1);
+            } else {
+                tube_dome_step(u, 0);
+            }
+        }
     } else if (k == K_CARD) {                          // the plane on the card held, or let go
         if (s_page == PG_PLANE) {
             pick(u, s_sel >= 0 ? -1 : s_found);
@@ -3255,23 +3441,33 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
         if (k - K_ROW < s_nnear3) {
             pick(u, s_near_k[k - K_ROW] == s_sel ? -1 : s_near_k[k - K_ROW]);
         }
-    } else if (k >= K_SEG && k < K_SEG + 3) {
-        s_apply = k - K_SEG + 1;
-    } else if (k >= K_SEG + 3 && k < K_SEG + 6) {
-        s_colour_want = k - K_SEG - 3;
-    } else if (k == K_SEG + 6) {
-        s_look.labels = s_show_labels = !s_show_labels;
-        set_changed(t);
-    } else if (k == K_SEG + 7) {
-        s_show_lines = !s_show_lines;
-        set_changed(t);
-    } else if (k == K_SEG + 8) {
-        s_show_rings = !s_show_rings;
-        set_changed(t);
-    } else if (k >= K_SEG + 9 && k < K_SEG + 12) {
-        s_sweep_want = k - K_SEG - 9;
-    } else if (k >= K_SEG + 12 && k < K_SEG + 15) {
-        s_behind = k - K_SEG - 12;
+    } else if (k >= K_SEG && k < K_END) {              // SET's rows
+        const int row = (k - K_SEG) / 4, i = (k - K_SEG) % 4;
+        if (row == 0) {
+            s_apply = i + 1;
+        } else if (row == 1) {
+            s_colour_want = i;
+        } else if (s_kind == ON_SKY && row == 2) {     // its names, its figures, its rings
+            s_sky_show ^= 1 << i;
+            skyleft_show(s_sky_show);
+        } else if (s_kind == ON_SKY) {                 // the way the person faces at the bottom, as a star chart is held
+            u->dome_up = (int16_t)((i * 90 + 180) % 360);
+            skyleft_turn(0, (float)u->dome_up);
+            cmd->dome_up = 1;
+        } else if (paged()) {
+            tube_unit_key(u, row - 2, i);              // the weather's: this unit, or the country's own again
+            cmd->units = 1;
+        } else if (row == 2 && i == 0) {
+            s_look.labels = s_show_labels = !s_show_labels;
+        } else if (row == 2 && i == 1) {
+            s_show_lines = !s_show_lines;
+        } else if (row == 2) {
+            s_show_rings = !s_show_rings;
+        } else if (row == 3) {
+            s_sweep_want = i;
+        } else {
+            s_behind = i;
+        }
         set_changed(t);
     }
     s_relabel = 1;
@@ -3315,7 +3511,18 @@ typedef struct {
     side_weather_t we;
     side_ship_t    sh;                 // while the lens shows the ships, in place of ga and hi
     side_sizes_t   sz;
-    int            sea;
+    side_now_t     no;                 // the weather's, which has sk and we too
+    side_station_t wx;
+    side_days_t    da;
+    side_net_t     ne;                 // WIFI SCAN's
+    side_radio_t   ra;
+    side_channels_t ch;
+    side_talk_t    ta;
+    side_all_t     al;
+    side_star_t    ss;                 // SKY's
+    side_heavens_t hv;
+    side_night_t   ni;
+    int            on;                 // ON_*
     int            shown;              // which plane they are about
 } facts_t;
 static CORE_BIG facts_t  s_fa;
@@ -3355,6 +3562,25 @@ static float    s_a0;
 static uint16_t s_up0;
 static uint32_t s_lift_at;             // a lift seen and not counted yet, 0 none
 static int      s_deaf;                // the finger that opened the tube, or left it, is still down: nobody's
+static int      s_dragged, s_scroll0;  // WIFI SCAN's list goes with the finger
+static float    s_sky_up0, s_sky_up;   // SKY's dome: where it was when the finger began to turn it, where it is
+
+static int side_page(void)             // the side's page or the SET of what is at the left
+{
+    return !s_side_set ? s_page : s_kind == ON_WEATHER ? PG_SET_WX : s_kind == ON_AIR ? PG_SET_AIR : s_kind == ON_SKY ? PG_SET_SKY : PG_SET;
+}
+
+static void left_tap(ui_t *u, int x, int y)            // the weather: its other picture; the WiFi and the sky: what is under the finger
+{
+    if (s_kind == ON_WEATHER) {
+        left_step(u, 1);
+    } else if (s_kind == ON_SKY) {
+        tube_dome_tap(u, x, y);
+    } else {
+        tube_net_tap(u, x, y);
+    }
+    s_facts_due = 1;
+}
 
 int tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t)
 {
@@ -3385,21 +3611,34 @@ int tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t)
             s_turn_on = 0;
             s_x0 = x;
             s_y0 = y;
-            s_key = side_hit(x, y, s_side_set ? PG_SET : s_page);
-            s_rim = !s_key && r > RAD * 0.78f && r < RAD + 45;
+            s_key = side_hit(x, y, side_page());
+            s_rim = !s_key && r < RAD + 45 && (paged() ? s_kind == ON_SKY && r > RAD * 0.25f : r > RAD * 0.78f);     // SKY's turns from anywhere on it
+            s_dragged = 0;
+            s_scroll0 = u->air_scroll;
             if (s_key) {
                 s_pressed = s_key;
-                if (s_key == K_CARD && s_page == PG_HEIGHTS && !s_side_set) {
+                if (s_key == K_CARD && s_page == PG_HEIGHTS && !s_side_set && !paged()) {
                     high_tap(u, x, y);
+                } else if (s_key == K_CARD && s_page == PG_HEIGHTS && !s_side_set && s_kind == ON_SKY && side_night_at(y) >= 0) {
+                    tube_dome_pick(u, side_night_at(y));      // a row of the night
                 }
                 key_do(u, cmd, s_key, t);
             }
         } else if (s_rim && !s_turn_on && abs(x - s_x0) + abs(y - s_y0) > 8) {
-            s_turn_on = s_turning = 1;                 // from here on, so it does not jump
+            s_turn_on = 1;                             // from here on, so it does not jump
+            s_turning = !paged();
             s_a0 = a;
             s_up0 = s_up_want;
+            s_sky_up0 = s_sky_up = (float)u->dome_up;
+        } else if (s_turn_on && paged()) {             // the dome goes round with the finger: east is at the left of it
+            s_sky_up = fmodf(s_sky_up0 + (a - s_a0) * (180.0f / (float)M_PI) + 720.0f, 360.0f);
+            skyleft_turn(1, s_sky_up);
         } else if (s_turn_on) {
             s_up_want = (uint16_t)(s_up0 - (int)lroundf((a - s_a0) * (65536.0f / (2.0f * (float)M_PI))));
+        } else if (s_kind == ON_AIR && !s_key && u->air_page == AIRP_LIST && !u->air_find && (s_dragged || abs(y - s_y0) > 9)) {
+            const int most = tube_list_most(u), at = s_scroll0 - (int)lroundf((float)(y - s_y0) / GFX_SCALE_F);     // the list after the finger
+            s_dragged = 1;
+            u->air_scroll = at < 0 ? 0 : at > most ? most : at;
         }
         return 1;
     }
@@ -3408,7 +3647,13 @@ int tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t)
     } else if (s_down && t - s_lift_at >= LIFT_MS) {
         s_down = 0;
         s_lift_at = 0;
-        if (s_turn_on) {
+        if (s_turn_on && paged()) {                    // let go within 4 degrees of north: north up
+            const int up = (int)lroundf(s_sky_up) % 360;
+            s_turn_on = 0;
+            u->dome_up = (int16_t)(up <= 4 || up >= 356 ? 0 : up);
+            skyleft_turn(0, (float)u->dome_up);
+            cmd->dome_up = 1;
+        } else if (s_turn_on) {
             if (abs((int16_t)s_up_want) < 65536 * 4 / 360) {
                 s_up_want = 0;
             }
@@ -3417,6 +3662,10 @@ int tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t)
             cmd->cfg = 1;
         } else if (s_key) {
             s_pressed = 0;
+        } else if (s_x0 < SIDE_X && paged()) {
+            if (!s_dragged) {
+                left_tap(u, s_x0, s_y0);
+            }
         } else if (s_x0 < SIDE_X) {
             lens_tap(u, s_x0, s_y0);
         }
@@ -3545,7 +3794,7 @@ static void facts_make(const ui_t *u, uint32_t now)
     if ((!all && s_page != PG_GAUGES) || !xSemaphoreTake(s_fa_lock, 0)) {      // the side is copying them: the next picture
         return;
     }
-    s_fa.sea = s_sea;
+    s_fa.on = s_kind;
     if (s_sea) {
         tube_ship(s_tab, k >= 0 && s_tab ? &s_tab->v[s_pl[k].idx] : NULL, now, &s_fa.sh);
     } else {
@@ -3623,7 +3872,61 @@ static void facts_make(const ui_t *u, uint32_t now)
         g->lit[2] = (s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0);
         g->lit[3] = 1 << (s_sweep_want >= 0 ? s_sweep_want : s_sweep);
         g->lit[4] = 1 << s_behind;
-        g->ships = s_sea;
+        g->on = s_kind;
+    }
+    xSemaphoreGive(s_fa_lock);
+}
+
+// the same for a page in the lens's place
+static void page_facts(const ui_t *u, uint32_t now)
+{
+    static const char *const WX[2] = { "DIAL", "GRAPHS" }, *const AIR[AIR_PAGES + 1] = { "BUSY", "WAVES", "LIST", "FIND" };
+    static uint32_t at;
+    const int all = s_facts_due || now - at >= 1000u;
+    if ((!all && !(s_kind == ON_AIR && s_page == PG_GAUGES)) || !xSemaphoreTake(s_fa_lock, 0)) {
+        return;
+    }
+    s_fa.on = s_kind;
+    if (s_kind == ON_AIR) {
+        tube_radio(u, &s_fa.ra);
+    }
+    if (all) {
+        s_facts_due = 0;
+        at = now;
+        tube_status(u, NULL, 0, &s_fa.st);
+        if (s_kind == ON_AIR) {
+            tube_net(u, s_near_id, &s_fa.ne);
+            tube_channels(u, &s_fa.ch);
+            tube_talk(u, &s_fa.ta);
+            tube_all(u, &s_fa.al);
+        } else if (s_kind == ON_SKY) {
+            tube_star(u, s_near_id, &s_fa.ss);
+            tube_heavens(u, &s_fa.hv);
+            tube_night(u, &s_fa.ni);
+        } else {
+            tube_now(u, &s_fa.no);
+            tube_station(u, &s_fa.wx);
+            tube_days(u, &s_fa.da);
+            tube_sky(u, &s_fa.sk);
+            tube_weather(u, &s_fa.we);
+        }
+        side_keys_t *e = &s_fa.ke;
+        memset(e, 0, sizeof *e);
+        e->which = left_which(u, &e->of);
+        snprintf(e->word, sizeof e->word, "%s", s_kind == ON_SKY ? "PICK" : s_kind == ON_AIR ? AIR[e->which] : WX[e->which]);
+        side_set_t *g = &s_fa.se;
+        memset(g, 0, sizeof *g);
+        g->on = s_kind;
+        g->lit[0] = 1 << ((s_apply ? s_apply : s_preset) - 1);
+        g->lit[1] = 1 << (s_colour_want >= 0 ? s_colour_want : s_colour);
+        if (s_kind == ON_SKY) {
+            g->lit[2] = s_sky_show;
+            g->lit[3] = u->dome_up % 90 == 0 ? 1 << ((u->dome_up / 90 + 2) % 4) : 0;
+        }
+        for (int row = 2; row < 5 && s_kind == ON_WEATHER; row++) {
+            g->lit[row] = 1 << tube_unit(u, row - 2);
+            g->own[row] = !tube_unit_set(u, row - 2);
+        }
     }
     xSemaphoreGive(s_fa_lock);
 }
@@ -3680,7 +3983,7 @@ static void side_task(void *arg)
         xSemaphoreTake(s_fa_lock, portMAX_DELAY);
         fa = s_fa;
         xSemaphoreGive(s_fa_lock);
-        const int gen = s_side_gen * 4 + s_look.digital + (fa.sea ? 2 : 0), page = s_side_set ? PG_SET : s_page;
+        const int gen = (s_side_gen * 2 + s_look.digital) * ONS + fa.on, page = side_page(), wx = fa.on == ON_WEATHER, air = fa.on == ON_AIR, sky = fa.on == ON_SKY;
         const side_env_t env = { (const uint16_t (*)[1024])s_col, { s_sdf[0], s_sdf[1], s_sdf[2], s_sdf[3] },
                                  s_look.digital ? DIG[s_look.colour].plane : NULL, s_pan, s_side_new, side_pace };
 
@@ -3696,71 +3999,83 @@ static void side_task(void *arg)
             memset(&was.sk, 255, sizeof was.sk);
             memset(&was.we, 255, sizeof was.we);
             memset(&was.sz, 255, sizeof was.sz);
+            memset(&was.no, 255, sizeof was.no);
+            memset(&was.da, 255, sizeof was.da);
+            memset(&was.ne, 255, sizeof was.ne);
+            memset(&was.ch, 255, sizeof was.ch);
+            memset(&was.ta, 255, sizeof was.ta);
+            memset(&was.al, 255, sizeof was.al);
+            memset(&was.ss, 255, sizeof was.ss);
+            memset(&was.ni, 255, sizeof was.ni);
         }
         was_page = page;
         was_gen = gen;
         fa.st.gen = fa.ca.gen = fa.li.gen = fa.ke.gen = fa.se.gen = fa.hi.gen = fa.sk.gen = fa.we.gen = fa.sz.gen = gen;
+        fa.no.gen = fa.da.gen = fa.ne.gen = fa.ch.gen = fa.ta.gen = fa.al.gen = fa.ss.gen = fa.ni.gen = gen;
+        fa.ss.ready = sky && side_night_ahead(&fa.ni, 0);             // a body's times are there once the days are reckoned
         fa.ke.page = s_page;
         fa.ke.set = s_side_set;
         fa.ke.pressed = press >= K_PAGE && press <= K_SET ? press : 0;
         fa.st.pressed = press == K_HOME ? press : 0;
-        fa.li.pressed = press >= K_ROW && press < K_ROW + 3 ? press : 0;
+        fa.li.pressed = fa.ne.pressed = fa.ss.pressed = press >= K_ROW && press < K_ROW + 3 ? press : 0;
         fa.se.pressed = press >= K_SEG && press < K_END ? press : 0;
-        if (memcmp(&fa.ke, &was.ke, sizeof fa.ke)) {
-            was.ke = fa.ke;
-            side_keys(&env, &fa.ke);
-        }
-        if (page == PG_PLANE) {
-            if (memcmp(&fa.ca, &was.ca, sizeof fa.ca)) {
-                was.ca = fa.ca;
-                side_card(&env, &fa.ca);
-            }
-            if (memcmp(&fa.li, &was.li, sizeof fa.li)) {
-                was.li = fa.li;
-                side_list(&env, &fa.li);
-            }
+// a part drawn again when its facts are others
+#define PART(p, draw) if (memcmp(&fa.p, &was.p, sizeof fa.p)) { was.p = fa.p; draw(&env, &fa.p); }
+        PART(ke, side_keys)
+        if (page == PG_PLANE && wx) {
+            PART(no, side_now)
+        } else if (page == PG_PLANE && air) {
+            PART(ne, side_net)
+        } else if (page == PG_PLANE && sky) {
+            PART(ss, side_star)
+        } else if (page == PG_PLANE) {
+            PART(ca, side_card)
+            PART(li, side_list)
         } else if (page == PG_GAUGES) {
             const uint32_t pic = s_frame_no;           // every other picture: even steps
             if (fresh || pic - needles_no >= 2) {
-                const float dt = (float)(now - needles_at) / 1e6f;
-                if (fa.sea) {
-                    side_ship(&env, &fa.sh, dt > 0.2f ? 0.2f : dt, fresh);
+                const float gone = (float)(now - needles_at) / 1e6f, dt = gone > 0.2f ? 0.2f : gone;
+                if (wx) {
+                    side_station(&env, &fa.wx, dt, fresh);
+                } else if (air) {
+                    side_radio(&env, &fa.ra, dt, fresh);
+                } else if (sky) {
+                    side_heavens(&env, &fa.hv, dt, fresh);
+                } else if (fa.on == ON_SHIPS) {
+                    side_ship(&env, &fa.sh, dt, fresh);
                 } else {
-                    side_gauges(&env, &fa.ga, dt > 0.2f ? 0.2f : dt, fresh);
+                    side_gauges(&env, &fa.ga, dt, fresh);
                 }
                 needles_at = now;
                 needles_no = pic;
             }
-        } else if (page == PG_HEIGHTS && fa.sea) {
-            if (memcmp(&fa.sz, &was.sz, sizeof fa.sz)) {
-                was.sz = fa.sz;
-                side_sizes(&env, &fa.sz);
-            }
+        } else if (page == PG_HEIGHTS && wx) {
+            PART(da, side_days)
+        } else if (page == PG_HEIGHTS && air) {
+            PART(ch, side_channels)
+        } else if (page == PG_HEIGHTS && sky) {
+            PART(ni, side_night)
+        } else if (page == PG_HEIGHTS && fa.on == ON_SHIPS) {
+            PART(sz, side_sizes)
         } else if (page == PG_HEIGHTS) {
-            if (memcmp(&fa.hi, &was.hi, sizeof fa.hi)) {
-                was.hi = fa.hi;
-                side_heights(&env, &fa.hi);
-            }
+            PART(hi, side_heights)
+        } else if (page == PG_SKY && air) {
+            PART(ta, side_talk)
+        } else if (page == PG_SKY && sky) {
+            PART(ni, side_sun)
         } else if (page == PG_SKY) {
-            if (memcmp(&fa.sk, &was.sk, sizeof fa.sk)) {
-                was.sk = fa.sk;
-                side_sky(&env, &fa.sk);
-            }
+            PART(sk, side_sky)
+        } else if (page == PG_WEATHER && air) {
+            PART(al, side_all)
+        } else if (page == PG_WEATHER && sky) {
+            PART(ni, side_moon)
         } else if (page == PG_WEATHER) {
-            if (memcmp(&fa.we, &was.we, sizeof fa.we)) {
-                was.we = fa.we;
-                side_weather(&env, &fa.we);
-            }
+            PART(we, side_weather)
         } else {
-            if (memcmp(&fa.se, &was.se, sizeof fa.se)) {
-                was.se = fa.se;
-                side_set(&env, &fa.se);
-            }
+            PART(se, side_set)
         }
-        if (memcmp(&fa.st, &was.st, sizeof fa.st)) {
-            was.st = fa.st;
-            side_status(&env, &fa.st);
-        }
+        PART(st, side_status)
+#undef PART
         if (fresh) {
             const uint32_t no = s_frame_no;
             s_side_ready = 1;
@@ -3770,13 +4085,21 @@ static void side_task(void *arg)
             s_paging = 0;
         }
         if (page != PG_GAUGES) {                       // made ahead, a little at a time: the page is there at once
-            if (fa.sea) {
+            if (wx) {
+                side_station_ahead(&env, &fa.wx, 16);
+            } else if (air) {
+                side_radio_ahead(&env, fa.ra.lamps, 16);
+            } else if (sky) {
+                side_heavens_ahead(&env, fa.hv.lamps, 16);
+            } else if (fa.on == ON_SHIPS) {
                 side_ship_ahead(&env, 16);
             } else {
                 side_gauges_ahead(&env, 16);
             }
         }
-        if (page != PG_SKY) {
+        if (sky) {                                     // the days ahead, a step at a time: some 2 ms each
+            side_night_ahead(&fa.ni, 2);
+        } else if (page != PG_SKY && !air) {
             side_sky_ahead(&fa.sk, 2);
         }
     }
@@ -3794,7 +4117,7 @@ void tube_tiles(int most, int refused)
     memcpy(bad, s_bad, sizeof bad);
     s_nbad = 0;
     portEXIT_CRITICAL(&s_ask_mux);
-    if (!s_on || refused || !a.z) {
+    if ((s_on && paged()) || refused || !a.z) {
         return;
     }
     for (int k = 0; k < nb; k++) {
@@ -3824,14 +4147,14 @@ void tube_tiles(int most, int refused)
 }
 
 // the place and the zoom as they are now asked for, and what is kept of them looked at
-static void ask_tiles(void)
+static int ask_tiles(int z, double wx, double wy)      // 1: some are not there yet
 {
     static tile_id_t t[TILES_MOST];
     portENTER_CRITICAL(&s_ask_mux);
     s_ask.id++;
-    s_ask.z = s_z;
-    s_ask.wx = s_wx;
-    s_ask.wy = s_wy;
+    s_ask.z = z;
+    s_ask.wx = wx;
+    s_ask.wy = wy;
     const ask_t a = s_ask;
     portEXIT_CRITICAL(&s_ask_mux);
     const int n = tiles_of(&a, t);
@@ -3840,6 +4163,7 @@ static void ask_tiles(void)
         have += tiles_have(&t[k]);
     }
     s_tiles_kept = have > 0;
+    return have < n;
 }
 
 /* --- its memory --- */
@@ -3848,16 +4172,33 @@ static void ask_tiles(void)
 
 static uint16_t *s_third;              // the panel's third frame
 static scpx_t   *s_scpx;
+static void     *s_page_room;
 static int arena_take(void)            // the moving layer's: the pictures' big pieces
 {
     uint8_t *at = ovl_lend();
     if (!at) {
         return 0;
     }
+    if (paged()) {
+        s_third = (uint16_t *)at;
+        s_out = (uint16_t *)(at + UP64(PW * PH * 2));
+        s_pan = s_out + SIDE_X;
+        s_page_room = at + 2 * UP64(PW * PH * 2);
+        if (2 * UP64(PW * PH * 2) + page_room() <= OVL_ARENA) {
+            return 1;
+        }
+        ESP_LOGE(TAG, "the page wants %u bytes: more than the layer has", (unsigned)page_room());
+        ovl_back();
+        return 0;
+    }
+    uint32_t *lpx;
+    uint16_t *spr;
 #define PIECE(p, n) (p) = (void *)at, at += UP64(n)
     PIECE(s_third, PW * PH * 2);
     PIECE(s_out, PW * PH * 2);
-    PIECE(s_cls, SW * SH);
+    PIECE(s_e, EW * EH);
+    PIECE(lpx, (NPL + 3) * LPX * sizeof *lpx);
+    PIECE(spr, NPL * SPR_W * SPR_W * sizeof *spr);
     PIECE(s_dm, DM_SIZE);
     PIECE(s_dm2, DM_SIZE);
     PIECE(s_lens, LW * LW);
@@ -3870,19 +4211,28 @@ static int arena_take(void)            // the moving layer's: the pictures' big 
     PIECE(s_led, MAX_LED * sizeof *s_led);
     PIECE(s_scpx, 4 * MAX_SC * sizeof *s_scpx);
 #undef PIECE
-    _Static_assert(2 * UP64(PW * PH * 2) + UP64(SW * SH) + 2 * UP64(DM_SIZE) + UP64(LW * LW) + 2 * UP64(CELLS * CELLS) + UP64(NB * NB) +
+    _Static_assert(2 * UP64(PW * PH * 2) + UP64(EW * EH) + UP64((NPL + 3) * LPX * sizeof *lpx) + UP64(NPL * SPR_W * SPR_W * sizeof *spr) + 2 * UP64(DM_SIZE) + UP64(LW * LW) + 2 * UP64(CELLS * CELLS) + UP64(NB * NB) +
                    UP64(LBW * LBH) + UP64(MAX_LIT * sizeof *s_lit) + UP64(MAX_TX * sizeof *s_tx) + UP64(MAX_LED * sizeof *s_led) +
                    UP64(4 * MAX_SC * sizeof *s_scpx) <= OVL_ARENA, "more than the layer has");
     s_pan = s_out + SIDE_X;
     for (int k = 0; k < 4; k++) {
         s_sc[k].px = s_scpx + k * MAX_SC;
     }
+    for (int k = 0; k < NPL; k++) {
+        s_pl[k].lpx = lpx + k * LPX;
+        s_pl[k].spr = spr + k * SPR_W * SPR_W;
+    }
+    memset(spr, 0, NPL * SPR_W * SPR_W * sizeof *spr);
+    for (int k = 0; k < 3; k++) {
+        s_ringlab[k].lpx = lpx + (NPL + k) * LPX;
+    }
     return 1;
 }
 
-/* the lists and the side's own room, from the PSRAM's heap while the tube has the screen: the other pages have it after */
-#define HEAPS 5
+/* the side's own room, from the PSRAM's heap while the tube has the screen: the other pages have it after */
+#define HEAPS 2
 static void *s_heap[HEAPS];
+static uint32_t s_short_at;            // since when there was no memory for the tube, 0: there was
 /* what every node and every row asks for: in the internal RAM, as long as that leaves the WiFi enough. out of the PSRAM,
  * which the panel reads too, the tables cost each core 1.5 ms a picture */
 #define FASTS 4
@@ -3903,17 +4253,23 @@ static void heap_give(void)
 
 static int heap_take(void)
 {
-    static const size_t BYTES[HEAPS] = { SIDE_ROOM, SIDE_SIX_ROOM, EW * EH, (NPL + 3) * LPX * sizeof(uint32_t), NPL * SPR_W * SPR_W * 2 };
+    static const size_t BYTES[HEAPS] = { SIDE_ROOM, SIDE_SIX_ROOM };
     static const size_t FAST[FASTS] = { sizeof(strip_t), sizeof(strip_t), NB * AN_N * 2, NEARN * NEARN * 2 + 2 * (PH + 1) * sizeof(uint16_t) + 2 * PH * sizeof(int16_t) +
                                         MAX_BLIPS * sizeof(blip_t) + GRAIN_N + NB };
     for (int k = 0; k < HEAPS; k++) {
         s_heap[k] = heap_caps_malloc(BYTES[k], MALLOC_CAP_SPIRAM);
         if (!s_heap[k]) {
-            ESP_LOGE(TAG, "no memory for the tube: %u bytes wanted, %u free, %u in one piece", (unsigned)BYTES[k],
-                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+            if (!s_short_at) {                         // said once, not at each of the tries after it
+                ESP_LOGW(TAG, "no memory for the tube yet: %u bytes wanted, %u free, %u in one piece", (unsigned)BYTES[k],
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+            }
             heap_give();
             return 0;
         }
+    }
+    if (paged()) {                                     // a page has no lens
+        side_begin(s_heap[0], s_heap[1]);
+        return 1;
     }
     for (int k = 0; k < FASTS; k++) {
         const int strip = k < 2, room = strip || heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > FAST[k] + FAST_LEAVES;
@@ -3939,15 +4295,6 @@ static int heap_take(void)
     s_xb = s_xa + PH;
     s_grain = (uint8_t *)(s_xb + PH);
     side_begin(s_heap[0], s_heap[1]);
-    s_e = s_heap[2];
-    for (int k = 0; k < NPL; k++) {
-        s_pl[k].lpx = (uint32_t *)s_heap[3] + k * LPX;
-        s_pl[k].spr = (uint16_t *)s_heap[4] + k * SPR_W * SPR_W;
-    }
-    memset(s_heap[4], 0, BYTES[4]);
-    for (int k = 0; k < 3; k++) {
-        s_ringlab[k].lpx = (uint32_t *)s_heap[3] + (NPL + k) * LPX;
-    }
     for (int k = 0; k < 4; k++) {
         s_sc[k].n = 0;
         s_sc[k].gen = -1;
@@ -3957,7 +4304,7 @@ static int heap_take(void)
 
 /* --- the pictures, one after another --- */
 static int      s_have;                // its tasks are there
-static int      s_broken;              // it cannot be here: no memory, no third frame. the radar as it was before
+static int      s_broken;              // the radar as it was before: 1 the tube cannot be here at all, 2 its memory did not come, till the app is left
 static int      s_remake, s_rebuild, s_refade;
 static uint32_t s_beam;                // the beam: turns << 16 | its bearing
 static uint32_t s_due_prev;            // the panel frame the last picture is first shown in
@@ -3969,7 +4316,13 @@ static uint32_t s_settle;              // pictures after a start or a new map: t
 static int      s_at_up = -1;          // cfg.up as it was seen last
 static int      s_ground;              // there is a map to show here
 static struct { uint32_t n, late, us0, us1, most, plan, plan_most, maps, labels; int64_t from; } s_log;
-#define LEFT_W SIDE_X                  // the lens's part of the glass
+
+static void side_paint(int f)          // the frame has none of the side
+{
+    for (int c = 0; c < SIDE_CELLS; c++) {
+        s_side_has[f][c] = (uint16_t)(s_side_new[c] - 1);
+    }
+}
 
 static void frame_paint(int f)         // the still picture over whatever the frame has
 {
@@ -3981,9 +4334,7 @@ static void frame_paint(int f)         // the still picture over whatever the fr
     for (int k = 0; k < NPL; k++) {
         s_pl[k].dot[f] = 0;
     }
-    for (int c = 0; c < SIDE_CELLS; c++) {
-        s_side_has[f][c] = (uint16_t)(s_side_new[c] - 1);
-    }
+    side_paint(f);
     s_raw[f] = 0;
 }
 
@@ -4033,6 +4384,7 @@ static void look_take(void)            // what a key asked for: the look, the co
 static void mode_take(const ui_t *u)   // the planes, or the ships: nothing of the others stays
 {
     s_sea = u->sea_on != 0;
+    s_kind = s_sea ? ON_SHIPS : ON_PLANES;
     for (int k = 0; k < NPL; k++) {
         place_free(&s_pl[k]);
     }
@@ -4072,7 +4424,7 @@ static void place_take(const ui_t *u)  // the middle, the range and the turn as 
         const float was = s_kmpx;
         const int first = !s_z;
         place_at(z);
-        ask_tiles();
+        ask_tiles(s_z, s_wx, s_wy);
         s_map_k = s_made.z ? s_kmpx / s_made.kmpx : 1.0f;
         const float k1 = first ? 1.0f : was / s_kmpx;
         for (int k = 0; k < NPL; k++) {
@@ -4099,15 +4451,73 @@ static void place_take(const ui_t *u)  // the middle, the range and the turn as 
     }
 }
 
-/* each picture is shown for the same number of panel frames, and the beam goes on by just that time: it steps evenly.
- * a picture is given to the panel early in the panel frame before its own, so it is not sent a frame late */
+/* the pace. each picture is shown for the same number of panel frames, and the beam goes on by just that time: it steps
+ * evenly. a picture is given to the panel early in the panel frame before its own, so it is not sent a frame late */
+static void pace_free(int f)           // till the panel is done with this frame
+{
+    while ((int32_t)(disp_tube_frames() - s_left_at[f]) < 0) {
+        vTaskDelay(1);
+    }
+}
+
+static uint32_t pace_due(uint32_t every)               // the panel frame the next picture is first shown in
+{
+    const uint32_t due = s_due_prev + every;
+    return (int32_t)(due - (disp_tube_frames() + 1)) < 0 ? disp_tube_frames() + every : due;       // too late for it already
+}
+
+static void pace_show(int f, uint32_t due)             // the picture in f is ready
+{
+    const uint32_t PANEL_US = disp_frame_us();
+    while ((int32_t)(disp_tube_frames() - (due - 1)) < 0) {        // the panel frame before its own has begun
+        vTaskDelay(1);
+    }
+    if ((int32_t)(disp_tube_frames() - due) >= 0) {
+        s_log.late++;
+        s_lates += s_settle ? 0 : 1;
+    }
+    s_settle -= s_settle ? 1 : 0;
+    disp_tube_show(f + 1);                             // from the next panel frame on
+    s_left_at[s_shown] = disp_tube_frames() + 1;       // the one shown till now: free once this one shows, late or not
+    s_shown = f;
+    s_due_prev = due;
+    s_back = 3 - f - s_left_prev;                      // neither the one just given nor the one before it
+    s_left_prev = f;
+    /* a few late pictures: one panel frame more for each. none late for a while, and the drawing done in time for one
+     * less: one less. a late picture shows a frame after the beam it was drawn for, the beam stumbles */
+    const uint32_t slow = s_core_us[0] > s_core_us[1] ? s_core_us[0] : s_core_us[1];
+    s_ema = s_ema ? s_ema + (uint32_t)((int32_t)(slow - s_ema) / 16) : slow;
+    if (++s_seen >= 64) {
+        s_seen = 0;
+        s_lates = 0;
+    }
+    if (s_lates >= 3 && s_held < 4) {
+        s_held++;
+        s_lates = s_calm = s_seen = 0;
+    } else if (s_lates) {
+        s_calm = 0;
+    } else if (s_held > 1 && ++s_calm > 256 && s_ema + 300 < (s_held - 1) * PANEL_US) {
+        s_held--;
+        s_calm = 0;
+    }
+    s_frame_no++;
+    s_log.n++;
+    s_log.us0 += s_core_us[0];
+    s_log.us1 += s_core_us[1];
+    s_log.most = slow > s_log.most ? slow : s_log.most;
+}
+
+static void log_plan(uint32_t us)      // the ui task's own work before a picture
+{
+    s_log.plan += us;
+    s_log.plan_most = us > s_log.plan_most ? us : s_log.plan_most;
+}
+
 static void picture(ui_t *u, uint32_t now_ms)
 {
     const uint32_t PANEL_US = disp_frame_us();
     const int f = s_back;
-    while ((int32_t)(disp_tube_frames() - s_left_at[f]) < 0) {     // the panel is still at it
-        vTaskDelay(1);
-    }
+    pace_free(f);
     const int64_t t0 = esp_timer_get_time();
     look_take();
     place_take(u);
@@ -4125,16 +4535,13 @@ static void picture(ui_t *u, uint32_t now_ms)
     const made_t want = made_want();
     if (!s_making && s_ground && s_tiles_kept && memcmp(&want, &s_made, sizeof want)) {
         s_out_take = OUT_N;                            // its echo is about to change: painted when the map is taken
-        make_begin();
+        s_mk_alone = 0;
+        make_begin(&want, s_at_lat, s_at_lon);
         s_settle = 16;
     }
     // while a map is made each picture stays two panel frames: the makers get the time between
     const uint32_t every = (s_making || s_paging) && s_held < 2 ? 2 : s_held;
-    uint32_t due = s_due_prev + every;                 // the panel frame this picture is first shown in
-    if ((int32_t)(due - (disp_tube_frames() + 1)) < 0) {           // too late for it already
-        due = disp_tube_frames() + every;
-    }
-    const uint32_t on = due - s_due_prev;
+    const uint32_t due = pace_due(every), on = due - s_due_prev;
     const float dt = (float)on * (float)PANEL_US / 1e6f;
     const uint32_t bprev = s_beam;
     s_beam += (uint32_t)((double)on * PANEL_US * 65536.0 / ((double)s_look.turn_ms * 1000.0));
@@ -4187,69 +4594,89 @@ static void picture(ui_t *u, uint32_t now_ms)
         }
     }
     planes_outside(f);
-    while ((int32_t)(disp_tube_frames() - (due - 1)) < 0) {        // the panel frame before its own has begun
-        vTaskDelay(1);
+    pace_show(f, due);
+    log_plan((uint32_t)(t2 - t0));
+}
+
+/* --- a page in the lens's place (tube_page.h) --- */
+static void page_go(ui_t *u, uint32_t now_ms)          // the makers have none: what they made is taken, the next one begun
+{
+    page_take();
+    if (s_apply || s_colour_want >= 0) {               // their colours and the strips' room: only between two rounds
+        look_take();
+        left_look((const uint16_t (*)[1024])s_col, DIG[s_look.colour].ramp, s_look.colour, s_look.digital);
+        page_look();
     }
-    if ((int32_t)(disp_tube_frames() - due) >= 0) {
-        s_log.late++;
-        s_lates += s_settle ? 0 : 1;
+    if (page_due(u, now_ms) && page_round(u, now_ms)) {             // SKY's may be as it was: then nobody is woken
+        xSemaphoreGive(s_mk_go[0]);
+        xSemaphoreGive(s_mk_go[1]);
     }
-    s_settle -= s_settle ? 1 : 0;
-    disp_tube_show(f + 1);                             // from the next panel frame on
-    s_left_at[s_shown] = disp_tube_frames() + 1;       // the one shown till now: free once this one shows, late or not
-    s_shown = f;
-    s_due_prev = due;
-    s_back = 3 - f - s_left_prev;                      // neither the one just given nor the one before it
-    s_left_prev = f;
-    /* a few late pictures: one panel frame more for each. none late for a while, and the drawing done in time for one
-     * less: one less. a late picture shows a frame after the beam it was drawn for, the beam stumbles */
-    const uint32_t slow = s_core_us[0] > s_core_us[1] ? s_core_us[0] : s_core_us[1];
-    s_ema = s_ema ? s_ema + (uint32_t)((int32_t)(slow - s_ema) / 16) : slow;
-    if (++s_seen >= 64) {
-        s_seen = 0;
-        s_lates = 0;
+}
+
+static void page_picture(ui_t *u, uint32_t now_ms)
+{
+    const int f = s_back;
+    pace_free(f);
+    const int64_t t0 = esp_timer_get_time();
+    if (!page_busy()) {
+        page_go(u, now_ms);
     }
-    if (s_lates >= 3 && s_held < 4) {
-        s_held++;
-        s_lates = s_calm = s_seen = 0;
-    } else if (s_lates) {
-        s_calm = 0;
-    } else if (s_held > 1 && ++s_calm > 256 && s_ema + 300 < (s_held - 1) * PANEL_US) {
-        s_held--;
-        s_calm = 0;
+    const uint32_t due = pace_due(s_paging && s_held < 2 ? 2 : s_held);
+    if (s_raw[f]) {
+        page_paint(f);
+        side_paint(f);
+        s_raw[f] = 0;
+        s_settle = s_settle < 3 ? 3 : s_settle;
     }
-    s_frame_no++;
-    s_log.n++;
-    s_log.us0 += s_core_us[0];
-    s_log.us1 += s_core_us[1];
-    s_log.most = slow > s_log.most ? slow : s_log.most;
-    s_log.plan += (uint32_t)(t2 - t0);
-    s_log.plan_most = (uint32_t)(t2 - t0) > s_log.plan_most ? (uint32_t)(t2 - t0) : s_log.plan_most;
+    if (page_moves(u, now_ms + 2 * disp_frame_us() / 1000)) {
+        s_settle = s_settle < 3 ? 3 : s_settle;        // SKY all moved (its step, a finger): its three frames come late, not held against the pace
+    }
+    page_facts(u, now_ms);
+    __atomic_store_n(&s_side_take, 0, __ATOMIC_RELAXED);
+    const int64_t t1 = esp_timer_get_time();
+    xSemaphoreGive(s_go);
+    page_share(0);
+    xSemaphoreTake(s_done, portMAX_DELAY);
+    pace_show(f, due);
+    log_plan((uint32_t)(t1 - t0));
 }
 
 /* the settings kept, or as they come: a tube's own look, amber, a turn in 4 s, all of it written on */
 static void set_load(void)
 {
-    if (!store_load_tube(&s_set) || s_set.look > 2 || s_set.colour >= COLOURS || s_set.speed > 2 || s_set.page >= PAGES || s_set.behind > 2) {
-        s_set = (tube_set_t){ TUBE_SET_VERSION, 0, AMBER, 1, 1, 1, 1, PG_PLANE, 1 };
+    if (!store_load_tube(&s_set) || s_set.look > 2 || s_set.colour >= COLOURS || s_set.speed > 2 || s_set.page >= PAGES || s_set.behind > 2 ||
+        s_set.page_wx >= PAGES || s_set.page_air >= PAGES || s_set.page_sky >= PAGES || s_set.sky_show > 7) {
+        s_set = (tube_set_t){ TUBE_SET_VERSION, 0, AMBER, 1, 1, 1, 1, PG_PLANE, 1, PG_PLANE, PG_PLANE, PG_PLANE, 7 };
     }
     s_behind = s_set.behind;
+    s_sky_show = s_set.sky_show;
     s_apply = s_set.look + 1;
     s_colour = s_set.colour;
     s_show_labels = s_set.labels;
     s_show_lines = s_set.lines;
     s_show_rings = s_set.rings;
     s_sweep = s_set.speed;
-    s_page = s_set.page;
 }
 
 void tube_begin(void *a, size_t na, void *b, size_t nb)
 {
     _Static_assert(ROW_W >= 247 + RAD, "the lens is in the rows");
-    if (!a || !b || na < sizeof(lut_t) || nb < sizeof(rows_t) || !esp_ptr_internal(a) || !esp_ptr_internal(b)) {
+    _Static_assert(UP64(sizeof s_L->col) + PAGE_STRIP <= sizeof(lut_t), "a page's strip behind the lights");
+    if (!a || !b || na < sizeof(lut_t) || nb < sizeof(rows_t) || nb < PAGE_STRIP || !esp_ptr_internal(a) || !esp_ptr_internal(b)) {
         ESP_LOGE(TAG, "the strips' buffers do not hold the tables (%u and %u wanted): the radar as it was", (unsigned)sizeof(lut_t), (unsigned)sizeof(rows_t));
         s_broken = 1;
         return;
+    }
+    s_cls = heap_caps_malloc(CLS_ROW * SH, MALLOC_CAP_SPIRAM);         // on a word: map.h reads it by them
+    if (!s_cls) {
+        s_broken = 1;
+        return;
+    }
+    memset(s_cls, M_NONE << 4 | M_NONE, CLS_ROW * SH);
+    s_view.w = SW;
+    s_view.h = PH;
+    for (int y = 0; y < PH; y++) {
+        s_view.row[y] = (uint32_t *)(void *)(s_cls + (SCY - PH / 2 + y) * CLS_ROW);
     }
     s_L = a;
     s_rows = b;
@@ -4273,7 +4700,7 @@ static int tasks_make(void)            // the side's and the map's, below the dr
     }
     s_have = strip_dma() && xTaskCreatePinnedToCoreWithCaps(side_task, "side", 8192, NULL, 2, NULL, tskNO_AFFINITY, MALLOC_CAP_SPIRAM) == pdPASS;
     for (int c = 0; c < 2 && s_have; c++) {
-        s_have = xTaskCreatePinnedToCoreWithCaps(make_task, "ground", 6144, (void *)(intptr_t)c, 1, NULL, c, MALLOC_CAP_SPIRAM) == pdPASS;
+        s_have = xTaskCreatePinnedToCoreWithCaps(make_task, "ground", 8192, (void *)(intptr_t)c, 1, NULL, c, MALLOC_CAP_SPIRAM) == pdPASS;
     }
     return s_have;
 }
@@ -4286,19 +4713,161 @@ static void frames_wait(uint32_t n)
     }
 }
 
-static int s_short;                    // tries without the memory for it, one after another
+/* --- the map while the lens is not on the glass: the desk has it, and the MAP app --- */
+static int  tasks_make(void);
+static void map_stop(void)             // the makers at it for the desk give it up after the tile they are at
+{
+    s_mk_stop = 1;
+    while (s_making == 1) {
+        esp_task_wdt_reset();
+        vTaskDelay(1);
+    }
+    s_mk_stop = 0;
+    s_making = 0;
+    free(s_mk_room);
+    s_mk_room = NULL;
+}
+
+static void map_view(void)             // what is there now, for those who read it by core/map.h
+{
+    s_view.lat = s_cls_lat;
+    s_view.lon = s_cls_lon;
+    s_view.kpx = s_cls_of.kmpx > 0 ? 1.0f / s_cls_of.kmpx : 0.0f;
+    s_view.tiles = __builtin_popcount(s_in_cls);
+    s_view.ready = s_cls_whole && s_in_cls;
+}
+
+static void map_keep(const ui_t *u)
+{
+    static uint32_t asked;
+    static float    at_lat, at_lon;
+    const int shown = u->view == VIEW_DESK || (u->view == VIEW_MAIN && u->cfg.look != LOOK_WEATHER);
+    if (!s_cls || s_making == 1) {
+        return;
+    }
+    if (s_making) {
+        s_making = 0;
+        free(s_mk_room);
+        s_mk_room = NULL;
+        ESP_LOGI(TAG, "the map for the desk: %d tiles in %d ms", __builtin_popcount(s_in_cls), (int)((esp_timer_get_time() - s_mk_from) / 1000));
+    }
+    if (!u->cfg.map || s_refused || !tasks_make()) {
+        s_view.ready = 0;
+        return;
+    }
+    map_view();
+    if (!shown || u->t_down) {                         // a finger on MAP changes the range all the time
+        return;
+    }
+    float lat, lon;
+    ui_ground_middle(u, &lat, &lon);
+    made_t w;
+    memset(&w, 0, sizeof w);
+    w.z = map_zoom_near(lat, u->cfg.range, unit_of(u));
+    w.kmpx = place_in(lat, lon, w.z, &w.wx, &w.wy);
+    if (!asked || at_lat != lat || at_lon != lon || s_ask.z != w.z || s_ask.id != asked) {        // the lens may have asked for another since
+        s_miss = ask_tiles(w.z, w.wx, w.wy);
+        asked = s_ask.id;
+        at_lat = lat;
+        at_lon = lon;
+    }
+    w.came = s_came;
+    const int same = s_cls_of.z == w.z && s_cls_of.wx == w.wx && s_cls_of.wy == w.wy;
+    if (!s_tiles_kept || (same && s_cls_whole && s_cls_of.came == w.came)) {
+        return;
+    }
+    s_mk_room = heap_caps_malloc(DM_SIZE, MALLOC_CAP_SPIRAM);
+    if (s_mk_room) {                                   // else at the next pass
+        s_mk_alone = 1;
+        make_begin(&w, lat, lon);
+    }
+}
+
+const map_t *tube_map(void) { return &s_view; }
+
+int tube_map_asks(void)
+{
+    const int r = s_miss;
+    s_miss = 0;
+    return r;
+}
+
+static void lens_open(ui_t *u, uint32_t now)
+{
+    memset(s_rows, 0, sizeof *s_rows);
+    lens_middle();
+    s_rings_old = 1;
+    s_ndlab = s_nled = s_ntx = s_nblip = s_ndart = 0;
+    memset(s_tx0, 0, (PH + 1) * sizeof *s_tx0);
+    mode_take(u);
+    for (int k = 0; k < NPL; k++) {
+        memset(s_pl[k].dot, 0, sizeof s_pl[k].dot);
+    }
+    for (int k = 0; k < 3; k++) {
+        s_ringlab[k].made = 0;
+    }
+    s_at_lat = s_at_lon = 999.0f;                      // home, the range and the turn are taken as another home's
+    s_at_up = u->cfg.up;
+    s_up = s_up_want = (uint16_t)(s_at_up * 65536 / 360);
+    s_ground = u->cfg.map && !s_refused;
+    s_sc_at = 0;
+    lens_make();
+    ground_none();
+    look_take();
+    place_take(u);
+    s_rebuild = 0;
+    scene_make();
+    turn_to(s_up, s_beam);
+    out_rows(0, PH);
+    s_out_take = OUT_N;
+}
+
+static void page_start(ui_t *u, uint32_t now)
+{
+    s_sea = 0;
+    s_sel = s_found = -1;
+    if (s_kind == ON_SKY) {                            // turned as it was left, showing what it showed
+        skyleft_open(u);
+        skyleft_show(s_sky_show);
+    }
+    const size_t strip1 = UP64(sizeof s_L->col), bands = UP64(strip1 + PAGE_STRIP);     // what of the lights' room the strip leaves
+    page_bands(s_L_room > bands ? (uint8_t *)s_L + bands : NULL, s_L_room > bands ? s_L_room - bands : 0);
+    page_open(s_kind, s_page_room, s_buf, (uint32_t *)s_rows, (uint32_t *)((uint8_t *)s_L + strip1));
+    page_go(u, now);
+}
+
+/* the memory may only be late, held by an answer that is still coming: three tries in 30 ms were not enough, and the radar was
+ * the old one till the next start (2026-12-21). now it is asked for again and again, the desk still on the glass, and what
+ * did not come is asked for anew the next time an app is opened */
+#define WAIT_MOST 6000u
 static int enter(ui_t *u, uint32_t now)
 {
     static int first = 1;
+    static uint32_t tried;
     const int64_t t0 = esp_timer_get_time();
-    if (!disp_tube_ready() || !tasks_make() || !heap_take()) {
-        if (!s_have || ++s_short >= 3) {               // the memory may only be late: the map of the page before
-            s_broken = 1;
-            ESP_LOGE(TAG, "the radar as it was before the tube");
+    if (!tasks_make()) {
+        s_broken = 1;
+        ESP_LOGE(TAG, "no tasks for the tube: the radar as it was before");
+        return 0;
+    }
+    if (s_short_at && now - tried < 100u) {
+        return 0;
+    }
+    tried = now;
+    map_stop();
+    if (!disp_tube_ready() || !heap_take()) {
+        if (!s_short_at) {
+            s_short_at = now | 1u;
+        } else if ((int32_t)(now - s_short_at) > (int32_t)WAIT_MOST) {
+            s_broken = 2;
+            ESP_LOGE(TAG, "no memory for the tube in %u s: the radar as it was before, till another app is opened", (unsigned)(WAIT_MOST / 1000u));
         }
         return 0;
     }
-    s_short = 0;
+    if (s_short_at) {
+        ESP_LOGW(TAG, "the memory came after %u ms", (unsigned)(now - s_short_at));
+    }
+    s_short_at = 0;
     if (!s_sdf[0]) {
         s_sdf[0] = heap_caps_malloc(SHAPES * SDF_N * SDF_N, MALLOC_CAP_SPIRAM);
         if (!s_sdf[0]) {
@@ -4323,46 +4892,22 @@ static int enter(ui_t *u, uint32_t now)
     } else {
         s_apply = s_preset;                            // the tables were lent out
     }
+    s_page = *page_kept();
     memset(s_out, 0, PW * PH * 2);
-    memset(s_cls, M_NONE, SW * SH);
-    memset(s_rows, 0, sizeof *s_rows);
     s_mk_stop = 0;
-    s_making = 0;
-    s_in_cls = 0;
-    memset(&s_cls_of, 0, sizeof s_cls_of);
-    lens_middle();
-    s_rings_old = 1;
-    s_ndlab = s_nled = s_ntx = s_nblip = s_ndart = 0;
-    memset(s_tx0, 0, (PH + 1) * sizeof *s_tx0);
-    mode_take(u);
-    for (int k = 0; k < NPL; k++) {
-        memset(s_pl[k].dot, 0, sizeof s_pl[k].dot);
-    }
-    for (int k = 0; k < 3; k++) {
-        s_ringlab[k].made = 0;
-    }
-    s_at_lat = s_at_lon = 999.0f;                      // home, the range and the turn are taken as another home's
-    s_at_up = u->cfg.up;
-    s_up = s_up_want = (uint16_t)(s_at_up * 65536 / 360);
     s_turning = s_turn_on = s_down = s_key = 0;
     s_pressed = s_side_set = 0;
-    s_ground = u->cfg.map && !s_refused;
-    s_sc_at = 0;
-    lens_make();
-    ground_none();
     for (int f = 0; f < NFB; f++) {
         s_buf[f] = disp_tube_frame(f + 1);
         s_raw[f] = 1;
         s_left_at[f] = 0;
         s_scale[f] = -1;
     }
-    look_take();
-    place_take(u);
-    s_rebuild = 0;
-    scene_make();
-    turn_to(s_up, s_beam);
-    out_rows(0, PH);
-    s_out_take = OUT_N;
+    if (paged()) {
+        page_start(u, now);
+    } else {
+        lens_open(u, now);
+    }
     s_shown = s_left_prev = disp_tube_shown() - 1;
     s_back = (s_shown + 1) % NFB;
     s_due_prev = disp_tube_frames();
@@ -4371,27 +4916,37 @@ static int enter(ui_t *u, uint32_t now)
     s_calm = s_lates = s_seen = s_ema = 0;
     s_settle = 24;
     s_facts_due = 1;
-    planes_sync(u, now);
-    facts_make(u, now);
+    if (paged()) {
+        page_facts(u, now);
+    } else {
+        planes_sync(u, now);
+        facts_make(u, now);
+    }
     memset(&s_log, 0, sizeof s_log);
     s_log.from = esp_timer_get_time();
     s_deaf = 1;                                        // till no finger has been down for a while
     s_lift_at = 0;
     s_side_ready = 0;
     s_on = 1;
-    for (int k = 0; k < 400 && !s_side_ready; k++) {   // the side's page first: the glass goes over to it as a whole
+    for (int k = 0; k < 400 && (!s_side_ready || page_busy()); k++) {          // the side's page first: the glass goes over to it as a whole
         vTaskDelay(1);
     }
     s_due_prev = disp_tube_frames();
+    if (paged()) {
+        ESP_LOGI(TAG, "a page opened in %d ms; RAM %u free, PSRAM %u free", (int)((esp_timer_get_time() - t0) / 1000),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        return 1;
+    }
     ESP_LOGI(TAG, "opened in %d ms, zoom %d; its tables in the %s and the %s; RAM %u free, PSRAM %u free", (int)((esp_timer_get_time() - t0) / 1000), s_z,
              esp_ptr_internal(s_an) ? "RAM" : "PSRAM", esp_ptr_internal(s_blip) ? "RAM" : "PSRAM",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     return 1;
 }
 
-static void leave(const ui_t *u)
+static void leave(ui_t *u)
 {
     const int64_t t0 = esp_timer_get_time();
+    set_keep();
     s_deaf = s_down || u->t_down;                      // the finger on HOME is not the desk's
     s_lift_at = 0;
     s_down = s_pressed = s_turning = 0;
@@ -4400,6 +4955,10 @@ static void leave(const ui_t *u)
     while (s_making == 1 || !s_side_idle) {
         esp_task_wdt_reset();
         vTaskDelay(1);
+    }
+    if (paged()) {
+        page_close();
+        ui_set_theme(u, u->cfg.theme);                 // the pages' own colours again
     }
     /* the third frame is lent too: the last picture in one of the panel's own is on the glass before it goes */
     if (disp_tube_shown() == 3 || disp_tube_next() == 3) {
@@ -4421,11 +4980,25 @@ static void leave(const ui_t *u)
 
 int tube_on(void) { return s_on; }
 
-static int tube_can(const ui_t *u)     // the radar is up, and it is the tube's
+static int kind_of(const ui_t *u)      // which of its five the person has open: ON_*, -1 none
+{
+    if (u->view == VIEW_AIR) {
+        return ON_AIR;
+    }
+    if (u->view == VIEW_SKY) {
+        return ON_SKY;
+    }
+    if (u->view != VIEW_MAIN || (u->cfg.look != LOOK_RADAR && u->cfg.look != LOOK_WEATHER)) {
+        return -1;
+    }
+    return u->cfg.look == LOOK_WEATHER ? ON_WEATHER : u->sea_on ? ON_SHIPS : ON_PLANES;
+}
+
+static int tube_can(const ui_t *u)     // one is, and it is the tube's
 {
     int turned = 0;
     disp_shown(&turned);
-    return !s_broken && !turned && u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR;
+    return !s_broken && !turned && kind_of(u) >= 0;
 }
 
 int tube_behind(void) { return s_behind != 0; }
@@ -4434,6 +5007,11 @@ int tube_behind(void) { return s_behind != 0; }
 static void tables_take(ui_t *u)
 {
     const int sea = u->sea_on != 0;
+    if (paged()) {
+        s_tab = s_under = NULL;
+        s_over = 0;
+        return;
+    }
     if (s_on && s_sea != sea) {
         mode_take(u);
     }
@@ -4446,6 +5024,10 @@ int tube_waits(const ui_t *u) { return tube_can(u) && !u->desk.trans_at && !s_on
 
 int tube_frame(ui_t *u, uint32_t now, int busy)
 {
+    if (s_broken == 2 && kind_of(u) < 0) {             // on the desk again: the next app may have it
+        s_broken = 0;
+        s_short_at = 0;
+    }
     const int can = tube_can(u);
     u->tube = (uint8_t)can;                            // the big face's own radar is not worked out (ui.c)
     if (!can) {
@@ -4453,8 +5035,15 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
             leave(u);
             return -1;
         }
+        map_keep(u);
         return 0;
     }
+    const int kind = kind_of(u);
+    if (s_on && kind != s_kind && (kind >= ON_WEATHER || paged())) {           // its memory is another one's: opened anew at the next pass
+        leave(u);
+        return -1;
+    }
+    s_kind = s_on ? s_kind : kind;
     tables_take(u);
     if (!s_on) {
         if (u->t_down || u->desk.trans_at || busy || !disp_bg_ready()) {   // the desk's tile is still to be seen pressed, or being drawn
@@ -4465,13 +5054,16 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
             return s_broken ? -1 : 0;
         }
     }
-    if (!(s_frame_no & 7)) {
-        ui_frame(u, now);                              // the clocks, the alerts, what the radar has to say
+    if (paged()) {
+        page_picture(u, now);
+    } else {
+        if (!(s_frame_no & 7)) {
+            ui_frame(u, now);                          // the clocks, the alerts, what the radar has to say
+        }
+        picture(u, now);
     }
-    picture(u, now);
-    if (s_set_at && now - s_set_at > 3000u) {
-        s_set_at = 0;
-        store_save_tube(&s_set);
+    if (now - s_set_at > 3000u) {
+        set_keep();
     }
     return 1;
 }
@@ -4483,6 +5075,18 @@ void tube_log(void)
         return;
     }
     const uint32_t n = s_log.n;
+    if (paged()) {
+        uint32_t rounds, ms;
+        int marks;
+        page_said(&rounds, &ms, &marks);
+        ESP_LOGI(TAG, "%.1f pictures a second, %u panel frames each, %u late; the cores %u and %u us, %u at the most; before them %u us, %u at the most; "
+                      "the page made %.1f times a second in %u ms, %d marks move",
+                 (double)((float)n * 1e6f / (float)(now - s_log.from)), (unsigned)s_held, (unsigned)s_log.late, (unsigned)(s_log.us0 / n), (unsigned)(s_log.us1 / n),
+                 (unsigned)s_log.most, (unsigned)(s_log.plan / n), (unsigned)s_log.plan_most, (double)((float)rounds * 1e6f / (float)(now - s_log.from)), (unsigned)ms, marks);
+        memset(&s_log, 0, sizeof s_log);
+        s_log.from = now;
+        return;
+    }
     ESP_LOGI(TAG, "%.1f pictures a second, %u panel frames each, %u late; the cores %u and %u us, %u at the most; before them %u us, %u at the most, "
                   "the planes %u; look %d, zoom %d, %d %s in the lens, %d behind them, %u maps made, the last in %u ms",
              (double)((float)n * 1e6f / (float)(now - s_log.from)), (unsigned)s_held, (unsigned)s_log.late, (unsigned)(s_log.us0 / n), (unsigned)(s_log.us1 / n),

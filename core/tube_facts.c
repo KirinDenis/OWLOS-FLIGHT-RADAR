@@ -5,6 +5,9 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "air.h"
+#include "tube_air.h"
+#include "tube_left.h"
 #include "tube_six.h"
 #include "tube_ship.h"
 #include "ui_int.h"
@@ -34,7 +37,13 @@ void tube_status(const ui_t *u, const sea_t *sea, int n, side_status_t *s)
         s->hh = (int)(t / 3600u % 24u);
         s->mm = (int)(t / 60u % 60u);
     }
-    if (u->net.demo) {
+    if (u->view == VIEW_SKY) {
+        snprintf(s->say, sizeof s->say, "%s", tube_daypart());
+    } else if (u->view == VIEW_AIR) {
+        snprintf(s->say, sizeof s->say, "%d FOUND", u->air ? u->air->nets : 0);
+    } else if (u->cfg.look == LOOK_WEATHER && (u->net.demo || u->net.wifi)) {
+        snprintf(s->say, sizeof s->say, wx_alert_worst(&u->alert) >= 0 ? "WARNING" : "WEATHER");
+    } else if (u->net.demo) {
         snprintf(s->say, sizeof s->say, SEA_ON(u) ? "DEMO SEA" : "DEMO SKY");
     } else if (!u->net.wifi) {
         snprintf(s->say, sizeof s->say, "NO WIFI");
@@ -149,6 +158,202 @@ void tube_what(const plane_t *p, char *b, int sz)
 }
 
 int tube_shows(const ui_t *u, const plane_t *p) { return in_band(u, p); }
+
+static uint8_t *unit_of(wx_units_t *q, int which) { return which == 0 ? &q->temp : which == 1 ? &q->pres : &q->wind; }
+
+int tube_unit(const ui_t *u, int which) { return wx_unit(u, which == 0 ? WXU_TEMP : which == 1 ? WXU_PRES : WXU_WIND) - 1; }
+
+int tube_unit_set(const ui_t *u, int which)
+{
+    wx_units_t q = u->units;
+    return *unit_of(&q, which) != 0;
+}
+
+void tube_unit_key(ui_t *u, int which, int unit)
+{
+    uint8_t *q = unit_of(&u->units, which);
+    *q = (uint8_t)(*q == unit + 1 ? 0 : unit + 1);
+}
+
+void tube_net_tap(ui_t *u, int x, int y)
+{
+    air_page_act(u, HIT_SCOPE, (int)lroundf(((float)(x - LEFT_DX) - 0.25f) / GFX_SCALE_F), (int)lroundf(((float)y - 0.25f) / GFX_SCALE_F));
+}
+
+int tube_list_most(const ui_t *u) { return air_list_max(u); }
+
+/* --- the networks --- */
+
+static const char *lock_name(int sec)
+{
+    static const char *const S[] = { "OPEN", "WEP", "WPA", "WPA2", "WPA3" };
+    return S[sec <= AIR_WPA3 ? sec : AIR_WPA2];
+}
+
+static void net_name_of(const air_net_t *n, char *b, int sz)       // its name in the letters there are
+{
+    int at = 0, seen = 0;
+    for (const char *c = n->ssid; *c && at < sz - 1; c++) {
+        if (*c >= ' ' && *c < 127) {
+            b[at++] = *c;
+            seen += *c != ' ';
+        }
+    }
+    b[at] = 0;
+    if (!seen) {
+        snprintf(b, (size_t)sz, n->ssid[0] ? "NO NAME" : "HIDDEN");
+    }
+}
+
+static void far_of(const ui_t *u, float level, char *b, int sz)    // how far it may be: very rough (air.h)
+{
+    const int ft = u->cfg.dist_unit == DIST_MI;
+    const float m = air_metres(level) * (ft ? 3.281f : 1.0f);
+    snprintf(b, (size_t)sz, ft ? "~%d FT" : "~%d M", m < 10.0f ? (int)lroundf(fmaxf(m, 1.0f)) : (int)lroundf(m / 5.0f) * 5);
+}
+
+static const air_net_t *net_shown(const ui_t *u)       // the one picked, else the loudest. NULL: none yet
+{
+    const air_t *a = u->air;
+    const air_net_t *n = a && u->air_sel ? air_find(a, u->air_sel) : NULL;
+    return n ? n : a && a->nets ? &a->net[a->order[0]] : NULL;
+}
+
+void tube_net(const ui_t *u, uint16_t id[3], side_net_t *s)
+{
+    const air_t *a = u->air;
+    const air_net_t *n = net_shown(u);
+    memset(s, 0, sizeof *s);
+    memset(id, 0, 3 * sizeof id[0]);
+    s->lit = -1;
+    if (!n) {
+        return;
+    }
+    s->have = 1;
+    s->picked = u->air_sel && n->id == u->air_sel;
+    s->mine = n == air_mine(a);
+    s->dbm = (int)lroundf(n->level);
+    s->ch = n->ch;
+    net_name_of(n, s->name, sizeof s->name);
+    int at = snprintf(s->what, sizeof s->what, "%s", lock_name(n->sec));
+    if (n->gen >= 4) {
+        at += snprintf(s->what + at, sizeof s->what - (size_t)at, ", WIFI %d", n->gen);
+    }
+    if (n->side) {
+        snprintf(s->what + at, sizeof s->what - (size_t)at, ", 40 MHZ");
+    }
+    if (n->devices >= 0) {
+        snprintf(s->last, sizeof s->last, "%d", n->devices);
+        snprintf(s->last_k, sizeof s->last_k, n->devices == 1 ? "DEVICE" : "DEVICES");
+    } else {
+        far_of(u, n->slow, s->last, sizeof s->last);
+        snprintf(s->last_k, sizeof s->last_k, "FAR");
+    }
+    for (int k = 0; k < 3 && k < a->nets; k++) {
+        const air_net_t *q = &a->net[a->order[k]];
+        id[k] = q->id;
+        net_name_of(q, s->p[k].name, sizeof s->p[k].name);
+        s->p[k].dbm = (int16_t)lroundf(q->level);
+        s->p[k].ch = q->ch;
+        s->p[k].mine = q == air_mine(a);
+        s->lit = q == n ? k : s->lit;
+        s->n++;
+    }
+}
+
+void tube_channels(const ui_t *u, side_channels_t *s)
+{
+    const air_t *a = u->air;
+    memset(s, 0, sizeof *s);
+    if (!a) {
+        return;
+    }
+    const air_net_t *mine = air_mine(a);
+    s->best = air_quietest(a);
+    s->mine = mine ? mine->ch : 0;
+    for (int c = 1; c <= AIR_CH && c < SIDE_CH; c++) {
+        s->busy[c] = (uint8_t)lroundf(a->busy[c] * 100.0f);
+        s->known[c] = a->known[c] != 0;
+    }
+}
+
+void tube_talk(const ui_t *u, side_talk_t *s)
+{
+    const air_t *a = u->air;
+    const air_net_t *p[SIDE_NT] = { 0 };
+    memset(s, 0, sizeof *s);
+    for (int k = 0; a && k < a->nets; k++) {           // the ones who take the most, the first the most of all
+        const air_net_t *q = &a->net[k];
+        int at = s->n;
+        if (q->share < 0.0005f) {
+            continue;
+        }
+        for (; at > 0 && p[at - 1]->share < q->share; at--) {
+            if (at < SIDE_NT) {
+                p[at] = p[at - 1];
+            }
+        }
+        if (at < SIDE_NT) {
+            p[at] = q;
+            s->n += s->n < SIDE_NT;
+        }
+    }
+    for (int k = 0; k < s->n; k++) {
+        net_name_of(p[k], s->p[k].name, sizeof s->p[k].name);
+        s->p[k].tenth = (int16_t)lroundf(p[k]->share * 1000.0f);
+        s->p[k].mine = p[k] == air_mine(a);
+    }
+}
+
+void tube_all(const ui_t *u, side_all_t *s)
+{
+    static const int CH3[3] = { 1, 6, 11 };
+    const air_t *a = u->air;
+    memset(s, 0, sizeof *s);
+    if (!a) {
+        return;
+    }
+    s->nets = a->nets;
+    for (int k = 0; k < a->nets; k++) {
+        const air_net_t *n = &a->net[k];
+        s->fresh += air_new(a, n, u->now) != 0;
+        s->open += n->sec == AIR_OPEN;
+        s->old += n->sec == AIR_WEP || n->sec == AIR_WPA;
+        s->hidden += !n->ssid[0];
+        s->six += n->gen >= 6;
+        s->say += n->devices >= 0;
+        s->devices += n->devices > 0 ? n->devices : 0;
+    }
+    for (int k = 0; k < 3; k++) {
+        s->on[k] = air_on_channel(a, CH3[k]);
+    }
+}
+
+void tube_radio(const ui_t *u, side_radio_t *s)
+{
+    _Static_assert(AIR_HIST == SIDE_MIN && AIR_NONE == -128, "a minute, as the instrument has it");
+    const air_t *a = u->air;
+    const air_net_t *n = net_shown(u), *mine = a ? air_mine(a) : NULL;
+    memset(s, 0, sizeof *s);
+    memset(s->hist, AIR_NONE, sizeof s->hist);
+    if (!n) {
+        return;
+    }
+    s->have = 1;
+    s->ch = n->ch;
+    s->own = mine ? mine->ch : 0;
+    s->head = n->head;
+    s->dbm = n->level;
+    s->slow = n->slow;
+    s->trend = air_trend(n);
+    s->busy = n->ch <= AIR_CH ? a->busy[n->ch] : 0;
+    memcpy(s->hist, n->hist, sizeof s->hist);
+    net_name_of(n, s->name, sizeof s->name);
+    snprintf(s->lock, sizeof s->lock, "%s", lock_name(n->sec));
+    far_of(u, n->slow, s->far, sizeof s->far);
+    s->lamps = (n->sec == AIR_OPEN ? 1 << AL_OPEN : n->sec <= AIR_WPA ? 1 << AL_OLD : n->sec == AIR_WPA2 ? 1 << AL_WPA2 : 1 << AL_WPA3) |
+               (n->ssid[0] ? 0 : 1 << AL_HIDDEN) | (n == mine ? 1 << AL_YOURS : 0) | (n->gen >= 6 ? 1 << AL_WIFI6 : 0) | (n->side ? 1 << AL_WIDE : 0);
+}
 
 /* --- the ships --- */
 

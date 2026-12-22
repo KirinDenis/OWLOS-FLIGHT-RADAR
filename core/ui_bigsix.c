@@ -47,17 +47,26 @@ typedef struct {
 #define SIX_RMAX ((GFX_PW - GFX_PH) * 42 / 314 + 2)   /* the largest instrument radius bigsix_lay can make, see below */
 #define BALL_MAX (2 * (SIX_RMAX * 74 / 100 + 1) + 6)
 #define CARD_MAX (2 * (SIX_RMAX * 86 / 100 + 1) + 6)
-static CORE_BIG uint32_t s_ball_px[BALL_MAX * BALL_MAX];
-static CORE_BIG uint32_t s_card_px[CARD_MAX * CARD_MAX];
-static CORE_BIG uint32_t s_card_lit[CARD_MAX * CARD_MAX];   /* the card's disc as the light falls on it: that does not turn */
-static CORE_BIG uint8_t  s_ball_k[BALL_MAX * BALL_MAX];     /* the ball's window: how much of each pixel is in it, */
-static CORE_BIG uint8_t  s_ball_g[BALL_MAX * BALL_MAX];     /* and how much of the glass's light falls there (of 256) */
+typedef struct {
+    uint32_t ball_px[BALL_MAX * BALL_MAX], card_px[CARD_MAX * CARD_MAX];
+    uint32_t card_lit[CARD_MAX * CARD_MAX];            /* the card's disc as the light falls on it: that does not turn */
+    uint8_t  ball_k[BALL_MAX * BALL_MAX];              /* the ball's window: how much of each pixel is in it, */
+    uint8_t  ball_g[BALL_MAX * BALL_MAX];              /* and how much of the glass's light falls there (of 256) */
+} pics_t;
+#if RADAR_TUBE                                         /* the tube is the radar there, this one its stand-in: 85 KB when it first shows */
+static pics_t *s_pics;
+static int pics_take(void) { return s_pics || (s_pics = malloc(sizeof *s_pics)); }
+#else
+static CORE_BIG pics_t PICS;
+static pics_t *const s_pics = &PICS;
+static int pics_take(void) { return 1; }
+#endif
 
 static CORE_BIG struct {
     int    x, y, w, h, cell;
     dial_t asi, adi, alt, lamps, hdg, vsi;
     spr_t  ball, card;
-    int    lit, maps;                                  /* s_card_lit made; s_ball_k and s_ball_g made */
+    int    lit, maps;                                  /* card_lit made; ball_k and ball_g made */
 } S6;
 
 static dial_t at6(int i, int j)
@@ -86,8 +95,9 @@ void bigsix_lay(int x, int y, int w)
     S6.hdg = at6(1, 1);
     S6.vsi = at6(2, 1);
     const int br = (int)ceilf((float)S6.adi.R * WINDOW6) + 2, cr = (int)ceilf((float)S6.hdg.R * CARD6) + 2;
-    S6.ball = (spr_t){ S6.adi.cx - br, S6.adi.cy - br, 2 * br + 1 <= BALL_MAX ? 2 * br + 1 : 0, s_ball_px, 0, 0, 0 };
-    S6.card = (spr_t){ S6.hdg.cx - cr, S6.hdg.cy - cr, 2 * cr + 1 <= CARD_MAX ? 2 * cr + 1 : 0, s_card_px, 0, 0, 0 };
+    const int have = pics_take();
+    S6.ball = (spr_t){ S6.adi.cx - br, S6.adi.cy - br, have && 2 * br + 1 <= BALL_MAX ? 2 * br + 1 : 0, have ? s_pics->ball_px : NULL, 0, 0, 0 };
+    S6.card = (spr_t){ S6.hdg.cx - cr, S6.hdg.cy - cr, have && 2 * cr + 1 <= CARD_MAX ? 2 * cr + 1 : 0, have ? s_pics->card_px : NULL, 0, 0, 0 };
     S6.lit = 0;
     S6.maps = 0;
 }
@@ -873,8 +883,8 @@ static void ball_maps(void)
         const float y = (float)(sp->y + j), dy = y - Y;
         for (int i = 0; i < sp->side; i++) {
             const float x = (float)(sp->x + i), dx = x - X;
-            s_ball_k[j * sp->side + i] = (uint8_t)(cover(rw + 0.5f - sqrtf(dx * dx + dy * dy)) * 255.0f + 0.5f);
-            s_ball_g[j * sp->side + i] = (uint8_t)(glare_a(c, x, y) * 256.0f);
+            s_pics->ball_k[j * sp->side + i] = (uint8_t)(cover(rw + 0.5f - sqrtf(dx * dx + dy * dy)) * 255.0f + 0.5f);
+            s_pics->ball_g[j * sp->side + i] = (uint8_t)(glare_a(c, x, y) * 256.0f);
         }
     }
     S6.maps = 1;
@@ -898,7 +908,7 @@ static void ball_make(float pitch, float roll)
     }
     for (int j = 0; j < sp->side; j++) {
         uint32_t *row = sp->px + j * sp->side;
-        const uint8_t *kk = s_ball_k + j * sp->side, *gg = s_ball_g + j * sp->side;
+        const uint8_t *kk = s_pics->ball_k + j * sp->side, *gg = s_pics->ball_g + j * sp->side;
         const float dy = (float)(sp->y + j) - Y;
         for (int i = 0; i < sp->side; i++) {
             if (!kk[i]) {
@@ -975,7 +985,7 @@ static void card_light(void)
     grad_t disc = { 1, X - 0.25f * cr, Y - 0.3f * cr, 0.05f * cr, X, Y, cr, 2, { 0, 1 }, { 0x13284Au, 0x081329u }, { 1, 1 }, 0, 0, { 0 } };
     grad_prep(&disc);
     for (int j = 0; j < sp->side; j++) {
-        uint32_t *row = s_card_lit + j * sp->side;
+        uint32_t *row = s_pics->card_lit + j * sp->side;
         const float y = (float)(sp->y + j), dy = y - Y;
         for (int i = 0; i < sp->side; i++) {
             const float x = (float)(sp->x + i), dx = x - X, edge = cover(cr + 0.5f - sqrtf(dx * dx + dy * dy));
@@ -997,8 +1007,9 @@ static void card_light(void)
 static void card_make(float hdg)
 {
     const spr_t *sp = &S6.card;
+    if (!sp->side) return;                             // no memory for it
     if (!S6.lit) card_light();
-    memcpy(sp->px, s_card_lit, (size_t)sp->side * (size_t)sp->side * sizeof(uint32_t));
+    memcpy(sp->px, s_pics->card_lit, (size_t)sp->side * (size_t)sp->side * sizeof(uint32_t));
     const dial_t *c = &S6.hdg;
     const float R = (float)c->R, X = (float)c->cx, Y = (float)c->cy, cr = R * CARD6;
     for (int d = 0; d < 360; d += 10) {

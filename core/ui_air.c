@@ -205,7 +205,7 @@ static int faded(const ui_t *u, const air_net_t *n) { return (int32_t)(u->now - 
 static float shown(int i) { return i < W->n ? W->level[i] : FLOOR_DB; }
 
 /* a channel's colour by how busy it is: up to a quarter of the time, up to half, more */
-static uint32_t busy_colour(float b) { return b < 0.25f ? C_PRIM : b < 0.5f ? C_LOW : TH == &UI_THEME[2] ? RGB(255, 76, 56) : C_ALARM; }   // AMBER's alarm is a purple
+static uint32_t busy_colour(float b) { return b < 0.25f ? C_PRIM : b < 0.5f ? C_LOW : C_ALARM == UI_THEME[2].alarm ? RGB(255, 76, 56) : C_ALARM; }   // AMBER's alarm is a purple
 
 /* WAVES' room: a floor with a line a channel, the waves across it one behind another, the scale on the wall behind */
 #if RADAR_BIG
@@ -1335,7 +1335,7 @@ static void corners(const ui_t *u, canvas_t *cv, const air_t *a)
     txt(cv, &FONT_MEDIUM, "WIFI SCAN", (float)uu(10), (float)uu(26), C_FOCUS, 255, T_LEFT, 0);
     const int ow = txt(cv, &FONT_SMALL, RADAR_AIR_LISTEN ? "OWN RADIO  " : "ITS C6 RADIO  ", (float)uu(10), (float)uu(46), C_QUIET, 255, T_LEFT, 0);
     snprintf(b, sizeof b, a->nets == 1 ? "%d NETWORK" : "%d NETWORKS", a->nets);
-    txt(cv, &FONT_SMALL, b, (float)(uu(10) + ow), (float)uu(46), C_FOCUS, 255, T_LEFT, 0);
+    if (!UI_TUBE(u)) txt(cv, &FONT_SMALL, b, (float)(uu(10) + ow), (float)uu(46), C_FOCUS, 255, T_LEFT, 0);     // beside the tube's page its side says it
     const int r = BH - uu(10);
     txt(cv, &FONT_SMALL, WORD[u->air_page], (float)r, (float)uu(24), C_QUIET, 255, T_RIGHT, 0);
     if (u->air_page != AIRP_BUSY) return;
@@ -1740,6 +1740,40 @@ static void card(ui_t *u, canvas_t *cv, const air_t *a, const air_net_t *n)
     key(cv, &Q.find, u->air_find ? "FINDING" : "FIND", u->air_find || (ui_pressing(u) && u->t_hit == HIT_BTN + 5));
 }
 
+static void picture_big(ui_t *u, canvas_t *cv, const air_t *a, const air_net_t *sel)       // the square at the left
+{
+    if (!a) {                                          // its memory was not to be had just now: asked again each frame
+        txt(cv, &FONT_MEDIUM, "WIFI SCAN", (float)uu(10), (float)uu(26), C_FOCUS, 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, RADAR_WEB ? "ON THE BOARD ONLY" : "WAITING FOR MEMORY", (float)uu(10), (float)uu(46), C_DIM, 255, T_LEFT, 0);
+    } else if (sel && u->air_find) {
+        find_big(u, cv, sel);
+    } else {
+        corners(u, cv, a);
+        if (u->air_page == AIRP_WAVES) waves_big(u, cv, a);
+        else if (u->air_page == AIRP_BUSY) city_big(u, cv, a);
+        else list_big(u, cv, a);
+    }
+}
+
+#if RADAR_TUBE
+#include "tube_left.h"
+/* the same beside the tube's side, see tube_left.h */
+void airleft_draw(ui_t *u, canvas_t *cv)
+{
+    canvas_t g = *cv;
+    for (int r = 0; r < cv->h; r++) {
+        uint32_t *row = cv->px + r * GFX_PW;
+        for (int x = 0; x < LEFT_W; x++) {
+            row[x] = C_BG0;
+        }
+    }
+    g.glass = 1;
+    g.px += LEFT_DX;
+    const air_t *a = W ? u->air : NULL;
+    picture_big(u, &g, a, a ? air_find(a, u->air_sel) : NULL);
+}
+#endif
+
 void air_page_draw(ui_t *u, canvas_t *cv)
 {
     static const char *const NAME[AIR_PAGES] = { "BUSY", "WAVES", "LIST" };
@@ -1750,17 +1784,7 @@ void air_page_draw(ui_t *u, canvas_t *cv)
     const air_t *a = W ? u->air : NULL;
     const air_net_t *sel = a ? air_find(a, u->air_sel) : NULL;
     const int finding = sel && u->air_find;
-    if (!a) {                                          // its memory was not to be had just now: asked again each frame
-        txt(&g, &FONT_MEDIUM, "WIFI SCAN", (float)uu(10), (float)uu(26), C_FOCUS, 255, T_LEFT, 0);
-        txt(&g, &FONT_SMALL, RADAR_WEB ? "ON THE BOARD ONLY" : "WAITING FOR MEMORY", (float)uu(10), (float)uu(46), C_DIM, 255, T_LEFT, 0);
-    } else if (finding) {
-        find_big(u, &g, sel);
-    } else {
-        corners(u, &g, a);
-        if (u->air_page == AIRP_WAVES) waves_big(u, &g, a);
-        else if (u->air_page == AIRP_BUSY) city_big(u, &g, a);
-        else list_big(u, &g, a);
-    }
+    picture_big(u, &g, a, sel);
     column_top(u, &g);
     big_home(&g, &Q.home, ui_pressing(u) && u->t_hit == HIT_DESK_HOME);
     if (sel) card(u, &g, a, sel);

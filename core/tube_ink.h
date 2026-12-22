@@ -44,5 +44,19 @@ int  wide(const char *t, const font_t *f);
 void number(char *t, size_t n, int v);                 // 36,000
 int  ink_on(int on);
 
+// what the pages share (tube_pages.c)
+void waiting(const side_env_t *e, const char *t);      // a page with nothing to say yet
+void three(const char *a, const char *an, int x, const char *b, const char *bn, const char *c, const char *cn);      // three numbers, what each is under it, and a thin line
+void clock_text(char *t, size_t n, uint32_t utc, int utc_min);
+void moon(int cx, int cy, int r, float phase);         // its disc, lit as it is
+void name_text(int x, int y, const char *t, int most, int ink);        // in the largest letters most pixels have room for (tube_air.c)
+void fitted(int x, int y, const char *t, int most, int ink);           // in the small ones, cut where the room ends
+
+/* the words over a plate of six and under it: a name and what it is, a line, three numbers */
+enum { W_NAME, W_TYPE, W_SAY, W_KT, W_ALT, W_HEAD, WORDS };
+typedef char words_t[WORDS][48];
+void words_all(const side_env_t *e, const words_t t, const char *a, const char *b, const char *c);   // the page begun: all of them, a, b and c under the numbers
+void words_step(const side_env_t *e, const words_t t);   // one that changed, to the glass: the needles do not wait for them
+
 // a plane's silhouette in the colours, as the lens draws it: size its nose's way from the middle, turn in degrees
 void plane(const side_env_t *e, int shape, int hue, float turn, int cx, int cy, float size);

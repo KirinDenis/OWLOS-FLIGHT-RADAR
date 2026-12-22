@@ -109,7 +109,15 @@ enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEP_MEDIUM, SWEEP_CLASSIC, SWEEPS }; 
 #define SCOPE_OPT_KEPT offsetof(scope_opt_t, type)   /* the "scope" blob: up to here */
 void scope_opt_defaults(scope_opt_t *o);
 float range_km(const fr_cfg_t *c);                 /* the radius of the scope */
+float range_said(const fr_cfg_t *c);               /* and as the words have it */
 #if RADAR_TUBE
+/* the 7": one map for the whole board, a tile's pixel a pixel (tube.c tube_map). the desk, MAP, the planes' radar and the
+ * ships' all show it, so there is one scale, the range's: the zoom whose lens of MAP_LENS pixels is the nearest to it */
+#define MAP_LENS 224
+float map_px_km(float lat, int z);                 /* a pixel of that zoom, in km */
+float map_lens_km(float lat, int z);               /* the lens's radius there */
+int   map_zoom_near(float lat, float range, float unit);
+int   map_zoom_fits(float lat, int z, float unit); /* a range there is */
 #define UI_TUBE(u) ((u)->tube)
 #else
 #define UI_TUBE(u) 0
@@ -598,6 +606,9 @@ void touch_apply(const touch_cal_t *c, int rx, int ry, int *x, int *y);
  * disc of it, texels a km */
 void  ui_ground_size(const fr_cfg_t *c, int *w, int *h, int *disc);
 float ui_ground_kpx(const fr_cfg_t *c);
+#if RADAR_TUBE
+void  ui_ground_middle(const ui_t *u, float *lat, float *lon);     /* what the map on the screen lies round */
+#endif
 
 /* boards sold with different screens (the 2.8" CYD): the firmware sets the one it started,
  * the screen then says in the first seconds and on the touch alignment page that BOOT picks

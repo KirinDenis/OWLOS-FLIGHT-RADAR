@@ -235,6 +235,7 @@ static void *iram_first(size_t bytes)
 #endif
 }
 
+#if !RADAR_TUBE                                        // the 7" has one map for all of its pages (tube.c tube_map)
 static CORE_BIG map_t      s_map;
 static CORE_BIG map_plan_t s_plan;
 static int        s_map_read;          // tiles that went into s_map
@@ -253,7 +254,7 @@ _Static_assert(MAP_TILES_MAX <= 64, "a bit a tile in s_map_done");
  * desk drawn by then), and made again from the kept tiles when an app with a map opens. by the screen task, not
  * the fetch task: that one may be in a request, which on the 3.5" then stood 8 s for the memory the map held */
 #define MAP_OFF_MS 600u
-static volatile uint32_t s_map_off = RADAR_TUBE;       // since when no map is shown, 0: one is. the screen task's. the tube has its own
+static volatile uint32_t s_map_off;                    // since when no map is shown, 0: one is. the screen task's
 static uint8_t           s_map_making;                 // the fetch task is at the picture: not let go. under s_lock
 #if RADAR_BIG
 static volatile uint8_t  s_desk_map;                   // the big face's desk is up: the map is its own (bigdesk_ground)
@@ -348,6 +349,7 @@ static void map_service(const fr_cfg_t *c)
              s_plan.z, read, s_plan.ntiles, (int)((esp_timer_get_time() - t0) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
              (unsigned)low_fetch, (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
 }
+#endif
 
 /* --- home's town and country, when the site sent none: OpenStreetMap's Nominatim, asked once a
  * home with the same rounded point the plane servers get --- */
@@ -1340,8 +1342,8 @@ static void fetch_task(void *arg)
         geocode();                                     // home's country before anything is asked round it
         const int refused = home_refused();
 #if RADAR_TUBE
-        tube_tiles(8, refused);                        // its ground's middle before the planes, the rest after them
-#endif
+        tube_tiles(8, refused);                        // the map's middle before the planes, the rest after them
+#else
         if (refused) {
             s_map.ready = 0;                           // no map of it either, the one shown goes
         } else {
@@ -1374,6 +1376,7 @@ static void fetch_task(void *arg)
             busy_off(BUSY_MAP);
             s_fp = FP_OTHER;
         }
+#endif
         uint32_t every = FREE_EVERY_MS;
         const int up = net_up();
         if (up) net_time_start();                          // asked once the WiFi is up, drawn clock or not
@@ -1517,13 +1520,17 @@ static void fetch_task(void *arg)
             alive_report();
             s_fp = FP_OTHER;
             wx_service(&c);
-#if DESK_SQUARE
+#if RADAR_TUBE
+            sea_service(&c, 0);                        // the ships, once they were opened
+#elif DESK_SQUARE
             /* an app opened while the planes were asked: its map comes first, in the round its wake starts at once, the
              * ships after it. they took up to 4 s more of an empty ground */
             lock();
             const int map_waits = c.map && !s_map_off && s_cfg.look != s_map_look;
             unlock();
             if (!map_waits) sea_service(&c, 0);        // the ships, once they were opened
+#endif
+#if DESK_SQUARE
 #if RADAR_TUBE
             lock();
             const sea_at_t point = s_sea_at;
@@ -1844,6 +1851,7 @@ static void shot_b64(const uint8_t *s, int n, char *o)
     o[k] = 0;
 }
 
+#define SHOT_LEAVES (256u * 1024u)
 static void shot(const char *arg)
 {
     int x = 0, y = 0, w = GFX_PW, h = GFX_PH, flipped = 0;
@@ -1866,7 +1874,9 @@ static void shot(const char *arg)
         free(text);
         return;
     }
-    uint16_t *copy = heap_caps_malloc((size_t)w * h * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+    // a copy at once, so what moves is not cut; a whole big glass is 768 KB: only while that leaves the net its own
+    const size_t size = (size_t)w * h * sizeof(uint16_t);
+    uint16_t *copy = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > size + SHOT_LEAVES ? heap_caps_malloc(size, MALLOC_CAP_SPIRAM) : NULL;
     if (copy) for (int r = 0; r < h; r++) shot_take(fb, flipped, x, y + r, w, copy + (size_t)r * w);
     printf("OWLOS SHOT %d %d %d %d\n", x, y, w, h);
     for (int r = 0; r < h; r++) {
@@ -3330,7 +3340,10 @@ static void frame_layered(uint32_t now)
     const int draw_here = direct && !scrolling && !s_bg_busy && disp_bg_ready() && (poked || now - s_page_at >= rest);
     PS_MARK(PS_LIST);                                  // sc_tick: a list drawn beforehand, a piece a pass
 #else
-    const int draw_here = direct && !s_bg_busy && disp_bg_ready() && (poked || now - s_page_at >= rest);
+    int draw_here = direct && !s_bg_busy && disp_bg_ready() && (poked || now - s_page_at >= rest);
+#endif
+#if RADAR_TUBE
+    if (tube_waits(&s_ui)) draw_here = 0;              // WIFI SCAN: the tube's in a moment, not this page before it
 #endif
     if (!build && !bg_go && !draw_here) {
         touch_sample(0);
@@ -3346,8 +3359,10 @@ static void frame_layered(uint32_t now)
     const int kick = build;
 #endif
     if (kick && !direct && !turning) {                // the ring alone is quick: not counted
-        const int64_t t = esp_timer_get_time();
-        if (s_prev_build) s_gap_ms = (s_gap_ms * 3u + (uint32_t)((t - s_prev_build) / 1000)) / 4u;
+        /* a gap this long is none between two layers, a page or the tube's radar was up: after 2 minutes of it the
+         * clock below ran 15 s ahead, and the weather opened then stood still until the time caught up (2026-12-21) */
+        const int64_t t = esp_timer_get_time(), gap = (t - s_prev_build) / 1000;
+        if (s_prev_build && gap < 3000) s_gap_ms = (s_gap_ms * 3u + (uint32_t)gap) / 4u;
         s_prev_build = t;
     }
     const uint32_t lead = kick && !direct ? s_lay_build_ms + s_gap_ms / 2u : 0u;
@@ -3654,7 +3669,11 @@ static void ui_task(void *arg)
     disp_bl_pwm(s_ui.bl_pwm);                          // before the light comes up: it dims on GPIO 6 from the first frame
 #endif
     led_init(light_red_gpio(&s_ui.light));
+#if RADAR_TUBE
+    s_ui.map = tube_map();                             // the board's one map
+#else
     s_ui.map = &s_map;                                 // the fetch task makes it, the scope draws it
+#endif
     ui_clock_us = now_us;                              // the layers get timed, the 10 s log says where it goes
     ui_version = FLIGHT_VERSION;                       // ABOUT says it, the note compares the site's with it
     ui_beta = FLIGHT_BETA;                             // and BETA after it
@@ -3917,7 +3936,11 @@ static void ui_task(void *arg)
             }
         }
 #endif
-#if UI_DESK
+#if RADAR_TUBE
+        if (tube_map_asks()) {
+            xTaskNotifyGive(s_fetch);
+        }
+#elif UI_DESK
         {   /* a map on the screen or not: the fetch task lets it go or makes it. before that task is woken, as the ships:
              * told after the frame, it found no map wanted, asked for the planes and the ships first, and the map of
              * an app just opened came up to 11 s on (2026-12-10) */
@@ -3929,17 +3952,13 @@ static void ui_task(void *arg)
             }
 #endif
             const int none = (!RADAR_BIG && s_ui.view == VIEW_DESK) || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR ||
-                             (s_ui.view == VIEW_MAIN && s_ui.cfg.look == LOOK_WEATHER) || UI_TUBE(&s_ui)       // the tube's ground is its own
-#if RADAR_TUBE
-                             || tube_waits(&s_ui)
-#endif
-                             ;
+                             (s_ui.view == VIEW_MAIN && s_ui.cfg.look == LOOK_WEATHER);
             if (none && !s_map_off) s_map_off = now ? now : 1u;
             else if (!none && s_map_off) {
                 s_map_off = 0;
                 xTaskNotifyGive(s_fetch);
             }
-            if (none && s_map.w && (now - s_map_off >= MAP_OFF_MS || UI_TUBE(&s_ui))) {      // the tube wants that memory at once
+            if (none && s_map.w && now - s_map_off >= MAP_OFF_MS) {
                 lock();
                 const int mine = !s_map_making;
                 if (mine) {

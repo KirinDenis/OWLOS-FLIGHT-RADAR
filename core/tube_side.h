@@ -24,8 +24,12 @@
 #define SIDE_CELLS  (SIDE_ACROSS * SIDE_H / SIDE_CELL_H)
 #define SIDE_GROUND 10                 // the light of the glass here, of 1023
 
-enum { K_NONE, K_HOME, K_PAGE, K_LESS, K_MORE, K_SET, K_CARD, K_ROW, K_SEG = K_ROW + 3, K_END = K_SEG + 15 };
-enum { PG_PLANE, PG_GAUGES, PG_HEIGHTS, PG_SKY, PG_WEATHER, PAGES, PG_SET = PAGES };
+enum { K_NONE, K_HOME, K_PAGE, K_LESS, K_MORE, K_SET, K_CARD, K_ROW, K_SEG = K_ROW + 3, K_END = K_SEG + 20 };     // K_SEG: SET's, four a row
+enum { PG_PLANE, PG_GAUGES, PG_HEIGHTS, PG_SKY, PG_WEATHER, PAGES, PG_SET = PAGES, PG_SET_WX, PG_SET_AIR, PG_SET_SKY };
+
+/* what the glass shows at the left: the lens with the planes or with the ships, the weather, the WiFi, the sky. each has its own
+ * five pages; the names over are the planes' */
+enum { ON_PLANES, ON_SHIPS, ON_WEATHER, ON_AIR, ON_SKY, ONS };
 
 enum { SH_JET, SH_PROPELLER, SH_HULL, SH_BUOY, SHAPES };          // the silhouettes: side_env_t sdf
 
@@ -37,8 +41,8 @@ typedef struct { char flight[24]; char what[28]; int alt, kt, far10, head; uint8
 typedef struct { int gen, pressed, hh, mm; char say[12], place[26]; } side_status_t;      // hh -1: no clock yet; say: 12 PLANES, NO WIFI
 typedef struct { int gen, have, picked; char high[8], far[4]; side_plane_t p; } side_card_t;
 typedef struct { int gen, pressed, n, lit; char high[8], far[4], via[36]; side_plane_t p[3]; } side_list_t;   // via: whose the facts are
-typedef struct { int gen, page, set, pressed, range, less, more; char far[4]; } side_keys_t;
-typedef struct { int gen, pressed, ships, lit[5]; } side_set_t;             // lit: a bit a key, by rows
+typedef struct { int gen, page, set, pressed, range, less, more; char far[4], word[10]; int which, of; } side_keys_t;     // word: the rocker's in place of a range, which of so many
+typedef struct { int gen, pressed, on, lit[5], own[5]; } side_set_t;        // on: ON_*; lit: a bit a key, by rows; own: that row goes by the country
 
 /* a plane's instruments. what they are to show; the needles go there by themselves, side_gauges is called again and again */
 typedef struct { char flight[12], type[8]; int have, lamps; float kt, ias, mach, alt, vs, head, pitch, roll; } side_gauges_t;    // lamps: tube_six.h, a bit each
@@ -75,6 +79,68 @@ typedef struct {
     int16_t t[25];
     uint8_t rain10[25];
 } side_weather_t;
+
+/* the weather's own pages. now: t10, feels10, hi10, lo10 as t in side_weather_t; kind: weather.h WX_*; air: the index of the air,
+ * or of the sun where none is said, air_k what it is; row: what comes, lit: a warning */
+#define SIDE_NW 4
+#define SIDE_ND 4
+typedef struct {
+    int gen, have, t10, feels10, kind, night, humid, cloud;
+    char deg, say[24], air[6], air_k[12];
+    struct { char name[20], value[14]; int lit; } row[SIDE_NW];
+} side_now_t;
+typedef struct { int gen, n; char deg; struct { char day[12], say[16]; int16_t hi10, lo10; uint8_t kind; } d[SIDE_ND]; } side_days_t;
+
+/* and the station's six (tube_wx.c): in the person's units. goes: where the pressure goes within twelve hours; from: where the
+ * wind blows from; pres_unit 0 hPa, 1 mmHg, 2 inHg; wind_unit 0 km/h, 1 m/s, 2 mph, 3 knots; lamps: tube_wx.h ST_*, a bit each */
+typedef struct {
+    int have, lamps, fahrenheit, pres_unit, wind_unit;
+    float t, feels, pres, goes, humid, wind, gust, from;
+    char say[24], goes_say[28];
+} side_station_t;
+
+/* WIFI SCAN's pages (tube_air.c). net: the network picked, else the loudest, and the loudest three; what: its lock, its WiFi's
+ * number; last: the devices on it, or how far it may be. busy: percent; tenth: tenths of a percent; own: the board's own
+ * network's channel, 0 none; lamps: tube_air.h AL_*, a bit each; hist: the last minute, a level a second, head the next */
+#define SIDE_CH  14
+#define SIDE_NT  7
+#define SIDE_MIN 60
+typedef struct {
+    int gen, pressed, have, picked, mine, dbm, ch, n, lit;
+    char name[34], what[28], last[12], last_k[10];
+    struct { char name[34]; int16_t dbm; uint8_t ch, mine; } p[3];
+} side_net_t;
+typedef struct { int gen, best, mine; uint8_t busy[SIDE_CH], known[SIDE_CH]; } side_channels_t;
+typedef struct { int gen, n; struct { char name[34]; int16_t tenth; uint8_t mine; } p[SIDE_NT]; } side_talk_t;
+typedef struct { int gen, nets, fresh, open, old, hidden, six, devices, say, on[3]; } side_all_t;      // say: how many of them say how many devices
+typedef struct {
+    int have, lamps, ch, own, head;
+    float dbm, slow, trend, busy;
+    char name[34], lock[8], far[16];
+    int8_t hist[SIDE_MIN];
+} side_radio_t;
+
+/* SKY's pages (tube_sky.c). star: the one picked, else the highest that is up. body: astro.h AST_*, -1 a star; alt, az: degrees; up:
+ * over the horizon; goes: the minute it sets, or rises, UTC since 1970, a star's, 0 never, a body's is reckoned here; phase, open:
+ * how it is lit, 0.5 full, and Saturn's rings; p: those after it; ready: the side has its days reckoned. night: what the reckoning
+ * goes by; lit: the body picked, -1 none */
+#define SIDE_NB 3
+typedef struct {
+    int gen, pressed, have, picked, body, alt, az, mag10, up, utc_min, n, ready;
+    uint32_t minute, goes;
+    float lat, lon, phase, open;
+    char kind[16], name[24], what[28], to[4];
+    struct { char name[24], to[4]; int alt, body; } p[SIDE_NB];
+} side_star_t;
+typedef struct { int gen; uint32_t minute; float lat, lon; int utc_min, lit; } side_night_t;
+
+/* and the observatory's six. clock: home's, minutes; star: the stars' own time, degrees; phase: 0 new, 0.5 full, seen: as it is lit
+ * from here; lamps: tube_sky.h HV_*, a bit each */
+typedef struct {
+    int have, lamps;
+    float alt, az, mag, clock, star, phase, seen;
+    char name[24], kind[8], say[24];
+} side_heavens_t;
 
 typedef struct {
     const uint16_t (*col)[1024];       // a light's colour, by the place in the dither's square

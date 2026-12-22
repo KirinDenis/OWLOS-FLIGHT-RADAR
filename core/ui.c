@@ -27,9 +27,11 @@ const theme_t UI_THEME[UI_THEMES] = {
 const theme_t *TH = &UI_THEME[0];
 uint8_t FRAMES_PLAIN;
 
-static const float NICE[] = { 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250 };
 static const float BOOT_RANGES[] = { 5, 10, 25, 50, 100, 200 };
+#if !RADAR_TUBE                                        // its ranges are the map's zooms
+static const float NICE[] = { 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250 };
 #define NNICE ((int)(sizeof NICE / sizeof NICE[0]))
+#endif
 const char *const SERVER_NAME[FREE_SERVERS] = { "ADSB.LOL", "ADSB.FI" };
 const char *const LOOK_NAME[LOOKS] = { "RADAR", "MAP", "CLASSIC", "WEATHER" };
 const char *ui_screen_name;
@@ -84,15 +86,62 @@ const char *unit_name(int dist_unit)
     return N[dist_unit >= 0 && dist_unit < 3 ? dist_unit : 0];
 }
 
+#if RADAR_TUBE
+float map_px_km(float lat, int z) { return (float)(40075.017 * cos((double)lat * 3.14159265358979 / 180.0) / (256.0 * (double)(1u << z))); }
+float map_lens_km(float lat, int z) { return (float)MAP_LENS * map_px_km(lat, z); }
+
+int map_zoom_fits(float lat, int z, float unit)
+{
+    const float r = map_lens_km(lat, z) / unit;
+    return z > 1 && z < 18 && r >= RANGE_MIN && r <= RANGE_MAX;
+}
+
+int map_zoom_near(float lat, float range, float unit)       // a map's zooms are twice each other
+{
+    int best = 10;
+    float by = 1e9f;
+    for (int z = 2; z < 18; z++) {
+        const float off = fabsf(logf(map_lens_km(lat, z) / unit / range));
+        if (map_zoom_fits(lat, z, unit) && off < by) {
+            by = off;
+            best = z;
+        }
+    }
+    return best;
+}
+
+static int zoom_of(const fr_cfg_t *c) { return map_zoom_near(c->lat, clampf(c->range, RANGE_MIN, RANGE_MAX), unit_km(c->dist_unit)); }
+
+// the old face's scope and the MAP app, each its own radius in pixels, at the one map's scale
+float range_km(const fr_cfg_t *c)
+{
+    return (float)(c->look == LOOK_RADAR || c->look == LOOK_WEATHER ? BIGR_R : G_PR) * map_px_km(c->lat, zoom_of(c));
+}
+float range_said(const fr_cfg_t *c) { return map_lens_km(c->lat, zoom_of(c)); }        // the lens's, wherever it is said
+
+void ui_ground_middle(const ui_t *u, float *lat, float *lon)
+{
+    *lat = u->view == VIEW_DESK ? u->cfg.lat : mid_lat(u);
+    *lon = u->view == VIEW_DESK ? u->cfg.lon : mid_lon(u);
+}
+#else
 float range_km(const fr_cfg_t *c)
 {
     return clampf(c->range, RANGE_MIN, RANGE_MAX) * TO_KM[c->dist_unit < 3 ? c->dist_unit : 0];
 }
+float range_said(const fr_cfg_t *c) { return range_km(c); }
+#endif
 
 // a texel a pixel: the square looks the whole screen, the radar the range ring's disc (and the round
 // glass that in every look)
 void ui_ground_size(const fr_cfg_t *c, int *w, int *h, int *disc)
 {
+#if RADAR_TUBE
+    (void)c;                                           // one map, the whole screen's
+    *w = GFX_PW;
+    *h = GFX_PH;
+    *disc = 0;
+#else
     int square = !RADAR_ROUND && c->look != LOOK_RADAR && c->look != LOOK_WEATHER;   // the weather keeps the radar's, ready for it
     /* a texel a pixel of the glass. a row is whole words of 8 texels (map.h), so the disc's square goes up
      * to the next 8, a few texels past the ring, home still in its middle: the 4.2" e-paper's ring is 2 x 118
@@ -101,23 +150,44 @@ void ui_ground_size(const fr_cfg_t *c, int *w, int *h, int *disc)
     *w = square ? GFX_PW : d;
     *h = square ? GFX_PH : d;
     *disc = !square;
+#endif
 }
+#if RADAR_TUBE
+float ui_ground_kpx(const fr_cfg_t *c) { return 1.0f / map_px_km(c->lat, zoom_of(c)); }
+
+static float zoom_range(const fr_cfg_t *c, int z)      // what the range is set to at a zoom
+{
+    const float r = map_lens_km(c->lat, z) / unit_km(c->dist_unit);
+    return r >= 10.0f ? roundf(r) : roundf(r * 10.0f) / 10.0f;
+}
+
+float range_snap(const fr_cfg_t *c, float v) { return zoom_range(c, map_zoom_near(c->lat, v, unit_km(c->dist_unit))); }
+
+float range_step(const fr_cfg_t *c, int dir)
+{
+    const int z = zoom_of(c) - (dir > 0 ? 1 : -1);
+    return map_zoom_fits(c->lat, z, unit_km(c->dist_unit)) ? zoom_range(c, z) : c->range;
+}
+#else
 float ui_ground_kpx(const fr_cfg_t *c) { return (float)(RADAR_BIG ? BIGR_R : G_PR) / range_km(c); }
 
-float range_snap(float v)
+float range_snap(const fr_cfg_t *c, float v)
 {
+    (void)c;
     int best = 0;
     for (int i = 1; i < NNICE; i++)                  // nearest by ratio: 44 is nearer 40 than 50
         if (fabsf(logf(v / NICE[i])) < fabsf(logf(v / NICE[best]))) best = i;
     return NICE[best];
 }
 
-float range_step(float v, int dir)
+float range_step(const fr_cfg_t *c, int dir)
 {
+    const float v = c->range;
     if (dir > 0) { for (int i = 0; i < NNICE; i++) if (NICE[i] > v * 1.01f) return NICE[i]; return NICE[NNICE - 1]; }
     for (int i = NNICE - 1; i >= 0; i--) if (NICE[i] < v * 0.99f) return NICE[i];
     return NICE[0];
 }
+#endif
 
 /* --- helpers --- */
 
@@ -895,7 +965,7 @@ static void watch_toggle(ui_t *u, const plane_t *p, ui_cmd_t *cmd)
 static void say_range(ui_t *u)
 {
     char b[24], d[16];
-    fmt_dist(u, range_km(&u->cfg), d, sizeof d);
+    fmt_dist(u, range_said(&u->cfg), d, sizeof d);
     snprintf(b, sizeof b, "RANGE %s", d);
     toast(u, b);
 }
@@ -1184,7 +1254,7 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
             return;
         }
         if (big_radar(u) && (hit == HIT_BIGR_LESS || hit == HIT_BIGR_MORE)) {   // and the range's - and +, the drag's steps
-            const float v = range_step(u->cfg.range, hit == HIT_BIGR_MORE ? 1 : -1);
+            const float v = range_step(&u->cfg, hit == HIT_BIGR_MORE ? 1 : -1);
             if (v != u->cfg.range) {
                 u->cfg.range = v;
                 cmd->cfg = cmd->refetch = 1;
@@ -1451,7 +1521,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             cmd->dome_up = 1;
 #endif
         } else if (u->t_moved && u->t_turn == 2) {
-            u->cfg.range = range_snap(u->cfg.range);
+            u->cfg.range = range_snap(&u->cfg, u->cfg.range);
             say_range(u);
             cmd->cfg = cmd->refetch = 1;
 #if DESK_SQUARE

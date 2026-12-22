@@ -383,7 +383,14 @@ typedef struct {
     int8_t   l[SPR_W], r[SPR_W];                       /* each row's first and last pixel with anything, l > r: none */
     uint8_t  rim[SPR_W * SPR_W], ink[SPR_W * SPR_W];   /* each pixel's share of the rim and of the plane, 0..255 */
 } sprite_t;
-static CORE_BIG sprite_t s_spr[SPR_N];                 /* the UI task makes them, the moving layer reads them */
+/* the UI task makes them, the moving layer reads them */
+#if RADAR_TUBE                                         /* the tube is the radar there, this one its stand-in: 72 KB when it first shows */
+static sprite_t *s_spr;
+static int spr_take(void) { return s_spr || (s_spr = calloc(SPR_N, sizeof *s_spr)); }
+#else
+static CORE_BIG sprite_t s_spr[SPR_N];
+static int spr_take(void) { return 1; }
+#endif
 static uint32_t s_spr_frame;
 
 /* how much of each pixel the pieces cover together: at SPR_SUB heights in a row, where each piece crosses it, the spans
@@ -826,7 +833,7 @@ void bigradar_frame(ui_t *u)
         mk->spr = NO_SPR;
         if (sh) {
             shape_prep(mk, sh, sp->x, sp->y, sp->head, size);
-            if (!mk->cut && !mk->lines) {
+            if (!mk->cut && !mk->lines && spr_take()) {
                 const int e = spr_for(p->icao, sh, size, sp->head, sp->x, sp->y);
                 mk->spr = (uint8_t)e;
                 mk->sx = (int16_t)(s_spr[e].x - SPR_R);
@@ -1096,7 +1103,7 @@ static void corner_keys(const ui_t *u, canvas_t *cv)
     for (int k = 0; k < 2; k++) {
         const box_t *b = k ? &L.more : &L.less;
         const int on = ui_pressing(u) && u->t_hit == (k ? HIT_BIGR_MORE : HIT_BIGR_LESS);
-        const int end = fabsf(range_step(u->cfg.range, k ? 1 : -1) - u->cfg.range) < 0.01f;   // at the end of the ranges: greyed
+        const int end = fabsf(range_step(&u->cfg, k ? 1 : -1) - u->cfg.range) < 0.01f;   // at the end of the ranges: greyed
         big_plate(cv, b->x, b->y, b->w, b->h, uu(7), on, k ? K_BR : K_TL, 0, 0);
         const float mx = (float)b->x + (float)b->w / 2.0f - 0.5f, my = (float)b->y + (float)b->h / 2.0f - 0.5f;
         const uint32_t c = on ? C_FOCUS : icon_ink();

@@ -177,8 +177,8 @@ static inline uint32_t beam_turn_ms(const ui_t *u)
 
 /* ranges: a finger zooms to any value, letting go snaps to the nearest of these, +/- step along
  * them, BOOT jumps through the short list */
-float range_snap(float v);
-float range_step(float v, int dir);
+float range_snap(const fr_cfg_t *c, float v);
+float range_step(const fr_cfg_t *c, int dir);        /* from the one there is */
 extern const char *const SERVER_NAME[FREE_SERVERS];
 extern const char *const LOOK_NAME[LOOKS];
 int ui_look_after(int look);                         /* MENU's next look: paper skips the flat MAP */

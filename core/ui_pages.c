@@ -339,7 +339,7 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     const fr_cfg_t *c = &u->cfg;
     b[0] = 0;
     switch (i) {
-    case S_RANGE:  fmt_dist(u, range_km(c), b, sz); break;
+    case S_RANGE:  fmt_dist(u, range_said(c), b, sz); break;
     case S_GROUND: snprintf(b, (size_t)sz, c->ground ? "SHOW" : "HIDE"); break;
     case S_DIST:   snprintf(b, (size_t)sz, "%s", unit_name(c->dist_unit)); break;
     case S_ALT:    snprintf(b, (size_t)sz, c->alt_unit ? "M" : "FT"); break;
@@ -1103,7 +1103,7 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     fr_cfg_t *c = &u->cfg;
     switch (i) {
     case S_RANGE:
-        c->range = range_step(c->range, dir);
+        c->range = range_step(c, dir);
         cmd->refetch = 1;
         break;
     case S_GROUND:                                     // the fetch task takes them out of the sky
@@ -1113,7 +1113,7 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     case S_DIST: {                                     // the scope keeps about its size in the new unit
         float km = range_km(c);
         c->dist_unit = (uint8_t)((c->dist_unit + 1) % 3);
-        c->range = range_snap(km / unit_km(c->dist_unit));
+        c->range = range_snap(c, km / unit_km(c->dist_unit));
         cmd->refetch = 1;
         break;
     }

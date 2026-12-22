@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ui_big.h"
+#include "tube_left.h"
+#include "tube_facts.h"
+#include "tube_sky.h"
 
 #if UI_DESK
 
@@ -30,7 +33,14 @@
 
 /* the dome's middle, its compass's outer ring, the right edge of what it stands in. on the big face the glass's left
  * square, where the radar has its scope, the ring as the radar's range ring: its column beside it (bigsky_draw) */
-#if RADAR_BIG
+#if RADAR_TUBE
+/* or beside the tube's side: then it is the lens's size, in the lens's place (the end of this file) */
+static int s_beside;
+#define DOME_CX  (s_beside ? ((float)DOME_X - 0.25f) / GFX_SCALE_F : BIGR_LC)
+#define DOME_CY  (s_beside ? ((float)DOME_Y - 0.25f) / GFX_SCALE_F : BIGR_LC)
+#define DOME_SR  (s_beside ? ((float)DOME_R + 16.0f) / GFX_SCALE_F : ((float)GFX_PH / 2.0f - (float)uu(8)) / GFX_SCALE_F)
+#define DOME_PX  ((s_beside ? (float)LEFT_W : (float)GFX_PH) / GFX_SCALE_F)
+#elif RADAR_BIG
 #define DOME_CX  BIGR_LC
 #define DOME_CY  BIGR_LC
 #define DOME_SR  (((float)GFX_PH / 2.0f - (float)uu(8)) / GFX_SCALE_F)
@@ -45,7 +55,15 @@
 static float dk(void) { return (float)GFX_H / 240.0f; }
 /* the horizon's ring and the picked one's, wide as k of dk: on the big face its mock's pixel and a half */
 static float ring_w(float k) { return RADAR_BIG ? 1.0f : k * dk(); }
-static float dome_r(void) { return DOME_SR - 15.0f * dk(); }   /* the horizon: outside it the compass's band */
+static float dome_r(void)              /* the horizon: outside it the compass's band */
+{
+#if RADAR_TUBE
+    if (s_beside) {
+        return (float)DOME_R / GFX_SCALE_F;
+    }
+#endif
+    return DOME_SR - 15.0f * dk();
+}
 
 typedef struct {
     uint32_t utc;                /* the sky worked out for this second, 0: not yet */
@@ -64,7 +82,7 @@ typedef struct {
     uint32_t grad[GRAD_N], sglow[GRAD_N], mglow[GRAD_N];
     int      moon_glow;
     float    ex[NECL], ey[NECL], ealt[NECL], eaz[NECL];
-    int      up;                 /* the dome turned this far for the places x, y: -1, to be placed again */
+    float    up;                 /* the dome turned this far for the places x, y: -1, to be placed again */
     /* the stars: the turn from their places in the sky to east, north and up here now, and where each is on the chart */
     float    turn[3][3], lst;
     int16_t  sx[STARS], sy[STARS];    /* in eighths of a pixel */
@@ -84,6 +102,16 @@ typedef struct {
     uint32_t day_c[DAY_SLOTS];   /* the day strip: the sky's colour each quarter of an hour from midnight */
 } dome_t;
 static dome_t *D;                /* in the heap while SKY is on the screen: the 3.5" has no PSRAM and its map wants the room */
+#if RADAR_TUBE
+static CORE_BIG dome_t s_dome;   /* here it has a place of its own */
+static int s_turning;            /* a finger turns it: nothing is worked out meanwhile */
+static uint8_t s_spot[CONS];     /* beside the side a name keeps its place by its figure while it is as good: 1 + which */
+static dome_t *dome_room(void) { memset(&s_dome, 0, sizeof s_dome); return &s_dome; }
+static void dome_give(void) { D = NULL; }
+#else
+static dome_t *dome_room(void) { return calloc(1, sizeof *D); }
+static void dome_give(void) { free(D); D = NULL; }
+#endif
 
 /* --- where on the chart: the stereographic projection, which keeps the constellations' shapes --- */
 
@@ -91,7 +119,7 @@ static void project(float alt, float az, float *x, float *y)
 {
     float z = (90.0f - alt) * D2R * 0.5f;              // half the distance from the zenith
     if (z > 1.35f) z = 1.35f;                          // far under the horizon: no further than ~4.5 radii out
-    const float r = dome_r() * tanf(z), a = (az - (float)D->up) * D2R;   // the way D->up at the top
+    const float r = dome_r() * tanf(z), a = (az - D->up) * D2R;   // the way D->up at the top
     *x = DOME_CX - r * sinf(a);                        // east to the left
     *y = DOME_CY - r * cosf(a);
 }
@@ -417,6 +445,11 @@ static void place_names(float c, float s)
 {
     static const float AT[5] = { 0, -1.0f, 1.0f, -1.9f, 1.9f };   // off the middle, in its own heights
     lbox_t used[NAMES_MAX + 2 * AST_N];
+#if RADAR_TUBE
+    uint8_t was[CONS];
+    memcpy(was, s_spot, sizeof was);
+    memset(s_spot, 0, sizeof s_spot);
+#endif
     const float k = dk(), R = dome_r() - 3.0f * k;
     const int h = CON_H, mx = (int)(5 * k), my = (int)(3 * k);
     int nu = 0;
@@ -439,16 +472,30 @@ static void place_names(float c, float s)
             const int w = con_w(CON[i].name);
             lbox_t best = { 0, 0, 0, 0 };
             float bc = 1e9f;
+#if RADAR_TUBE
+            int spot = 0;
+#endif
             for (int t = 0; t < 5; t++) {
                 const float ty = y + AT[t] * (float)h, off = fabsf(AT[t]);
                 const lbox_t b = { (int)x - w / 2, (int)ty - h / 2, (int)x - w / 2 + w, (int)ty - h / 2 + h };
                 const float dx = fmaxf(fabsf((float)b.x0 - DOME_CX), fabsf((float)b.x1 - DOME_CX)), dy = fabsf(ty - DOME_CY) + (float)h * 0.5f;
                 if (dx * dx + dy * dy > R * R) continue;
                 if (!lbox_free(used, nu, (lbox_t){ b.x0 - mx, b.y0 - my, b.x1 + mx, b.y1 + my })) continue;
-                const float cost = off + covers(b);
+                float cost = off + covers(b);
+#if RADAR_TUBE
+                if (s_beside && was[i] == t + 1) {
+                    cost -= 1.5f;
+                }
+                if (cost < bc) {
+                    spot = t + 1;
+                }
+#endif
                 if (cost < bc) { bc = cost; best = b; }
             }
             if (bc >= 1e9f) continue;
+#if RADAR_TUBE
+            s_spot[i] = (uint8_t)spot;
+#endif
             used[nu++] = best;
             D->name[D->names].con = (uint8_t)i;
             D->name[D->names].x = (int16_t)best.x0;
@@ -456,9 +503,8 @@ static void place_names(float c, float s)
         }
 }
 
-static void place_stars(void)
+static void stars_at(float c, float s)
 {
-    const float c = cosf((float)D->up * D2R), s = sinf((float)D->up * D2R);
     for (int i = 0; i < STARS; i++) {
         float v[3], x, y;
         turned(STAR[i].x, STAR[i].y, STAR[i].z, v);
@@ -468,15 +514,26 @@ static void place_stars(void)
         D->sa[i] = v[2] > 0 ? (uint8_t)star_a(i, v[2]) : 0;
     }
     D->line_a = (int)(120.0f + 40.0f * clampf((D->lim + 1.0f) / 5.0f, 0, 1));
+}
+
+static void place_stars(void)
+{
+    const float c = cosf(D->up * D2R), s = sinf(D->up * D2R);
+    stars_at(c, s);
     place_names(c, s);
 }
 
 /* where each thing stands on the chart with the way up at its top */
-static void place(int up)
+static void bodies_at(float up)
 {
     D->up = up;
     for (int i = 0; i < AST_N; i++) project(D->alt[i], D->az[i], &D->x[i], &D->y[i]);
     for (int i = 0; i < NECL; i++) project(D->ealt[i], D->eaz[i], &D->ex[i], &D->ey[i]);
+}
+
+static void place(int up)
+{
+    bodies_at((float)up);
     D->gsx = (int)lroundf(D->x[AST_SUN]);
     D->gsy = (int)lroundf(D->y[AST_SUN]);
     D->gmx = (int)lroundf(D->x[AST_MOON]);
@@ -487,12 +544,24 @@ static void place(int up)
 void dome_frame(ui_t *u)
 {
     if (u->view != VIEW_SKY) {
-        if (D) { free(D); D = NULL; }
+        if (D) dome_give();
         return;
     }
-    if (!D && (D = calloc(1, sizeof *D)) == NULL) return;
+    if (!D && (D = dome_room()) == NULL) return;
+#if RADAR_TUBE
+    const int beside = u->tube != 0;
+    if (s_beside != beside) {                          // the other way it is shown: all of it anew
+        s_beside = beside;
+        memset(D, 0, sizeof *D);
+    }
+#else
+    const int beside = 0;
+#endif
     const uint32_t utc = u->net.utc;
     if (!utc) { D->utc = 0; return; }
+#if RADAR_TUBE
+    if (D->utc && s_turning) return;                   // a finger is at it
+#endif
     const int moved = u->cfg.lat != D->lat || u->cfg.lon != D->lon;
     if (!D->utc || moved || (uint32_t)(utc - D->utc) >= 10u) {   // the sky turns a degree in 4 minutes
         D->utc = utc;
@@ -516,10 +585,11 @@ void dome_frame(ui_t *u)
             const float ra = atan2f(sinf(l) * cosf(eps), cosf(l)) / D2R, dec = asinf(sinf(eps) * sinf(l)) / D2R;
             astro_altaz(ra, dec, D->lat, lst, &D->ealt[i], &D->eaz[i]);
         }
-        if (moved || !D->ev_utc || (uint32_t)(utc - D->ev_utc) >= 60u) events(utc);
+        if (!beside && (moved || !D->ev_utc || (uint32_t)(utc - D->ev_utc) >= 60u)) events(utc);   // the tube's side has its own
         if (moved) D->day0 = 0;
         D->up = -1;
     }
+    if (beside) return;
     // this day's times: a new day, home's clock known now, or a full or a new moon gone by
     const int32_t tz = u->wx ? (int32_t)u->wx->utc_min * 60 : 0;
     const int tz_ok = u->wx != NULL;
@@ -556,7 +626,11 @@ static void dome_fill(canvas_t *cv)
     const float R = dome_r();
 #if GFX_SCALED
     const float s = GFX_SCALE_F, ss = s * s, Rg = R * s;
+#if RADAR_TUBE
+    const int cx = s_beside ? DOME_X : (int)lroundf(GFX_PX((float)(int)DOME_CX)), cy = s_beside ? DOME_Y : (int)lroundf(GFX_PX((float)(int)DOME_CY)), R2 = (int)(Rg * Rg);
+#else
     const int cx = (int)lroundf(GFX_PX((float)(int)DOME_CX)), cy = (int)lroundf(GFX_PX((float)(int)DOME_CY)), R2 = (int)(Rg * Rg);
+#endif
     const int gsx = (int)lroundf(GFX_PX((float)D->gsx)), gsy = (int)lroundf(GFX_PX((float)D->gsy));
     const int gmx = (int)lroundf(GFX_PX((float)D->gmx)), gmy = (int)lroundf(GFX_PX((float)D->gmy));
     const uint32_t gscale = (uint32_t)(65536.0f * (GRAD_N - 1) / (Rg * Rg));
@@ -592,6 +666,21 @@ static void dome_fill(canvas_t *cv)
     }
 }
 
+// a piece of the ecliptic on the chart, the part of it over the horizon. 0: none
+static int ecl_piece(int i, float q[4])
+{
+    const int j = (i + 1) % NECL;
+    const float h0 = D->ealt[i], h1 = D->ealt[j];
+    q[0] = D->ex[i]; q[1] = D->ey[i]; q[2] = D->ex[j]; q[3] = D->ey[j];
+    if (h0 < 0 && h1 < 0) return 0;
+    if (h0 < 0 || h1 < 0) {                            // the piece through the horizon: up to it only
+        const float t = h0 / (h0 - h1);
+        const float xm = q[0] + (q[2] - q[0]) * t, ym = q[1] + (q[3] - q[1]) * t;
+        if (h0 < 0) { q[0] = xm; q[1] = ym; } else { q[2] = xm; q[3] = ym; }
+    }
+    return 1;
+}
+
 // the heights 30 and 60, the zenith, the ecliptic dashed: where the sun, the moon and the planets go
 static void dome_lines(canvas_t *cv)
 {
@@ -603,16 +692,8 @@ static void dome_lines(canvas_t *cv)
     gfx_line(cv, cx - 3 * k, cy, cx + 3 * k, cy, 1.0f, C_PRIM, a + 40);
     gfx_line(cv, cx, cy - 3 * k, cx, cy + 3 * k, 1.0f, C_PRIM, a + 40);
     for (int i = 0; i < NECL; i += 2) {                // dashed: every other piece
-        const int j = (i + 1) % NECL;
-        float x0 = D->ex[i], y0 = D->ey[i], x1 = D->ex[j], y1 = D->ey[j];
-        const float h0 = D->ealt[i], h1 = D->ealt[j];
-        if (h0 < 0 && h1 < 0) continue;
-        if (h0 < 0 || h1 < 0) {                        // the piece through the horizon: up to it only
-            const float t = h0 / (h0 - h1);
-            const float xm = x0 + (x1 - x0) * t, ym = y0 + (y1 - y0) * t;
-            if (h0 < 0) { x0 = xm; y0 = ym; } else { x1 = xm; y1 = ym; }
-        }
-        gfx_line(cv, x0, y0, x1, y1, 1.0f, P_AMBER, (int)(120 - 50 * dayish));
+        float q[4];
+        if (ecl_piece(i, q)) gfx_line(cv, q[0], q[1], q[2], q[3], 1.0f, P_AMBER, (int)(120 - 50 * dayish));
     }
 }
 
@@ -658,27 +739,34 @@ static void star_title(int s, char *buf, int sz)
     else snprintf(buf, (size_t)sz, "STAR");
 }
 
-// a line of a figure: its ends short of the stars, so they stand free, and cut at the horizon
-static void figure_line(canvas_t *cv, int a, int b, uint32_t c, int al)
+// a line of a figure: its ends short of the stars, so they stand free, and cut at the horizon. 0: none of it is up
+static int figure_piece(int a, int b, float q[4])
 {
-    const int s0 = gfx_lrow0(cv) * 8 - 16, s1 = (gfx_lrow1(cv) + 1) * 8 + 16;   // the layout's rows, 1/8 px
-    if ((D->sy[a] < s0 && D->sy[b] < s0) || (D->sy[a] > s1 && D->sy[b] > s1)) return;
     const float R = dome_r();
     float x0 = (float)D->sx[a] * 0.125f - DOME_CX, y0 = (float)D->sy[a] * 0.125f - DOME_CY;
     float x1 = (float)D->sx[b] * 0.125f - DOME_CX, y1 = (float)D->sy[b] * 0.125f - DOME_CY;
     const int in0 = x0 * x0 + y0 * y0 < R * R, in1 = x1 * x1 + y1 * y1 < R * R;
-    if (!in0 && !in1) return;
+    if (!in0 && !in1) return 0;
     const float dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy);
-    if (len < 1.5f) return;
+    if (len < 1.5f) return 0;
     const float g0 = fminf(star_r(a) + 1.5f * dk(), len * 0.22f), g1 = fminf(star_r(b) + 1.5f * dk(), len * 0.22f);
     float t0 = g0 / len, t1 = 1.0f - g1 / len;
     if (!in0 || !in1) {                                // where it goes through the horizon
         const float B = x0 * dx + y0 * dy, A = dx * dx + dy * dy, C = x0 * x0 + y0 * y0 - R * R, q = sqrtf(fmaxf(B * B - A * C, 0));
         if (!in0) t0 = fmaxf(t0, (-B - q) / A);
         else t1 = fminf(t1, (-B + q) / A);
-        if (t1 <= t0) return;
+        if (t1 <= t0) return 0;
     }
-    gfx_line(cv, DOME_CX + x0 + dx * t0, DOME_CY + y0 + dy * t0, DOME_CX + x0 + dx * t1, DOME_CY + y0 + dy * t1, 1.0f, c, al);
+    q[0] = DOME_CX + x0 + dx * t0; q[1] = DOME_CY + y0 + dy * t0; q[2] = DOME_CX + x0 + dx * t1; q[3] = DOME_CY + y0 + dy * t1;
+    return 1;
+}
+
+static void figure_line(canvas_t *cv, int a, int b, uint32_t c, int al)
+{
+    const int s0 = gfx_lrow0(cv) * 8 - 16, s1 = (gfx_lrow1(cv) + 1) * 8 + 16;   // the layout's rows, 1/8 px
+    if ((D->sy[a] < s0 && D->sy[b] < s0) || (D->sy[a] > s1 && D->sy[b] > s1)) return;
+    float q[4];
+    if (figure_piece(a, b, q)) gfx_line(cv, q[0], q[1], q[2], q[3], 1.0f, c, al);
 }
 
 // the stars, the figures under them, the constellations' names. the picked star's figure lit, its name with it
@@ -735,11 +823,11 @@ static void dome_bodies(ui_t *u, canvas_t *cv)
     const float k = dk(), R = dome_r();
     lbox_t used[AST_N + 2];
     int nu = 0;
-    const float ph = cosf((float)D->up * D2R) < 0 ? 1.0f - D->phase : D->phase;   // lit toward the sun: with south at the top on the left
+    const float ph = cosf(D->up * D2R) < 0 ? 1.0f - D->phase : D->phase;   // lit toward the sun: with south at the top on the left
     // under the horizon the sun and the moon wait on its rim, dim: where they will come up, where the dusk glows from
     for (int i = AST_SUN; i <= AST_MOON; i++) {
         if (body_up(i) || (i == AST_SUN && D->alt[i] < DARK_H)) continue;
-        const float a = (D->az[i] - (float)D->up) * D2R, rr = R + 4.0f * k, x = DOME_CX - sinf(a) * rr, y = DOME_CY - cosf(a) * rr;
+        const float a = (D->az[i] - D->up) * D2R, rr = R + 4.0f * k, x = DOME_CX - sinf(a) * rr, y = DOME_CY - cosf(a) * rr;
         if (i == AST_SUN) gfx_ring(cv, x, y, 2.2f * k, 1.2f, body_colour(i), 170);
         else moon_pic(cv, x, y, 2.4f * k, ph, 150);
     }
@@ -1882,6 +1970,587 @@ const char *dome_key_word(const ui_t *u, int key)
     if (key == KEY_UP) return PAGE_NAME[(u->dome_page + 2) % 3];
     if (key == KEY_DOWN) return PAGE_NAME[(u->dome_page + 1) % 3];
     return key == KEY_OK ? "PICK" : NULL;
+}
+#endif
+
+#if RADAR_TUBE
+/* --- the same beside the tube's side (tube_left.h). the still picture is the sky's colour, its glows and its rings; all that
+ * turns with the finger is put over it at each picture. a name stands upright and keeps to what it names while the dome
+ * turns; when the finger is gone each goes to the place that suits it there, without a jump --- */
+
+typedef struct { float x, y, to_x, to_y, a; int on; } name_t;  // from what it names: where it is, where it goes; how much of it is there
+
+static int   s_show = SHOW_NAMES | SHOW_FIGURES | SHOW_RINGS, s_show_still;
+static float s_up_to;                  // the way to be at its top
+static CORE_BIG struct {
+    float    up;
+    uint32_t at, utc;                  // the picture before this; the sky the marks are of
+    int      sel, show, turned;        // and what else; turned: by a finger or a key, the names not placed for it yet
+    name_t   con[CONS], body[AST_N + 1];       // the last: the picked star's
+    char     title[40];
+} Q;
+
+void skyleft_show(int bits) { s_show = bits; }
+
+void skyleft_turn(int finger, float up)
+{
+    s_turning = finger;
+    s_up_to = up;
+}
+
+static int glows(void) { return D && D->utc && (D->alt[AST_SUN] > DARK_H || D->moon_glow); }       // something of the still picture turns
+
+uint32_t skyleft_key(const ui_t *u)
+{
+    (void)u;
+    return !D || !D->utc ? 1u : (D->utc << 11 ^ (glows() ? (uint32_t)lroundf(Q.up * 2.0f) + 1u : 0u)) * 8u + (uint32_t)(s_show & 7);
+}
+
+void skyleft_open(const ui_t *u)
+{
+    memset(&Q, 0, sizeof Q);
+    Q.up = s_up_to = (float)u->dome_up;
+    s_turning = 0;
+}
+
+void skyleft_plan(const ui_t *u)
+{
+    (void)u;
+    s_show_still = s_show;
+    if (!D || !D->utc) {
+        return;
+    }
+    const float was = D->up;
+    float x, y;
+    D->up = Q.up;
+    project(D->alt[AST_SUN], D->az[AST_SUN], &x, &y);
+    D->gsx = (int)lroundf(x);
+    D->gsy = (int)lroundf(y);
+    project(D->alt[AST_MOON], D->az[AST_MOON], &x, &y);
+    D->gmx = (int)lroundf(x);
+    D->gmy = (int)lroundf(y);
+    D->up = was;
+}
+
+void skyleft_draw(const ui_t *u, canvas_t *cv)
+{
+    (void)u;
+    for (int r = 0; r < cv->h; r++) {
+        uint32_t *row = cv->px + r * GFX_PW;
+        for (int x = 0; x < LEFT_W; x++) {
+            row[x] = C_BG0;
+        }
+    }
+    const float k = dk(), R = dome_r(), cx = DOME_CX, cy = DOME_CY;
+    if (!D || !D->utc) {
+        gfx_ring(cv, cx, cy, R, 1.0f, C_PRIM, 150);
+        if (gfx_touches(cv, (int)cy - 10, (int)cy + 10)) {
+            font_text(cv, &FONT_SMALL, (int)cx - font_width(&FONT_SMALL, "NO CLOCK YET") / 2, (int)cy - 5, "NO CLOCK YET", C_DIM, 240);
+        }
+        return;
+    }
+    dome_fill(cv);
+    const int a = (int)(55.0f - 20.0f * clampf((D->alt[AST_SUN] + 6.0f) / 12.0f, 0, 1));
+    if (s_show_still & SHOW_RINGS) {
+        gfx_ring(cv, cx, cy, R * tanf(15.0f * D2R), 1.0f, C_PRIM, a);
+        gfx_ring(cv, cx, cy, R * tanf(30.0f * D2R), 1.0f, C_PRIM, a);
+    }
+    gfx_line(cv, cx - 3 * k, cy, cx + 3 * k, cy, 1.0f, C_PRIM, a + 40);
+    gfx_line(cv, cx, cy - 3 * k, cx, cy + 3 * k, 1.0f, C_PRIM, a + 40);
+    gfx_ring(cv, cx, cy, R, 1.0f, C_PRIM, 210);
+}
+
+static int picked_star(const ui_t *u) { return u->dome_sel > AST_N ? u->dome_sel - 1 - AST_N : -1; }
+
+static void con_at(int i, float c, float s, float *x, float *y)        // the middle of a constellation
+{
+    float v[3];
+    turned(CON[i].x, CON[i].y, CON[i].z, v);
+    chart(v, c, s, x, y);
+}
+
+static void name_goes(name_t *q, float x, float y, int on)
+{
+    if (q->a <= 0) {                                   // it comes up where it is to be
+        q->x = x;
+        q->y = y;
+    }
+    q->to_x = x;
+    q->to_y = y;
+    q->on = on;
+}
+
+static void names_go(const ui_t *u)
+{
+    const float c = cosf(Q.up * D2R), s = sinf(Q.up * D2R);
+    const int star = picked_star(u);
+    lbox_t used[AST_N + 2], own = { 0, 0, 0, 0 };
+    int nu = 0;
+    place_names(c, s);
+    for (int i = 0; i < CONS; i++) {
+        Q.con[i].on = 0;
+    }
+    Q.body[AST_N].on = 0;
+    if (star >= 0) {
+        const float x = (float)D->sx[star] * 0.125f, y = (float)D->sy[star] * 0.125f;
+        star_title(star, Q.title, sizeof Q.title);
+        own = used[nu++] = label_spot(NULL, 0, x, y, star_r(star) + 4 * dk(), Q.title);
+        Q.body[AST_N].a = 0;                           // another star, maybe: at its own place at once
+        name_goes(&Q.body[AST_N], (float)own.x0 - x, (float)own.y0 - y, D->sa[star] != 0);
+    }
+    for (int i = AST_MOON; i < AST_N; i++) {
+        Q.body[i].on = 0;
+        if (D->alt[i] >= 0) {
+            const lbox_t b = label_spot(used, nu, D->x[i], D->y[i], body_r(i) + (u->dome_sel == i + 1 ? 5 * dk() : 0), astro_name(i));
+            used[nu++] = b;
+            name_goes(&Q.body[i], (float)b.x0 - D->x[i], (float)b.y0 - D->y[i], s_show & SHOW_NAMES || u->dome_sel == i + 1);
+        }
+    }
+    for (int k = 0; k < D->names && s_show & SHOW_NAMES; k++) {
+        const int con = D->name[k].con, x0 = D->name[k].x, y0 = D->name[k].y;
+        float x, y;
+        con_at(con, c, s, &x, &y);
+        name_goes(&Q.con[con], (float)x0 - x, (float)y0 - y,
+                  star < 0 || lbox_free(&own, 1, (lbox_t){ x0 - 2, y0 - 1, x0 + con_w(CON[con].name) + 2, y0 + CON_H + 1 }));
+    }
+}
+
+static int nears(float *v, float to, float k, float near)              // 1: it went on
+{
+    if (*v == to) {
+        return 0;
+    }
+    *v += (to - *v) * k;
+    if (fabsf(*v - to) < near) {
+        *v = to;
+    }
+    return 1;
+}
+
+static int name_step(name_t *q, float k, int in)       // in: all of it is on the dome
+{
+    int go = nears(&q->a, q->on && in ? 1.0f : 0.0f, k, 0.02f);
+    if (q->a > 0) {
+        go |= nears(&q->x, q->to_x, k, 0.2f);
+        go |= nears(&q->y, q->to_y, k, 0.2f);
+    }
+    return go;
+}
+
+typedef struct { mark_t *m; int n, most; } marks_t;
+
+static mark_t *mark_new(marks_t *l, int kind, float x, float y, uint32_t c, int a)     // from the layout's pixels
+{
+    static mark_t none;
+    mark_t *m = l->n < l->most ? &l->m[l->n++] : &none;
+    *m = (mark_t){ .x0 = GFX_PX(x), .y0 = GFX_PX(y), .c = c, .a = (uint8_t)(a > 255 ? 255 : a < 0 ? 0 : a), .kind = (uint8_t)kind, .over = 1 };
+    m->x1 = m->x0;
+    m->y1 = m->y0;
+    return m;
+}
+
+static void mark_line(marks_t *l, const float q[4], float w, uint32_t c, int a)
+{
+    mark_t *m = mark_new(l, MARK_LINE, q[0], q[1], c, a);
+    m->x1 = GFX_PX(q[2]);
+    m->y1 = GFX_PX(q[3]);
+    m->w = GFX_PL(w);
+}
+
+static void mark_dot(marks_t *l, float x, float y, float r, uint32_t c, int a) { mark_new(l, MARK_LINE, x, y, c, a)->w = GFX_PL(2.0f * r); }
+static void mark_glow(marks_t *l, float x, float y, float r, uint32_t c, int a) { mark_new(l, MARK_GLOW, x, y, c, a)->w = GFX_PL(r); }
+
+static void mark_ring(marks_t *l, float x, float y, float r, float w, uint32_t c, int a)
+{
+    mark_t *m = mark_new(l, MARK_RING, x, y, c, a);
+    m->x1 = GFX_PL(r);
+    m->w = GFX_PL(w);
+}
+
+static void mark_moon(marks_t *l, float x, float y, float r, float phase, int a)
+{
+    mark_t *m = mark_new(l, MARK_MOON, x, y, RGB(238, 242, 250), a);
+    m->x1 = GFX_PL(r);
+    m->y1 = phase;
+}
+
+static void mark_words(marks_t *l, const font_t *f, float x, float y, const char *say, uint32_t c, int a, int rim)     // the glass's pixels
+{
+    mark_t *m = mark_new(l, MARK_WORDS, 0, 0, c, a);
+    m->x0 = x;
+    m->y0 = y;
+    m->over = (uint8_t)rim;
+    m->say = say;
+    m->font = f;
+}
+
+static void rim_marks(marks_t *l)                      // the compass, as the lens has it
+{
+    static const char *const W[4] = { "N", "E", "S", "W" };
+    for (int a = 0; a < 360; a += 10) {
+        const float t = ((float)a - Q.up) * D2R, sn = -sinf(t), cs = -cosf(t);         // east to the left
+        if (a % 90 == 0) {
+            const glyph_t *g = NULL;
+            for (int i = 0; i < FONT_LABEL.count && !g; i++) {
+                g = FONT_LABEL.glyphs[i].cp == (uint8_t)W[a / 90][0] ? &FONT_LABEL.glyphs[i] : NULL;
+            }
+            if (g) {
+                mark_words(l, &FONT_LABEL, DOME_X + sn * (DOME_R + 11.0f) - (float)g->w * 0.5f - (float)g->xo,
+                           DOME_Y + cs * (DOME_R + 11.0f) - (float)g->h * 0.5f - (float)g->yo, W[a / 90], a ? C_PRIM : C_FOCUS, a ? 200 : 255, 0);
+            }
+            continue;
+        }
+        const float r0 = DOME_R + 4.0f, r1 = r0 + (a % 30 ? 6.0f : 11.0f);
+        mark_t *m = mark_new(l, MARK_LINE, 0, 0, C_PRIM, a % 30 ? 90 : 140);
+        m->x0 = DOME_X + sn * r0;
+        m->y0 = DOME_Y + cs * r0;
+        m->x1 = DOME_X + sn * r1;
+        m->y1 = DOME_Y + cs * r1;
+        m->w = 1.0f;
+    }
+}
+
+static void star_marks(const ui_t *u, marks_t *l)
+{
+    const int star = picked_star(u), lit = star >= 0 ? STAR[star].con : -1;
+    const uint32_t ink = gfx_mix(C_PRIM, C_FOCUS, (uint32_t)(170.0f * clampf((2.0f - D->lim) / 5.8f, 0, 1)));  // dome_stars'
+    const float dayish = clampf((D->alt[AST_SUN] + 6.0f) / 12.0f, 0, 1);
+    float q[4];
+    for (int i = 0; i < NECL && s_show & SHOW_RINGS; i += 2) {
+        if (ecl_piece(i, q)) {
+            mark_line(l, q, 0.8f, P_AMBER, (int)(120 - 50 * dayish));
+        }
+    }
+    for (int i = 0; i < CONS; i++) {
+        for (int k = CON[i].line0; k < CON[i].line0 + CON[i].lines && (i == lit || s_show & SHOW_FIGURES); k++) {
+            if (figure_piece(STAR_LINE[k][0], STAR_LINE[k][1], q)) {
+                mark_line(l, q, i == lit ? 1.0f : 0.8f, i == lit ? C_FOCUS : ink, i == lit ? 240 : D->line_a);
+            }
+        }
+    }
+    for (int i = 0; i < STARS; i++) {
+        if (!D->sa[i]) {
+            continue;
+        }
+        const float x = (float)D->sx[i] * 0.125f, y = (float)D->sy[i] * 0.125f, r = star_r(i);
+        const int a = STAR[i].con == lit && D->sa[i] < 200 ? 200 : D->sa[i];
+        if (STAR[i].mag20 < 30 && a > 190) {
+            mark_glow(l, x, y, r * 2.6f, star_colour(i), a * 70 / 255);
+        }
+        mark_dot(l, x, y, r, star_colour(i), a);
+    }
+}
+
+static void body_marks(const ui_t *u, marks_t *l)
+{
+    const float k = dk(), R = dome_r(), ph = cosf(Q.up * D2R) < 0 ? 1.0f - D->phase : D->phase;
+    const int star = picked_star(u), sel = u->dome_sel && star < 0 ? u->dome_sel - 1 : -1;
+    for (int i = AST_SUN; i <= AST_MOON; i++) {        // under the horizon they wait on its rim
+        if (body_up(i) || (i == AST_SUN && D->alt[i] < DARK_H)) {
+            continue;
+        }
+        const float a = (D->az[i] - Q.up) * D2R, x = DOME_CX - sinf(a) * (R + 4.0f * k), y = DOME_CY - cosf(a) * (R + 4.0f * k);
+        if (i == AST_SUN) {
+            mark_ring(l, x, y, 2.2f * k, 1.2f, body_colour(i), 170);
+        } else {
+            mark_moon(l, x, y, 2.4f * k, ph, 150);
+        }
+    }
+    if (body_up(AST_SUN)) {
+        mark_glow(l, D->x[AST_SUN], D->y[AST_SUN], 12 * k, RGB(255, 225, 150), (int)(170 * clampf(1.0f - D->alt[AST_SUN] / 20.0f, 0.3f, 1)));
+        mark_dot(l, D->x[AST_SUN], D->y[AST_SUN], body_r(AST_SUN), body_colour(AST_SUN), 255);
+    }
+    for (int i = AST_MERCURY; i < AST_N; i++) {
+        if (D->alt[i] < 0) {
+            continue;
+        }
+        const float a = seen(D->b[i].mag), r = body_r(i);
+        if (a > 0.75f) {
+            mark_glow(l, D->x[i], D->y[i], r * 3.0f, body_colour(i), (int)(80 * a));
+        }
+        mark_dot(l, D->x[i], D->y[i], r, body_colour(i), (int)(255 * a));
+    }
+    if (D->alt[AST_MOON] >= 0) {
+        mark_moon(l, D->x[AST_MOON], D->y[AST_MOON], body_r(AST_MOON), ph, 255);
+    }
+    if (star >= 0 && D->sa[star]) {
+        mark_ring(l, (float)D->sx[star] * 0.125f, (float)D->sy[star] * 0.125f, star_r(star) + 4 * k, 1.0f, C_FOCUS, 240);
+    } else if (sel >= 0 && body_up(sel)) {
+        mark_ring(l, D->x[sel], D->y[sel], body_r(sel) + 5 * k, 1.0f, C_FOCUS, 240);
+    }
+}
+
+int skyleft_marks(const ui_t *u, uint32_t now, mark_t *m, int most, int *n)
+{
+    const float dt = (float)(now - Q.at > 200u ? 30u : now - Q.at) / 1000.0f;
+    const int was = *n;
+    Q.at = now | 1u;
+    marks_t l = { m, 0, most };
+    if (!D || !D->utc || !s_beside) {
+        Q.utc = 0;
+        if (!was) {                                    // the compass at least
+            rim_marks(&l);
+            *n = l.n;
+        }
+        return !was;
+    }
+    const float off = remainderf(s_up_to - Q.up, 360.0f);
+    const int other = Q.utc != D->utc || Q.sel != u->dome_sel || Q.show != s_show, go = fabsf(off) > 0.02f;
+    if (go) {                                          // after a finger at once, to one of the four ways in a third of a second
+        Q.up += off * (1.0f - expf(-dt / (s_turning ? 0.03f : 0.12f)));
+        Q.up = fabsf(remainderf(s_up_to - Q.up, 360.0f)) < 0.05f ? s_up_to : Q.up;
+        Q.up = fmodf(Q.up + 360.0f, 360.0f);
+    }
+    const float c = cosf(Q.up * D2R), s = sinf(Q.up * D2R);
+    if (go || other) {
+        bodies_at(Q.up);
+        stars_at(c, s);
+    }
+    Q.turned |= go;
+    if (other || (Q.turned && !go && !s_turning)) {
+        names_go(u);
+        if (Q.utc && Q.utc != D->utc && !Q.turned && Q.sel == u->dome_sel && Q.show == s_show) {
+            for (int i = 0; i < CONS + AST_N + 1; i++) {               // only the sky's own step, a tenth of a pixel: they are there at once
+                name_t *q = i < CONS ? &Q.con[i] : &Q.body[i - CONS];
+                q->x = q->to_x;
+                q->y = q->to_y;
+                q->a = q->on ? 1.0f : 0.0f;
+            }
+        }
+        Q.turned = 0;
+    }
+    Q.utc = D->utc;
+    Q.sel = u->dome_sel;
+    Q.show = s_show;
+
+    const float k = 1.0f - expf(-dt / 0.09f), in = (dome_r() - 2.0f) * (dome_r() - 2.0f);
+    int glide = 0;
+    float at[CONS][2];
+    for (int i = 0; i < CONS; i++) {
+        if (!Q.con[i].on && Q.con[i].a <= 0) {
+            continue;
+        }
+        con_at(i, c, s, &at[i][0], &at[i][1]);
+        const float x = at[i][0] + Q.con[i].x - DOME_CX, y = at[i][1] + Q.con[i].y - DOME_CY;
+        const float fx = fmaxf(fabsf(x), fabsf(x + (float)con_w(CON[i].name))), fy = fmaxf(fabsf(y), fabsf(y + CON_H));
+        glide |= name_step(&Q.con[i], k, fx * fx + fy * fy < in);
+    }
+    for (int i = 0; i <= AST_N; i++) {
+        glide |= name_step(&Q.body[i], k, 1);
+    }
+    if (!go && !other && !glide && was) {
+        return 0;
+    }
+
+    star_marks(u, &l);
+    const int star = picked_star(u), lit = star >= 0 ? STAR[star].con : -1;
+    for (int i = 0; i < CONS; i++) {
+        if (Q.con[i].a > 0) {
+            mark_words(&l, &FONT_TINY, (at[i][0] + Q.con[i].x) * GFX_SCALE_F, (at[i][1] + Q.con[i].y) * GFX_SCALE_F, CON[i].name, i == lit ? C_FOCUS : C_STARS,
+                       (int)((float)(i == lit ? 255 : D->line_a + 90 > 255 ? 255 : D->line_a + 90) * Q.con[i].a), 0);
+        }
+    }
+    body_marks(u, &l);
+    for (int i = AST_MOON; i <= AST_N; i++) {
+        const name_t *q = &Q.body[i];
+        if (q->a > 0) {
+            const float x = i < AST_N ? D->x[i] : (float)D->sx[star >= 0 ? star : 0] * 0.125f, y = i < AST_N ? D->y[i] : (float)D->sy[star >= 0 ? star : 0] * 0.125f;
+            const float a = i < AST_N && i != AST_MOON ? 0.45f + 0.55f * seen(D->b[i].mag) : 1.0f;
+            mark_words(&l, &FONT_SMALL, (x + q->x) * GFX_SCALE_F, (y + q->y - 3.0f) * GFX_SCALE_F, i < AST_N ? astro_name(i) : Q.title, C_PRIM,
+                       (int)(255.0f * a * (star < 0 && i == AST_N ? 0.0f : q->a)), 1);
+        }
+    }
+    rim_marks(&l);
+    *n = l.n;
+    return 1;
+}
+
+/* --- what the side says of it, and what a finger does --- */
+
+#define DOME_ROWS (UP_ROWS + 12)       /* the arrows go so far down what is up */
+
+static int dome_list(int *ord) { return D && D->utc ? up_list(ord, DOME_ROWS) : 0; }
+
+static int dome_shown(const ui_t *u, const int *ord, int n)            // the picked one, else the highest up, else the sun
+{
+    return u->dome_sel ? u->dome_sel - 1 : n ? ord[0] : AST_SUN;
+}
+
+int tube_dome_at(const ui_t *u, int *of)               // which of what is up it is
+{
+    int ord[UP_MAX];
+    const int n = dome_list(ord), id = dome_shown(u, ord, n);
+    *of = n;
+    for (int k = 0; k < n; k++) {
+        if (ord[k] == id) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+void tube_dome_step(ui_t *u, int way)
+{
+    int ord[UP_MAX], n;
+    const int at = tube_dome_at(u, &n);
+    dome_list(ord);
+    if (n) {
+        u->dome_sel = (uint16_t)(ord[at < 0 ? 0 : (at + way + n) % n] + 1);
+    }
+}
+
+void tube_dome_pick(ui_t *u, int id)                   // that one, or let go where it was. -1: none
+{
+    u->dome_sel = (uint16_t)(id >= 0 && u->dome_sel != id + 1 ? id + 1 : 0);
+}
+
+void tube_dome_tap(ui_t *u, int x, int y)
+{
+    const float dx = (float)(x - DOME_X), dy = (float)(y - DOME_Y), r = DOME_R + 3.0f;
+    if (D && D->utc && dx * dx + dy * dy < r * r) {
+        tube_dome_pick(u, pick_at((int)lroundf(((float)x - 0.25f) / GFX_SCALE_F), (int)lroundf(((float)y - 0.25f) / GFX_SCALE_F)));
+    }
+}
+
+void tube_dome_where(int id, float *x, float *y)
+{
+    *x = *y = -1.0f;
+    if (D && D->utc && id >= 0) {
+        *x = GFX_PX(id < AST_N ? D->x[id] : (float)D->sx[id - AST_N] * 0.125f);
+        *y = GFX_PX(id < AST_N ? D->y[id] : (float)D->sy[id - AST_N] * 0.125f);
+    }
+}
+
+const char *tube_daypart(void) { return D && D->utc ? daypart() : "NO CLOCK"; }
+
+static void dome_name(int id, char *b, int sz)
+{
+    if (id >= AST_N) {
+        star_title(id - AST_N, b, sz);
+    } else {
+        snprintf(b, (size_t)sz, "%s", astro_name(id));
+    }
+}
+
+/* how much of a planet the sun lights as we see it, as the moon's phase, 0.5 full; and Saturn's rings, how far open: the
+ * sine of their tilt to us */
+static float planet_phase(int i)
+{
+    const float R = D->b[AST_SUN].dist, d = D->b[i].dist, e = remainderf(D->b[i].lon - D->b[AST_SUN].lon, 360.0f);   // east of the sun: in the evening
+    const float r2 = R * R + d * d - 2.0f * R * d * cosf(e * D2R), r = sqrtf(fmaxf(r2, 1e-4f));
+    const float ci = clampf((r2 + d * d - R * R) / (2.0f * r * d), -1, 1), p = acosf(-ci) / (360.0f * D2R);
+    return e >= 0 ? p : 1.0f - p;
+}
+
+static float ring_open(void) { return fabsf(sinf(28.06f * D2R) * sinf((D->b[AST_SATURN].lon - 169.5f) * D2R)); }
+
+static float climbs(int id, float *ra)                 // its hour angle, degrees: under 0 it goes up still
+{
+    *ra = id < AST_N ? D->b[id].ra : atan2f((float)STAR[id - AST_N].y, (float)STAR[id - AST_N].x) / D2R;
+    return remainderf(D->lst - *ra, 360.0f);
+}
+
+void tube_star(const ui_t *u, uint16_t id[3], side_star_t *s)
+{
+    int ord[UP_MAX];
+    memset(s, 0, sizeof *s);
+    memset(id, 0, 3 * sizeof *id);
+    if (!D || !D->utc) {
+        return;
+    }
+    const int n = dome_list(ord), i = dome_shown(u, ord, n), star = i - AST_N;
+    float alt, az;
+    s->have = 1;
+    s->picked = u->dome_sel != 0;
+    s->body = i < AST_N ? i : -1;
+    s->minute = u->net.utc / 60u;
+    s->lat = D->lat;
+    s->lon = D->lon;
+    s->utc_min = u->wx ? u->wx->utc_min : 0;
+    id_altaz(i, &alt, &az);
+    s->alt = (int)lroundf(alt);
+    s->az = (int)lroundf(az) % 360;
+    snprintf(s->to, sizeof s->to, "%s", compass8(az));
+    dome_name(i, s->name, sizeof s->name);
+    if (star >= 0) {
+        s->mag10 = STAR[star].mag20 / 2;
+        snprintf(s->kind, sizeof s->kind, "STAR");
+        snprintf(s->what, sizeof s->what, "IN %s", CON[STAR[star].con].name);
+        const int32_t rise = star_cross(star, 1), set = star_cross(star, 0);
+        s->up = rise && set ? set < rise : alt >= 0;
+        s->goes = (D->utc + (uint32_t)(s->up ? set : rise)) / 60u * (rise && set ? 1u : 0u);
+    } else {
+        s->mag10 = (int)lroundf(D->b[i].mag * 10.0f);
+        s->phase = i == AST_MOON ? moon_side(u, D->phase) : i == AST_VENUS || i == AST_MERCURY ? moon_side(u, planet_phase(i)) : 0.5f;
+        s->open = ring_open();
+        s->up = body_up(i);
+        snprintf(s->kind, sizeof s->kind, i == AST_SUN ? "OUR STAR" : i == AST_MOON ? "EARTH'S MOON" : "PLANET");
+        if (i == AST_MOON) {
+            snprintf(s->what, sizeof s->what, "%d%% LIT, %s", (int)lroundf(D->lit * 100.0f), moon_words());
+        } else if (i == AST_SUN) {
+            snprintf(s->what, sizeof s->what, "%s", !strcmp(daypart(), "DAY") ? "DAYLIGHT" : daypart());
+        } else {
+            snprintf(s->what, sizeof s->what, "%d MILLION KM AWAY", (int)lroundf(D->b[i].dist * 149.6f));
+        }
+    }
+    int at = 0;
+    for (int k = 0; k < n; k++) {
+        at = ord[k] == i ? k + 1 : at;
+    }
+    for (int k = 0; k < n - 1 && s->n < SIDE_NB; k++) {                // those after it
+        const int j = ord[(at + k) % n];
+        if (j == i) {
+            continue;
+        }
+        id_altaz(j, &alt, &az);
+        id[s->n] = (uint16_t)(j + 1);
+        dome_name(j, s->p[s->n].name, sizeof s->p[0].name);
+        s->p[s->n].alt = (int)lroundf(alt);
+        s->p[s->n].body = j < AST_N;
+        snprintf(s->p[s->n++].to, sizeof s->p[0].to, "%s", compass8(az));
+    }
+}
+
+void tube_night(const ui_t *u, side_night_t *s)
+{
+    memset(s, 0, sizeof *s);
+    s->minute = u->net.utc / 60u;
+    s->lat = u->cfg.lat;
+    s->lon = u->cfg.lon;
+    s->utc_min = u->wx ? u->wx->utc_min : 0;
+    s->lit = u->dome_sel && u->dome_sel <= AST_N ? u->dome_sel - 1 : -1;
+}
+
+void tube_heavens(const ui_t *u, side_heavens_t *g)
+{
+    int ord[UP_MAX];
+    memset(g, 0, sizeof *g);
+    if (!D || !D->utc) {
+        return;
+    }
+    const int i = dome_shown(u, ord, dome_list(ord));
+    const float sun = D->alt[AST_SUN];
+    float alt, az, ra;
+    const float ha = climbs(i, &ra), mag = i < AST_N ? D->b[i].mag : star_mag(i - AST_N);
+    const int up = i < AST_N ? body_up(i) : 1;
+    g->have = 1;
+    id_altaz(i, &alt, &az);
+    g->alt = alt;
+    g->az = az;
+    g->mag = mag;
+    const int64_t now = (int64_t)u->net.utc + (u->wx ? u->wx->utc_min * 60 : 0);
+    g->clock = (float)(now % 86400) / 60.0f;
+    g->star = D->lst + (float)(u->net.utc - D->utc) * (360.9856f / 86400.0f);
+    g->phase = D->phase;
+    g->seen = moon_side(u, D->phase);
+    dome_name(i, g->name, sizeof g->name);
+    snprintf(g->kind, sizeof g->kind, i >= AST_N || i == AST_SUN ? "STAR" : i == AST_MOON ? "MOON" : "PLANET");
+    g->lamps = (sun >= SUN_H0 ? 1 << HV_DAY : sun >= DARK_H ? 1 << HV_DUSK : 1 << HV_DARK) | (body_up(AST_MOON) ? 1 << HV_MOON : 0) |
+               (up ? 1 << (ha < 0 ? HV_CLIMBS : HV_SINKS) : 0) | (up && mag <= D->lim ? 1 << HV_EYE : 0) | (up && alt < 15.0f ? 1 << HV_LOW : 0);
+    char t[8];
+    const int64_t top = now + (int64_t)(-ha * (86400.0f / 360.9856f));         // on the meridian: before now while it sinks
+    snprintf(t, sizeof t, "%02d:%02d", (int)((top + 86400) / 3600 % 24), (int)((top + 86400) / 60 % 60));
+    snprintf(g->say, sizeof g->say, "%s %s", ha < 0 ? "HIGHEST AT" : "WAS HIGHEST", t);
 }
 #endif
 

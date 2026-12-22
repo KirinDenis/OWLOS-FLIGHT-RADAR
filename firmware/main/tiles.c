@@ -124,16 +124,18 @@ void tiles_drop(const tile_id_t *t)
 }
 
 #if RADAR_TUBE
-uint8_t *tiles_copy(const tile_id_t *t, uint32_t *len)
+uint8_t *tiles_copy(const tile_id_t *t, uint8_t *room, uint32_t size, uint32_t *len)
 {
     uint8_t *png = NULL;
     lock();
     const int i = s_part ? find(t) : -1;
     if (i >= 0) {
         *len = s_kept[i].len;
-        png = heap_caps_malloc(*len, MALLOC_CAP_SPIRAM);
+        png = *len <= size ? room : heap_caps_malloc(*len, MALLOC_CAP_SPIRAM);
         if (png && !from_flash(s_kept[i].off + HEAD, png, *len)) {
-            free(png);
+            if (png != room) {
+                free(png);
+            }
             png = NULL;
         }
     }

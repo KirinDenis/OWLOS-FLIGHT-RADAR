@@ -12,7 +12,7 @@ int  tiles_have(const tile_id_t *t);
 void tiles_drop(const tile_id_t *t);
 #if RADAR_TUBE
 /* a kept tile's whole PNG in the PSRAM, from any task; the caller frees it. NULL: not kept, or no memory */
-uint8_t *tiles_copy(const tile_id_t *t, uint32_t *len);
+uint8_t *tiles_copy(const tile_id_t *t, uint8_t *room, uint32_t size, uint32_t *len);     // in room, or past its size a malloc of its own
 #endif
 /* downloads those of these not kept yet, over one connection. how many are kept now */
 int  tiles_fetch(const tile_id_t *t, int n);

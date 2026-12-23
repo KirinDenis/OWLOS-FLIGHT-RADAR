@@ -21,6 +21,7 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 // led: an RGB LED on the board (core/config.h RADAR_HAS_LED). SET's LED tab is ALARM on the others, the screen alone.
 // redpin: its red on GPIO 4 or 22, nothing tells which (RADAR_LED_RED_PIN): SET's RED ON
+// tube: the beam radar's face, 0.19 on (core/config.h RADAR_TUBE): three colours, one for the whole board (THEMES_TUBE)
 const BOARDS = {
   ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three', led: true, redpin: true },
   st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true, led: true, redpin: true },
@@ -46,7 +47,7 @@ const BOARDS = {
   crow70: { name: '7" CrowPanel 7.0', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two', noboot: true },
   // Michael Caldwell-Waller's (chipguyhere): the sweep at the panel's own frame rate. on the 7 and the
   // 7B BOOT is a line of the panel. the JC8012's touch firmware lives in NVS, so an erase takes it too
-  wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
+  wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true, tube: true },
   wave7b: { name: '7" Waveshare Touch-LCD-7B', spec: 'ESP32-S3, 1024x600, capacitive touch, experimental', chip: 's3', w: 1024, h: 600, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
   jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin', shot: 'crowadv50/02-live.png', nvsfw: true },
   // the 4.2" e-paper (0.17 on): its own screen in 4 greys, printed when it changes. keys and a dial, no touch
@@ -59,6 +60,10 @@ const BOARDS = {
 };
 const CHIP_NAME = { esp32: 'ESP32', s3: 'ESP32-S3', c3: 'ESP32-C3', c5: 'ESP32-C5', p4: 'ESP32-P4' };
 const THEMES = ['arctic', 'phosphor', 'amber', 'crimson', 'synth'];
+/* a tube board's colours (tube in BOARDS), 0.19 on: its radars' three, one for the whole board, in the places of the
+ * first three (core/ui.c). it takes no other: offered all five, CRIMSON or SYNTH would show here and not on the board */
+const THEMES_TUBE = ['sci-fi', 'emerald', 'amber'];
+const themesOf = (build, version) => (BOARDS[build]?.tube && version && !older(version, '0.19') ? THEMES_TUBE : THEMES);
 const LOOKS = ['radar', 'map', 'classic', 'weather'];  // core/ui.h LOOK_*, in its order
 const WX_PAGES = ['dial', 'pressure', 'temperature'];  // the WEATHER look's pages, core/ui.h WXP_*
 const WX_EVERY_MS = 30 * 60 * 1000;                    // a screen's forecast asked again, as often as the board asks
@@ -214,6 +219,8 @@ class Screen {
     this.last = 0;
     this.told = null;
     this.home = null;                                  // a board's: lat, lon, place, country
+    this.build = null;                                 // a board's build (boardScreen): the page's own radar has none
+    this.themes = THEMES;                              // its colours by name, in their places: a board's own (fromBoard)
     this.onChange = null;                              // a touch changed something: (settings changed, plane picked)
     this.twinSrc = null;                               // another version's radar (twinFor), null: the page's own
     this.twinOf = '';                                  // the version it is, '' not known
@@ -300,8 +307,8 @@ class Screen {
 
   /* one setting by its console word. false: no such thing */
   set(name, value) {
-    if (name === 'theme' && THEMES.includes(value)) {
-      this.apply({ theme: THEMES.indexOf(value) });
+    if (name === 'theme' && this.themes.includes(value)) {
+      this.apply({ theme: this.themes.indexOf(value) });
     } else if (name === 'look' && LOOKS.includes(value)) {
       this.apply({ look: LOOKS.indexOf(value) });
     } else if (name === 'range' && Number(value) >= 2 && Number(value) <= 250) {
@@ -350,6 +357,7 @@ class Screen {
   /* what a board says of itself: how this screen shows it from now on */
   fromBoard(c) {
     this.home = { lat: c.lat, lon: c.lon, place: c.place, country: c.country };
+    this.themes = themesOf(this.build, c.version);
     this.m._twin_board(1);
     if (c.names !== undefined) {                       // the map's names as it draws them: before apply, which notes what was told
       this.m._twin_names?.(c.names);
@@ -501,8 +509,12 @@ class Screen {
       return;
     }
     if (what & 1) {
-      const now = this.cfg();
-      for (const [key, word] of [['theme', THEMES], ['look', LOOKS], ['names', NAMES]]) {
+      let now = this.cfg();
+      if (now.theme >= this.themes.length) {          // a colour the twin draws and its board has not (the twin's owl and SET
+        this.apply({ theme: this.told?.theme ?? 0 });  // have five, a tube board three): the board's again, and nothing said
+        now = this.cfg();
+      }
+      for (const [key, word] of [['theme', this.themes], ['look', LOOKS], ['names', NAMES]]) {
         if (this.told && now[key] !== this.told[key]) {
           say(`set ${key}=${word[now[key]]}`, 'cmd');
         }
@@ -581,6 +593,7 @@ function twinFactory(src, name) {
 function boardScreen(build, version) {
   const t = twinFor(build, version);
   const s = new Screen(BOARDS[build].twin);
+  s.build = build;
   s.twinSrc = t.src;
   s.twinOf = t.version;
   return s;
@@ -1096,7 +1109,7 @@ const FILES = {
       return u.online ? ['(starting, ask again)'] : ['(not connected)'];
     }
     const c = u.screen.cfg();
-    return [`theme=${THEMES[c.theme]}`, `look=${LOOKS[c.look]}`, `range=${Math.round(c.range)}`, `flip=${u.cfg?.flip ? 'on' : 'off'}`,
+    return [`theme=${u.screen.themes[c.theme]}`, `look=${LOOKS[c.look]}`, `range=${Math.round(c.range)}`, `flip=${u.cfg?.flip ? 'on' : 'off'}`,
       ...(u.cfg?.backlight !== undefined ? [`backlight=${BACKLIGHTS[u.cfg.backlight]}`] : []),
       ...(u.cfg?.night !== undefined ? [`night=${u.cfg.night ? BACKLIGHTS[u.cfg.night] : 'off'}`] : []),
       ...(u.cfg?.alerts !== undefined ? [`alerts=${maskWords(u.cfg.alerts, ALERTS)}`] : []),
@@ -1128,7 +1141,7 @@ const boardApi = {
   showAll: () => showAll(),
   showLive: (u) => showLive(u),
   files: FILES,
-  settings: [...THEMES.map((v) => `theme=${v}`), ...LOOKS.map((v) => `look=${v}`), ...RANGES.map((v) => `range=${v}`), ...Object.keys(SWITCHES).flatMap((k) => [`${k}=on`, `${k}=off`]), 'flip=on', 'flip=off',
+  settings: [...THEMES.map((v) => `theme=${v}`), ...THEMES_TUBE.filter((v) => !THEMES.includes(v)).map((v) => `theme=${v}`), ...LOOKS.map((v) => `look=${v}`), ...RANGES.map((v) => `range=${v}`), ...Object.keys(SWITCHES).flatMap((k) => [`${k}=on`, `${k}=off`]), 'flip=on', 'flip=off',
     ...SWEEPS.map((v) => `sweep=${v}`), ...FRAMES.map((v) => `frames=${v}`), ...BACKLIGHTS.map((p) => `backlight=${p}`), 'night=off', ...BACKLIGHTS.slice(1).map((p) => `night=${p}`),
     'alerts=all', 'alerts=none', ...ALERTS.map((a) => `alerts=${a}`), ...NAMES.map((v) => `names=${v}`),
     ...Object.entries(UNITS).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`)), ...WX_PAGES.map((p) => `wxpage=${p}`),
@@ -2131,7 +2144,7 @@ function secView(u, el) {
     c.look === LOOKS.indexOf('weather') ? srow('WEATHER PAGE', 'the dial, or a graph', WX_PAGES.map((p, i) => sChip(p.toUpperCase(), `wxpage=${p}`, s.wxPage() === i)).join(''), true) : '',
     g.wx_for !== undefined ? srow('WEATHER FOR', 'comes by itself, then the look', TURNS.wx_for.map((m) => sChip(m ? `${m}` : 'OFF', `wx_for=${m || 'off'}`, g.wx_for === m)).join(''), true) : '',
     g.look_for !== undefined ? srow('LOOK FOR', 'then the weather again', TURNS.look_for.map((m) => sChip(`${m}`, `look_for=${m}`, g.look_for === m)).join(''), true) : '',
-    srow('COLOURS', 'five colour themes', THEMES.map((t, i) => sChip(t.toUpperCase(), `theme=${t}`, c.theme === i)).join(''), true),
+    srow('COLOURS', s.themes === THEMES ? 'five colour themes' : 'one for the whole board', s.themes.map((t, i) => sChip(t.toUpperCase(), `theme=${t}`, c.theme === i)).join(''), true),
     `<label class="srow wide"><div class="sname"><b>RANGE <span class="rangeword">${Math.round(c.range)}</span> KM</b><small>or drag inside the scope</small></div><input type="range" class="range" min="0" max="${RANGES.length - 1}" value="${range}"></label>`,
     srow('MAP UP', 'or drag the scope\'s rim', upStep(c.up ?? 0)),
     srow('MAP', 'OpenStreetMap under the scope', sToggle('map', !!c.map)),
@@ -2847,9 +2860,10 @@ async function showAll() {
   const old = olds.length;
   const targets = [...new Set(olds.map(follows))];     // the stable, a beta, or both on one cable
   const to = targets.length === 1 ? ` TO ${targets[0]}` : '';
+  const colours = here().length ? [...new Set(here().flatMap((u) => u.screen.themes))] : THEMES;   // each board's own: a tube board has three
   const w = desk.get('all') ?? desk.make('all', 'On every board', { onClose: () => renderBar() });
   w.body.innerHTML = `<div class="pane common"><div class="field"><span>Look</span><div class="chips">${LOOKS.map((l) => `<button class="chip" data-every="look=${l}">${l.toUpperCase()}</button>`).join('')}</div></div>
-    <div class="field"><span>Colours</span><div class="chips">${THEMES.map((t) => `<button class="chip" data-every="theme=${t}">${t.toUpperCase()}</button>`).join('')}</div></div>
+    <div class="field"><span>Colours</span><div class="chips">${colours.map((t) => `<button class="chip" data-every="theme=${t}">${t.toUpperCase()}</button>`).join('')}</div></div>
     ${old ? `<button class="btn quiet updateall">UPDATE ${old === 1 ? 'THE OLD ONE' : `ALL ${old}`}${to}</button>` : ''}</div>`;
   w.body.querySelectorAll('[data-every]').forEach((el) => {
     el.addEventListener('click', () => term.run(`set ${el.dataset.every} --all`));

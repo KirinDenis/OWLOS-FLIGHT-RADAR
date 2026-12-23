@@ -14,6 +14,7 @@
 #include "button.h"
 #include "keys.h"
 #include "console.h"
+#include "deskpic.h"
 #include "demo.h"
 #include "display.h"
 #include "font.h"
@@ -95,6 +96,9 @@ static volatile int      s_sea_at_new;     // the site or the fetch task changed
 #if UI_DESK
 static uint8_t           s_map_light;      // the desk's MAP light or dark: store_load_map_light. the screen task's
 static int16_t           s_dome_up;        // SKY's dome turned this far: store_load_dome_up. the screen task's
+#if RADAR_BIG
+static uint8_t           s_desk_bare;      // the big desk's HIDE PANELS: store_load_desk_bare. the screen task's
+#endif
 static int               s_start;          // the app it starts in (core/ui.h ui_start_now): store_load_start. the screen task's
 #define START_SETTLE_MS 3000               /* kept once it has stayed this long: an app passed through is not written */
 #endif
@@ -177,6 +181,15 @@ static void unlock(void) { s_lock_by = NULL; xSemaphoreGive(s_lock); }
 static void lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_lock); }
 #endif
+
+/* home as the settings have it now (deskpic.h): the desk's picture is kept for it */
+void main_home(float *lat, float *lon)
+{
+    lock();
+    *lat = s_cfg.lat;
+    *lon = s_cfg.lon;
+    unlock();
+}
 
 /* --- asking the server --- */
 
@@ -1923,6 +1936,7 @@ static void on_line(const char *line)
     }
 #endif
     if (!strcmp(line, "OWLOS SKIP")) { s_skip_align = 1; return; }
+    if (deskpic_line(line)) return;                    // the desk's picture (deskpic.c), the big face's only
 #if DISP_S3_LAYER
     if (!strncmp(line, "OWLOS SHOT", 10)) { shot(line + 10); return; }
 #endif
@@ -2650,6 +2664,11 @@ static void screen_early(void)
 #ifndef OVL_LAYER_MS
 #define OVL_LAYER_MS 100
 #endif
+/* the big desk's planes fly over a picture, the near ones several pixels a second: there their layer is made again
+ * at most this often. at OVL_LAYER_MS the 7"'s came under 6 times a second, and the planes went in steps (2026-12-23) */
+#ifndef OVL_DESK_LAYER_MS
+#define OVL_DESK_LAYER_MS 50
+#endif
 static uint32_t s_layer_at;
 static uint32_t s_page_at, s_page_ms;                  // when the last page drawn here was done, and how long it took
 #if DISP_JC8012
@@ -3322,7 +3341,8 @@ static void frame_layered(uint32_t now)
     /* a finger turning the compass: the layer is the ring alone (ui_top_info), made every pass so the
      * ring follows the finger at the panel's pace. the planes and the map catch up when it lets go */
     const int turning = !direct && s_ui.t_down && s_ui.t_turn == 1 && s_ui.t_moved;
-    const int build = direct || turning || now - s_layer_at >= OVL_LAYER_MS;
+    const uint32_t layer_ms = RADAR_BIG && s_ui.view == VIEW_DESK ? OVL_DESK_LAYER_MS : OVL_LAYER_MS;
+    const int build = direct || turning || now - s_layer_at >= layer_ms;
     /* a page drawn here leaves the core free after it for half as long as it took, and at least 50 ms:
      * drawn back to back, the menus kept the core so busy its idle task never ran, and the watchdog
      * restarted the board */
@@ -3654,6 +3674,9 @@ static void ui_task(void *arg)
 #if UI_DESK
     s_ui.dome_up = s_dome_up;                          // which way SKY's dome is turned
     s_ui.map_light = s_map_light;                      // and the map light or dark
+#if RADAR_BIG
+    s_ui.big.bare = s_desk_bare;                       // the big desk's windows put away, as they were left
+#endif
 #endif
 #if DESK_SQUARE
     s_ui.map_ships = s_map_ships;                      // the planes or the ships on it
@@ -3926,6 +3949,10 @@ static void ui_task(void *arg)
         const int under = 1;
 #endif
         s_sea_on = s_sea_shown || (s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER && !s_ui.sea_at.own && under);
+#if RADAR_BIG
+        // the desk with its picture: the ships round home stand on the picture's sea, as the planes fly over it
+        s_sea_on = s_sea_on || (s_ui.view == VIEW_DESK && s_ui.big.pic && !s_ui.sea_at.own);
+#endif
         if (s_sea_shown || (s_sea_on && !s_sea_none)) s_sea_seen = now;
         {   // SHIPS opened at a point of its own, or left: the map goes there, or back home, at once and not a round on
             static uint8_t was_away;
@@ -4154,6 +4181,12 @@ static void ui_task(void *arg)
             store_save_dome_up(s_ui.dome_up);
             ESP_LOGI(TAG, "sky: the dome turned, %d at its top", s_ui.dome_up);
         }
+#if RADAR_BIG
+        if (cmd.desk_bare) {                           // the big desk's panels put away or back (the owl's card)
+            store_save_desk_bare(s_ui.big.bare);
+            ESP_LOGI(TAG, "desk: the panels %s", s_ui.big.bare ? "put away" : "back");
+        }
+#endif
 #endif
 #if UI_DESK
         {   // where it is, kept once it has stayed there START_SETTLE_MS: it starts there again
@@ -4648,6 +4681,9 @@ void app_main(void)
 #endif
 #if UI_DESK
     s_dome_up = (int16_t)store_load_dome_up();
+#if RADAR_BIG
+    s_desk_bare = (uint8_t)store_load_desk_bare();
+#endif
     s_start = store_load_start();
     const int light = store_load_map_light();          // never kept: CLASSIC left up was the light map
     s_map_light = (uint8_t)(light < 0 ? s_cfg.look == LOOK_CLASSIC : light);
@@ -4661,6 +4697,7 @@ void app_main(void)
     sky_init(&s_sky, s_cfg.lat, s_cfg.lon);
     demo_init(&s_demo, range_km(&s_cfg), esp_random());
     tiles_init();
+    deskpic_init();                                    // the big face's kept desk picture, for home as it is
     map_mem = iram_first;
     map_scratch = s_fetch_buf.map;                     // the fetch task's own buffer while it reads a tile
 #if DISP_LCD_DSI

@@ -847,6 +847,11 @@ void scope_frame(ui_t *u)
 #if UI_DESK
     phi_frame(u);
 #endif
+#if RADAR_BIG
+    if (u->view == VIEW_DESK) {                        // the big desk works out its own planes and ships (bigdesk_frame): the
+        return;                                        // scope's, unread there, were 70% of the 7"'s frame (2026-12-23)
+    }
+#endif
     tick_lines(u->cfg.up);                             // the disc's ticks and the compass letters stand on them
     grid_frame(u);
 #if DESK_SQUARE

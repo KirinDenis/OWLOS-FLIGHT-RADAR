@@ -254,10 +254,12 @@ CORE_HOT void gfx_line(canvas_t *cv, float x0, float y0, float x1, float y1, flo
     float dx = x1 - x0, dy = y1 - y0;
     float ady = fabsf(dy), len = gfx_sqrt(dx * dx + dy * dy);
     float ux = len > 1e-3f ? dx / len : 1.0f, uy = len > 1e-3f ? dy / len : 0.0f;
-    // along(x,y) = (x-x0)*ux + (y-y0)*uy, across = (x-x0)*-uy + (y-y0)*ux
+    // along(x,y) = (x-x0)*ux + (y-y0)*uy, across = (x-x0)*-uy + (y-y0)*ux. the offsets from the same whole number ways
+    // as the steps, so both are naught at the start: from the floats' ways they were off by the rounding times x and y,
+    // a pixel or two far out on the glass (x 600 on the 7"), and a curve of short pieces there came out rough
     const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);
-    const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
-    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
+    const int32_t a_0 = (int32_t)lroundf(-(x0 * (float)a_x + y0 * (float)a_y));
+    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf(-(x0 * (float)p_x + y0 * (float)p_y));
     const int32_t L = (int32_t)lroundf(len * FX), edge = (int32_t)lroundf((hw + 0.5f) * FX);
     span_t sp;
     span_of(&sp, x0, y0, dx, dy, len, reach, minx, maxx);   // steep: only round where it crosses a row
@@ -299,9 +301,9 @@ CORE_HOT void gfx_seg(canvas_t *cv, float x0, float y0, float x1, float y1, floa
     if (len < 1e-3f) return;
     float minx = fminf(x0, x1) - reach, maxx = fmaxf(x0, x1) + reach;
     float ux = dx / len, uy = dy / len;
-    const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);
-    const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
-    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
+    const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);   // the offsets as gfx_line's
+    const int32_t a_0 = (int32_t)lroundf(-(x0 * (float)a_x + y0 * (float)a_y));
+    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf(-(x0 * (float)p_x + y0 * (float)p_y));
     const int32_t L = (int32_t)lroundf(len * FX), edge = (int32_t)lroundf((hw + 0.5f) * FX);
     span_t sp;
     span_of(&sp, x0, y0, dx, dy, len, reach, minx, maxx);
@@ -381,13 +383,13 @@ CORE_HOT void gfx_seg_halo(canvas_t *cv, float x0, float y0, float x1, float y1,
     int ya = (int)floorf(fminf(y0, y1) - reach - more), yb = (int)ceilf(fmaxf(y0, y1) + reach + more);
     if (!clip_rows(cv, &ya, &yb)) return;
     const float minx = fminf(x0, x1) - reach - more, maxx = fmaxf(x0, x1) + reach + more;
-    const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);
-    const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
-    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
+    const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);   // the offsets as gfx_line's
+    const int32_t a_0 = (int32_t)lroundf(-(x0 * (float)a_x + y0 * (float)a_y));
+    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf(-(x0 * (float)p_x + y0 * (float)p_y));
     const int32_t L = (int32_t)lroundf(len * FX);
     // past the start's cut, and short of the end's: how far a pixel is along each cut's vector, from its end
-    const int32_t s_x = (int32_t)lroundf(c0x * FX), s_y = (int32_t)lroundf(c0y * FX), s_0 = (int32_t)lroundf(-(x0 * c0x + y0 * c0y) * FX);
-    const int32_t e_x = (int32_t)lroundf(c1x * FX), e_y = (int32_t)lroundf(c1y * FX), e_0 = (int32_t)lroundf(-(x1 * c1x + y1 * c1y) * FX);
+    const int32_t s_x = (int32_t)lroundf(c0x * FX), s_y = (int32_t)lroundf(c0y * FX), s_0 = (int32_t)lroundf(-(x0 * (float)s_x + y0 * (float)s_y));
+    const int32_t e_x = (int32_t)lroundf(c1x * FX), e_y = (int32_t)lroundf(c1y * FX), e_0 = (int32_t)lroundf(-(x1 * (float)e_x + y1 * (float)e_y));
     const uint8_t *hc = part & 1 ? H->c : NULL, *hh = part & 2 ? H->h : NULL;
     span_t sp;
     span_of(&sp, x0, y0, dx, dy, len, reach + more, minx, maxx);   // steep: only round where it crosses a row

@@ -338,12 +338,13 @@ typedef struct {
     float    x, y, dx, dy, k, mid;
     uint32_t c[3];
     float    a[3];
+    float    im0, im1;                                 /* 1 / mid, 1 / (1 - mid): a float's divide is a call on the boards */
 } shade_t;
 
 static inline shade_t shade(int x, int y, int w, int h, float mid, uint32_t c0, float a0, uint32_t c1, float a1, uint32_t c2, float a2)
 {
     const shade_t s = { (float)x, (float)y, (float)w, (float)h, 1.0f / fmaxf((float)(w * w + h * h), 1.0f), mid,
-                        { c0, c1, c2 }, { a0, a1, a2 } };
+                        { c0, c1, c2 }, { a0, a1, a2 }, 1.0f / mid, 1.0f / (1.0f - mid) };
     return s;
 }
 
@@ -351,12 +352,12 @@ static inline void shade_at(const shade_t *s, float px, float py, uint32_t *c, f
 {
     const float t = clampf(((px - s->x) * s->dx + (py - s->y) * s->dy) * s->k, 0, 1);
     if (t <= s->mid) {
-        const float f = t / s->mid;
+        const float f = t * s->im0;
         *c = mixc(s->c[0], s->c[1], f);
         *a = s->a[0] + (s->a[1] - s->a[0]) * f;
         return;
     }
-    const float f = (t - s->mid) / (1.0f - s->mid);
+    const float f = (t - s->mid) * s->im1;
     *c = mixc(s->c[1], s->c[2], f);
     *a = s->a[1] + (s->a[2] - s->a[1]) * f;
 }
@@ -393,15 +394,17 @@ static inline uint32_t paint_at(const shade_t *p, float px, float py, float lx, 
     uint32_t c;
     float a;
     shade_at(p, px, py, &c, &a);
-    const float d = sqrtf((px - lx) * (px - lx) + (py - ly) * (py - ly)) * ilr;
+    const float d = ui_root((px - lx) * (px - lx) + (py - ly) * (py - ly)) * ilr;
     return d < 1.0f ? blend(c, 0x78AAE6u, (uint32_t)(lk * (1.0f - d) * 256.0f)) : c;
 }
 
 /* a button or a window as the instruments' plate: its paint light at the top left going dark to the bottom right, a grain
  * in it (on the panel's 16 bits the grain is what keeps that from banding), a light on it from the top left; its edge in
  * the same light, each cut a lit facet. lit: pressed, or the picked one's, a step brighter. back: the paint at (hx, hy),
- * for a hole cut in a picture on it (the gear's) */
-static inline uint32_t big_plate(canvas_t *cv, int x, int y, int w, int h, int c, int lit_up, int cuts, float hx, float hy)
+ * for a hole cut in a picture on it (the gear's). op: how much of the paint, of 256, what is under it through the rest
+ * (the desk's windows over its picture); the edge and the cuts' facets as they are */
+static inline uint32_t big_plate_glass(canvas_t *cv, int x, int y, int w, int h, int c, int lit_up, int cuts, float hx, float hy,
+                                       uint32_t op)
 {
     const int cut = (int)lroundf(fminf((float)imx(c, uu(7)), (float)h / 3.0f));
     const shade_t paint = lit_up
@@ -427,7 +430,7 @@ static inline uint32_t big_plate(canvas_t *cv, int x, int y, int w, int h, int c
             hsh *= 0x5BD1E995u;
             hsh ^= hsh >> 15;
             if (hsh % 6u == 0u) col = (hsh & 64u) ? blend(col, 0xFFFFFFu, 9) : blend(col, 0x000000u, 20);
-            row[px] = col | GFX_OPAQUE;
+            row[px] = (op < 256u ? blend(row[px], col, op) : col) | GFX_OPAQUE;
         }
     }
     // its edge in the paint's light: bright at the top left, quiet at the bottom right
@@ -464,6 +467,133 @@ static inline uint32_t big_plate(canvas_t *cv, int x, int y, int w, int h, int c
     if (bl) {
         const float p[8] = { l0 + C + e, b0, l0 + C, b0, l0, b0 - C, l0, b0 - C - e };
         facet(cv, p, fw, &fc);
+    }
+    return back;
+}
+
+/* the plate, all paint */
+static inline uint32_t big_plate(canvas_t *cv, int x, int y, int w, int h, int c, int lit_up, int cuts, float hx, float hy)
+{
+    return big_plate_glass(cv, x, y, w, h, c, lit_up, cuts, hx, hy, 256u);
+}
+
+/* kept out of the loop that calls it: inlined there, its sums took the registers the loop's own values need, and the loop
+ * sent them to the stack and back at each pixel (SET's plates on the 7") */
+#ifdef _MSC_VER
+#define OUT_OF_LINE static __declspec(noinline)
+#else
+#define OUT_OF_LINE static __attribute__((noinline, unused))
+#endif
+
+/* a plate's paint at pixel px of row gy's (gy: the grain's, of its row): mixed between pa and pb, the paint at the ends of its
+ * span, j of 256 of the way along; the grain on it */
+static inline uint32_t plate_col(uint32_t pa, uint32_t pb, uint32_t j, int px, uint32_t gy)
+{
+    uint32_t col = blend(pa, pb, j);
+    uint32_t hsh = (uint32_t)px * 73856093u ^ gy;     // the grain, the plate's
+    hsh ^= hsh >> 13;
+    hsh *= 0x5BD1E995u;
+    hsh ^= hsh >> 15;
+    if (hsh % 6u == 0u) {
+        col = (hsh & 64u) ? blend(col, 0xFFFFFFu, 9) : blend(col, 0x000000u, 20);
+    }
+    return col;
+}
+
+/* big_round_glass's paint at a point (paint_at), out of its loop */
+OUT_OF_LINE uint32_t plate_paint(const shade_t *p, float px, float py, float lx, float ly, float ilr, float lk)
+{
+    return paint_at(p, px, py, lx, ly, ilr, lk);
+}
+
+/* a pixel of big_round_glass's on its edge or round a corner, col its paint: how much of it the plate, how much its edge
+ * (rx, tx: how far it is from the left and the right; cy: how far into a corner's rows), and the edge in its light */
+OUT_OF_LINE void plate_rim(uint32_t *p, int px, int py, int rx, int tx, int edge_row, float R, float cy, uint32_t col, uint32_t op,
+                           const shade_t *edge)
+{
+    float in = 1.0f, on = (rx == 0 || tx == 0 || edge_row) ? 1.0f : 0.0f;
+    if (cy > 0.0f) {                                   // a corner's rows
+        const float cx = (float)rx < R ? R - (float)rx : (float)tx < R ? R - (float)tx : 0.0f;
+        if (cx > 0.0f) {                               // a corner: its edge a circle through the straight edges' pixels
+            const float d = ui_root(cx * cx + cy * cy);
+            in = clampf(R + 1.0f - d, 0, 1);
+            on = clampf(1.0f - fabsf(d - R), 0, 1);
+        }
+    }
+    if (in <= 0.0f) {
+        return;
+    }
+    const uint32_t k = in >= 1.0f ? op : (uint32_t)(in * (float)op + 0.5f);
+    *p = (k < 256u ? blend(*p, col, k) : col) | GFX_OPAQUE;
+    if (on > 0.0f) {
+        uint32_t ec;
+        float ea;
+        shade_at(edge, (float)px, (float)py, &ec, &ea);
+        *p = blend(*p, ec, (uint32_t)(ea * on * 256.0f)) | GFX_OPAQUE;
+    }
+}
+
+/* the same plate with its corners round, as the tube's keys have them (tube_side.c face), r their radius: its paint, its
+ * grain and its light; its edge in the same light, round the corners too. op and back as big_plate_glass's */
+static inline uint32_t big_round_glass(canvas_t *cv, int x, int y, int w, int h, int r, int lit_up, float hx, float hy, uint32_t op)
+{
+    const shade_t paint = lit_up
+        ? shade(x, y, w, h, 0.55f, mixc(C_GLASS, C_PRIM, 0.22f), 1, mixc(C_PANEL, C_GLASS, 0.7f), 1, mixc(C_BG0, C_PANEL, 0.6f), 1)
+        : shade(x, y, w, h, 0.55f, mixc(C_PANEL, C_GLASS, 0.8f), 1, mixc(C_BG0, C_PANEL, 0.8f), 1, mixc(C_BG0, C_PANEL, 0.25f), 1);
+    const float lx = (float)x + (float)w * 0.25f, ly = (float)y + (float)h * 0.1f, ilr = 1.0f / ((float)imx(w, h) * 0.8f);
+    const float lk = lit_up ? 0.14f : 0.08f;
+    const uint32_t back = paint_at(&paint, hx, hy, lx, ly, ilr, lk);
+    if (!gfx_touches(cv, y - 1, y + h + 1)) {
+        return back;
+    }
+    const shade_t edge = lit_up ? shade(x, y, w, h, 0.6f, C_FOCUS, 0.9f, C_PRIM, 0.5f, C_QUIET, 0.45f)
+                                : shade(x, y, w, h, 0.6f, C_PRIM, 0.55f, C_PRIM, 0.28f, C_QUIET, 0.25f);
+    const int rr = imn(r, imn(w, h) / 2);              // the corners' radius
+    const float R = (float)rr;
+    const int px0 = imx(x, 0), px1 = imn(x + w - 1, GFX_PW - 1);
+    const int span = w >= 128 ? 16 : 8;                // how far apart the paint is worked out (see below)
+    const uint32_t step = 256u / (uint32_t)span;       // and a pixel's step of the mix, of 256
+    for (int py = imx(y, cv->y0); py < imn(y + h, cv->y0 + cv->h); py++) {
+        uint32_t *row = cv->px + (py - cv->y0) * GFX_PW;
+        const int ry = py - y, ty = h - 1 - ry;
+        const int icy = ry < rr ? rr - ry : ty < rr ? rr - ty : 0;   // how far into a corner's rows
+        const float cy = (float)icy;
+        const int edge_row = ry == 0 || ty == 0, e = icy > 0 ? rr : 1;   // the pixels at each end that go the long way
+        const int ia = x + e, ib = x + w - 1 - e;      // and the ones between them, inside
+        const uint32_t gy = (uint32_t)py * 19349663u;  // the grain's row
+        /* the paint worked out at every 8th pixel (a wide plate's every 16th), the pixels between mixed from the two: worked out
+         * at each, its root and its sums were most of the time SET took on the 7" (~200 cycles a pixel). it is smooth, its light
+         * the wider the plate the softer, so the mix is within a step of 256 of it */
+        uint32_t pb = plate_paint(&paint, (float)px0, (float)py, lx, ly, ilr, lk);
+        for (int s = px0; s <= px1; s += span) {
+            const uint32_t pa = pb;
+            pb = plate_paint(&paint, (float)(s + span), (float)py, lx, ly, ilr, lk);
+            const int se = imn(s + span - 1, px1);
+            if (!edge_row && s >= ia && se <= ib) {    // all of the span inside (the most of a plate): the short way
+                for (int px = s; px <= se; px++) {
+                    const uint32_t col = plate_col(pa, pb, (uint32_t)(px - s) * step, px, gy);
+                    row[px] = (op < 256u ? blend(row[px], col, op) : col) | GFX_OPAQUE;
+                }
+                continue;
+            }
+            for (int px = s; px <= se; px++) {         // a span at an end of the row, or on its top or bottom edge
+                const int rx = px - x, tx = w - 1 - rx;
+                int way = edge_row || rx < e || tx < e ? 1 : 0;   // 0: inside, 1: the long way (plate_rim), 2: none of it
+                if (way && icy > 0 && (rx < rr || tx < rr)) {   // a corner's: well in its circle, well out of it, or on it
+                    const int icx = rx < rr ? rr - rx : rr - tx, d2 = icx * icx + icy * icy;
+                    way = d2 <= (rr - 1) * (rr - 1) ? 0 : d2 >= (rr + 1) * (rr + 1) ? 2 : 1;
+                }
+                if (way == 2) {
+                    continue;
+                }
+                const uint32_t col = plate_col(pa, pb, (uint32_t)(px - s) * step, px, gy);
+                if (way == 0) {
+                    row[px] = (op < 256u ? blend(row[px], col, op) : col) | GFX_OPAQUE;
+                } else {
+                    plate_rim(&row[px], px, py, rx, tx, edge_row, R, cy, col, op, &edge);
+                }
+            }
+        }
     }
     return back;
 }

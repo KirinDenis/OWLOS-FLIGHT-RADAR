@@ -6,7 +6,20 @@
     { mac: 'aa0000000001', build: 'st7796', theme: 0 },
     { mac: 'aa0000000003', build: 'gc9a01', theme: 1 },
     { mac: 'aa0000000004', build: 'ili9486', theme: 0 },
+    { mac: 'aa0000000005', build: 'wave7', theme: 0, version: '0.19', deskpic: { w: 800, h: 480, room: 241664 } },
   ];
+  /* zlib's CRC-32, as the firmware's esp_rom_crc32_le(0, ...): the wallpaper's lines carry it */
+  const crc32 = (b) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < b.length; i++) {
+      c ^= b[i];
+      for (let k = 0; k < 8; k++) {
+        c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      }
+    }
+    return ((c ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
+  };
+  const bytesOf = (b64) => Uint8Array.from(atob(b64 ?? ''), (ch) => ch.charCodeAt(0));
   class FakePort extends EventTarget {
     constructor(b) {
       super();
@@ -103,6 +116,73 @@
       }
     }
 
+    /* a board with the big face's desk (b.deskpic: { w, h, room }): its wallpaper's lines as firmware/main/deskpic.c
+     * answers them. What came is kept in b.pic: { frame, cam (16 numbers and the scale), grid { n, x0, z0, step, y } }.
+     * b.garble = 25: every 25th part comes wrong, as the UART garbles a line now and then */
+    desk(l) {
+      const d = this.b.deskpic;
+      if (l === 'OWLOS DESKPIC SIZE') {
+        this.line(`OWLOS DESKPIC SIZE ${d.w} ${d.h} ${d.room} ${d.kept ? 1 : 0} ${d.grid ?? 97}`);
+      } else if (l.startsWith('OWLOS DESKPIC BEGIN ')) {
+        const [w, h, len] = l.slice(20).split(' ').map(Number);
+        if (w !== d.w || h !== d.h) {
+          this.line('OWLOS ERR DESKPIC not this glass\'s size');
+          return;
+        }
+        d.in = new Uint8Array(len);
+        d.got = 0;
+        d.parts = 0;
+        this.line('OWLOS DESKPIC OK 0');
+      } else if (l === 'OWLOS DESKPIC END') {
+        if (!d.in || d.got !== d.in.length) {
+          this.line('OWLOS ERR DESKPIC END before all of it came');
+          return;
+        }
+        this.b.pic = { frame: d.in, cam: null, grid: null };
+        d.in = null;
+        this.line('OWLOS DESKPIC SHOWN 78 636');
+      } else if (l === 'OWLOS DESKPIC OFF') {
+        d.kept = false;
+        this.b.pic = null;
+        this.line('OWLOS DESKPIC OFF');
+      } else if (l.startsWith('OWLOS DESKCAM ')) {
+        const [crc, ...nums] = l.slice(14).split(' ');
+        if (crc32(new TextEncoder().encode(nums.join(' '))) !== crc || !this.b.pic) {
+          this.line('OWLOS ERR DESKCAM AGAIN');
+          return;
+        }
+        this.b.pic.cam = nums.map(Number);
+        this.line('OWLOS DESKCAM OK');
+      } else if (l.startsWith('OWLOS DESKGND ')) {
+        const [n, x0, z0, step, j, crc, b64] = l.slice(14).split(' ');
+        const row = bytesOf(b64);
+        if (crc32(row) !== crc || row.length !== n * 2 || !this.b.pic) {
+          this.line('OWLOS ERR DESKGND AGAIN');
+          return;
+        }
+        const g = (this.b.pic.grid ??= { n: Number(n), x0: Number(x0), z0: Number(z0), step: Number(step), y: [] });
+        for (let i = 0; i < n; i++) {
+          g.y[j * n + i] = ((row[2 * i] | (row[2 * i + 1] << 8)) << 16) >> 16;
+        }
+        this.line(`OWLOS DESKGND OK ${j}`);
+        if (Number(j) === n - 1) {
+          d.kept = true;
+          this.line(`OWLOS DESKPIC KEPT ${this.b.pic.frame.length}`);
+        }
+      } else if (d.in) {                                 // a part: OWLOS DESKPIC at crc base64
+        const [at, crc, b64] = l.slice(14).split(' ');
+        const part = bytesOf(b64);
+        d.parts++;
+        if (Number(at) !== d.got || crc32(part) !== crc || d.got + part.length > d.in.length || (this.b.garble && d.parts % this.b.garble === 0)) {
+          this.line(`OWLOS ERR DESKPIC AT ${d.got}`);
+          return;
+        }
+        d.in.set(part, d.got);
+        d.got += part.length;
+        this.line(`OWLOS DESKPIC OK ${d.got}`);
+      }
+    }
+
     /* mute: a cable that carries nothing back, as a CH340 sometimes does until it is plugged in again */
     heard(text) {
       if (this.b.mute) {
@@ -136,6 +216,8 @@
           answer();
           this.sky = setInterval(answer, 15000);
           this.deskSay();
+        } else if (l.startsWith('OWLOS DESK') && this.b.deskpic) {   // the big face's wallpaper
+          this.desk(l);
         } else if (l.startsWith('OWLOS APP ') && this.b.desk) {   // the twin opened one: here too, and said
           this.b.app = l.slice(10);
           (this.b.apps ??= []).push(this.b.app);

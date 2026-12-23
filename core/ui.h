@@ -20,7 +20,11 @@ enum { VIEW_MAIN, VIEW_LIST, VIEW_SETUP, VIEW_CAL, VIEW_WIFI, VIEW_KEYS, VIEW_AB
        VIEW_SKY,                 /* the desk's SKY: the sky over home now (ui_dome.c) */
        VIEW_AIR };               /* the desk's WIFI SCAN: the networks round the board and how busy the air is (ui_air.c) */
 enum { KB_PASS, KB_HOME, KB_WATCH, KB_SHIPS };     /* what the keyboard types. KB_SHIPS: SHIPS' own point */
+#if RADAR_TUBE
+#define UI_THEMES 3                                /* the 7": its radars' three colours, the whole board in one (ui.c) */
+#else
 #define UI_THEMES 5
+#endif
 
 enum { SRC_FREE, SRC_FR24 };                       /* where the planes come from */
 enum { FREE_ADSB_LOL, FREE_ADSB_FI, FREE_SERVERS };           /* open, no key: airplanes.live and adsb.one closed to strangers */
@@ -195,6 +199,7 @@ typedef struct {
     uint8_t screen_alarm;  /* ui_t.screen_alarm changed: keep it */
     uint8_t ships;         /* SET's SHIPS AT: ui_t.home_text is where, as for home. "": round home again */
     uint8_t dome_up;       /* SKY's dome turned: keep ui_t.dome_up */
+    uint8_t desk_bare;     /* the big desk's HIDE PANELS: keep ui_t.big.bare */
 } ui_cmd_t;
 
 #define TRAIL_GAP INT16_MIN       /* a trail point off the scope: the trail breaks there */
@@ -231,6 +236,25 @@ enum { BIGL_AUTO, BIGL_DAY, BIGL_EVENING, BIGL_NIGHT, BIGLS };   /* the switch b
 #define BIG_NEAR  3
 #define BIG_STARS 80
 #define BIG_LINES 40
+/* a ship's mark on the big desk, worked out once a second (ui_bigdesk.c ships_frame) for the background to draw */
+typedef struct {
+    float    x, y, a;              /* where on the glass; its bow there, radians from up, clockwise; -1: it says none */
+    float    k;                    /* its size: 1 at home's distance over the picture, 1 on SHIPS' scope */
+    uint8_t  col;                  /* 0 C_DIM, 1 C_LOW, 2 C_PRIM, 3 C_FOCUS as what it carries; 4 C_ALARM, a call for help */
+    uint8_t  moving;
+    uint8_t  sog;                  /* tenths of a knot, to 25.5: its wake over the picture */
+} bigmark_t;
+/* a plane on the desk's picture, worked out once a frame (ui_bigdesk.c planes_frame) for the moving layer's bands */
+typedef struct {
+    float    x, y, gx, gy;         /* on the glass, and the ground under it there, for its line down */
+    float    hd, k;                /* where it heads there, degrees; its size, 1 at home's distance */
+    uint32_t col;                  /* its height's colour */
+    int      lx, ly;               /* its words' box's corner, when they are shown */
+    int      x0, x1, y0, y1;       /* the glass it touches, its words with it: its columns and its rows */
+    uint8_t  kind, over, words_on; /* its silhouette; over the picture's ground: a line down; its words shown */
+    char     words[24];
+} bigplane_t;
+#define BIG_CARD_ROWS 7                /* the owl's card's rows, as ui_desk.c's CARD_ROWS */
 typedef struct {
     uint8_t  look;                 /* BIGL_*: what the switch says. not kept over a restart yet: AUTO at power on */
     uint8_t  phase;                /* the light now: BIGL_DAY, BIGL_EVENING or BIGL_NIGHT */
@@ -248,7 +272,7 @@ typedef struct {
     uint8_t  edge_a;               /* how much of the edge's colour at the corners */
     char     place[28];            /* home's town, or SET YOUR HOME */
     char     clock[16], date[16];
-    char     words[5][16];         /* the version, the board, the time up, in, out */
+    char     words[2][16];         /* the version, the board: the time up and the bytes are ABOUT's */
     char     state[4][24];         /* each window's word beside its name: RADAR, WEATHER, SKY, SHIPS */
     uint32_t state_c[4];           /* in its source's colour */
     uint8_t  press;                /* 1 + the app under the finger (ui_desk.c A_*), 0 none */
@@ -263,6 +287,9 @@ typedef struct {
     int16_t  lo10, hi10;
     uint8_t  lo_h, hi_h;
     float    rise_h, set_h, now_h; /* the sun up and down, and now, hours of the home's clock */
+    uint8_t  cl[24], rain[24];     /* by the home's hour: the clouds, %, and the rain, tenths of a mm to 25.5 */
+    int8_t   skye[72];             /* the sun's height round the dial, degrees, a third of an hour a piece from midnight */
+    uint8_t  wx_kind;              /* the weather now (weather.h WX_*): its picture in the dial's middle */
     char     now_t[16], feels[16], wind[16], wind_k[12], pres[12], pres_k[8];
     /* SKY: the dome from below, north up and east on the left */
     char     sunset[12], sunrise[12], third_k[8], third_v[16];
@@ -270,12 +297,31 @@ typedef struct {
     int16_t  sx[BIG_STARS], sy[BIG_STARS];   /* where each star up stands, 1/4096 of the dome's radius from its middle */
     uint8_t  sa[BIG_STARS];
     int16_t  lx[BIG_LINES][4];     /* the best known figures' lines, the same way */
-    /* SHIPS: the nearest three where it looks */
+    /* SHIPS: where it looks, and its scope's numbers: the ships out to the range, how many under way, the nearest */
     char     ships_at[24];
-    uint8_t  nship;
-    char     ship_n[3][21], ship_d[3][12], ship_s[3][14];
-    uint32_t ship_c[3];
-    uint8_t  ship_moving[3];
+    uint8_t  ships_here;           /* its table answered round where it looks: the title says the place */
+    uint8_t  nship, nmove;
+    char     ship_d[12];
+    /* the ships' marks, SHIPS' scope's and the picture's (the farthest first), worked out once a second and drawn with
+     * the background: a ship moves a pixel in seconds. each band of the moving layer working them out again took 60% of
+     * the 7"'s core, for the picture's (measured 2026-12-23) */
+    uint8_t  nsm, npm;
+    uint32_t ships_ms;             /* when: again a second later, or at once when the picture or the range is another */
+    const void *ships_pic;
+    float    ships_range;
+    bigmark_t sm[SEA_MAX], pm[SEA_MAX];
+    uint8_t  npl;                  /* the picture's planes the same way, the farthest first */
+    bigplane_t pl[SKY_MAX];
+    /* the owl's card, THIS BOARD (ui_desk.c card_of), while it is up: its rows for the moving layer. bare: the windows
+     * put away from its key, the picture and the owl alone till the key brings them back (or the board starts again) */
+    uint8_t  card_n, bare;
+    char     card_k[BIG_CARD_ROWS][16], card_v[BIG_CARD_ROWS][28];
+    uint32_t card_c[BIG_CARD_ROWS];
+    /* the desk's picture (a test, firmware/main/deskpic.c): 256 colours 0x00RRGGBB, then BW * BH numbers into them, the
+     * site's 3D map of home as the browser drew it. NULL: the desk's own map */
+    const uint32_t *pic;
+    const uint32_t *pic_pal;       /* its 256 colours as the desk shows them: pic's own, on the 7" in the board's colour */
+    const uint32_t *frost;         /* the picture frosted (bigdesk_frost), what the windows' glass shows of it */
 } bigdesk_t;
 
 /* the big face's radar (ui_bigradar.c): the planes on its scope and their labels, placed once a frame by bigradar_frame for
@@ -552,6 +598,30 @@ void ui_top_info(const ui_t *u, ui_top_t *t);
 /* the big face's desk has a map of home under it all, the whole glass at the tiles' own size of zoom 12, home under the
  * owl: what the firmware plans ui_t.map as while the desk is up (ui_bigdesk.c) */
 void bigdesk_ground(const fr_cfg_t *c, float *kpx, int *w, int *h);
+/* the desk's picture under it all in place of its map (bigdesk_t.pic), or NULL for the map again; kept, not copied.
+ * bigdesk_fits: whether a picture w x h is this glass's size */
+/* the desk's picture and its frost, made for home at lat, lon: shown only while home is that one. NULL: none */
+void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, float lon);
+/* the picture as the windows' glass shows it, frosted: an eighth of it each way, a cell the mean of its 8 x 8,
+ * softened twice more. bigdesk_frost makes it from the picture into room for bigdesk_frost_size() colours, once a
+ * picture, before both are handed to bigdesk_picture */
+int  bigdesk_frost_size(void);
+void bigdesk_frost(const uint32_t *pic, uint32_t *frost);
+int bigdesk_fits(int w, int h);
+/* the camera the picture was drawn with, the browser's three.js (deskpic.c), so the planes stand on it where they are: a
+ * point of the scene, x km east and z km south of home, y up in the site's heights (site/map/js/map.js shown), goes
+ * onto the glass by m. under the planes the ground's heights, a grid round home. NULL: no planes on the picture */
+#define BIGCAM_N 97                 /* some 1 km a step at the site's zoom 11: an island's hill hides the ships behind it */
+typedef struct {
+    float   m[16];                  /* projection times view, column by column as three.js keeps it */
+    float   x0, z0, step;           /* the grid's first point and its step, in the scene's units */
+    float   per_km;                 /* the scene's units a km: the site's perKm, 1 at zoom 13 (its map.js) */
+    int     n;                      /* n x n points, n at most BIGCAM_N */
+    int16_t y[BIGCAM_N * BIGCAM_N]; /* the ground there, thousandths of the scene's unit, row by row from z0 */
+} bigcam_t;
+void bigdesk_camera(const bigcam_t *cam);
+/* a test's: 1 the picture's planes on the background as well, where a shot of the glass has them (OWLOS DESKPIC SHOTS) */
+void bigdesk_planes_shot(int on);
 #endif
 
 void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_cmd_t *cmd);

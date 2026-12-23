@@ -99,7 +99,7 @@ static int glow_ms(void)
     const int t = s_look.tau * SWEEP_GLOW[s_sweep] / 100;
     return t < 50 ? 50 : t;
 }
-/* the colour, apart from the look too */
+/* the colour, apart from the look too: the board's (ui.c's three themes, tube_frame), the same in all the windows */
 enum { AMBER, EMERALD, SCIFI, COLOURS };           // two phosphors of the real scopes, and a glow of its own
 static int    s_colour = AMBER;
 static int    s_preset = 1;            // the look: 1..3
@@ -3479,11 +3479,9 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
         s_set_again = u->kb_back ? s_kind + 1 : 0;
     } else if (k >= K_SEG && k < K_END) {              // SET's rows, the look's
         const int row = (k - K_SEG) / 4, i = (k - K_SEG) % 4;
-        if (row == 0) {
+        if (row == 0) {                                // the colour is the board's (tube_frame), no window's own
             s_apply = i + 1;
-        } else if (row == 1) {
-            s_colour_want = i;
-        } else if (s_kind == ON_SKY && row == 2) {     // its names, its figures, its rings
+        } else if (s_kind == ON_SKY && row == 1) {     // its names, its figures, its rings
             s_sky_show ^= 1 << i;
             skyleft_show(s_sky_show);
         } else if (s_kind == ON_SKY) {                 // the way the person faces at the bottom, as a star chart is held
@@ -3491,15 +3489,15 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
             skyleft_turn(0, (float)u->dome_up);
             cmd->dome_up = 1;
         } else if (paged()) {
-            tube_unit_key(u, row - 2, i);              // the weather's: this unit, or the country's own again
+            tube_unit_key(u, row - 1, i);              // the weather's: this unit, or the country's own again
             cmd->units = 1;
-        } else if (row == 2 && i == 0) {
+        } else if (row == 1 && i == 0) {
             s_look.labels = s_show_labels = !s_show_labels;
-        } else if (row == 2 && i == 1) {
+        } else if (row == 1 && i == 1) {
             s_show_lines = !s_show_lines;
-        } else if (row == 2) {
+        } else if (row == 1) {
             s_show_rings = !s_show_rings;
-        } else if (row == 3) {
+        } else if (row == 2) {
             s_sweep_want = i;
         } else {
             s_behind = i;
@@ -3544,19 +3542,18 @@ static void set_facts(const ui_t *u, side_set_t *g)
     }
     side_set_look(g, s_kind);
     g->a[0].lit = (uint8_t)(1 << ((s_apply ? s_apply : s_preset) - 1));
-    g->a[1].lit = (uint8_t)(1 << (s_colour_want >= 0 ? s_colour_want : s_colour));
     if (s_kind == ON_SKY) {
-        g->a[2].lit = (uint8_t)s_sky_show;
-        g->a[3].lit = (uint8_t)(u->dome_up % 90 == 0 ? 1 << ((u->dome_up / 90 + 2) % 4) : 0);
+        g->a[1].lit = (uint8_t)s_sky_show;
+        g->a[2].lit = (uint8_t)(u->dome_up % 90 == 0 ? 1 << ((u->dome_up / 90 + 2) % 4) : 0);
     } else if (s_kind == ON_WEATHER) {
-        for (int row = 2; row < 5; row++) {
-            g->a[row].lit = (uint8_t)(1 << tube_unit(u, row - 2));
-            snprintf(g->a[row].note, sizeof g->a[row].note, "%s", tube_unit_set(u, row - 2) ? "" : "BY COUNTRY");
+        for (int row = 1; row < 4; row++) {
+            g->a[row].lit = (uint8_t)(1 << tube_unit(u, row - 1));
+            snprintf(g->a[row].note, sizeof g->a[row].note, "%s", tube_unit_set(u, row - 1) ? "" : "BY COUNTRY");
         }
     } else if (s_kind != ON_AIR) {
-        g->a[2].lit = (uint8_t)((s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0));
-        g->a[3].lit = (uint8_t)(1 << (s_sweep_want >= 0 ? s_sweep_want : s_sweep));
-        g->a[4].lit = (uint8_t)(1 << s_behind);
+        g->a[1].lit = (uint8_t)((s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0));
+        g->a[2].lit = (uint8_t)(1 << (s_sweep_want >= 0 ? s_sweep_want : s_sweep));
+        g->a[3].lit = (uint8_t)(1 << s_behind);
     }
 }
 
@@ -5084,6 +5081,10 @@ static void back_home(ui_t *u, uint32_t now)
 
 int tube_frame(ui_t *u, uint32_t now, int busy)
 {
+    /* the windows' colour is the board's (ui.c's three themes, in their order): taken as a key's was, between pictures */
+    static const uint8_t OF_THEME[COLOURS] = { SCIFI, EMERALD, AMBER };
+    const int colour = OF_THEME[u->theme % COLOURS];
+    s_colour_want = colour != s_colour ? colour : -1;
     if (s_broken == 2 && kind_of(u) < 0) {             // on the desk again: the next app may have it
         s_broken = 0;
         s_short_at = 0;

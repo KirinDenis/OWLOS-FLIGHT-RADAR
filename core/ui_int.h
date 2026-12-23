@@ -166,6 +166,48 @@ static inline int btn_hit(int x, int two)
 
 #define D2R (3.14159265f / 180.0f)
 static inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+/* a square root worked out where it is wanted (tube_left.c's, for the big face's plates too): the library's sqrtf is
+ * two calls away, in the PSRAM the code runs from, and that waits on the panel's reading of it. this is the library's
+ * own way (newlib, __ieee754_sqrtf), so the same to the bit */
+#ifdef ESP_PLATFORM
+static inline float ui_root(float x)
+{
+    float a = x, r, t2, t3, t4, t5, t6, t7;
+    __asm__("sqrt0.s   %[t2], %[a]\n\t"
+            "const.s   %[t3], 0\n\t"
+            "maddn.s   %[t3], %[t2], %[t2]\n\t"
+            "nexp01.s  %[t4], %[a]\n\t"
+            "const.s   %[r], 3\n\t"
+            "addexp.s  %[t4], %[r]\n\t"
+            "maddn.s   %[r], %[t3], %[t4]\n\t"
+            "nexp01.s  %[t3], %[a]\n\t"
+            "neg.s     %[t5], %[t3]\n\t"
+            "maddn.s   %[t2], %[r], %[t2]\n\t"
+            "const.s   %[r], 0\n\t"
+            "const.s   %[t6], 0\n\t"
+            "const.s   %[t7], 0\n\t"
+            "maddn.s   %[r], %[t5], %[t2]\n\t"
+            "maddn.s   %[t6], %[t2], %[t4]\n\t"
+            "const.s   %[t4], 3\n\t"
+            "maddn.s   %[t7], %[t4], %[t2]\n\t"
+            "maddn.s   %[t3], %[r], %[r]\n\t"
+            "maddn.s   %[t4], %[t6], %[t2]\n\t"
+            "neg.s     %[t2], %[t7]\n\t"
+            "maddn.s   %[r], %[t3], %[t2]\n\t"
+            "maddn.s   %[t7], %[t4], %[t7]\n\t"
+            "mksadj.s  %[t2], %[a]\n\t"
+            "nexp01.s  %[a], %[a]\n\t"
+            "maddn.s   %[a], %[r], %[r]\n\t"
+            "neg.s     %[t3], %[t7]\n\t"
+            "addexpm.s %[r], %[t2]\n\t"
+            "addexp.s  %[t3], %[t2]\n\t"
+            "divn.s    %[r], %[a], %[t3]"
+            : [r] "=&f"(r), [a] "+f"(a), [t2] "=&f"(t2), [t3] "=&f"(t3), [t4] "=&f"(t4), [t5] "=&f"(t5), [t6] "=&f"(t6), [t7] "=&f"(t7));
+    return r;
+}
+#else
+static inline float ui_root(float x) { return sqrtf(x); }
+#endif
 static inline float wrap360(float a) { a = fmodf(a, 360.0f); return a < 0 ? a + 360.0f : a; }
 /* the sweep goes round once in this: SET's BEAM SPEED. 6 s up to 0.19, quick to watch, but a person reading the planes
  * wants it slower (the en-route radars take 10 to 12 s a turn): MEDIUM unless set */
@@ -548,6 +590,7 @@ void sun_pic(canvas_t *cv, float cx, float cy, float r, float t, int a);
 void moon_pic(canvas_t *cv, float cx, float cy, float r, float phase, int a);
 static inline float moon_side(const ui_t *u, float phase) { return u->cfg.lat < 0 ? 1.0f - phase : phase; }   /* south of the equator a growing moon is lit on the left */
 void wx_pic(canvas_t *cv, int kind, int night, float cx, float cy, float s, float t, int a);
+uint32_t wx_sky_colour(float el);                    /* the sky with the sun el degrees up, as the WEATHER dial's ring */
 float moon_phase(uint32_t utc);                      /* 0 new, 0.5 full */
 
 /* the OWLOS desktop (ui_desk.c): UI_DESK, the boards it is on, is in ui.h */
@@ -604,6 +647,8 @@ int  desk_hit(const ui_t *u, int x, int y);
 void desk_act(ui_t *u, int hit, ui_cmd_t *cmd);
 void desk_tab(ui_t *u, canvas_t *cv);                /* the way home, over an app's screen */
 void desk_close(ui_t *u, canvas_t *cv);              /* and the panel's close beside it, a while after a tap on the panel */
+void up_text(uint32_t ms, int long_form, char *out, int sz);   /* the time up: 3:13 or 1D2H, long 3 H 13 MIN */
+void bytes_text(uint32_t b, char *out, int sz);                /* bytes in a word: 512B, 1.5K, 17.5M */
 int  desk_tab_hit(const ui_t *u, int x, int y);      /* 1: the tab is there and under x, y */
 /* the map's two buttons, left of the way home: its DARK and LIGHT, and left of that its planes and ships */
 void desk_map_buttons(ui_t *u, canvas_t *cv);
@@ -638,7 +683,10 @@ void bigdesk_frame(ui_t *u);                         /* once a frame, at the end
 void bigdesk_draw(ui_t *u, canvas_t *cv);            /* a strip: the background's layer, or all of the desk */
 void bigdesk_top(ui_t *u, canvas_t *cv);             /* a strip of its moving layer (RADAR_OVERLAY) */
 int  bigdesk_hit(const ui_t *u, int x, int y);       /* x, y the layout's, as the touch has them */
-int  bigdesk_act(ui_t *u, int hit);                  /* 1: one of its own, done (the day and night switch) */
+int  bigdesk_act(ui_t *u, int hit, ui_cmd_t *cmd);   /* 1: one of its own, done (the day and night switch, the panels) */
+int  bigdesk_frost_ground(const ui_t *u, canvas_t *cv);   /* SET's ground: the desk's picture frosted. 0: none */
+int  bigdesk_thumb(const ui_t *u, canvas_t *cv, int x, int y, int s, int r);   /* SET's SCREEN tab: the picture small */
+void bigdesk_layout(box_t win[4], box_t chip[2], box_t *owl);   /* the desk's boxes, for SET's small picture of it */
 void bigdesk_aim(int app, float *dx, float *dy);     /* which way the owl looks at an app's window, a unit vector */
 #if RADAR_OVERLAY
 void bigdesk_top_info(const ui_t *u, ui_top_t *t);
@@ -649,6 +697,10 @@ enum { DESK_A_RADAR, DESK_A_SKY, DESK_A_WEATHER, DESK_A_SHIPS, DESK_A_SCAN, DESK
 #define DESK_H_APP  0
 #define DESK_H_GEAR 11
 #define DESK_H_HOME 12
+#define DESK_H_HUB  10                               /* the owl: its card, THIS BOARD */
+#define DESK_H_CARD 40                               /* a tap past the card: it goes */
+#define DESK_H_THEME 41                              /* + the colour's number: one of the card's (UI_THEMES) */
+#define BIG_H_PANELS 60                              /* the card's key: the windows put away, or back */
 #endif
 #define HUD_BIG (GFX_H >= 320)                       /* the 3.5": the pixel font too small there, see hud_text */
 #else

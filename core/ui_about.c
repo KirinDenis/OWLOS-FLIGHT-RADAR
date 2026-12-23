@@ -129,12 +129,24 @@ void about_draw(ui_t *u, canvas_t *cv)
         const int w = qx - x - 6;                      // the pixel font has no " and no &: these in the smooth one
         font_text_clip(cv, &FONT_SMALL, x, y + AY(44, 54), said, said_col, 250, w);
         font_text_clip(cv, &FONT_SMALL, x, y + AY(62, 78), RADAR_BOARD, C_DIM, 235, w);
+        int ly = y + AY(76, 94);                       // the next line's place
+#if UI_DESK && RADAR_BIG
+        {                                              // the board's run under its name: the big desk's top line has none
+            char up[16], in[16], out[16], run[64];
+            up_text(u->now, 0, up, sizeof up);
+            bytes_text(u->net.bytes_in, in, sizeof in);
+            bytes_text(u->net.bytes_out, out, sizeof out);
+            snprintf(run, sizeof run, "UP %s / IN %s / OUT %s", up, in, out);
+            font_text_clip(cv, &FONT_SMALL, x, ly, run, C_DIM, 235, w);
+            ly += 16;
+        }
+#endif
         snprintf(line, sizeof line, "FR24 key: %s", u->net.has_key ? "stored" : "none");
-        font_text_clip(cv, &FONT_SMALL, x, y + AY(76, 94), line, C_DIM, 235, w);
+        font_text_clip(cv, &FONT_SMALL, x, ly, line, C_DIM, 235, w);
         if (ui_update(u)) {                            // how: the same page that flashed it, settings kept
-            font_text_clip(cv, &FONT_SMALL, x, y + AY(96, 120), "to update: the site,", C_FOCUS, 250, w);
-            font_text_clip(cv, &FONT_SMALL, x, y + AY(110, 136), "CONNECT & FLASH.", C_FOCUS, 250, w);
-            font_text_clip(cv, &FONT_SMALL, x, y + AY(124, 152), "no erase: settings stay", C_FOCUS, 250, w);
+            font_text_clip(cv, &FONT_SMALL, x, ly + AY(20, 26), "to update: the site,", C_FOCUS, 250, w);
+            font_text_clip(cv, &FONT_SMALL, x, ly + AY(34, 42), "CONNECT & FLASH.", C_FOCUS, 250, w);
+            font_text_clip(cv, &FONT_SMALL, x, ly + AY(48, 58), "no erase: settings stay", C_FOCUS, 250, w);
         }
     }
 #undef AY

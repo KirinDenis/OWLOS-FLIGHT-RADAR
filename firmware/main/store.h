@@ -66,6 +66,8 @@ void store_save_sea_at(const sea_at_t *a);
 /* the desk's SKY: the compass direction at the top of its dome, 0..359, 0 north. kept by itself */
 int  store_load_dome_up(void);
 void store_save_dome_up(int up);
+int  store_load_desk_bare(void);     /* the big desk's HIDE PANELS: 1 the windows put away */
+void store_save_desk_bare(int bare);
 int  store_load_map_light(void);   /* the desk's MAP light (1) or dark (0); -1: never kept, the look says */
 void store_save_map_light(int light);
 int  store_load_map_ships(void);   /* and what stands on it: the planes (0, never kept too) or the ships (1) */
@@ -80,3 +82,7 @@ void store_save_start(int start);
  * before it was, whatever ended it (a reset by the USB line or a power cut too) */
 uint32_t store_load_ran(void);
 void     store_save_ran(uint32_t s);
+/* the boots in a row whose screen came up as another board's, or not at all: lcd_wave7.c starts the board again a few
+ * times, then it stays dark. in the flash: on the -7 a restart ends in the RTC watchdog's reset, which clears the RTC memory */
+int  store_load_screen_tries(void);
+void store_save_screen_tries(int tries);

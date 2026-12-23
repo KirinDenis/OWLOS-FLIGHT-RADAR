@@ -414,6 +414,18 @@ void store_save_dome_up(int up)
     save_blob("domeup", &v, sizeof v);
 }
 
+int store_load_desk_bare(void)
+{
+    uint8_t v = 0;
+    return load_blob(NS, "deskbare", &v, sizeof v) && v == 1;
+}
+
+void store_save_desk_bare(int bare)
+{
+    const uint8_t v = bare ? 1 : 0;
+    save_blob("deskbare", &v, sizeof v);
+}
+
 int store_load_map_light(void)
 {
     uint8_t v = 0;
@@ -466,4 +478,16 @@ void store_save_ran(uint32_t s)
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
     kept(h, nvs_set_u32(h, "ran", s), "ran");
+}
+
+int store_load_screen_tries(void)
+{
+    uint8_t v = 0;
+    return load_blob(NS, "screen_tries", &v, sizeof v) ? v : 0;
+}
+
+void store_save_screen_tries(int tries)
+{
+    const uint8_t v = (uint8_t)tries;
+    save_blob("screen_tries", &v, sizeof v);
 }

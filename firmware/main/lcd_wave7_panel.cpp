@@ -60,8 +60,9 @@ extern "C" void w7_profile(int p)
 }
 #endif
 
-extern "C" int w7_begin(ESP32S3_Touch_LCD_7_7B::RasterFn overlay, ESP32S3_Touch_LCD_7_7B::RasterFn prepare,
-                        ESP32S3_Touch_LCD_7_7B::OverlayWantFn want, ESP32S3_Touch_LCD_7_7B::OverlaySrcFn src)
+extern "C" int w7_begin(int model, int w, int h, ESP32S3_Touch_LCD_7_7B::RasterFn overlay,
+                        ESP32S3_Touch_LCD_7_7B::RasterFn prepare, ESP32S3_Touch_LCD_7_7B::OverlayWantFn want,
+                        ESP32S3_Touch_LCD_7_7B::OverlaySrcFn src)
 {
 #if DISP_RGB_LAYER
     s_board.setOther(&s_other);                        // no Waveshare expander to look for: the panel above
@@ -77,7 +78,13 @@ extern "C" int w7_begin(ESP32S3_Touch_LCD_7_7B::RasterFn overlay, ESP32S3_Touch_
     if (!s_disp.allocateSecondFramebuffer()) ESP_LOGW(TAG, "no second frame: the background is drawn where it shows");
     s_board.touchReset();                              // the GT911 at 0x5D, before tp_init looks for it (the other board: done already, lcd_rgb.c)
     s_disp.setRangeWriteBack(true);                    // the strips are written back as they are packed: no whole-cache write-back at a flip
-    if (overlay) s_disp.setOverlay(overlay, nullptr, prepare, want, src);
+    /* the moving layer only on the glass this build is for (model, w x h): it is asked for this build's rows and chunks.
+     * the model is the expander's address that answered (the library's begin), and an answer can be missed: a -7 taken
+     * for a 7B ran its panel at 1024x600, the layer was asked for rows past its 480, and the fill task crashed (once on
+     * the bench, 2026-12-23, as the board came up after a flash). lcd_wave7.c then starts the board again */
+    if (overlay && s_board.model() == model && s_disp.width() == w && s_disp.height() == h) {
+        s_disp.setOverlay(overlay, nullptr, prepare, want, src);
+    }
     return s_board.model();
 }
 

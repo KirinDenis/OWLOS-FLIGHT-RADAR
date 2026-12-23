@@ -11,6 +11,7 @@
  * window's planes, the dashes and the eyes, and the panel adds the radar window's sweep itself */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "ui_int.h"
 #include "font.h"
@@ -34,6 +35,8 @@
 #define DUSK       RGB(255, 146, 64)                    /* the low sun's warmth */
 #define BLUE_HOUR  RGB(34, 58, 104)                     /* the land at dusk, before the night has it */
 #define SUN_C      RGB(255, 214, 110)
+#define RAIN_C     RGB(77, 166, 255)                    /* the WEATHER page's rain and low sun (ui_weather.c) */
+#define DAWN_C     RGB(255, 150, 72)
 #define WHITE      RGB(255, 255, 255)
 
 /* --- where everything is (the mock's layout()) --- */
@@ -42,18 +45,61 @@ static const uint8_t WIN_APP[WINS] = { DESK_A_RADAR, DESK_A_WEATHER, DESK_A_SKY,
 static const char *const WIN_NAME[WINS] = { "RADAR", "WEATHER", "SKY", "SHIPS" };
 static const uint8_t CHIP_APP[2] = { DESK_A_MAP, DESK_A_SCAN };
 static const char *const CHIP_NAME[2] = { "MAP", "WIFI SCAN" };
-static const uint8_t WIN_CUT[WINS] = { K_BR, K_BL, K_TR, K_TL };     /* each window's cut toward the owl */
-static const uint8_t CHIP_CUT[2] = { K_TL, K_TR };                    /* the buttons' up, toward it too */
+#define WIN_R uu(18)                                     /* a window's corners: the keys' radius (7) by the golden section twice */
+#define KEY_R uu(7)                                      /* a button's: the tube's keys' (tube_side.c face) */
 #define LAMP_C mixc(C_DIM, C_FOCUS, 0.45f)               /* the night's roads: the streets' white lamps (amber is the low planes') */
 #define VIG_N  ((BW * BW + BH * BH) / 256 + 2)
+#define ARC_N  24                                        /* the pieces of an arc from the owl to a window */
 
 static struct {
     int     ready;
     box_t   win[WINS], chip[2], credit, look[BIGLS], gear, owlbox;
-    int     ox, oy, orr;                               /* the owl at home: where home is on the glass */
+    box_t   card, sw[UI_THEMES], pkey;                 /* the owl's card, its colours, its key for the windows */
+    int     ox, oy, orr;                               /* the owl, up in the top line's middle */
+    int     hx, hy;                                    /* home on the glass: the map's middle, the owl's old place */
+    float   ap[WINS][ARC_N + 1][2], al[WINS][ARC_N + 1];   /* each window's arc from the owl's ring: its points, the way to each */
     int     dx[WINS], dy[WINS], sr, dr;                /* each window's dial: the radar's scope sr, the others dr */
     uint8_t vig[VIG_N];                                /* how far to the glass's edge, by the distance from home squared / 256 */
 } G;
+
+/* the line from the owl to a window: an arc, as a route on a map, bowed up and away from the middle; from the owl's
+ * ring to the window's side towards it, halfway down. a curve through three points, the owl's middle, the pull and the
+ * window's side, cut where it leaves the ring and laid as ARC_N pieces, each with the way along to it */
+#define ARC_BOW 0.2f                                     /* the pull out from the middle of the way, of its length */
+static void arc_lay(int k)
+{
+    const box_t *w = &G.win[k];
+    const float ox = (float)G.ox, oy = (float)G.oy;
+    const float ex = (float)(w->x < G.ox ? w->x + w->w : w->x), ey = (float)w->y + (float)w->h / 2.0f;
+    const float dx = ex - ox, dy = ey - oy, l = sqrtf(dx * dx + dy * dy);
+    float nx = dy / l, ny = -dx / l;                   // across the way: the side that is up
+    if (ny > 0.0f) {
+        nx = -nx;
+        ny = -ny;
+    }
+    const float px = (ox + ex) * 0.5f + nx * l * ARC_BOW, py = (oy + ey) * 0.5f + ny * l * ARC_BOW;
+    const float r0 = (float)(G.orr + uu(16));
+    float t0 = 0.0f;
+    for (int i = 0; i <= 256; i++) {                   // where it leaves the owl's ring
+        const float t = (float)i / 256.0f, s = 1.0f - t;
+        const float x = s * s * ox + 2.0f * s * t * px + t * t * ex, y = s * s * oy + 2.0f * s * t * py + t * t * ey;
+        if ((x - ox) * (x - ox) + (y - oy) * (y - oy) >= r0 * r0) {
+            t0 = t;
+            break;
+        }
+    }
+    float run = 0.0f;
+    for (int i = 0; i <= ARC_N; i++) {
+        const float t = t0 + (1.0f - t0) * (float)i / (float)ARC_N, s = 1.0f - t;
+        G.ap[k][i][0] = s * s * ox + 2.0f * s * t * px + t * t * ex;
+        G.ap[k][i][1] = s * s * oy + 2.0f * s * t * py + t * t * ey;
+        if (i > 0) {
+            const float sx = G.ap[k][i][0] - G.ap[k][i - 1][0], sy = G.ap[k][i][1] - G.ap[k][i - 1][1];
+            run += sqrtf(sx * sx + sy * sy);
+        }
+        G.al[k][i] = run;
+    }
+}
 
 static void lay(void)
 {
@@ -63,10 +109,19 @@ static void lay(void)
     G.win[W_WEATHER] = (box_t){ BW - uu(8) - ww, top, ww, wh };
     G.win[W_SKY] = (box_t){ uu(8), low, ww, wh };
     G.win[W_SHIPS] = (box_t){ BW - uu(8) - ww, low, ww, wh };
-    G.ox = BW / 2;
-    G.oy = (uu(40) + BH - uu(46)) / 2;
-    G.orr = uu(34);
+    G.hx = BW / 2;                                     // home: the middle of what the top line and the keys leave
+    G.hy = (uu(40) + BH - uu(46)) / 2;
+    G.orr = uu(34);                                    // the owl up in the top line, clear of the picture's middle:
+    G.ox = BW / 2;                                     // its outer ring as high as the gear's top
+    G.oy = uu(6) + G.orr + uu(16);
     G.owlbox = (box_t){ G.ox - G.orr - uu(20), G.oy - G.orr - uu(20), 2 * G.orr + uu(40), 2 * G.orr + uu(64) };
+    // the owl's card under it, between the windows: as wide as the golden section of its height; at its foot the
+    // colours (the 7"'s three) and the windows' key
+    G.card = (box_t){ BW / 2 - uu(160), G.owlbox.y + G.owlbox.h + uu(10), uu(320), uu(198) };
+    for (int t = 0; t < UI_THEMES; t++) {
+        G.sw[t] = (box_t){ G.card.x + uu(16) + t * uu(32), G.card.y + G.card.h - uu(44), uu(26), uu(28) };
+    }
+    G.pkey = (box_t){ G.card.x + uu(20) + UI_THEMES * uu(32), G.card.y + G.card.h - uu(44), G.card.w - uu(36) - UI_THEMES * uu(32), uu(28) };
     for (int k = 0; k < WINS; k++) {
         G.dx[k] = G.win[k].x + (int)lroundf((float)G.win[k].w * 0.36f);
         G.dy[k] = G.win[k].y + uu(106);
@@ -93,6 +148,9 @@ static void lay(void)
         const float d = sqrtf((float)i * 256.0f + 128.0f);
         G.vig[i] = (uint8_t)(clampf((d - r0) / (r1 - r0), 0, 1) * 255.0f);
     }
+    for (int k = 0; k < WINS; k++) {
+        arc_lay(k);
+    }
     G.ready = 1;
 }
 
@@ -109,6 +167,335 @@ void bigdesk_ground(const fr_cfg_t *c, float *kpx, int *w, int *h)
 #endif
 }
 
+static const uint32_t *volatile s_pic;                /* bigdesk_picture's: the console's task sets it, the frame reads it */
+static const uint32_t *volatile s_frost;
+static volatile float s_pic_lat, s_pic_lon;          /* the home it was made for */
+static volatile uint32_t s_pic_n;                    /* how many pictures were handed over: SET's thumbnail (bigdesk_thumb) */
+
+void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, float lon)
+{
+    if (!pic) {
+        s_pic = NULL;                                  // the picture first: a frame takes the frost only with it
+        s_frost = NULL;
+        return;
+    }
+    s_frost = frost;
+    s_pic_lat = lat;
+    s_pic_lon = lon;
+    s_pic_n++;
+    s_pic = pic;
+}
+
+/* --- the windows' glass over the picture, frosted: through it the light round about, not its edges, so the
+ * words on the glass stay clear of the city's lights behind them --- */
+#define FK 8                                           /* a frost cell: 8 x 8 of the picture's pixels */
+#define FW ((BW + FK - 1) / FK)
+#define FH ((BH + FK - 1) / FK)
+
+int bigdesk_frost_size(void) { return FW * FH; }
+
+/* 1 2 1 along n colours, step apart, in place */
+static void frost_soften(uint32_t *c, int n, int step)
+{
+    uint32_t prev = c[0];
+    for (int i = 0; i < n; i++) {
+        const uint32_t here = c[i * step], next = c[(i + 1 < n ? i + 1 : i) * step];
+        uint32_t v = 0;
+        for (int s = 0; s <= 16; s += 8) {
+            const uint32_t a = prev >> s & 255u, b = here >> s & 255u, d = next >> s & 255u;
+            v |= ((a + 2u * b + d + 2u) >> 2) << s;
+        }
+        prev = here;
+        c[i * step] = v;
+    }
+}
+
+/* the frost of a picture's numbers (BW x BH) in the colours pal */
+static void frost_make(const uint32_t *pal, const uint8_t *num, uint32_t *frost)
+{
+    for (int j = 0; j < FH; j++) {
+        for (int i = 0; i < FW; i++) {
+            uint32_t r = 0, g = 0, b = 0, n = 0;
+            for (int y = j * FK; y < imn(j * FK + FK, BH); y++) {
+                const uint8_t *s = num + (size_t)y * BW;
+                for (int x = i * FK; x < imn(i * FK + FK, BW); x++) {
+                    const uint32_t c = pal[s[x]];
+                    r += c >> 16 & 255u;
+                    g += c >> 8 & 255u;
+                    b += c & 255u;
+                    n++;
+                }
+            }
+            frost[j * FW + i] = RGB(r / n, g / n, b / n);
+        }
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        for (int j = 0; j < FH; j++) {
+            frost_soften(frost + j * FW, FW, 1);
+        }
+        for (int i = 0; i < FW; i++) {
+            frost_soften(frost + i, FH, FW);
+        }
+    }
+}
+
+void bigdesk_frost(const uint32_t *pic, uint32_t *frost) { frost_make(pic, (const uint8_t *)(pic + 256), frost); }
+
+#if RADAR_TUBE
+/* the 7": the picture in the board's colour (ui.c's three) as its radars are, each of its 256 colours by its light along
+ * the theme's own five (the radars' stops, tube.c DIG_AT), and its frost made again from them. by the ui task
+ * (bigdesk_frame), when the picture or the colour is another, into the pair's other half: the background, drawn from a
+ * copy of a frame before, may still be reading the half it took */
+CORE_BIG static uint32_t s_tint[2][256];
+CORE_BIG static uint32_t s_tint_frost[2][FW * FH];
+static int      s_tint_at = -1;                        /* the half made last, -1 none yet */
+static uint32_t s_tint_n;                              /* the picture it was made of (s_pic_n) */
+static int      s_tint_theme;                          /* and in which colour */
+
+static void tint_keep(const ui_t *u)
+{
+    const uint32_t n = s_pic_n;
+    const uint32_t *pic = s_pic;
+    if (!pic || (s_tint_at >= 0 && s_tint_n == n && s_tint_theme == u->theme)) {
+        return;
+    }
+    static const float AT[5] = { 0.0f, 0.14f, 0.42f, 0.72f, 1.0f };
+    const theme_t *th = &UI_THEME[u->theme];          // the board's, not TH: the radars' pages put their own there
+    const uint32_t ink[5] = { th->bg0, th->glass, th->quiet, th->prim, th->focus };
+    const int h = s_tint_at == 0 ? 1 : 0;
+    for (int k = 0; k < 256; k++) {
+        const uint32_t c = pic[k];
+        const float l = ((float)(c >> 16 & 255u) * 0.2126f + (float)(c >> 8 & 255u) * 0.7152f + (float)(c & 255u) * 0.0722f) / 255.0f;
+        int s = 0;
+        while (s < 3 && l > AT[s + 1]) {
+            s++;
+        }
+        s_tint[h][k] = mixc(ink[s], ink[s + 1], (l - AT[s]) / (AT[s + 1] - AT[s]));
+    }
+    frost_make(s_tint[h], (const uint8_t *)(pic + 256), s_tint_frost[h]);
+    s_tint_n = n;
+    s_tint_theme = u->theme;
+    s_tint_at = h;
+}
+#endif
+
+/* the picture's 256 colours and its frost as the desk shows them: as they came, on the 7" in the board's colour */
+static const uint32_t *pic_colours(void)
+{
+#if RADAR_TUBE
+    const int h = s_tint_at;
+    if (h >= 0 && s_tint_n == s_pic_n) {
+        return s_tint[h];
+    }
+#endif
+    return s_pic;
+}
+
+static const uint32_t *pic_frost(void)
+{
+#if RADAR_TUBE
+    const int h = s_tint_at;
+    if (h >= 0 && s_tint_n == s_pic_n) {
+        return s_tint_frost[h];
+    }
+#endif
+    return s_frost;
+}
+
+/* row y's pixels x0..x1-1 from the frost, between its cells' middles (8i + 3.5) */
+static void frost_span(const uint32_t *f, uint32_t *row, int x0, int x1, int y)
+{
+    const int fy = imx(0, imn((FH - 1) * 256, y * 32 - 112));   // (y - 3.5) / 8, of 256
+    const int j = fy >> 8, j1 = imn(j + 1, FH - 1);
+    const uint32_t wy = (uint32_t)(fy & 255);
+    const uint32_t *r0 = f + j * FW, *r1 = f + j1 * FW;
+    for (int x = imx(x0, 0); x < imn(x1, BW); x++) {
+        const int fx = imx(0, imn((FW - 1) * 256, x * 32 - 112));
+        const int i = fx >> 8, i1 = imn(i + 1, FW - 1);
+        const uint32_t wx = (uint32_t)(fx & 255);
+        row[x] = blend(blend(r0[i], r0[i1], wx), blend(r1[i], r1[i1], wx), wy) | GFX_OPAQUE;
+    }
+}
+
+/* row y of the frost all across, for SET's ground: frost_span's, quicker, as SET wants all its rows each frame. each
+ * cell's column between the two rows of cells once, then from a cell's middle to the next one's in eighths */
+static void frost_row(const uint32_t *f, uint32_t *row, int y)
+{
+    const int fy = imx(0, imn((FH - 1) * 256, y * 32 - 112));   // (y - 3.5) / 8, of 256
+    const int j = fy >> 8, j1 = imn(j + 1, FH - 1);
+    const uint32_t wy = (uint32_t)(fy & 255);
+    const uint32_t *r0 = f + j * FW, *r1 = f + j1 * FW;
+    uint32_t col[FW];
+    for (int i = 0; i < FW; i++) {
+        col[i] = blend(r0[i], r1[i], wy);
+    }
+    int x = 0;
+    for (; x < imn(4, BW); x++) {                       // left of the first middle (3.5)
+        row[x] = col[0] | GFX_OPAQUE;
+    }
+    for (int i = 0; i + 1 < FW && x < BW; i++) {       // pixel 8i + 4 + k: (16 + 32k) / 256 of the way to the next middle
+        const uint32_t a = col[i], b = col[i + 1];
+        const int n = imn(8, BW - x);                  // the row's end tested once a cell, not each pixel
+        for (int k = 0; k < n; k++) {
+            row[x + k] = blend(a, b, (uint32_t)(16 + 32 * k)) | GFX_OPAQUE;
+        }
+        x += n;
+    }
+    for (; x < BW; x++) {                               // right of the last middle
+        row[x] = col[FW - 1] | GFX_OPAQUE;
+    }
+}
+
+int bigdesk_fits(int w, int h) { return w == BW && h == BH; }
+
+/* SET's ground (ui_pages.c) while the desk has its picture: the picture frosted all over, as the desk's windows show it.
+ * 0: none (no picture, or home moved off it) */
+int bigdesk_frost_ground(const ui_t *u, canvas_t *cv)
+{
+    const uint32_t *pic = s_pic, *f = pic_frost();
+    if (!pic || !f || fabsf(s_pic_lat - u->cfg.lat) > 1e-4f || fabsf(s_pic_lon - u->cfg.lon) > 1e-4f) {
+        return 0;
+    }
+    for (int r = 0; r < cv->h; r++) {
+        const int y = cv->y0 + r;
+        if (y < 0 || y >= BH) {
+            continue;
+        }
+        frost_row(f, cv->px + r * GFX_PW, y);
+    }
+    return 1;
+}
+
+/* SET's SCREEN tab (ui_pages.c): the desk's picture small, a square of its middle, in a box of side s, its corners round
+ * r. made once a picture and a size, an average of 16 of each piece's pixels, then only copied: one for each core that
+ * draws (canvas_t.helper). 0: no picture, or home moved off it */
+static struct { uint32_t *px; uint32_t n; int s; const uint32_t *pal; } s_thumb[2];
+
+int bigdesk_thumb(const ui_t *u, canvas_t *cv, int x, int y, int s, int r)
+{
+    const uint32_t *pic = s_pic;
+    if (!pic || s < 8 || s > 96 || fabsf(s_pic_lat - u->cfg.lat) > 1e-4f || fabsf(s_pic_lon - u->cfg.lon) > 1e-4f) {
+        return 0;
+    }
+    const int me = cv->helper ? 1 : 0;
+    if (!s_thumb[me].px) {
+        s_thumb[me].px = malloc(96 * 96 * sizeof(uint32_t));
+        if (!s_thumb[me].px) {
+            return 0;
+        }
+        s_thumb[me].s = 0;
+    }
+    uint32_t *th = s_thumb[me].px;
+    const uint32_t n = s_pic_n;
+    const uint32_t *pal = pic_colours();               // the 7"'s in the board's colour: made again when it is another
+    if (s_thumb[me].n != n || s_thumb[me].s != s || s_thumb[me].pal != pal) {
+        const int side = BH * 4 / 5, sx0 = (BW - side) / 2, sy0 = (BH - side) / 2;   // the picture's middle, a square
+        const uint8_t *num = (const uint8_t *)(pic + 256);   // its 256 colours, then a byte a pixel
+        for (int j = 0; j < s; j++) {
+            const int ya = sy0 + j * side / s, yh = imx(1, sy0 + (j + 1) * side / s - ya);
+            for (int i = 0; i < s; i++) {
+                const int xa = sx0 + i * side / s, xw = imx(1, sx0 + (i + 1) * side / s - xa);
+                uint32_t rb = 0, g = 0;
+                for (int q = 0; q < 16; q++) {
+                    const uint32_t p = pal[num[(size_t)(ya + (q >> 2) * yh / 4) * BW + (size_t)(xa + (q & 3) * xw / 4)]];
+                    rb += p & 0xFF00FFu;
+                    g += p & 0x00FF00u;
+                }
+                th[j * s + i] = ((rb >> 4) & 0xFF00FFu) | ((g >> 4) & 0x00FF00u);
+            }
+        }
+        s_thumb[me].n = n;
+        s_thumb[me].s = s;
+        s_thumb[me].pal = pal;
+    }
+    const float half = (float)s * 0.5f, in = half - (float)r;
+    for (int py = imx(y, cv->y0); py < imn(y + s, cv->y0 + cv->h); py++) {
+        uint32_t *row = cv->px + (py - cv->y0) * GFX_PW;
+        const int j = py - y;
+        const float qy = fabsf((float)j + 0.5f - half) - in;
+        for (int i = imx(0, -x); i < imn(s, GFX_PW - x); i++) {
+            const float qx = fabsf((float)i + 0.5f - half) - in, ox = fmaxf(qx, 0.0f), oy = fmaxf(qy, 0.0f);
+            const float len = ox > 0.0f && oy > 0.0f ? ui_root(ox * ox + oy * oy) : ox + oy;   // a root round the corners only
+            const float d = len + fminf(fmaxf(qx, qy), 0.0f) - (float)r;   // from the round edge, inside below 0
+            const float a = clampf(0.5f - d, 0.0f, 1.0f);
+            if (a <= 0.0f) {
+                continue;
+            }
+            row[x + i] = blend(row[x + i], th[j * s + i], (uint32_t)(a * 256.0f)) | GFX_OPAQUE;
+        }
+    }
+    return 1;
+}
+
+/* the desk's boxes, for a small picture of it (SET's SCREEN): its windows, its two keys, the owl's round */
+void bigdesk_layout(box_t win[4], box_t chip[2], box_t *owl)
+{
+    lay();
+    for (int k = 0; k < WINS; k++) {
+        win[k] = G.win[k];
+    }
+    for (int k = 0; k < 2; k++) {
+        chip[k] = G.chip[k];
+    }
+    *owl = (box_t){ G.ox - G.orr, G.oy - G.orr, 2 * G.orr, 2 * G.orr };
+}
+
+static const bigcam_t *volatile s_cam;                /* bigdesk_camera's, as s_pic */
+
+static float s_top;                                    /* its ground's highest point, in the scene's units */
+
+void bigdesk_camera(const bigcam_t *cam)
+{
+    float top = 0.0f;
+    for (int k = 0; cam && k < cam->n * cam->n; k++) {
+        top = fmaxf(top, (float)cam->y[k] * 0.001f);
+    }
+    s_top = top;
+    s_cam = cam;
+}
+
+static volatile int s_planes_shot;
+
+void bigdesk_planes_shot(int on) { s_planes_shot = on; }
+
+/* the site's one scale for all that has a height (site/map/js/map.js shown): km up into the scene's units, twice as
+ * high up to 500 m, above that by a root */
+static float shown_km(float h)
+{
+    if (h <= 0.0f) {
+        return 0.0f;
+    }
+    return h <= 0.5f ? 2.0f * h : 1.0f + 0.75f * (sqrtf(h) - 0.70710678f);
+}
+
+/* the ground under x z, between the grid's points */
+static float cam_ground(const bigcam_t *c, float x, float z)
+{
+    const float hi = (float)(c->n - 1) - 0.001f;
+    const float gx = clampf((x - c->x0) / c->step, 0, hi), gz = clampf((z - c->z0) / c->step, 0, hi);
+    const int i = (int)gx, j = (int)gz;
+    const float fx = gx - (float)i, fz = gz - (float)j;
+    const int16_t *r0 = c->y + j * c->n, *r1 = r0 + c->n;
+    const float a = (float)r0[i] + (float)(r0[i + 1] - r0[i]) * fx, b = (float)r1[i] + (float)(r1[i + 1] - r1[i]) * fx;
+    return (a + (b - a) * fz) * 0.001f;
+}
+
+/* a point of the scene onto the glass, as three.js put it there; 0 if it is behind the camera */
+static int cam_put(const bigcam_t *c, float x, float y, float z, float *sx, float *sy, float *w)
+{
+    const float *m = c->m;
+    const float cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+    const float cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+    const float cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (cw < 0.1f) {
+        return 0;
+    }
+    *sx = (cx / cw + 1.0f) * 0.5f * (float)BW;
+    *sy = (1.0f - cy / cw) * 0.5f * (float)BH;
+    *w = cw;
+    return 1;
+}
+
 static float desk_kpx(const ui_t *u)
 {
     float k;
@@ -117,27 +504,29 @@ static float desk_kpx(const ui_t *u)
     return k;
 }
 
-/* a window as the radar's plate (ui_big.h big_plate): the paint lit from the top left, its grain, the edge in the same
- * light, its cut toward the owl; a step brighter while a finger is on it */
-static void window_frame(canvas_t *cv, int k, int pressed)
+/* a window as the radar's plate (ui_big.h big_round_glass): the paint lit from the top left, its grain, the edge in the
+ * same light, its corners round; a step brighter while a finger is on it. over the picture it is glass: its paint 0.618
+ * of the way (the golden section), the picture through the rest */
+static void window_frame(canvas_t *cv, int k, int pressed, int on_pic)
 {
     const box_t *b = &G.win[k];
-    big_plate(cv, b->x, b->y, b->w, b->h, uu(12), pressed, WIN_CUT[k], 0, 0);
+    big_round_glass(cv, b->x, b->y, b->w, b->h, WIN_R, pressed, 0, 0, on_pic ? 158u : 256u);
 }
 
-/* a button as the radar's plate, its word in the buttons' ink, white while pressed */
-static void chip(canvas_t *cv, const box_t *b, const char *s, int lit_up, int cuts)
+/* a button as the radar's plate, its word in the buttons' ink, white while pressed. op: its paint of 256, as a window's
+ * (window_frame): over the picture it is glass */
+static void chip(canvas_t *cv, const box_t *b, const char *s, int lit_up, uint32_t op)
 {
-    big_plate(cv, b->x, b->y, b->w, b->h, uu(8), lit_up, cuts, 0, 0);
+    big_round_glass(cv, b->x, b->y, b->w, b->h, KEY_R, lit_up, 0, 0, op);
     txt(cv, &FONT_SMALL, s, (float)b->x + (float)b->w / 2.0f, (float)b->y + (float)b->h / 2.0f + 15.36f * BS * 0.34f,
         lit_up ? C_FOCUS : icon_ink(), 255, T_CENTRE, T_SPACED);
 }
 
-/* SET: the radar's gear (flat teeth) on a plate, its corner cut at the glass's; the hole the plate's own paint */
+/* SET: the radar's gear (flat teeth) on a key; the hole the key's own paint */
 static void gear(canvas_t *cv, const box_t *b)
 {
     const float cx = (float)(b->x + b->w / 2), cy = (float)(b->y + b->h / 2);   // on whole pixels, as the radar's
-    const uint32_t back = big_plate(cv, b->x, b->y, b->w, b->h, uu(7), 0, K_TR, cx, cy);
+    const uint32_t back = big_round_glass(cv, b->x, b->y, b->w, b->h, KEY_R, 0, cx, cy, 256u);
     big_gear_pic(cv, cx, cy, icon_ink(), back);
 }
 
@@ -201,6 +590,11 @@ static void stars_place(bigdesk_t *b, float lat, float lon, uint32_t utc)
 }
 
 /* --- once a frame: what the strips draw --- */
+#if DESK_SQUARE
+static void ships_frame(ui_t *u);                      /* SHIPS' numbers and the ships' marks, once a frame (below) */
+#endif
+static void planes_frame(ui_t *u);                     /* the picture's planes, once a frame (below) */
+
 void bigdesk_frame(ui_t *u)
 {
     lay();
@@ -236,6 +630,13 @@ void bigdesk_frame(ui_t *u)
             eve_az = 240.0f;
         }
         stars_place(b, lat, lon, utc);
+        const float hn = hour_of(utc, off);
+        for (int i = 0; i < 72; i++) {                 // the sun round the weather's dial: each third of an hour, the next time it comes
+            const float ahead = fmodf((float)i / 3.0f + 1.0f / 6.0f - hn + 24.0f, 24.0f);
+            float se, sa;
+            sun_place(lat, lon, utc + (uint32_t)(ahead * 3600.0f), &se, &sa);
+            b->skye[i] = (int8_t)lroundf(clampf(se, -90.0f, 90.0f));
+        }
     }
 
     // the switch: the real sun, or the day, the evening or the night it says
@@ -292,6 +693,15 @@ void bigdesk_frame(ui_t *u)
         b->map = (uint8_t)(m && m->ready && m->tiles && m->w == BW && m->h == BH && !m->disc && m->lat == lat && m->lon == lon &&
                            fabsf(m->kpx - desk_kpx(u)) < 0.01f);
     }
+#if RADAR_TUBE
+    tint_keep(u);                                      // the picture in the board's colour, made again if either is another
+#endif
+    b->pic = s_pic;                                    // another home than its own: the desk's own map, till home is back
+    if (b->pic && (fabsf(s_pic_lat - u->cfg.lat) > 1e-4f || fabsf(s_pic_lon - u->cfg.lon) > 1e-4f)) {
+        b->pic = NULL;
+    }
+    b->pic_pal = b->pic ? pic_colours() : NULL;
+    b->frost = b->pic ? pic_frost() : NULL;
 
     // the top line
     if (b->home_hint) snprintf(b->place, sizeof b->place, "SET YOUR HOME");
@@ -339,12 +749,16 @@ void bigdesk_frame(ui_t *u)
         b->lo10 = INT16_MAX;
         b->hi10 = INT16_MIN;
         for (int h = 0; h < 24; h++) {
-            const int16_t t = w->hour[(h - h0 + 24) % 24].t10;
+            const wx_hour_t *hr = &w->hour[(h - h0 + 24) % 24];
+            const int16_t t = hr->t10;
             b->t10[h] = t;
+            b->cl[h] = hr->cloud;
+            b->rain[h] = (uint8_t)(hr->rain10 > 255 ? 255 : hr->rain10);
             if (t < b->lo10) { b->lo10 = t; b->lo_h = (uint8_t)h; }
             if (t > b->hi10) { b->hi10 = t; b->hi_h = (uint8_t)h; }
         }
         deg_text(u, w->now_t10, b->now_t, sizeof b->now_t);
+        b->wx_kind = w->now_kind;
         deg_text(u, w->feels10, b->feels, sizeof b->feels);
         static const char *const PT[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
         static const char *const WN[WIND_UNITS] = { "KMH", "KMH", "M/S", "MPH", "KT" };
@@ -401,33 +815,24 @@ void bigdesk_frame(ui_t *u)
         else snprintf(b->state[W_SKY], sizeof b->state[W_SKY], "MOON %d%%", b->moon_lit);
     }
 
-    // SHIPS: the nearest three where it looks
-    b->nship = 0;
+    // SHIPS: its numbers and the ships' marks, worked out here once a second (ships_frame): a ship moves a pixel in
+    // seconds, and the background draws them, its frame every 1.7 s on the 7"
 #if DESK_SQUARE
     caps(u->sea_at.own && u->sea_at.place[0] ? u->sea_at.place : u->cfg.place[0] ? u->cfg.place : "HOME", b->ships_at, sizeof b->ships_at);
-    const sea_t *sea = u->sea;
-    uint8_t staken[SEA_MAX] = { 0 };
-    for (int n = 0; sea && n < 3; n++) {
-        int best = -1;
-        for (int i = 0; i < sea->n; i++) {
-            if (!sea->v[i].mmsi || staken[i]) continue;
-            if (best < 0 || sea->v[i].dist < sea->v[best].dist) best = i;
-        }
-        if (best < 0) break;
-        staken[best] = 1;
-        const vessel_t *v = &sea->v[best];
-        char nb[12];
-        snprintf(b->ship_n[n], sizeof b->ship_n[n], "%s", sea_name(v, nb, sizeof nb));
-        dist_text(u, v->dist, b->ship_d[n], sizeof b->ship_d[n]);
-        b->ship_moving[n] = (uint8_t)vessel_moving(v);
-        const char *nav = sea_nav_name(v);
-        if (b->ship_moving[n]) snprintf(b->ship_s[n], sizeof b->ship_s[n], "%d.%d KN", v->sog10 / 10, v->sog10 % 10);
-        else snprintf(b->ship_s[n], sizeof b->ship_s[n], "%s", nav ? nav : "STILL");
-        const int k = sea_class(v);
-        b->ship_c[n] = k == 1 ? C_LOW : k == 2 ? C_PRIM : k == 3 ? C_FOCUS : C_DIM;
-        b->nship++;
+    if (!b->ships_ms || u->now - b->ships_ms >= 1000u || b->ships_pic != (const void *)b->pic || b->ships_range != b->range) {
+        b->ships_ms = u->now ? u->now : 1u;
+        b->ships_pic = b->pic;
+        b->ships_range = b->range;
+        ships_frame(u);
     }
+#else
+    b->ships_here = 0;
+    b->nship = 0;
+    b->nmove = 0;
+    b->nsm = 0;
+    b->npm = 0;
 #endif
+    planes_frame(u);                                   // the picture's planes the same way: the bands only draw them
 }
 
 /* --- the ground: the map of home in the light, the edges of the glass going into the sky round it, the low sun's
@@ -438,9 +843,31 @@ static inline int wet(int k) { return k == M_WATER || k == M_TEXT || k == M_SOFT
 static void d_ground(const ui_t *u, canvas_t *cv)
 {
     const bigdesk_t *b = &u->big;
+    if (b->pic) {
+        const uint8_t *num = (const uint8_t *)(b->pic + 256);
+        const uint32_t *pal = b->pic_pal ? b->pic_pal : b->pic;
+        for (int r = 0; r < cv->h; r++) {
+            const int y = cv->y0 + r;
+            if (y < 0 || y >= BH) {
+                continue;
+            }
+            uint32_t *row = cv->px + r * GFX_PW;
+            const uint8_t *s = num + (size_t)y * BW;
+            for (int x = 0; x < BW; x++) {
+                row[x] = pal[s[x]] | GFX_OPAQUE;
+            }
+            for (int k = 0; k < WINS + 2 && b->frost && !b->bare; k++) {   // the windows' glass and the keys', while they are up
+                const box_t *w = k < WINS ? &G.win[k] : &G.chip[k - WINS];
+                if (y >= w->y && y < w->y + w->h) {
+                    frost_span(b->frost, row, w->x, w->x + w->w, y);
+                }
+            }
+        }
+        return;
+    }
     const map_t *m = b->map ? u->map : NULL;
     if (m && (!m->ready || m->w != BW || m->h != BH)) m = NULL;
-    const int voff = BH / 2 - G.oy;
+    const int voff = BH / 2 - G.hy;
     const uint32_t edge = b->edge, none = edge;
     const uint32_t ea = b->edge_a;
     const int dusk = b->glow > 0.02f;
@@ -452,7 +879,7 @@ static void d_ground(const ui_t *u, canvas_t *cv)
         int v = y + voff;
         v = v < 0 ? 0 : v > BH - 1 ? BH - 1 : v;
         const uint32_t *mr = m ? m->row[v] : NULL, *mu = m && v > 0 ? m->row[v - 1] : NULL, *md = m && v < BH - 1 ? m->row[v + 1] : NULL;
-        const int dy = y - G.oy, dy2 = dy * dy;
+        const int dy = y - G.hy, dy2 = dy * dy;
         const uint32_t ta = b->day > 0.01f && y < top_h ? (uint32_t)(0.85f * b->day * (1.0f - (float)y / (float)top_h) * 256.0f) : 0;
         // the low sun's gradient along this row: 0 on its side of the glass, 1 on the other
         const float p0 = 0.5f - ((-(float)BW / 2.0f) * sdx + ((float)y - (float)BH / 2.0f) * sdy) / (2.0f * reach);
@@ -468,7 +895,7 @@ static void d_ground(const ui_t *u, canvas_t *cv)
                     if (!wet(l) || !wet(rt) || !wet(up) || !wet(dn)) c = b->shore;
                 }
             }
-            const int dx = x - G.ox;
+            const int dx = x - G.hx;
             const uint32_t vg = G.vig[(uint32_t)(dx * dx + dy2) >> 8];
             if (vg) c = blend(c, edge, (vg * ea) >> 8);
             if (dusk) {
@@ -495,7 +922,7 @@ static void d_ground(const ui_t *u, canvas_t *cv)
 static void d_rings(const ui_t *u, canvas_t *cv)
 {
     const bigdesk_t *b = &u->big;
-    if (!b->map) return;
+    if (!b->map || b->pic) return;
     const float k = desk_kpx(u) * unit_km(u->cfg.dist_unit);
 #if RADAR_TUBE
     static const int WHOLE[] = { 1, 2, 5, 10, 20, 50, 100, 200 };
@@ -509,38 +936,72 @@ static void d_rings(const ui_t *u, canvas_t *cv)
 #endif
     for (int i = 0; i < 2; i++) {
         const float r = (float)R[i] * k;
-        dash_ring(cv, (float)G.ox, (float)G.oy, r, (float)uu(2), (float)uu(5), b->ring, al(0.35f + 0.3f * b->day));
+        dash_ring(cv, (float)G.hx, (float)G.hy, r, (float)uu(2), (float)uu(5), b->ring, al(0.35f + 0.3f * b->day));
         char s[12];
         snprintf(s, sizeof s, "%d %s", R[i], unit_name(u->cfg.dist_unit));
-        txt(cv, &FONT_LABEL, s, (float)G.ox + r * 0.7071f + (float)uu(4), (float)G.oy + r * 0.7071f + (float)uu(4),
+        txt(cv, &FONT_LABEL, s, (float)G.hx + r * 0.7071f + (float)uu(4), (float)G.hy + r * 0.7071f + (float)uu(4),
             mixc(C_DIM, WHITE, b->day), al(0.9f), T_LEFT, T_SHADOW);
     }
 }
 
 /* from the owl's ring to a window's inner edge */
-static void line_ends(int k, float *x0, float *y0, float *x1, float *y1)
+/* a point on window k's arc, f of the way from the owl's ring to the window, and its way there (a unit vector) */
+static void arc_point(int k, float f, float *x, float *y, float *ux, float *uy)
 {
-    const box_t *w = &G.win[k];
-    const float ex = (float)(w->x < G.ox ? w->x + w->w : w->x), ey = (float)w->y + (float)w->h / 2.0f;
-    const float dx = ex - (float)G.ox, dy = ey - (float)G.oy, l = sqrtf(dx * dx + dy * dy), r0 = (float)(G.orr + uu(16));
-    *x0 = (float)G.ox + dx / l * r0;
-    *y0 = (float)G.oy + dy / l * r0;
-    *x1 = ex;
-    *y1 = ey;
+    const float want = clampf(f, 0, 1) * G.al[k][ARC_N];
+    int i = 1;
+    while (i < ARC_N && G.al[k][i] < want) {
+        i++;
+    }
+    const float l = G.al[k][i] - G.al[k][i - 1], t = l > 1e-4f ? (want - G.al[k][i - 1]) / l : 0.0f;
+    const float dx = G.ap[k][i][0] - G.ap[k][i - 1][0], dy = G.ap[k][i][1] - G.ap[k][i - 1][1];
+    *x = G.ap[k][i - 1][0] + dx * t;
+    *y = G.ap[k][i - 1][1] + dy * t;
+    *ux = l > 1e-4f ? dx / l : 0.0f;
+    *uy = l > 1e-4f ? dy / l : 0.0f;
 }
 
+/* the arcs, dashed as the lines were: on pixels drawn and off left, along the bend */
 static void d_lines(canvas_t *cv)
 {
+    const float on = (float)uu(3), off = (float)uu(4);
     for (int k = 0; k < WINS; k++) {                   // SKY asks no one: its line is quiet
-        float x0, y0, x1, y1;
-        line_ends(k, &x0, &y0, &x1, &y1);
-        dash(cv, x0, y0, x1, y1, (float)uu(3), (float)uu(4), 1.0f, k == W_SKY ? C_QUIET : C_PRIM, k == W_SKY ? 115 : 141);
+        const float len = G.al[k][ARC_N];
+        const uint32_t c = k == W_SKY ? C_QUIET : C_PRIM;
+        const int a = k == W_SKY ? 115 : 141;
+        for (float d = 0.0f; len > 1.0f && d < len; d += on + off) {
+            float x0, y0, x1, y1, ux, uy;
+            arc_point(k, d / len, &x0, &y0, &ux, &uy);
+            arc_point(k, fminf(d + on, len) / len, &x1, &y1, &ux, &uy);
+            gfx_seg(cv, x0, y0, x1, y1, 1.0f, c, a);
+        }
     }
+}
+
+/* home, where the owl no longer stands: a dot in a ring, the map's middle or where the picture's camera has it */
+static void d_home(const ui_t *u, canvas_t *cv)
+{
+    float x = (float)G.hx, y = (float)G.hy, w = 0.0f;
+    if (u->big.pic) {
+        const bigcam_t *c = s_cam;
+        if (!c || !cam_put(c, 0.0f, cam_ground(c, 0.0f, 0.0f), 0.0f, &x, &y, &w)) {
+            return;
+        }
+    }
+    if (!gfx_touches(cv, (int)y - uu(10), (int)y + uu(10))) {
+        return;
+    }
+    gfx_ring(cv, x, y, 8.0f * BS, lw(1.2f), C_FOCUS, al(0.75f));
+    gfx_disc(cv, x, y, 3.5f * BS, C_BG0, al(0.8f));
+    gfx_disc(cv, x, y, 2.2f * BS, C_FOCUS, 255);
 }
 
 /* the dashes: out to the window when the board asks its server, back when it answers, red at the window when not */
 static void d_pulses(const ui_t *u, canvas_t *cv)
 {
+    if (u->big.pic) {                                  // the flat map's, not the picture's
+        return;
+    }
     for (int q = 0; q < 8; q++) {
         const uint32_t t0 = u->desk.pulse[q].t0;
         if (!t0) continue;
@@ -552,10 +1013,11 @@ static void d_pulses(const ui_t *u, canvas_t *cv)
         const int32_t e = (int32_t)(u->now - t0);
         if (e < 0 || e >= dur) continue;
         const float f = (float)e / (float)dur;
-        float x0, y0, x1, y1;
-        line_ends(k, &x0, &y0, &x1, &y1);
-        const float pos = dir == 1 ? f : dir == -1 ? 1.0f - f : 1.0f, l = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
-        const float px = x0 + (x1 - x0) * pos, py = y0 + (y1 - y0) * pos, ux = (x1 - x0) / l * (float)uu(9), uy = (y1 - y0) / l * (float)uu(9);
+        const float pos = dir == 1 ? f : dir == -1 ? 1.0f - f : 1.0f;
+        float px, py, ux, uy;
+        arc_point(k, pos, &px, &py, &ux, &uy);         // along its arc, and the way it goes there
+        ux *= (float)uu(9);
+        uy *= (float)uu(9);
         const uint32_t c = dir == 1 ? C_PRIM : dir == -1 ? C_FOCUS : C_ALARM;
         gfx_line(cv, px - ux, py - uy, px + ux, py + uy, lw(2), c, dir == 0 ? al(1.0f - f) : 255);
     }
@@ -563,10 +1025,10 @@ static void d_pulses(const ui_t *u, canvas_t *cv)
 
 /* a box clear of the windows, the chips, the credit and the owl: where a plane's words may stand */
 static int overlaps(const box_t *a, const box_t *b) { return a->x < b->x + b->w && b->x < a->x + a->w && a->y < b->y + b->h && b->y < a->y + a->h; }
-static int free_box(const box_t *b)
+static int free_box(const ui_t *u, const box_t *b)
 {
-    for (int k = 0; k < WINS; k++) if (overlaps(b, &G.win[k])) return 0;
-    for (int k = 0; k < 2; k++) if (overlaps(b, &G.chip[k])) return 0;
+    for (int k = 0; k < WINS && !u->big.bare; k++) if (overlaps(b, &G.win[k])) return 0;   // bare: no windows, no keys
+    for (int k = 0; k < 2 && !u->big.bare; k++) if (overlaps(b, &G.chip[k])) return 0;
     if (overlaps(b, &G.credit) || overlaps(b, &G.owlbox)) return 0;
     return b->y > uu(40) && b->x > 0 && b->x + b->w < BW && b->y + b->h < BH;
 }
@@ -574,6 +1036,9 @@ static int free_box(const box_t *b)
 /* the planes over the map, as the site shows them: the track behind, the mark, its words beside it */
 static void d_map_planes(const ui_t *u, canvas_t *cv)
 {
+    if (u->big.pic) {                                  // the flat map's: a picture at a slant needs its own camera
+        return;
+    }
     const float k = desk_kpx(u), top = (float)uu(40);
 #if RADAR_TUBE
     enum { WORDS = 32 };
@@ -585,10 +1050,10 @@ static void d_map_planes(const ui_t *u, canvas_t *cv)
         if (!p->icao) continue;
         float x, y;
         plane_now(&u->snap, p, u->now, &x, &y);
-        const float sx = (float)G.ox + x * k, sy = (float)G.oy - y * k;
+        const float sx = (float)G.hx + x * k, sy = (float)G.hy - y * k;
         const uint32_t col = alt_colour(u, p);
         for (int t = 0; t < p->tn; t++) {
-            const float tx = (float)G.ox + (float)p->tx[t] * 0.01f * k, ty = (float)G.oy - (float)p->ty[t] * 0.01f * k;
+            const float tx = (float)G.hx + (float)p->tx[t] * 0.01f * k, ty = (float)G.hy - (float)p->ty[t] * 0.01f * k;
             if (ty < top || tx < -4 || tx > BW + 4 || ty > BH + 4) continue;
             gfx_disc(cv, tx, ty, 1.3f * BS, col, al(0.15f + 0.5f * (float)t / (float)p->tn));
         }
@@ -601,11 +1066,11 @@ static void d_map_planes(const ui_t *u, canvas_t *cv)
         else snprintf(s, sizeof s, "%06X %s", (unsigned)p->icao, h);
         const int w = tw(&FONT_LABEL, s, 0);
         const box_t right = { (int)sx + uu(11), (int)sy - uu(18), w, uu(14) }, left = { (int)sx - uu(11) - w, (int)sy - uu(18), w, uu(14) };
-        const box_t *at = free_box(&right) ? &right : free_box(&left) ? &left : NULL;   // the words where the windows leave room
+        const box_t *at = free_box(u, &right) ? &right : free_box(u, &left) ? &left : NULL;   // the words where the windows leave room
 #if RADAR_TUBE
         for (int side = 0; side < 2; side++) {         // and no other plane's words are
             const box_t *b = side ? &left : &right;
-            int clear = ns < WORDS && free_box(b);
+            int clear = ns < WORDS && free_box(u, b);
             for (int j = 0; j < ns && clear; j++) {
                 clear = !overlaps(b, &said[j]);
             }
@@ -622,17 +1087,373 @@ static void d_map_planes(const ui_t *u, canvas_t *cv)
 
 /* --- the top line: home in capitals as the radar has it, the board's own words, the switch, the clock, the WiFi, the
  * gear. SET YOUR HOME a lit button: it is to be pressed --- */
+/* home's distance from the camera: a plane or a ship there is drawn as on the flat map, nearer bigger */
+static float pic_home_w(const bigcam_t *c)
+{
+    float hx, hy, w;
+    return cam_put(c, 0.0f, cam_ground(c, 0.0f, 0.0f), 0.0f, &hx, &hy, &w) ? w : 13.5f;
+}
+
+static float det3(const float a[3][3])
+{
+    return a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+           a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+}
+
+/* where the camera stands in the scene: the point its matrix takes to x = y = w = 0 (Cramer's rule on those rows) */
+static int cam_eye(const bigcam_t *c, float *eye)
+{
+    const float *m = c->m;
+    const float a[3][3] = { { m[0], m[4], m[8] }, { m[1], m[5], m[9] }, { m[3], m[7], m[11] } };
+    const float b[3] = { -m[12], -m[13], -m[15] };
+    const float d = det3(a);
+    if (fabsf(d) < 1e-9f) {
+        return 0;
+    }
+    for (int k = 0; k < 3; k++) {
+        float t[3][3];
+        memcpy(t, a, sizeof t);
+        for (int r = 0; r < 3; r++) {
+            t[r][k] = b[r];
+        }
+        eye[k] = det3(t) / d;
+    }
+    return 1;
+}
+
+/* hidden from the camera by the ground between: the line from the point to the camera's eye walked over the ground's
+ * grid, and a hill standing clear above it hides the point. the grid is coarse (some 3 km a step at the site's zoom 11),
+ * its hills lower and rounder than the picture's: the walk starts half a step out, past the shore the point lies by,
+ * and it ends where the line is above the highest hill (top) or past the map */
+static int cam_hidden(const bigcam_t *c, const float *eye, float x, float y, float z, float top)
+{
+    const float dx = eye[0] - x, dy = eye[1] - y, dz = eye[2] - z, run = sqrtf(dx * dx + dz * dz);
+    const float side = (float)(c->n - 1) * c->step;
+    if (run < 1e-3f || dy <= 0.0f) {
+        return 0;
+    }
+    for (float r = c->step * 0.5f; r < run; r += c->step * 0.25f) {
+        const float t = r / run, ly = y + dy * t, qx = x + dx * t, qz = z + dz * t;
+        if (ly > top || qx < c->x0 || qx > c->x0 + side || qz < c->z0 || qz > c->z0 + side) {
+            return 0;
+        }
+        if (cam_ground(c, qx, qz) > ly + 0.04f) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* a ship's mark's three corners: its bow out front, its stern's two back, m its size */
+static void ship_corners(float x, float y, float a, float m, float *p)
+{
+    const float fx = sinf(a), fy = -cosf(a), rx = cosf(a), ry = sinf(a);
+    p[0] = x + fx * 6.5f * m;
+    p[1] = y + fy * 6.5f * m;
+    p[2] = x - fx * 4.5f * m + rx * 3.4f * m;
+    p[3] = y - fy * 4.5f * m + ry * 3.4f * m;
+    p[4] = x - fx * 4.5f * m - rx * 3.4f * m;
+    p[5] = y - fy * 4.5f * m - ry * 3.4f * m;
+}
+
+static void ship_outline(canvas_t *cv, const float *p, float lw, uint32_t col, int alpha)
+{
+    for (int i = 0; i < 3; i++) {
+        const int j = (i + 1) % 3;
+        gfx_line(cv, p[2 * i], p[2 * i + 1], p[2 * j], p[2 * j + 1], lw, col, alpha);
+    }
+}
+
+/* a ship's mark's colour, as SHIPS has them: what it carries, or a call for help */
+static uint32_t mark_col(int c)
+{
+    return c == 4 ? C_ALARM : c == 1 ? C_LOW : c == 2 ? C_PRIM : c == 3 ? C_FOCUS : C_DIM;
+}
+
+#if DESK_SQUARE
+/* once a second, for the background to draw: the ships round where SHIPS looks, out to the range, their numbers
+ * and their marks on its scope, north up; and over the picture the same ships where the picture has them, from its
+ * camera and not behind its hills, the farthest first. no buoys */
+static void ships_frame(ui_t *u)
+{
+    bigdesk_t *b = &u->big;
+    b->ships_here = 0;
+    b->nship = 0;
+    b->nmove = 0;
+    b->nsm = 0;
+    b->npm = 0;
+    const sea_t *s = sea_here(u);
+    const bigcam_t *c = b->pic ? s_cam : NULL;
+    const sea_t *under = c ? sea_under(u) : NULL;      // the picture's: SHIPS looking round home, its answer not old
+    const float side = c ? (float)(c->n - 1) * c->step : 0.0f, home_w = c ? pic_home_w(c) : 1.0f, sea = 0.004f;
+    const float sk = (float)G.dr / fmaxf(b->range, 1.0f);
+    float eye[3] = { 0.0f, 0.0f, 0.0f }, ox = 0.0f, oy = 0.0f, pw[SEA_MAX], dmin = -1.0f;
+    const int seen = under && cam_eye(c, eye);
+    if (under) {
+        geo_offset(u->cfg.lat, u->cfg.lon, under->home_lat, under->home_lon, &ox, &oy);   // the vague point asked, moved home
+    }
+    for (int i = 0; s && i < s->n && i < SEA_MAX; i++) {
+        const vessel_t *v = &s->v[i];
+        if (!v->mmsi || v->kind == SEAK_ATON) {
+            continue;
+        }
+        float e, n;
+        vessel_now(s, v, u->now, &e, &n);
+        const float hd = vessel_head(v);
+        const int go = vessel_moving(v);
+        const uint8_t col = (uint8_t)(v->kind == SEAK_SAR || ((v->has & SEA_NAV) && v->nav == 14) ? 4 : sea_class(v));
+        if (under == s) {                              // where the picture has it: on the sea, the map's 0
+            const float x = (e + ox) * c->per_km, z = -(n + oy) * c->per_km, tr = (hd < 0.0f ? 0.0f : hd) * D2R;
+            float sx, sy, w, hx, hy, hw;
+            if (x > c->x0 && x < c->x0 + side && z > c->z0 && z < c->z0 + side && !(seen && cam_hidden(c, eye, x, sea, z, s_top)) &&
+                cam_put(c, x, sea, z, &sx, &sy, &w) && cam_put(c, x + sinf(tr) * 0.3f, sea, z - cosf(tr) * 0.3f, &hx, &hy, &hw)) {
+                bigmark_t *m = &b->pm[b->npm];
+                m->x = sx;
+                m->y = sy;
+                m->a = hd < 0.0f ? -1.0f : atan2f(hx - sx, -(hy - sy));   // its bow as the glass shows it, 0 up, clockwise
+                m->k = clampf(home_w / w, 0.6f, 1.7f); // nearer, bigger: 1 at home's distance
+                m->col = col;
+                m->moving = (uint8_t)go;
+                m->sog = (uint8_t)(v->sog10 > 255u ? 255u : v->sog10);
+                pw[b->npm++] = w;
+            }
+        }
+        const float d = sqrtf(e * e + n * n);
+        if (d > b->range) {
+            continue;
+        }
+        b->nship++;
+        b->nmove += go ? 1 : 0;
+        if (dmin < 0.0f || d < dmin) {
+            dmin = d;
+        }
+        bigmark_t *m = &b->sm[b->nsm++];               // on SHIPS' scope
+        m->x = (float)G.dx[W_SHIPS] + e * sk;
+        m->y = (float)G.dy[W_SHIPS] - n * sk;
+        m->a = hd < 0.0f ? -1.0f : hd * D2R;
+        m->k = 1.0f;
+        m->col = col;
+        m->moving = (uint8_t)go;
+        m->sog = 0;
+    }
+    for (int a = 1; a < b->npm; a++) {                 // the farthest first: the near ones over them
+        for (int j = a; j > 0 && pw[j - 1] < pw[j]; j--) {
+            const bigmark_t tm = b->pm[j];
+            const float tw = pw[j];
+            b->pm[j] = b->pm[j - 1];
+            pw[j] = pw[j - 1];
+            b->pm[j - 1] = tm;
+            pw[j - 1] = tw;
+        }
+    }
+    b->ships_here = s && s->updated ? 1 : 0;
+    if (dmin >= 0.0f) {
+        dist_text(u, dmin, b->ship_d, sizeof b->ship_d);
+    }
+}
+#endif
+
+/* the ships on the picture, where the browser's camera sees them: on the sea, the map's 0, as the site sets them on it;
+ * the farthest first, and under the planes. SHIPS' mark in what it carries' colour, its bow where the picture shows it
+ * heading, nearer bigger: filled with a wake behind it under way, an outline a size smaller standing, a ring when it has
+ * said neither its heading nor a course; dark round it, so it reads on the lit town as on the night's sea. no names, no
+ * buoys, none a hill hides from the camera. Open Waters is asked round home made vague (main.c): the table's km from
+ * there are moved to the picture's home */
+static void d_pic_ships(const ui_t *u, canvas_t *cv)
+{
+    const bigdesk_t *b = &u->big;
+    for (int o = 0; o < b->npm; o++) {
+        const bigmark_t *m = &b->pm[o];
+        const float k = m->k * BS, x = m->x, y = m->y;
+        if (!gfx_touches(cv, (int)(y - 34.0f * k), (int)(y + 34.0f * k))) {   // its wake, the longest, ends 32 k behind it
+            continue;
+        }
+        const uint32_t col = mark_col(m->col);
+        if (m->a < 0.0f) {
+            gfx_ring(cv, x, y, 3.0f * k, 3.2f * BS, C_BG0, al(0.6f));
+            gfx_ring(cv, x, y, 3.0f * k, 1.2f * BS, col, al(0.92f));
+            continue;
+        }
+        float p[6];
+        if (m->moving) {
+            const float a = m->a, fx = sinf(a), fy = -cosf(a);
+            const float wake = fminf(8.0f + (float)m->sog * 0.1f, 26.0f) * k;   // longer the faster, to 18 kn
+            const float wx = x - fx * 6.0f * k, wy = y - fy * 6.0f * k;   // from behind its dark edge
+            const uint32_t foam = mixc(col, C_FOCUS, 0.5f);
+            gfx_line(cv, wx, wy, wx - fx * wake * 0.5f, wy - fy * wake * 0.5f, 1.6f * BS, foam, al(0.6f));
+            gfx_line(cv, wx - fx * wake * 0.5f, wy - fy * wake * 0.5f, wx - fx * wake, wy - fy * wake, 1.2f * BS, foam, al(0.25f));
+            ship_corners(x, y, a, k * 1.35f, p);
+            gfx_tri(cv, p[0], p[1], p[2], p[3], p[4], p[5], C_BG0, al(0.66f));
+            ship_corners(x, y, a, k, p);
+            gfx_tri(cv, p[0], p[1], p[2], p[3], p[4], p[5], mixc(col, C_FOCUS, 0.24f), 255);
+        } else {
+            ship_corners(x, y, m->a, k * 0.8f, p);
+            ship_outline(cv, p, 3.2f * BS, C_BG0, al(0.55f));
+            ship_outline(cv, p, 1.2f * BS, col, al(0.92f));
+        }
+    }
+}
+
+/* once a frame, for the moving layer's bands to draw: each plane where the picture's camera has it, the ground under it,
+ * where it heads, its size and colour, the farthest first; then its words, in that order, beside it where they are
+ * clear of the windows, the keys and the owl (and on the tube of the words before them): none under a window's glass */
+static void planes_frame(ui_t *u)
+{
+    bigdesk_t *b = &u->big;
+    const bigcam_t *c = s_cam;
+    b->npl = 0;
+    if (!b->pic || !c) {
+        return;
+    }
+    const float side = (float)(c->n - 1) * c->step, home_w = pic_home_w(c);
+    float pw[SKY_MAX];
+    for (int i = 0; i < u->snap.n && i < SKY_MAX; i++) {
+        const plane_t *p = &u->snap.p[i];
+        if (!p->icao) {
+            continue;
+        }
+        float e, nn;
+        plane_now(&u->snap, p, u->now, &e, &nn);
+        const float x = e * c->per_km, z = -nn * c->per_km;   // km into the scene's units; the air's heights as they are
+        const int over = x > c->x0 && x < c->x0 + side && z > c->z0 && z < c->z0 + side;   // over the map
+        const float g = cam_ground(c, x, z);
+        const float y = p->ground ? g + 0.004f : fmaxf(shown_km((float)p->alt * 0.0003048f), g + 0.02f);
+        const float tr = p->track * D2R;
+        float sx, sy, w, bx, by, bw, hx, hy, hw;
+        if (!cam_put(c, x, y, z, &sx, &sy, &w) || !cam_put(c, x, g, z, &bx, &by, &bw) ||
+            !cam_put(c, x + sinf(tr) * 0.3f, y, z - cosf(tr) * 0.3f, &hx, &hy, &hw)) {
+            continue;
+        }
+        bigplane_t *q = &b->pl[b->npl];
+        q->x = sx;
+        q->y = sy;
+        q->gx = bx;
+        q->gy = by;
+        q->hd = atan2f(hx - sx, -(hy - sy)) / D2R;  // where it heads, as the glass shows it
+        q->k = clampf(home_w / w, 0.6f, 1.7f);       // nearer, bigger: 1 at home's distance
+        q->col = alt_colour(u, p);
+        q->kind = p->kind;
+        q->over = (uint8_t)over;
+        q->words_on = 0;
+        char h[12];
+        fmt_alt(u, p, h, sizeof h, 1);
+        if (p->flight[0]) {
+            snprintf(q->words, sizeof q->words, "%s %s", p->flight, h);
+        } else {
+            snprintf(q->words, sizeof q->words, "%06X %s", (unsigned)p->icao, h);
+        }
+        pw[b->npl++] = w;
+    }
+    for (int a = 1; a < b->npl; a++) {                 // the farthest first: the near ones over them
+        for (int j = a; j > 0 && pw[j - 1] < pw[j]; j--) {
+            const bigplane_t tq = b->pl[j];
+            const float tw0 = pw[j];
+            b->pl[j] = b->pl[j - 1];
+            pw[j] = pw[j - 1];
+            b->pl[j - 1] = tq;
+            pw[j - 1] = tw0;
+        }
+    }
+#if RADAR_TUBE
+    enum { WORDS = 32 };
+    box_t said[WORDS];
+    int ns = 0;
+#endif
+    for (int o = 0; o < b->npl; o++) {
+        bigplane_t *q = &b->pl[o];
+        const int w = tw(&FONT_LABEL, q->words, 0), sx = (int)q->x, sy = (int)q->y;
+        const box_t right = { sx + uu(11), sy - uu(18), w, uu(14) }, left = { sx - uu(11) - w, sy - uu(18), w, uu(14) };
+        const box_t *at = NULL;
+        int under = 0;                                 // under a window's glass: seen pale, its words not there
+        for (int k = 0; k < WINS && !b->bare; k++) {
+            under |= sx >= G.win[k].x && sx < G.win[k].x + G.win[k].w && sy >= G.win[k].y && sy < G.win[k].y + G.win[k].h;
+        }
+#if !RADAR_TUBE
+        if (!under) {
+            at = free_box(u, &right) ? &right : free_box(u, &left) ? &left : NULL;
+        }
+#else
+        for (int sd = 0; sd < 2 && !at && !under; sd++) {
+            const box_t *box = sd ? &left : &right;
+            int clear = ns < WORDS && free_box(u, box);
+            for (int j = 0; j < ns && clear; j++) {
+                clear = !overlaps(box, &said[j]);
+            }
+            if (clear) {
+                at = box;
+                said[ns++] = *box;
+            }
+        }
+#endif
+        // the rows it touches: its silhouette's dark edge at the biggest (ui_scope.c: 11.5 a size, 2 rows round it), the
+        // ground's dot, and its words as txt has them (their top line, their height, 2 rows round them)
+        const float r = 13.3f * q->k * BS + 3.0f;
+        float x0 = q->x - r, x1 = q->x + r, y0 = q->y - r, y1 = q->y + r;
+        if (q->over) {
+            x0 = fminf(x0, q->gx - 3.0f * BS - 2.0f);
+            x1 = fmaxf(x1, q->gx + 3.0f * BS + 2.0f);
+            y0 = fminf(y0, q->gy - 3.0f * BS - 2.0f);
+            y1 = fmaxf(y1, q->gy + 3.0f * BS + 2.0f);
+        }
+        if (at) {
+            const int ty = (int)lroundf((float)(at->y + uu(11))) - FONT_LABEL.ascent;
+            q->words_on = 1;
+            q->lx = at->x;
+            q->ly = at->y;
+            x0 = fminf(x0, (float)(at->x - 2));
+            x1 = fmaxf(x1, (float)(at->x + w + 2));
+            y0 = fminf(y0, (float)(ty - 2));
+            y1 = fmaxf(y1, (float)(ty + FONT_LABEL.line_h + 2));
+        }
+        q->x0 = (int)clampf(floorf(x0), -30000.0f, 30000.0f);
+        q->x1 = (int)clampf(ceilf(x1), -30000.0f, 30000.0f);
+        q->y0 = (int)clampf(floorf(y0), -30000.0f, 30000.0f);
+        q->y1 = (int)clampf(ceilf(y1), -30000.0f, 30000.0f);
+    }
+}
+
+/* the planes on the picture, where the browser's camera sees them: each over its place on the ground, a line down to
+ * it as on the site, the farthest first. all the radar has, as the flat map shows them: past the picture's map (its
+ * ground's grid) a plane stands in the sky with no line down, there is no ground under it there */
+static void d_pic_planes(const ui_t *u, canvas_t *cv)
+{
+    const bigdesk_t *b = &u->big;
+    for (int o = 0; o < b->npl; o++) {                 // from planes_frame, each in the rows it touches
+        const bigplane_t *q = &b->pl[o];
+        if (!gfx_touches(cv, q->y0, q->y1)) {
+            continue;
+        }
+        if (q->over) {
+            gfx_line(cv, q->gx, q->gy, q->x, q->y, 1.0f * BS, q->col, al(0.45f));
+            gfx_disc(cv, q->gx, q->gy, 1.6f * BS, q->col, al(0.6f));
+        }
+        silhouette(cv, q->kind, q->x, q->y, q->hd, 8.0f * BS / 9.0f * 1.3f * q->k, C_BG0, 216);
+        silhouette(cv, q->kind, q->x, q->y, q->hd, 8.0f * BS / 9.0f * q->k, q->col, 255);
+        if (q->words_on) {
+            txt(cv, &FONT_LABEL, q->words, (float)q->lx, (float)(q->ly + uu(11)), ink2(), 255, T_LEFT, T_SHADOW);
+        }
+    }
+}
+
 static box_t place_box(const ui_t *u)
 {
     if (u->big.home_hint) return (box_t){ uu(8), uu(6), tw(&FONT_SMALL, u->big.place, T_SPACED) + uu(16), uu(30) };
     return (box_t){ uu(10), uu(6), tw(&FONT_MEDIUM, u->big.place, 0), uu(30) };
 }
 
-static void look_row(int y, int *xa, int *xb)          /* the switch's row y between its cut corners */
+static void look_row(int y, int *xa, int *xb)          /* the switch's row y between its round corners */
 {
-    const int x0 = G.look[0].x, x1 = G.look[BIGLS - 1].x + G.look[BIGLS - 1].w, y0 = G.look[0].y, y1 = y0 + G.look[0].h, c = uu(8);
-    if (y - y0 < c) *xa = imx(*xa, x0 + c - (y - y0));
-    if (y1 - 1 - y < c) *xb = imn(*xb, x1 - c + (y1 - 1 - y));
+    const int x0 = G.look[0].x, x1 = G.look[BIGLS - 1].x + G.look[BIGLS - 1].w, y0 = G.look[0].y, y1 = y0 + G.look[0].h;
+    const float R = (float)KEY_R, ry = (float)(y - y0), ty = (float)(y1 - 1 - y);
+    const float c = ry < R ? R - ry : ty < R ? R - ty : 0.0f;
+    if (c <= 0.0f) {
+        return;
+    }
+    const int in = (int)lroundf(R - sqrtf(fmaxf((R + 0.5f) * (R + 0.5f) - c * c, 0.0f)));
+    if (in > 0) {
+        *xa = imx(*xa, x0 + in);
+        *xb = imn(*xb, x1 - in);
+    }
 }
 
 static void look_fill(canvas_t *cv, int x, int y, int w, int h, uint32_t c, int a)
@@ -645,17 +1466,17 @@ static void look_fill(canvas_t *cv, int x, int y, int w, int h, uint32_t c, int 
 }
 
 /* day or night where the clock is, as the site's map has it at its top right: AUTO, the sun, the sun on the horizon,
- * the moon in one row, the first corner cut at the top, the last at the foot; the one picked filled and underlined,
+ * the moon in one row on one key, its corners round; the one picked filled and underlined,
  * and in AUTO the one the sun makes now marked with a line round it */
 static void d_look(const ui_t *u, canvas_t *cv)
 {
     const bigdesk_t *b = &u->big;
     const box_t *b0 = &G.look[0];
-    const int x0 = b0->x, x1 = G.look[BIGLS - 1].x + G.look[BIGLS - 1].w, y0 = b0->y, y1 = b0->y + b0->h, c = uu(8);
+    const int x0 = b0->x, x1 = G.look[BIGLS - 1].x + G.look[BIGLS - 1].w, y0 = b0->y, y1 = b0->y + b0->h;
     if (!gfx_touches(cv, y0, y1)) return;
     const box_t *mq = &G.look[BIGL_NIGHT];              // the moon's bite: the plate's own paint shows through it
     const float bx = (float)mq->x + (float)mq->w / 2.0f - 0.5f + (float)uu(3.4f), by = (float)mq->y + (float)mq->h / 2.0f - (float)uu(1) - 0.5f - (float)uu(2.2f);
-    const uint32_t paint = big_plate(cv, x0, y0, x1 - x0, y1 - y0, c, 0, K_TL | K_BR, bx, by);
+    const uint32_t paint = big_round_glass(cv, x0, y0, x1 - x0, y1 - y0, KEY_R, 0, bx, by, 256u);
     for (int k = 0; k < BIGLS; k++) {
         const box_t *q = &G.look[k];
         const int on = b->look == k;
@@ -704,17 +1525,20 @@ static void d_top(const ui_t *u, canvas_t *cv)
     const bigdesk_t *b = &u->big;
     if (!gfx_touches(cv, 0, uu(44))) return;
     const box_t pb = place_box(u);
-    if (b->home_hint) chip(cv, &pb, b->place, 1, K_TL);
+    if (b->home_hint) chip(cv, &pb, b->place, 1, 256u);
     else txt(cv, &FONT_MEDIUM, b->place, (float)pb.x, (float)uu(28), ink2(), 255, T_LEFT, T_SHADOW);
     gear(cv, &G.gear);
-    d_look(u, cv);
-    // the board's own words on the place's baseline: names quiet, values the mid ink, the slashes quieter
-    static const char *const NAME[5] = { "", "", "UP ", "IN ", "OUT " };
+    if (!b->pic) {                                     // over a picture no switch: it lights the desk's own map only
+        d_look(u, cv);
+    }
+    // the board's own words on the place's baseline, the version and the board, the slash quieter; over a picture none,
+    // the place and the clock are enough on it. the time up and the bytes in and out are ABOUT's
     float x = (float)(pb.x + pb.w + (b->home_hint ? uu(14) : uu(18)));
     const float y = (float)uu(28);
-    for (int k = 0; k < 5; k++) {
+    const int fits = (float)(tw(&FONT_SMALL, b->words[0], 0) + tw(&FONT_SMALL, " / ", 0) + tw(&FONT_SMALL, b->words[1], 0)) <=
+                     (float)(G.owlbox.x - uu(8)) - x;   // a long place leaves them no room before the owl: none then
+    for (int k = 0; k < 2 && !b->pic && fits; k++) {
         if (k) x += (float)txt(cv, &FONT_SMALL, " / ", x, y, C_QUIET, 153, T_LEFT, T_SHADOW);
-        if (NAME[k][0]) x += (float)txt(cv, &FONT_SMALL, NAME[k], x, y, C_QUIET, 255, T_LEFT, T_SHADOW);
         x += (float)txt(cv, &FONT_SMALL, b->words[k], x, y, C_DIM, 255, T_LEFT, T_SHADOW);
     }
     const int gx = BW - uu(44);
@@ -744,7 +1568,7 @@ static void window_title(canvas_t *cv, int k, const char *state, uint32_t sc)
 static void src_chip(canvas_t *cv, int k, const char *s)   /* where the window's data comes from: quiet words at its foot */
 {
     const box_t *w = &G.win[k];
-    const int right = w->x + w->w - uu(12) - (WIN_CUT[k] == K_BR ? uu(10) : 0);   // clear of a cut there
+    const int right = w->x + w->w - uu(12);           // the round corner is clear of it
     txt(cv, &FONT_TINY, s, (float)right, (float)(w->y + w->h - uu(12)), C_QUIET, 255, T_RIGHT, T_SPACED);
 }
 
@@ -792,7 +1616,7 @@ static float loop_r(const bigdesk_t *b, float t10)     /* colder in, warmer out 
  * light on the ring, the temperature as a loop that goes out when it is warmer, now as a hand */
 /* an hour of the dial's ring, its ends cut square as the mock's: one convex polygon, the outer edge in three chords,
  * the inner in one (an hour's inner edge bows less than half a pixel) */
-static void ring_piece(canvas_t *cv, float x, float y, float r, float w, float d0, float d1, uint32_t c)
+static void ring_piece(canvas_t *cv, float x, float y, float r, float w, float d0, float d1, uint32_t c, int a)
 {
     float xy[12];
     const float ro = r + w * 0.5f, ri = r - w * 0.5f;
@@ -805,43 +1629,150 @@ static void ring_piece(canvas_t *cv, float x, float y, float r, float w, float d
     xy[9] = y - cosf(d1 * D2R) * ri;
     xy[10] = x + sinf(d0 * D2R) * ri;
     xy[11] = y - cosf(d0 * D2R) * ri;
-    gfx_poly(cv, xy, 6, c, 255);
+    gfx_poly(cv, xy, 6, c, a);
 }
 
+/* halfway between two ways, unit vectors: where the joint of their pieces is cut */
+static void half_way(const float *a, const float *b, float *o)
+{
+    const float x = a[0] + b[0], y = a[1] + b[1], l = sqrtf(x * x + y * y);
+    o[0] = l < 1e-4f ? b[0] : x / l;
+    o[1] = l < 1e-4f ? b[1] : y / l;
+}
+
+/* a closed line through n points (xy pairs), its pieces cut where they meet, halfway between their ways, so every pixel
+ * round a joint is one piece's (ui_desk.c glow_poly). with round ends each joint's edge was laid twice, and the
+ * temperature's loop came out rough */
+#define LOOP_N 96
+static void loop_line(canvas_t *cv, const float *p, int n, float w, uint32_t c)
+{
+    float u[2 * LOOP_N];                               // each piece's way: a unit vector, 0 0 if it has no length
+    if (n < 3 || n > LOOP_N) {
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        const int j = (i + 1) % n;
+        const float dx = p[2 * j] - p[2 * i], dy = p[2 * j + 1] - p[2 * i + 1], l = sqrtf(dx * dx + dy * dy);
+        u[2 * i] = l > 1e-4f ? dx / l : 0.0f;
+        u[2 * i + 1] = l > 1e-4f ? dy / l : 0.0f;
+    }
+    gfx_halo_t H;
+    const float pw[1] = { w };
+    const int pa[1] = { 255 };
+    gfx_halo(&H, 1, pw, pa, 1);
+    for (int i = 0; i < n; i++) {
+        const int j = (i + 1) % n, h = (i + n - 1) % n;
+        if (u[2 * i] == 0.0f && u[2 * i + 1] == 0.0f) {
+            continue;
+        }
+        float cut[4];
+        half_way(u + 2 * h, u + 2 * i, cut);
+        half_way(u + 2 * i, u + 2 * j, cut + 2);
+        gfx_seg_halo(cv, p[2 * i], p[2 * i + 1], p[2 * j], p[2 * j + 1], &H, c, c, 0, 1, cut);
+    }
+}
+
+/* the same scatter each frame for the ring's stars: they stand still */
+static float wx_rnd(uint32_t v)
+{
+    v ^= v >> 16;
+    v *= 0x7feb352du;
+    v ^= v >> 15;
+    v *= 0x846ca68bu;
+    v ^= v >> 16;
+    return (float)(v & 0xFFFFu) / 65535.0f;
+}
+
+/* a cloud on the ring, as the WEATHER page lays them (ui_weather.c cloud_puffs): five puffs along it at the angle a,
+ * r out from the dial's middle, w wide, the middle one biggest; edge: its outline, darker and a pixel wider all round,
+ * laid before every fill so neighbours run into one band */
+static void wx_puffs(canvas_t *cv, float cx, float cy, float a, float r, float w, uint32_t c, int edge)
+{
+    static const float AT[5] = { -0.55f, -0.28f, 0.0f, 0.28f, 0.55f }, R[5] = { 0.17f, 0.23f, 0.29f, 0.24f, 0.18f };
+    static const float OUT[5] = { 0.02f, 0.07f, 0.09f, 0.05f, 0.0f };   // out from the middle: a rounder top
+    const float rx = sinf(a), ry = -cosf(a), x = cx + rx * r, y = cy + ry * r;
+    const uint32_t ink = edge ? mixc(c, RGB(0, 0, 0), 0.27f) : c;
+    for (int i = 0; i < 5; i++) {
+        const float px = x - ry * AT[i] * w + rx * OUT[i] * w, py = y + rx * AT[i] * w + ry * OUT[i] * w;
+        gfx_disc(cv, px, py, R[i] * w + (edge ? BS : 0.0f), ink, 255);
+    }
+}
+
+static void moon_disc(canvas_t *cv, float cx, float cy, float r, float phase);
+
+#define WX_RING uu(12)                                   /* the ring of sky: wide enough for its clouds */
 static void d_weather(const ui_t *u, canvas_t *cv)
 {
     const bigdesk_t *b = &u->big;
-    const float x = (float)G.dx[W_WEATHER], y = (float)G.dy[W_WEATHER], r = (float)G.dr;
-    if (!gfx_touches(cv, (int)(y - r - uu(10)), (int)(y + r + uu(10)))) {
+    const float x = (float)G.dx[W_WEATHER], y = (float)G.dy[W_WEATHER], r = (float)G.dr, band = (float)WX_RING;
+    if (!gfx_touches(cv, (int)(y - r - band), (int)(y + r + band))) {
         // its rows stand beside it, higher
     } else {
-        for (int h = 0; h < 24; h++) {                 // an hour a piece, in the colour it makes over the window's glass
-            const int day = (float)h + 0.5f > b->rise_h && (float)h + 0.5f < b->set_h;
-            ring_piece(cv, x, y, r, (float)uu(6), hour_a((float)h) + 1.15f, hour_a((float)(h + 1)) - 1.15f,
-                       day ? mixc(C_BG0, C_LOW, 0.55f) : mixc(C_BG0, C_QUIET, 0.35f));
+        for (int i = 0; i < 72; i++) {                 // the sky, a third of an hour a piece, each a little over the last: no seam
+            const uint32_t c = b->sky ? wx_sky_colour((float)b->skye[i]) : mixc(C_BG0, C_QUIET, 0.35f);
+            ring_piece(cv, x, y, r, band, hour_a((float)i / 3.0f), hour_a((float)(i + 1) / 3.0f) + 0.4f, c, 255);
         }
-        for (int h = 0; h < 24; h += 6) {              // noon and midnight in words, six and eighteen a tick
-            const float a = hour_a((float)h) * D2R, s = sinf(a), c = cosf(a);
-            if (h % 12 == 0) {
-                char t[4];
-                snprintf(t, sizeof t, "%02d", h);
-                txt(cv, &FONT_TINY, t, x + s * (r - (float)uu(13)) + 0.5f, y - c * (r - (float)uu(13)) + (float)uu(4), C_DIM, 255, T_CENTRE, 0);
-            } else {
-                gfx_line(cv, x + s * (r - (float)uu(6)), y - c * (r - (float)uu(6)), x + s * (r - (float)uu(12)), y - c * (r - (float)uu(12)), 1.0f, C_DIM, 255);
+        gfx_ring(cv, x, y, r + band * 0.5f, 1.0f, C_PRIM, al(0.55f));   // its edges in the theme's line
+        gfx_ring(cv, x, y, r - band * 0.5f, 1.0f, C_PRIM, al(0.4f));
+        for (int i = 0; i < 72 && b->sky; i++) {       // the night's stars on it: two a piece where the sky is dark
+            if (b->skye[i] > -9) {
+                continue;
+            }
+            for (int s = 0; s < 2; s++) {
+                const uint32_t q = (uint32_t)(i * 2 + s) * 2654435761u;
+                const float a = hour_a(((float)i + wx_rnd(q)) / 3.0f) * D2R, rr = r + (wx_rnd(q + 1u) - 0.5f) * band * 0.75f;
+                gfx_disc(cv, x + sinf(a) * rr, y - cosf(a) * rr, (0.5f + 0.5f * wx_rnd(q + 2u)) * BS, WHITE,
+                         al(0.45f + 0.45f * wx_rnd(q + 3u)));
             }
         }
         if (b->has_wx) {
-            float px = 0, py = 0;
-            for (int k = 0; k <= 96; k++) {            // the temperature's loop
-                const float h = (float)k / 4.0f;
+            for (int pass = 1; pass >= 0; pass--) {    // the clouds: every outline, then every fill
+                for (int h = 0; h < 24; h++) {
+                    if (b->cl[h] < 15) {
+                        continue;
+                    }
+                    const int night = b->sky && b->skye[h * 3 + 1] < -3;
+                    const uint32_t c = b->rain[h] ? (night ? RGB(62, 72, 96) : RGB(168, 178, 196)) : night ? RGB(74, 86, 114) : RGB(244, 248, 253);
+                    wx_puffs(cv, x, y, hour_a((float)h + 0.5f) * D2R, r, band * (0.45f + 0.62f * (float)b->cl[h] / 100.0f), c, pass);
+                }
+            }
+            for (int h = 0; h < 24; h++) {             // the rain under the ring, longer the more
+                if (!b->rain[h]) {
+                    continue;
+                }
+                const float a = hour_a((float)h + 0.5f) * D2R, mm = (float)b->rain[h] / 10.0f;
+                const float r0 = r - band * 0.5f - (float)uu(2), r1 = r0 - clampf(3.0f + mm * 4.0f, 3.0f, 10.0f) * BS;
+                gfx_line(cv, x + sinf(a) * r0, y - cosf(a) * r0, x + sinf(a) * r1, y - cosf(a) * r1, lw(1.6f), RAIN_C, 235);
+            }
+        }
+        if (b->sky && b->set_h > b->rise_h) {          // the sun up and down: the low sun's colour across the ring
+            const float hs[2] = { b->rise_h, b->set_h };
+            for (int i = 0; i < 2; i++) {
+                const float a = hour_a(hs[i]) * D2R, ri = r - band * 0.5f, ro = r + band * 0.5f;
+                gfx_line(cv, x + sinf(a) * ri, y - cosf(a) * ri, x + sinf(a) * ro, y - cosf(a) * ro, lw(1.4f), DAWN_C, 230);
+            }
+        }
+        for (int h = 0; h < 24; h += 6) {              // noon and midnight in words, six and eighteen a tick
+            const float a = hour_a((float)h) * D2R, s = sinf(a), c = cosf(a), ri = r - band * 0.5f;
+            if (h % 12 == 0) {
+                char t[4];
+                snprintf(t, sizeof t, "%02d", h);
+                txt(cv, &FONT_TINY, t, x + s * (ri - (float)uu(9)) + 0.5f, y - c * (ri - (float)uu(9)) + (float)uu(4), C_DIM, 255, T_CENTRE, 0);
+            } else {
+                gfx_line(cv, x + s * (ri - (float)uu(1)), y - c * (ri - (float)uu(1)), x + s * (ri - (float)uu(6)), y - c * (ri - (float)uu(6)), 1.0f, C_DIM, 255);
+            }
+        }
+        if (b->has_wx) {
+            float xy[2 * LOOP_N];
+            for (int k = 0; k < LOOP_N; k++) {         // the temperature's loop, a point every quarter of an hour
+                const float h = (float)k * 24.0f / (float)LOOP_N;
                 const int i0 = (int)h % 24, i1 = (i0 + 1) % 24;
                 const float t = (float)b->t10[i0] + (float)(b->t10[i1] - b->t10[i0]) * (h - floorf(h));
-                const float rr = loop_r(b, t), a = hour_a(h) * D2R, qx = x + sinf(a) * rr, qy = y - cosf(a) * rr;
-                // round ends, whole: square ends leave a notch at each bend, see-through pieces bead where they overlap
-                if (k) gfx_line(cv, px, py, qx, qy, lw(1.5f), C_FOCUS, 255);
-                px = qx;
-                py = qy;
+                const float rr = loop_r(b, t), a = hour_a(h) * D2R;
+                xy[2 * k] = x + sinf(a) * rr;
+                xy[2 * k + 1] = y - cosf(a) * rr;
             }
+            loop_line(cv, xy, LOOP_N, lw(1.5f), C_FOCUS);
             const int hh[2] = { b->lo_h, b->hi_h };
             const int16_t tt[2] = { b->lo10, b->hi10 };
             for (int i = 0; i < 2; i++) {              // the coldest and the warmest hour, as the site's dial says them
@@ -849,15 +1780,22 @@ static void d_weather(const ui_t *u, canvas_t *cv)
                 gfx_disc(cv, qx, qy, 2.2f * BS, C_FOCUS, 255);
                 char t[8];
                 deg_text(u, tt[i], t, sizeof t);
-                txt(cv, &FONT_TINY, t, qx + sinf(a) * (float)uu(12) + 0.5f, qy - cosf(a) * (float)uu(12) + (float)uu(4), C_FOCUS, 255, T_CENTRE, 0);
+                const float lo = rr + (float)uu(12) > r - band * 0.5f - (float)uu(5) ? -(float)uu(11) : (float)uu(12);   // inside the loop when the ring is near
+                txt(cv, &FONT_TINY, t, qx + sinf(a) * lo + 0.5f, qy - cosf(a) * lo + (float)uu(4), C_FOCUS, 255, T_CENTRE, 0);
             }
+            wx_pic(cv, b->wx_kind, b->sky_el < -0.833f, x, y - (float)uu(17), (float)uu(18), 0.0f, 255);   // the weather now, as the page's middle
             txt(cv, &FONT_MEDIUM, b->now_t, x + 0.5f, y + (float)uu(8), ink2(), 255, T_CENTRE, 0);
         }
         txt(cv, &FONT_TINY, b->clock, x + 0.5f, y + (float)uu(26), C_DIM, 255, T_CENTRE, 0);
-        if (b->sky) {                                  // the now hand, the same on every page
-            const float a = hour_a(b->now_h) * D2R, s = sinf(a), c = cosf(a), r1 = r + (float)uu(5);
-            gfx_line(cv, x + s * r * 0.42f, y - c * r * 0.42f, x + s * r1, y - c * r1, lw(1.5f), C_LOW, 255);
-            gfx_disc(cv, x + s * r1, y - c * r1, (float)uu(3), C_LOW, 255);
+        if (b->sky) {                                  // the now hand, the same on every page; the sun or the moon at its tip
+            const float a = hour_a(b->now_h) * D2R, s = sinf(a), c = cosf(a), tx = x + s * r, ty = y - c * r;
+            gfx_line(cv, x + s * r * 0.42f, y - c * r * 0.42f, x + s * (r - band * 0.5f), y - c * (r - band * 0.5f), lw(1.5f), C_LOW, 255);
+            gfx_disc(cv, tx, ty, 5.0f * BS, C_BG0, al(0.6f));
+            if (b->sky_el > -0.833f) {
+                gfx_disc(cv, tx, ty, 3.8f * BS, SUN_C, 255);
+            } else {
+                moon_disc(cv, tx, ty, 3.8f * BS, b->moon_ph);
+            }
         }
     }
     const char *const k[3] = { "FEELS", b->has_wx ? b->wind_k : "WIND", b->has_wx ? b->pres_k : "PRESSURE" };
@@ -894,7 +1832,7 @@ static void d_sky(const ui_t *u, canvas_t *cv)
     const bigdesk_t *b = &u->big;
     const float x = (float)G.dx[W_SKY], y = (float)G.dy[W_SKY], r = (float)G.dr;
     if (gfx_touches(cv, (int)(y - r - uu(14)), (int)(y + r + uu(14)))) {
-        const uint32_t dome = mixc(C_BG0, DAY_DOME, b->sky_day);
+        const uint32_t dome = mixc(C_BG0, DAY_DOME, b->sky_day * 0.45f);   // a star chart: the day only a blue over it
         const float gx = x - sinf(b->sky_az * D2R) * r, gy = y - cosf(b->sky_az * D2R) * r;
         for (int yy = (int)(y - r - 1); yy <= (int)(y + r + 1); yy++) {   // the dome, the low sun's light on its rim inside
             uint32_t *row = gfx_row(cv, yy);
@@ -918,14 +1856,15 @@ static void d_sky(const ui_t *u, canvas_t *cv)
             gfx_disc(cv, sx, sy, (float)uu(11), SUN_C, 46);
             gfx_disc(cv, sx, sy, (float)uu(6), SUN_C, 255);
         }
-        if (b->sky && b->sky_stars > 0.01f) {
-            const float k = (r - (float)uu(3)) / 4096.0f;
-            for (int l = 0; l < b->nl; l++)
+        if (b->sky) {                                  // the stars up now, by day too: SKY's chart, a little quieter then
+            const float k = (r - (float)uu(3)) / 4096.0f, st = 0.7f + 0.3f * b->sky_stars;
+            for (int l = 0; l < b->nl; l++) {
                 gfx_line(cv, x + b->lx[l][0] * k, y + b->lx[l][1] * k, x + b->lx[l][2] * k, y + b->lx[l][3] * k, 1.0f, C_PRIM,
-                         al(0.45f * b->sky_stars));
+                         al(0.45f * st));
+            }
             for (int s = 0; s < b->ns; s++) {
                 const float m = (float)b->sa[s] / 255.0f;
-                gfx_disc(cv, x + b->sx[s] * k, y + b->sy[s] * k, (0.6f + m * 0.9f) * BS, C_FOCUS, al((0.35f + m * 0.6f) * b->sky_stars));
+                gfx_disc(cv, x + b->sx[s] * k, y + b->sy[s] * k, (0.6f + m * 0.9f) * BS, C_FOCUS, al((0.35f + m * 0.6f) * st));
             }
         }
         if (b->sky && b->moon_el > 0.0f) {             // the moon where it is now, as much of it lit; by day too
@@ -943,36 +1882,27 @@ static void d_sky(const ui_t *u, canvas_t *cv)
     rows3(cv, G.dx[W_SKY] + G.dr + uu(14), G.win[W_SKY].y + uu(62), k, v);
 }
 
-static void ship_mark(canvas_t *cv, float x, float y, uint32_t col, int moving)   /* SHIPS' mark, its bow to the right */
-{
-    const float s = 1.4f * BS;
-    if (moving) {
-        gfx_tri(cv, x + 6.5f * s, y, x - 4.5f * s, y - 3.4f * s, x - 4.5f * s, y + 3.4f * s, mixc(col, C_FOCUS, 0.24f), 255);
-        return;
-    }
-    const float w = fmaxf(1.0f, roundf(1.2f * BS * 2.0f) / 2.0f);
-    gfx_line(cv, x + 6.5f * s, y, x - 4.5f * s, y - 3.4f * s, w, col, 235);
-    gfx_line(cv, x - 4.5f * s, y - 3.4f * s, x - 4.5f * s, y + 3.4f * s, w, col, 235);
-    gfx_line(cv, x - 4.5f * s, y + 3.4f * s, x + 6.5f * s, y, w, col, 235);
-}
-
-/* the ships: the nearest three, as SHIPS lists them, each its mark in what it carries' colour, filled under way, an
- * outline standing; its speed, or what it does instead, in that colour */
+/* SHIPS as RADAR has its planes: a scope round where SHIPS looks, north up, out to the radar's range, the ships on it
+ * the moving layer's (d_scope_ships); beside it how many there are, how many under way, and the nearest */
 static void d_ships(const ui_t *u, canvas_t *cv)
 {
     const bigdesk_t *b = &u->big;
-    const box_t *w = &G.win[W_SHIPS];
-    int y = w->y + uu(56);
-    if (!b->nship) {
-        txt(cv, &FONT_SMALL, b->state[W_SHIPS], (float)(w->x + uu(38)), (float)y, C_QUIET, 255, T_LEFT, 0);
-        return;
+    const float x = (float)G.dx[W_SHIPS], y = (float)G.dy[W_SHIPS], r = (float)G.dr;
+    gfx_disc(cv, x, y, r, C_GLASS, 115);
+    gfx_ring(cv, x, y, r, lw(1.5f), C_PRIM, 204);
+    dash_ring(cv, x, y, r / 3.0f, (float)uu(2), (float)uu(4), C_QUIET, 179);
+    dash_ring(cv, x, y, r * 2.0f / 3.0f, (float)uu(2), (float)uu(4), C_QUIET, 179);
+    for (int d = 0; d < 360; d += 30) {
+        const float r0 = r + (float)uu(2), r1 = r + (float)uu(d % 90 == 0 ? 7.0f : 4.0f), s = sinf((float)d * D2R), c = cosf((float)d * D2R);
+        gfx_line(cv, x + s * r0, y - c * r0, x + s * r1, y - c * r1, 1.0f, C_PRIM, 204);
     }
-    for (int n = 0; n < b->nship; n++, y += uu(44)) {
-        ship_mark(cv, (float)(w->x + uu(22)), (float)(y - uu(5)), b->ship_c[n], b->ship_moving[n]);
-        txt(cv, &FONT_SMALL, b->ship_n[n], (float)(w->x + uu(38)), (float)y, ink2(), 255, T_LEFT, 0);
-        txt(cv, &FONT_SMALL, b->ship_d[n], (float)(w->x + w->w - uu(12)), (float)y, ink2(), 255, T_RIGHT, 0);
-        txt(cv, &FONT_SMALL, b->ship_s[n], (float)(w->x + uu(38)), (float)(y + uu(17)), b->ship_c[n], 255, T_LEFT, 0);
-    }
+    txt(cv, &FONT_SMALL, "N", x + 0.5f, y - r - (float)uu(9), ink2(), 255, T_CENTRE, 0);
+    char vn[8], vm[8];
+    snprintf(vn, sizeof vn, "%d", b->nship);
+    snprintf(vm, sizeof vm, "%d", b->nmove);
+    const char *const k[3] = { "SHIPS", "MOVING", "NEAREST" };
+    const char *const v[3] = { b->ships_here ? vn : "--", b->ships_here ? vm : "--", b->ships_here && b->nship ? b->ship_d : "--" };
+    rows3(cv, G.dx[W_SHIPS] + G.dr + uu(14), G.win[W_SHIPS].y + uu(62), k, v);
 }
 
 /* --- the owl at home: the desk's owl, smaller, in the theme's colours; its rings --- */
@@ -1037,6 +1967,31 @@ static void d_scope_planes(const ui_t *u, canvas_t *cv)
     }
 }
 
+/* SHIPS' window's ships on its scope, as RADAR's planes are on its own: each in what it carries' colour as SHIPS has
+ * it, its bow where it heads, filled under way and an outline standing, a dot when it says neither. no buoys */
+static void d_scope_ships(const ui_t *u, canvas_t *cv)
+{
+    const bigdesk_t *b = &u->big;
+    for (int i = 0; i < b->nsm; i++) {                 // from their marks (ships_frame), each in the bands it touches
+        const bigmark_t *m = &b->sm[i];
+        if (!gfx_touches(cv, (int)m->y - uu(8), (int)m->y + uu(8))) {
+            continue;
+        }
+        const uint32_t col = mark_col(m->col);
+        if (m->a < 0.0f) {
+            gfx_disc(cv, m->x, m->y, 1.5f * BS, col, al(0.9f));
+            continue;
+        }
+        float p[6];
+        ship_corners(m->x, m->y, m->a, 0.9f * BS, p);
+        if (m->moving) {
+            gfx_tri(cv, p[0], p[1], p[2], p[3], p[4], p[5], mixc(col, C_FOCUS, 0.24f), 255);
+        } else {
+            ship_outline(cv, p, 1.0f, col, al(0.92f));
+        }
+    }
+}
+
 /* the sweep, where the panel does not add it itself (the boards with no moving layer) */
 static void d_sweep(const ui_t *u, canvas_t *cv)
 {
@@ -1053,6 +2008,42 @@ static void d_sweep(const ui_t *u, canvas_t *cv)
     gfx_line(cv, x, y, x + sinf(edge * D2R) * r, y - cosf(edge * D2R) * r, 1.0f, C_FOCUS, dim ? 90 : lv == 2 ? 255 : lv == 1 ? 235 : 179);
 }
 
+/* the owl's card, THIS BOARD, as the small desks have it (ui_desk.c card_of): the board's state in two columns of
+ * three, a name over its value as in the windows; at its foot the colours, a lamp each on a key, the one in use
+ * lit, and the key that puts the windows away or brings them back. on the moving layer: up the moment it is asked */
+static void d_card(const ui_t *u, canvas_t *cv)
+{
+    const bigdesk_t *b = &u->big;
+    const box_t *c = &G.card;
+    if (!b->card_n || !gfx_touches(cv, c->y - 1, c->y + c->h + 1)) {
+        return;
+    }
+    big_round_glass(cv, c->x, c->y, c->w, c->h, WIN_R, 0, 0, 0, 256u);
+    txt(cv, &FONT_SMALL, "THIS BOARD", (float)(c->x + uu(14)), (float)(c->y + uu(22)), title_ink(), 255, T_LEFT, T_SPACED);
+    for (int i = 0; i < b->card_n; i++) {
+        const int right = i >= 3, x = c->x + (right ? uu(168) : uu(16)), y = c->y + uu(52) + (i % 3) * uu(34);
+        const int room = (right ? c->x + c->w - uu(14) : c->x + uu(160)) - x;
+        char v[sizeof b->card_v[0]];
+        snprintf(v, sizeof v, "%s", b->card_v[i]);
+        char *sp;
+        while (tw(&FONT_SMALL, v, 0) > room && (sp = strrchr(v, ' ')) != NULL) {   // the last words go when they do not fit
+            *sp = 0;
+        }
+        const uint32_t vc = b->card_c[i] == C_PRIM || b->card_c[i] == C_FOCUS ? ink2() : b->card_c[i];   // a trouble keeps its colour
+        txt(cv, &FONT_TINY, b->card_k[i], (float)x, (float)y, C_QUIET, 255, T_LEFT, T_SPACED);
+        txt(cv, &FONT_SMALL, v, (float)x, (float)(y + uu(18)), vc, 255, T_LEFT, 0);
+    }
+    for (int t = 0; t < UI_THEMES; t++) {
+        const box_t *s = &G.sw[t];
+        const int cur = t == u->theme;
+        const float cx = (float)s->x + (float)s->w / 2.0f, cy = (float)s->y + (float)s->h / 2.0f;
+        big_round_glass(cv, s->x, s->y, s->w, s->h, KEY_R, cur, 0, 0, 256u);
+        gfx_glow(cv, cx, cy, (float)s->h * 0.42f, UI_THEME[t].prim, cur ? 200 : 130);
+        gfx_disc(cv, cx, cy, (float)s->h * 0.2f, UI_THEME[t].prim, 255);
+    }
+    chip(cv, &G.pkey, b->bare ? "SHOW PANELS" : "HIDE PANELS", ui_pressing(u) && u->t_hit == HIT_DESK + BIG_H_PANELS, 256u);
+}
+
 /* --- the strips --- */
 void bigdesk_draw(ui_t *u, canvas_t *cv)
 {
@@ -1067,34 +2058,53 @@ void bigdesk_draw(ui_t *u, canvas_t *cv)
     const bigdesk_t *b = &u->big;
     d_ground(u, &g);
     d_rings(u, &g);
-    d_lines(&g);
+    if (!b->bare) {                                    // the windows put away (the owl's card): no lines to them
+        d_lines(&g);
+    }
+    d_home(u, &g);
+    d_pic_ships(u, &g);                                // the ships: the background's, they hardly move (ships_frame)
     if (!bg_only) {                                    // under the windows' glass: the moving layer puts them over it
-        d_pulses(u, &g);
+        if (!b->bare) {
+            d_pulses(u, &g);
+        }
         d_map_planes(u, &g);
+        d_pic_planes(u, &g);
+    } else if (s_planes_shot) {
+        d_pic_planes(u, &g);
     }
     d_top(u, &g);
-    for (int k = 0; k < WINS; k++) {
-        window_frame(&g, k, b->press == 1 + WIN_APP[k]);
-        window_title(&g, k, k == W_SHIPS && b->nship ? b->ships_at : b->state[k], k == W_SHIPS && b->nship ? C_FOCUS : b->state_c[k]);
+    if (!b->bare) {
+        for (int k = 0; k < WINS; k++) {
+            window_frame(&g, k, b->press == 1 + WIN_APP[k], b->pic != NULL);
+            window_title(&g, k, k == W_SHIPS && b->ships_here ? b->ships_at : b->state[k], k == W_SHIPS && b->ships_here ? C_FOCUS : b->state_c[k]);
+        }
+        src_chip(&g, W_RADAR, u->net.server[0] ? u->net.server : "ADSB.LOL");
+        src_chip(&g, W_WEATHER, "OPEN-METEO");
+        src_chip(&g, W_SKY, "ON BOARD");
+        src_chip(&g, W_SHIPS, "OPEN WATERS");
+        for (int k = 0; k < 2; k++) chip(&g, &G.chip[k], CHIP_NAME[k], b->press == 1 + CHIP_APP[k], b->pic ? 158u : 256u);
     }
-    src_chip(&g, W_RADAR, u->net.server[0] ? u->net.server : "ADSB.LOL");
-    src_chip(&g, W_WEATHER, "OPEN-METEO");
-    src_chip(&g, W_SKY, "ON BOARD");
-    src_chip(&g, W_SHIPS, "OPEN WATERS");
-    for (int k = 0; k < 2; k++) chip(&g, &G.chip[k], CHIP_NAME[k], b->press == 1 + CHIP_APP[k], CHIP_CUT[k]);
-    if (b->map) {                                      // whose map it is: the licence asks for the name to be read
+    if (b->map || b->pic) {                            // whose map it is: the licence asks for the name to be read
         fill(&g, G.credit.x, G.credit.y, G.credit.w, G.credit.h, C_BG0, 115);
         txt(&g, &FONT_SMALL, CREDIT, (float)BW / 2.0f, (float)(G.credit.y + uu(14)), C_DIM, 242, T_CENTRE, 0);
     }
     d_owl(&g);
-    d_radar(u, &g);
-    d_weather(u, &g);
-    d_sky(u, &g);
-    d_ships(u, &g);
+    if (!b->bare) {
+        d_radar(u, &g);
+        d_weather(u, &g);
+        d_sky(u, &g);
+        d_ships(u, &g);
+        d_scope_ships(u, &g);                          // its ships on its scope: the background's too
+    }
     if (!bg_only) {
         d_eyes(u, &g);
-        d_sweep(u, &g);
-        d_scope_planes(u, &g);
+        if (!b->bare) {
+            d_sweep(u, &g);
+            d_scope_planes(u, &g);
+        }
+        d_card(u, &g);
+    } else if (s_planes_shot) {                        // OWLOS DESKPIC SHOTS: what the moving layer has, in the shots too
+        d_card(u, &g);
     }
 }
 
@@ -1107,25 +2117,79 @@ static void clear_box(canvas_t *cv, int x, int y, int w, int h)
     }
 }
 
+/* the layer in a box k of 256 as strong: its colour and its coverage both (gfx.h: the colour is scaled by it) */
+static void dim_box(canvas_t *cv, int x, int y, int w, int h, uint32_t k)
+{
+    for (int yy = imx(y, cv->y0); yy < imn(y + h, cv->y0 + cv->h); yy++) {
+        uint32_t *row = cv->px + (yy - cv->y0) * GFX_PW;
+        for (int xx = imx(x, 0); xx < imn(x + w, GFX_PW); xx++) {
+            const uint32_t p = row[xx];
+            if (p) {
+                row[xx] = (((p & 0x00FF00FFu) * k >> 8) & 0x00FF00FFu) | (((p >> 8 & 0x00FF00FFu) * k) & 0xFF00FF00u);
+            }
+        }
+    }
+}
+
+/* the glass over what flies behind a window or a key on the picture, only where the planes drawn there are: from the
+ * leftmost one's left to the rightmost one's right, over the band's rows the box has (dim_box). the rest of the layer
+ * there is empty: dimmed, nothing of it would change */
+static void dim_planes(const ui_t *u, canvas_t *cv, const box_t *w)
+{
+    const bigdesk_t *b = &u->big;
+    int x0 = w->x + w->w, x1 = w->x;
+    for (int o = 0; o < b->npl; o++) {
+        const bigplane_t *q = &b->pl[o];
+        if (q->x1 < w->x || q->x0 >= w->x + w->w || q->y1 < w->y || q->y0 >= w->y + w->h || !gfx_touches(cv, q->y0, q->y1)) {
+            continue;
+        }
+        x0 = imn(x0, q->x0);
+        x1 = imx(x1, q->x1 + 1);
+    }
+    x0 = imx(x0, w->x);
+    x1 = imn(x1, w->x + w->w);
+    if (x1 > x0) {
+        dim_box(cv, x0, w->y, x1 - x0, w->h, 85u);
+    }
+}
+
 void bigdesk_top(ui_t *u, canvas_t *cv)
 {
     if (!G.ready) return;
     canvas_t g = *cv;
     g.glass = 1;
-    d_pulses(u, &g);
+    const int bare = u->big.bare;                      // the windows put away (the owl's card): no glass, nothing in them
+    if (!bare) {
+        d_pulses(u, &g);
+    }
     d_map_planes(u, &g);
-    // the windows and the owl stand over the sky: nothing of the planes in them, nor over the top line
-    for (int k = 0; k < WINS; k++) clear_box(&g, G.win[k].x, G.win[k].y, G.win[k].w, G.win[k].h);
+    d_pic_planes(u, &g);                               // (the ships are the background's: they hardly move)
+    // the windows and the owl stand over the sky: nothing of the planes in them, nor over the top line. over the picture
+    // the windows are glass: what flies behind one is seen through it, a third of its light (d_pic_planes: no words),
+    // laid only where a plane is
+    for (int k = 0; k < WINS && !bare; k++) {
+        if (u->big.pic) {
+            dim_planes(u, &g, &G.win[k]);
+        } else {
+            clear_box(&g, G.win[k].x, G.win[k].y, G.win[k].w, G.win[k].h);
+        }
+    }
+    for (int k = 0; k < 2 && u->big.pic && !bare; k++) {   // the keys under the owl are glass there too
+        dim_planes(u, &g, &G.chip[k]);
+    }
     clear_box(&g, G.owlbox.x, G.owlbox.y, G.owlbox.w, G.owlbox.h);
     clear_box(&g, 0, 0, GFX_PW, uu(40));
     d_eyes(u, &g);
-    d_scope_planes(u, &g);
+    if (!bare) {
+        d_scope_planes(u, &g);
+    }
+    d_card(u, &g);                                     // the owl's card over all, the moment it is asked
 }
 
 void bigdesk_top_info(const ui_t *u, ui_top_t *t)
 {
     memset(t, 0, sizeof *t);
-    t->beam = u->opt.sweep != SWEEP_OFF;               // the radar window's sweep, the panel's own
+    t->beam = u->opt.sweep != SWEEP_OFF && !u->big.bare;   // the radar window's sweep, the panel's own: none, the windows away
     t->cx = G.dx[W_RADAR];
     t->cy = G.dy[W_RADAR];
     t->r = G.sr;
@@ -1152,22 +2216,43 @@ int bigdesk_hit(const ui_t *u, int x, int y)
 {
     if (!G.ready) return HIT_NONE;
     const int gx = (int)GFX_PX((float)x), gy = (int)GFX_PX((float)y);
+    if (u->desk.card) {                                // the owl's card up: a colour, its key; any other tap puts it away
+        for (int t = 0; t < UI_THEMES; t++) {
+            if (in(&G.sw[t], gx, gy, uu(3))) {
+                return HIT_DESK + DESK_H_THEME + t;
+            }
+        }
+        return in(&G.pkey, gx, gy, uu(4)) ? HIT_DESK + BIG_H_PANELS : HIT_DESK + DESK_H_CARD;
+    }
     if (in(&G.gear, gx, gy, uu(4))) return HIT_DESK + DESK_H_GEAR;
-    for (int k = 0; k < BIGLS; k++) if (in(&G.look[k], gx, gy, 0) || (gy < G.look[k].y && in(&G.look[k], gx, gy + uu(6), 0))) return HIT_DESK + BIG_H_LOOK + k;
+    if (in(&G.owlbox, gx, gy, 0)) {                    // the owl: its card
+        return HIT_DESK + DESK_H_HUB;
+    }
+    for (int k = 0; k < BIGLS && !u->big.pic; k++) {   // the switch, where it is drawn: not over a picture
+        if (in(&G.look[k], gx, gy, 0) || (gy < G.look[k].y && in(&G.look[k], gx, gy + uu(6), 0))) {
+            return HIT_DESK + BIG_H_LOOK + k;
+        }
+    }
 #if UI_WIFI_PAGE
     if (u->big.home_hint) {                            // SET YOUR HOME: the home's keyboard
         const box_t pb = place_box(u);
         if (in(&pb, gx, gy, uu(4))) return HIT_DESK + DESK_H_HOME;
     }
 #endif
-    for (int k = 0; k < WINS; k++) if (in(&G.win[k], gx, gy, 0)) return HIT_DESK + DESK_H_APP + WIN_APP[k];
-    for (int k = 0; k < 2; k++) if (in(&G.chip[k], gx, gy, uu(4))) return HIT_DESK + DESK_H_APP + CHIP_APP[k];
+    for (int k = 0; k < WINS && !u->big.bare; k++) if (in(&G.win[k], gx, gy, 0)) return HIT_DESK + DESK_H_APP + WIN_APP[k];
+    for (int k = 0; k < 2 && !u->big.bare; k++) if (in(&G.chip[k], gx, gy, uu(4))) return HIT_DESK + DESK_H_APP + CHIP_APP[k];
     return HIT_NONE;
 }
 
-int bigdesk_act(ui_t *u, int hit)
+int bigdesk_act(ui_t *u, int hit, ui_cmd_t *cmd)
 {
     const int h = hit - HIT_DESK;
+    if (h == BIG_H_PANELS) {                           // the card's key: the windows away, or back; the card goes with it
+        u->big.bare = (uint8_t)!u->big.bare;
+        u->desk.card = 0;
+        cmd->desk_bare = 1;                            // kept: the desk starts so again
+        return 1;
+    }
     if (h >= BIG_H_LOOK && h < BIG_H_LOOK + BIGLS) {   // the day or night switch: the next background has it
         u->big.look = (uint8_t)(h - BIG_H_LOOK);
         return 1;

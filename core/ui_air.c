@@ -207,6 +207,27 @@ static float shown(int i) { return i < W->n ? W->level[i] : FLOOR_DB; }
 /* a channel's colour by how busy it is: up to a quarter of the time, up to half, more */
 static uint32_t busy_colour(float b) { return b < 0.25f ? C_PRIM : b < 0.5f ? C_LOW : C_ALARM == UI_THEME[2].alarm ? RGB(255, 76, 56) : C_ALARM; }   // AMBER's alarm is a purple
 
+/* a colour out of the dark, t of 256 of the way. on the tube's page the main colour goes as its lens's light does (tube.c
+ * DIG_AT): through the glass's blue and the quiet ink to it, so the depths are the radar's blue and only the bright is
+ * its green; the other colours, and every other board, straight from the dark */
+static int s_ramp;                                     /* 1 while the tube's page is drawn (airleft_draw) */
+static uint32_t deep(uint32_t c, uint32_t t)
+{
+    if (!s_ramp || c != C_PRIM) {
+        return gfx_mix(C_BG0, c, t);
+    }
+    static const uint16_t AT[4] = { 0, 50, 149, 256 };  // the dark, the glass, the quiet, the main: 0, 0.14, 0.42 and 0.72 of the lens's light
+    const uint32_t P[4] = { C_BG0, C_GLASS, C_QUIET, C_PRIM };
+    if (t > 256u) {
+        t = 256u;
+    }
+    int k = 0;
+    while (k < 2 && t > AT[k + 1]) {
+        k++;
+    }
+    return gfx_mix(P[k], P[k + 1], (t - AT[k]) * 256u / (uint32_t)(AT[k + 1] - AT[k]));
+}
+
 /* WAVES' room: a floor with a line a channel, the waves across it one behind another, the scale on the wall behind */
 #if RADAR_BIG
 #define RG_F    G.rg_f
@@ -491,8 +512,8 @@ static void wave_draw(canvas_t *cv, const wave_t *w, uint32_t c, int state)
     }
 #endif
     const int lit = state == 1 ? 256 : state == 2 ? 95 : 210;
-    const uint32_t roof = gfx_mix(C_BG0, c, (uint32_t)(lit * 225 / 256)), left = gfx_mix(C_BG0, c, (uint32_t)(lit * 120 / 256));
-    const uint32_t right = gfx_mix(C_BG0, c, (uint32_t)(lit * 70 / 256)), hot = gfx_mix(gfx_mix(C_BG0, c, (uint32_t)lit), RGB(255, 255, 255), state == 2 ? 0 : 80);
+    const uint32_t roof = deep(c, (uint32_t)(lit * 225 / 256)), left = deep(c, (uint32_t)(lit * 120 / 256));
+    const uint32_t right = deep(c, (uint32_t)(lit * 70 / 256)), hot = gfx_mix(deep(c, (uint32_t)lit), RGB(255, 255, 255), state == 2 ? 0 : 80);
     float over = 0;                                    // the front's half width a row higher: the edge goes as far in
     for (int y = ya; y <= yb; y++) {
         const int n = dy < bot - y ? dy : bot - y;     // the back, n rows up the screen, dx along
@@ -503,7 +524,7 @@ static void wave_draw(canvas_t *cv, const wave_t *w, uint32_t c, int state)
         const uint32_t up = (uint32_t)clampf(256.0f - bd * 40.0f, 0, 256);   // the shoulders still look up
         if (m - back < xm - half) span(cv, y, m - back, xm - half, gfx_mix(left, roof, up), 256);
         if (m + back > xm + half) span(cv, y, xm + half, m + back, gfx_mix(right, roof, up), 256);
-        span(cv, y, xm - half, xm + half, gfx_mix(C_BG0, c, (uint32_t)((float)lit * (0.50f - 0.38f * d / h))), 240);
+        span(cv, y, xm - half, xm + half, deep(c, (uint32_t)((float)lit * (0.50f - 0.38f * d / h))), 240);
         const float in = fminf(over, half - WAVE_EDGE);
         span(cv, y, xm - half, xm - in, hot, 256);
         span(cv, y, xm + in, xm + half, hot, 256);
@@ -583,7 +604,7 @@ static float city_y(float s) { return CITY_V + (CITY_F - CITY_V) * s; }
 // far rows go into the dark
 static uint32_t fog(uint32_t c, int light, float z)
 {
-    const uint32_t l = gfx_mix(C_BG0, c, (uint32_t)light);
+    const uint32_t l = deep(c, (uint32_t)light);
     return gfx_mix(l, C_BG0, (uint32_t)clampf(z * 12.0f, 0, 185));
 }
 
@@ -836,7 +857,7 @@ static void find_col(canvas_t *cv, const col_t *c)
     if (!gfx_touches(cv, y1 - c->dy - 1, c->y + 1)) return;
     const int old = 256 - c->age * 5 / 2;
     const uint32_t top = near_colour((float)c->h / (float)c->full);
-    const uint32_t side = gfx_mix(C_BG0, top, (uint32_t)(old * 85 / 256)), roof = gfx_mix(C_BG0, top, (uint32_t)(old * 235 / 256));
+    const uint32_t side = deep(top, (uint32_t)(old * 85 / 256)), roof = deep(top, (uint32_t)(old * 235 / 256));
     const int from = c->dx > 0 ? x1 : c->x0 + c->dx, to = c->dx > 0 ? x1 + c->dx : c->x0;
     for (int x = from; x < to; x++) {
         const int up = c->dy * (c->dx > 0 ? x - x1 + 1 : c->x0 - x) / abs(c->dx);
@@ -847,7 +868,7 @@ static void find_col(canvas_t *cv, const col_t *c)
     for (int k = 0; k < 3; k++) {
         if (cut[k + 1] <= cut[k]) continue;
         const uint32_t col = k == 0 ? C_PRIM : k == 1 ? C_LOW : C_FOCUS;
-        gfx_fill(cv, c->x0, c->y - cut[k + 1], x1 - c->x0, cut[k + 1] - cut[k], gfx_mix(C_BG0, col, (uint32_t)(old * (c->age ? 150 : 250) / 256)), 256);
+        gfx_fill(cv, c->x0, c->y - cut[k + 1], x1 - c->x0, cut[k + 1] - cut[k], deep(col, (uint32_t)(old * (c->age ? 150 : 250) / 256)), 256);
     }
     const float seg = (float)c->full / 24.0f;
     for (float q = seg; seg >= 3.0f && q < (float)c->h; q += seg) gfx_hline(cv, c->x0, x1 - 1, c->y - (int)lroundf(q), C_BG0, 170);
@@ -1332,10 +1353,12 @@ static void corners(const ui_t *u, canvas_t *cv, const air_t *a)
     if (!gfx_touches(cv, 0, uu(52))) return;
     static const char *const WORD[AIR_PAGES] = { "HOW BUSY, PERCENT", "2.4 GHZ, HOW LOUD", "ALL NETWORKS" };
     char b[24];
-    txt(cv, &FONT_MEDIUM, "WIFI SCAN", (float)uu(10), (float)uu(26), C_FOCUS, 255, T_LEFT, 0);
-    const int ow = txt(cv, &FONT_SMALL, RADAR_AIR_LISTEN ? "OWN RADIO  " : "ITS C6 RADIO  ", (float)uu(10), (float)uu(46), C_QUIET, 255, T_LEFT, 0);
-    snprintf(b, sizeof b, a->nets == 1 ? "%d NETWORK" : "%d NETWORKS", a->nets);
-    if (!UI_TUBE(u)) txt(cv, &FONT_SMALL, b, (float)(uu(10) + ow), (float)uu(46), C_FOCUS, 255, T_LEFT, 0);     // beside the tube's page its side says it
+    if (!UI_TUBE(u)) {                                 // the tube's pages carry no name in a corner: its side says what this is
+        txt(cv, &FONT_MEDIUM, "WIFI SCAN", (float)uu(10), (float)uu(26), C_FOCUS, 255, T_LEFT, 0);
+        const int ow = txt(cv, &FONT_SMALL, RADAR_AIR_LISTEN ? "OWN RADIO  " : "ITS C6 RADIO  ", (float)uu(10), (float)uu(46), C_QUIET, 255, T_LEFT, 0);
+        snprintf(b, sizeof b, a->nets == 1 ? "%d NETWORK" : "%d NETWORKS", a->nets);
+        txt(cv, &FONT_SMALL, b, (float)(uu(10) + ow), (float)uu(46), C_FOCUS, 255, T_LEFT, 0);
+    }
     const int r = BH - uu(10);
     txt(cv, &FONT_SMALL, WORD[u->air_page], (float)r, (float)uu(24), C_QUIET, 255, T_RIGHT, 0);
     if (u->air_page != AIRP_BUSY) return;
@@ -1343,13 +1366,23 @@ static void corners(const ui_t *u, canvas_t *cv, const air_t *a)
     int x = r - tw(&FONT_SMALL, "ROUTERS SAY", 0);
     txt(cv, &FONT_SMALL, "ROUTERS SAY", (float)x, (float)uu(44), C_DIM, 255, T_LEFT, 0);
     x -= sq + uu(6);
-    fill(cv, x, uu(44) - sq, sq, sq, mixc(C_BG0, C_PRIM, 0.37f), 255);
+    fill(cv, x, uu(44) - sq, sq, sq, deep(C_PRIM, 95), 255);       // as the columns have them (column): pale 95, solid 195
     x -= uu(14) + tw(&FONT_SMALL, "HEARD", 0);
     txt(cv, &FONT_SMALL, "HEARD", (float)x, (float)uu(44), C_DIM, 255, T_LEFT, 0);
-    fill(cv, x - sq - uu(6), uu(44) - sq, sq, sq, mixc(C_BG0, C_PRIM, 0.78f), 255);
+    fill(cv, x - sq - uu(6), uu(44) - sq, sq, sq, deep(C_PRIM, 200), 255);
 }
 
 /* --- the picture --- */
+
+/* a network's name straight on the picture, the tube's way: a dark rim round its letters, no box (the radar's names) */
+static void name_rim(canvas_t *cv, int x, int y, const char *s, uint32_t c, int a, int w)
+{
+    static const int8_t D[8][2] = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 0, 1 }, { 1, 1 } };
+    for (int k = 0; k < 8; k++) {
+        font_text_clip(cv, &FONT_SMALL, x + D[k][0], y + D[k][1], s, C_BG0, a * 200 / 255, w + 1);
+    }
+    font_text_clip(cv, &FONT_SMALL, x, y, s, c, a, w + 1);
+}
 
 static void waves_big(ui_t *u, canvas_t *cv, const air_t *a)
 {
@@ -1382,6 +1415,10 @@ static void waves_big(ui_t *u, canvas_t *cv, const air_t *a)
         const air_net_t *n = &a->net[W->label[k].net];
         const int x = W->label[k].x, y = W->label[k].y, w = W->label[k].w, sel = n->id == u->air_sel, out = u->air_sel && !sel;
         if (!gfx_touches(cv, y - 2, y + LAB_H + 2)) continue;
+        if (UI_TUBE(u)) {                              // the tube boxes nothing but its keys
+            name_rim(cv, x, y + uu(13) - FONT_SMALL.ascent, net_name(n), sel ? C_FOCUS : net_colour(a, n), out ? al(0.43f) : 255, w);
+            continue;
+        }
         fill(cv, x - uu(3), y, w + uu(6), LAB_H, C_BG0, out ? al(0.23f) : al(0.55f));
         font_text_clip(cv, &FONT_SMALL, x, y + uu(13) - FONT_SMALL.ascent, net_name(n), sel ? C_FOCUS : net_colour(a, n), out ? al(0.43f) : 255, w + 1);
     }
@@ -1428,8 +1465,10 @@ static void city_big(ui_t *u, canvas_t *cv, const air_t *a)
         if (a->known[c]) {                             // how much, over its column
             snprintf(b, sizeof b, "%d", (int)lroundf(W->busy[c] * 100.0f));
             const int w = tw(&FONT_SMALL, b, 0);
-            fill(cv, (int)lroundf(x) - w / 2 - uu(2), (int)lroundf(y) - uu(13), w + uu(4), uu(16), C_BG0, al(0.59f));
-            txt(cv, &FONT_SMALL, b, x, y, C_FOCUS, 255, T_CENTRE, 0);
+            if (!UI_TUBE(u)) {                         // the tube's: a dark rim round the figures, no box
+                fill(cv, (int)lroundf(x) - w / 2 - uu(2), (int)lroundf(y) - uu(13), w + uu(4), uu(16), C_BG0, al(0.59f));
+            }
+            txt(cv, &FONT_SMALL, b, x, y, C_FOCUS, 255, T_CENTRE, UI_TUBE(u) ? T_SHADOW : 0);
         }
         snprintf(b, sizeof b, "%d", c);
         txt(cv, &FONT_SMALL, b, x, CITY_F + (float)uu(24), mine && mine->ch == c ? C_HOME : sel && sel->ch == c ? C_FOCUS : C_DIM, 255, T_CENTRE, 0);
@@ -1770,7 +1809,9 @@ void airleft_draw(ui_t *u, canvas_t *cv)
     g.glass = 1;
     g.px += LEFT_DX;
     const air_t *a = W ? u->air : NULL;
+    s_ramp = 1;                                        // its teal as the lens's light goes (deep)
     picture_big(u, &g, a, a ? air_find(a, u->air_sel) : NULL);
+    s_ramp = 0;
 }
 #endif
 

@@ -38,7 +38,7 @@ stay crisp. Then the lines are tightened so the top of H, d and 0 sits right und
 ```
 dotnet run --project tools/FontBake -- CascadiaMono.ttf SMALL  6 "32-126,160-383,1024-1119,8211-8212,8216-8217,8220-8221,8230" core/font_small.c sheet.png
 dotnet run --project tools/FontBake -- CascadiaMono.ttf MEDIUM 8 "32-126,160-383,1024-1119,8211-8212,8216-8217,8220-8221,8230" core/font_medium.c
-dotnet run --project tools/FontBake -- CascadiaMono.ttf LARGE 15 "32,37,43,45-58,66,68,77,100,109" core/font_large.c
+dotnet run --project tools/FontBake -- CascadiaMono.ttf LARGE 15 "32,37,43,45-58,65-66,68-69,77,84,100,109" core/font_large.c
 dotnet run --project tools/FontBake -- CascadiaMono.ttf HUGE  24 "32,37,43,45-58" core/font_huge.c
 ```
 
@@ -58,7 +58,7 @@ The LCD fonts (Cascadia Mono):
 
 - FONT_SMALL: advance 6, 10.24 px, line 10, ascent 8, 422 glyphs, 13 964 B.
 - FONT_MEDIUM: advance 8, 13.65 px, line 14, ascent 11, 422 glyphs, 21 362 B.
-- FONT_LARGE: advance 15, 25.60 px, line 26, ascent 20, 22 glyphs (digits, `% + - . / :`, B D M d m), 2 550 B.
+- FONT_LARGE: advance 15, 25.60 px, line 26, ascent 20, 25 glyphs (digits, `% + - . / :`, A B D E M T d m), 2 965 B.
 - FONT_HUGE: advance 24, 40.96 px, line 39, ascent 29, 17 glyphs, 4 116 B.
 
 The scaled glass fonts (Cascadia Mono, half as big again, `font_glass_*.c`, for the layouts put on 800x480 and up,
@@ -68,7 +68,7 @@ P):
   written in at scale 1 on that glass.
 - FONT_SMALL: advance 9, 15.36 px, line 16, ascent 12, 422 glyphs.
 - FONT_MEDIUM: advance 12, 20.48 px, line 21, ascent 16, 422 glyphs.
-- FONT_LARGE: advance 22, 37.55 px, line 38, ascent 29, 22 glyphs.
+- FONT_LARGE: advance 22, 37.55 px, line 38, ascent 29, 25 glyphs.
 - FONT_HUGE: advance 36, 61.44 px, line 58, ascent 44, 17 glyphs.
 
 On the Tab5 (9/4), the Waveshare 7B (15/8) and the JC8012 (5/2) the same 3/2 bakes are used, so the writing is

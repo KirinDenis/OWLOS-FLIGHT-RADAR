@@ -23,7 +23,7 @@ typedef struct { const char *name, *word[4]; } ask_t;
 
 void side_set_look(side_set_t *s, int on)
 {
-    static const ask_t LOOK[2] = { { "LOOK", { "CLASSIC", "DIGITAL", "SOFT" } }, { "COLOUR", { "AMBER", "EMERALD", "SCI-FI" } } };
+    static const ask_t LOOK = { "LOOK", { "CLASSIC", "DIGITAL", "SOFT" } };   // the colour is the board's (ui.c), no window's
     static const ask_t ASK[ONS][3] = {
         { { "SHOW", { "LABELS", "LINES", "RINGS" } }, { "BEAM", { "SLOW", "MEDIUM", "FAST" } }, { "SHIPS BEHIND THEM", { "NONE", "FAINT", "CLEAR" } } },
         { { "SHOW", { "LABELS", "LINES", "RINGS" } }, { "BEAM", { "SLOW", "MEDIUM", "FAST" } }, { "PLANES BEHIND THEM", { "NONE", "FAINT", "CLEAR" } } },
@@ -31,8 +31,8 @@ void side_set_look(side_set_t *s, int on)
         { { NULL } },
         { { "SHOW", { "NAMES", "FIGURES", "RINGS" } }, { "THE WAY YOU FACE", { "N", "E", "S", "W" } }, { NULL } },
     };
-    for (int k = 0; k < SIDE_ASKS; k++) {
-        const ask_t *a = k < 2 ? &LOOK[k] : &ASK[on][k - 2];
+    for (int k = 0; k < SIDE_ASKS && k < 4; k++) {     // the look, then the window's own three
+        const ask_t *a = k < 1 ? &LOOK : &ASK[on][k - 1];
         if (!a->name) {
             break;
         }

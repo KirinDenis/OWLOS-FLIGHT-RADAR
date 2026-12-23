@@ -15,49 +15,10 @@ static uint16_t s_at[256];             // a phosphor's light by how bright the p
 static CORE_BIG uint32_t s_ink[256];   // and that light's colour
 static const uint8_t BAYER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 
-/* a mark is drawn a pixel at a time, a whole sky of them on SKY: its square roots worked out where they are wanted. the
- * library's sqrtf is two calls away, in the PSRAM the code runs from, and that waits on the panel's reading of it. root()
- * is the library's own way (newlib, __ieee754_sqrtf), so the same to the bit. the code itself stays out of the internal
- * RAM, as all this board's drawing does that is not on the panel's clock (gfx.h) */
-#ifdef ESP_PLATFORM
-static inline float root(float x)
-{
-    float a = x, r, t2, t3, t4, t5, t6, t7;
-    __asm__("sqrt0.s   %[t2], %[a]\n\t"
-            "const.s   %[t3], 0\n\t"
-            "maddn.s   %[t3], %[t2], %[t2]\n\t"
-            "nexp01.s  %[t4], %[a]\n\t"
-            "const.s   %[r], 3\n\t"
-            "addexp.s  %[t4], %[r]\n\t"
-            "maddn.s   %[r], %[t3], %[t4]\n\t"
-            "nexp01.s  %[t3], %[a]\n\t"
-            "neg.s     %[t5], %[t3]\n\t"
-            "maddn.s   %[t2], %[r], %[t2]\n\t"
-            "const.s   %[r], 0\n\t"
-            "const.s   %[t6], 0\n\t"
-            "const.s   %[t7], 0\n\t"
-            "maddn.s   %[r], %[t5], %[t2]\n\t"
-            "maddn.s   %[t6], %[t2], %[t4]\n\t"
-            "const.s   %[t4], 3\n\t"
-            "maddn.s   %[t7], %[t4], %[t2]\n\t"
-            "maddn.s   %[t3], %[r], %[r]\n\t"
-            "maddn.s   %[t4], %[t6], %[t2]\n\t"
-            "neg.s     %[t2], %[t7]\n\t"
-            "maddn.s   %[r], %[t3], %[t2]\n\t"
-            "maddn.s   %[t7], %[t4], %[t7]\n\t"
-            "mksadj.s  %[t2], %[a]\n\t"
-            "nexp01.s  %[a], %[a]\n\t"
-            "maddn.s   %[a], %[r], %[r]\n\t"
-            "neg.s     %[t3], %[t7]\n\t"
-            "addexpm.s %[r], %[t2]\n\t"
-            "addexp.s  %[t3], %[t2]\n\t"
-            "divn.s    %[r], %[a], %[t3]"
-            : [r] "=&f"(r), [a] "+f"(a), [t2] "=&f"(t2), [t3] "=&f"(t3), [t4] "=&f"(t4), [t5] "=&f"(t5), [t6] "=&f"(t6), [t7] "=&f"(t7));
-    return r;
-}
-#else
-static inline float root(float x) { return sqrtf(x); }
-#endif
+/* a mark is drawn a pixel at a time, a whole sky of them on SKY: its square roots worked out where they are wanted
+ * (ui_int.h ui_root, the library's own way without its calls). the code itself stays out of the internal RAM, as all
+ * this board's drawing does that is not on the panel's clock (gfx.h) */
+static inline float root(float x) { return ui_root(x); }
 
 static uint32_t rgb_of(const uint8_t *q) { return RGB(q[0], q[1], q[2]); }
 

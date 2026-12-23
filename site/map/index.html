@@ -79,6 +79,31 @@
   #card .chead { cursor: grab; touch-action: none; user-select: none; }   /* dragged by its head, as the weather's window by its bar */
   #card.dragging .chead { cursor: grabbing; }
   #credit { position: absolute; right: 16px; bottom: 12px; font-size: 10px; color: var(--dim); }
+  /* the board's wallpaper (main.js): the viewfinder, the board's shape, the map round it dimmed; in it the board's windows,
+     frosted as its glass frosts the picture under them, its owl and its two buttons. A drag turns and tilts the map */
+  #finder { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+  #finder[hidden] { display: none; }
+  #finderframe { position: absolute; box-shadow: 0 0 0 100vmax rgba(3, 8, 20, 0.62); outline: 1px solid rgba(92, 225, 255, 0.35); --round: 18px; --key: 7px; }
+  #finderframe.flash::after { content: ""; position: absolute; inset: 0; background: var(--high); opacity: 0; animation: shutter 0.38s ease-out; }
+  @keyframes shutter { from { opacity: 0.8; } to { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #finderframe.flash::after { animation: none; } }
+  .ghost { position: absolute; background: rgba(6, 20, 44, 0.5); border-radius: var(--round); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
+  .ghost.owl { border-radius: 50%; background: rgba(6, 20, 44, 0.82); }
+  .ghost span { position: absolute; left: 7%; top: 6%; font: 600 10px var(--mono); letter-spacing: 0.14em; color: rgba(92, 225, 255, 0.8); }
+  .ghost.chip { display: grid; place-items: center; border-radius: var(--key); }
+  .ghost.chip span { position: static; font-size: 9px; letter-spacing: 0.08em; }
+  #finder .finderbar { left: 50%; bottom: 14px; transform: translateX(-50%); justify-content: center; width: max-content; max-width: calc(100% - 24px); pointer-events: auto; }
+  #finder .finderbar span { font-size: 11px; letter-spacing: 0.06em; color: var(--dim); background: rgba(5, 14, 34, 0.72); padding: 6px 10px; border-radius: 3px; }
+  #wallsend:disabled { opacity: 0.45; cursor: default; }
+  #wallnote { position: absolute; left: 16px; bottom: 76px; z-index: 5; font: 600 11px var(--mono); letter-spacing: 0.08em;
+              color: var(--high); background: rgba(5, 14, 34, 0.82); border: 1px solid rgba(92, 225, 255, 0.45); border-radius: 3px; padding: 6px 12px;
+              pointer-events: none; max-width: calc(100% - 32px); }
+  #wallnote[hidden] { display: none; }
+  #wallnote.good { border-color: rgba(92, 225, 255, 0.85); }
+  #wallnote.err { color: var(--sos); border-color: var(--sos); }
+  body.finding #labels, body.finding .places, body.finding .tools, body.finding #layers, body.finding #alerts, body.finding #status,
+  body.finding #card, body.finding #hint, body.finding #stats, body.finding #wxwin, body.finding #wxtab { visibility: hidden; }
+  @media (max-width: 700px) { #finder .finderbar span { display: none; } }
   #credit .wxcredit { display: none; }
   #credit[data-wx] .wxcredit { display: inline; }
   .level span { color: #bfe9ff; opacity: 0.8; }
@@ -214,6 +239,7 @@
     <button type="button" id="conflicts" class="on" title="Two planes that will pass close in the next two minutes, if they fly on as now">CLOSE PASSES</button>
     <button type="button" id="lock" title="The wheel brings the map nearer, without Ctrl">ZOOM LOCK</button>
     <button type="button" id="units" title="Heights, speeds and distances in">FT KT NM</button>
+    <button type="button" id="wall" hidden title="This map as your board's wallpaper, under its windows">WALLPAPER</button>
     <button type="button" id="ask" title="What the mouse and the fingers do">?</button>
   </div>
   <div id="layers" class="glass" aria-label="What the map shows"></div>
@@ -271,6 +297,16 @@
   </div>
   <div id="hint">Press on the map, then the wheel brings it nearer. Or Ctrl + wheel, or ZOOM LOCK.</div>
   <div id="card" class="glass" hidden></div>
+  <div id="finder" hidden>
+    <div id="finderframe"></div>
+    <div class="bar finderbar">
+      <span>YOUR BOARD'S WALLPAPER: TURN AND TILT THE MAP</span>
+      <button type="button" id="wallsend" class="on">SEND TO THE BOARD</button>
+      <button type="button" id="walloff" hidden>TAKE IT OFF THE BOARD</button>
+      <button type="button" id="wallshut">CANCEL</button>
+    </div>
+  </div>
+  <div id="wallnote" hidden></div>
   <section id="wxwin" class="win wxwin" hidden aria-label="The weather">
     <header class="winbar"><i class="windot"></i><span class="wintitle">WEATHER</span><span class="winstate"></span>
       <button type="button" class="winbtn" data-act="min" title="Minimize" aria-label="minimize"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 9.5h9"/></svg></button>

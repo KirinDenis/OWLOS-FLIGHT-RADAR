@@ -15,6 +15,26 @@ const LINE_ERRORS = ['BreakError', 'BufferOverrunError', 'FramingError', 'Parity
  * otherwise hold the port's writer for ever, and a port with a writer on it can never close again */
 const WRITE_MS = 2000;
 
+/* zlib's CRC-32, the board's esp_rom_crc32_le(0, ...): each line of a wallpaper carries it, the UART garbles one now
+ * and then */
+const CRC = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) {
+    c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  CRC[n] = c >>> 0;
+}
+const crc32 = (b) => {
+  let c = 0xffffffff;
+  for (let i = 0; i < b.length; i++) {
+    c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8);
+  }
+  return ((c ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
+};
+const base64 = (b) => btoa(String.fromCharCode(...b));
+const PART = 720;                                  /* a wallpaper's bytes a line: 960 of base64, the console takes 1023 */
+
 export class Link {
   constructor(port) {
     this.port = port;
@@ -103,6 +123,7 @@ export class Link {
       if (this.lines.length > 64) {
         this.lines.shift();
       }
+      this.heard?.();                                  // an expect waiting looks at once
     }
     this.onLine?.(line);
   }
@@ -138,7 +159,11 @@ export class Link {
       if (i >= 0) {
         return this.lines.splice(i, 1)[0];
       }
-      await new Promise((r) => setTimeout(r, 60));
+      await new Promise((r) => {
+        this.heard = r;
+        setTimeout(r, 60);
+      });
+      this.heard = null;
     }
     return null;
   }
@@ -185,6 +210,102 @@ export class Link {
       }
     }
     return null;
+  }
+
+  /* the big face's wallpaper (firmware/main/deskpic.c): { w, h, room, kept } as the board's desk wants it, room the most
+   * a packed picture may be to be kept, kept whether one is; null: a board without it (the round, the paper, the small,
+   * one before 0.19). they say nothing to it */
+  async deskSize() {
+    await this.send('OWLOS DESKPIC SIZE');
+    const line = await this.expect('OWLOS DESKPIC SIZE ', 2000);
+    const [w, h, room, kept, grid] = (line ?? '').slice(19).split(' ').map(Number);
+    return w > 0 && h > 0 ? { w, h, room: room || 0, kept: kept === 1, grid: grid || 33 } : null;
+  }
+
+  /* a wallpaper to the board: p = { frame (the packed picture, map/js/deskpic.js), w, h, m (the camera that drew it,
+   * projection times view, 16 numbers as three.js has them), perKm, grid: { n, x0, z0, step, y (n * n heights, in
+   * thousandths of the scene's units) } }. A line at a time, each answered: a part the UART garbled is sent again from
+   * where the board says, the camera and a row of the ground again till they come whole. progress(bytes, of). It
+   * resolves to whether the board kept it for its next start ({ kept, why }), or throws why it did not take it */
+  async deskPicture(p, progress) {
+    const drop = () => {                               // answers to lines sent before: not this line's
+      this.lines = this.lines.filter((l) => !/^OWLOS (DESKPIC|DESKCAM|DESKGND|ERR DESK)/.test(l));
+    };
+    const err = (a, what) => new Error(a ? a.replace(/^OWLOS ERR DESK[A-Z]* /, '') : `the board did not answer ${what}`);
+    const f = p.frame;
+    drop();
+    await this.send(`OWLOS DESKPIC BEGIN ${p.w} ${p.h} ${f.length}`);
+    const begun = await this.expect(['OWLOS DESKPIC OK', 'OWLOS ERR DESKPIC'], 3000);
+    if (begun !== 'OWLOS DESKPIC OK 0') {
+      throw err(begun, 'its start');
+    }
+    let at = 0, lost = 0, quiet = 0;                  // quiet: the parts in a row that nothing answered
+    while (at < f.length) {
+      const part = f.subarray(at, Math.min(f.length, at + PART));
+      drop();
+      await this.send(`OWLOS DESKPIC ${at} ${crc32(part)} ${base64(part)}`);
+      const a = await this.expect(['OWLOS DESKPIC OK', 'OWLOS ERR DESKPIC'], 3000);
+      const m = /^OWLOS (DESKPIC OK|ERR DESKPIC AT) (\d+)$/.exec(a ?? '');
+      if (m) {
+        lost += m[1] === 'DESKPIC OK' ? 0 : 1;
+        at = Number(m[2]);
+        quiet = 0;
+      } else if (a) {
+        throw err(a);
+      } else {
+        lost++;                                          // nothing came: sent again, the board says where it is
+        if (++quiet === 3) {
+          throw new Error('the board stopped answering');
+        }
+      }
+      if (lost > 40) {
+        throw new Error('the cable lost too many lines');
+      }
+      progress?.(at, f.length);
+    }
+    drop();
+    await this.send('OWLOS DESKPIC END');
+    const shown = await this.expect(['OWLOS DESKPIC SHOWN', 'OWLOS ERR DESKPIC'], 15000);   // kept in the flash first: 2 s
+    if (!shown?.startsWith('OWLOS DESKPIC SHOWN')) {
+      throw err(shown, 'its end');
+    }
+    const nums = [...p.m, p.perKm].map(String).join(' ');
+    let a = null;
+    for (let t = 0; t < 6 && a !== 'OWLOS DESKCAM OK'; t++) {
+      drop();
+      await this.send(`OWLOS DESKCAM ${crc32(this.encoder.encode(nums))} ${nums}`);
+      a = await this.expect(['OWLOS DESKCAM OK', 'OWLOS ERR DESKCAM'], 3000);
+    }
+    if (a !== 'OWLOS DESKCAM OK') {
+      throw err(null, 'its camera');
+    }
+    const g = p.grid, head = `${g.n} ${g.x0} ${g.z0} ${g.step}`;
+    for (let j = 0; j < g.n; j++) {
+      const row = new Uint8Array(g.n * 2);
+      for (let i = 0; i < g.n; i++) {
+        const v = g.y[j * g.n + i];
+        row[2 * i] = v & 255;
+        row[2 * i + 1] = (v >> 8) & 255;
+      }
+      a = null;
+      for (let t = 0; t < 6 && a !== `OWLOS DESKGND OK ${j}`; t++) {
+        drop();
+        await this.send(`OWLOS DESKGND ${head} ${j} ${crc32(row)} ${base64(row)}`);
+        a = await this.expect([`OWLOS DESKGND OK ${j}`, 'OWLOS ERR DESKGND'], 3000);
+      }
+      if (a !== `OWLOS DESKGND OK ${j}`) {
+        throw err(null, 'its ground');
+      }
+    }
+    const kept = await this.expect(['OWLOS DESKPIC KEPT', 'OWLOS DESKPIC NOT KEPT'], 8000);   // said after the last row
+    return kept?.startsWith('OWLOS DESKPIC KEPT') ? { kept: true } : { kept: false, why: kept ? kept.slice(23) : 'it did not say' };
+  }
+
+  /* the board's own map under its desk again, and none kept for its next start */
+  async deskOff() {
+    this.lines = this.lines.filter((l) => l !== 'OWLOS DESKPIC OFF');
+    await this.send('OWLOS DESKPIC OFF');
+    return !!(await this.expect('OWLOS DESKPIC OFF', 3000));
   }
 
   async close() {

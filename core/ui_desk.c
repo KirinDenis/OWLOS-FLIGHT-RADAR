@@ -90,6 +90,8 @@ enum { H_APP = 0, H_HUB = 10, H_GEAR = 11, H_HOME = 12, H_SUN = 31, H_MOON = 32,
 #if RADAR_BIG
 _Static_assert(DESK_H_APP == H_APP && DESK_H_GEAR == H_GEAR && DESK_H_HOME == H_HOME && BIG_H_LOOK > H_THEME + 8 &&
                HIT_DESK + BIG_H_LOOK + BIGLS <= HIT_DESK_HOME, "ui_int.h DESK_H_* are the desk's H_*");
+_Static_assert(DESK_H_HUB == H_HUB && DESK_H_CARD == H_CARD && DESK_H_THEME == H_THEME && BIG_H_PANELS >= BIG_H_LOOK + BIGLS &&
+               HIT_DESK + BIG_H_PANELS < HIT_DESK_HOME, "ui_int.h DESK_H_* are the desk's H_*: the owl's card's too");
 #endif
 
 /* --- the layout, from the screen's size once: k the screen's short side over 240 --- */
@@ -722,7 +724,7 @@ static int src_tile(int s)
     return -1;
 }
 
-static void bytes_text(uint32_t b, char *out, int sz)
+void bytes_text(uint32_t b, char *out, int sz)
 {
     if (b < 1024u) snprintf(out, (size_t)sz, "%uB", (unsigned)b);
     else if (b < 10240u) snprintf(out, (size_t)sz, "%u.%uK", (unsigned)(b / 1024u), (unsigned)(b % 1024u * 10u / 1024u));
@@ -731,7 +733,7 @@ static void bytes_text(uint32_t b, char *out, int sz)
     else snprintf(out, (size_t)sz, "%uM", (unsigned)(b / 1048576u));
 }
 
-static void up_text(uint32_t ms, int long_form, char *out, int sz)
+void up_text(uint32_t ms, int long_form, char *out, int sz)
 {
     const uint32_t m = ms / 60000u, h = m / 60u, d = h / 24u;
     if (d) snprintf(out, (size_t)sz, long_form ? "%u D %u H" : "%uD%uH", (unsigned)d, (unsigned)(h % 24u));
@@ -739,6 +741,9 @@ static void up_text(uint32_t ms, int long_form, char *out, int sz)
 }
 
 static void card_frame(const ui_t *u);
+#if RADAR_BIG
+static void card_to_big(ui_t *u);
+#endif
 
 void desk_frame(ui_t *u)
 {
@@ -942,9 +947,7 @@ void desk_frame(ui_t *u)
     u->big.press = (uint8_t)F.press;
     snprintf(u->big.clock, sizeof u->big.clock, "%s", F.clock);
     snprintf(u->big.words[0], sizeof u->big.words[0], "%s", ui_version ? ui_version : "?");
-    snprintf(u->big.words[2], sizeof u->big.words[2], "%s", F.up);
-    snprintf(u->big.words[3], sizeof u->big.words[3], "%s", F.in);
-    snprintf(u->big.words[4], sizeof u->big.words[4], "%s", F.out);
+    card_to_big(u);
     bigdesk_frame(u);
 #endif
 }
@@ -2035,6 +2038,25 @@ static void card_frame(const ui_t *u)
     s_has_card = u->desk.card && card_of(u, &s_card);
 }
 
+#if RADAR_BIG
+_Static_assert(CARD_ROWS == BIG_CARD_ROWS, "ui.h bigdesk_t keeps the owl's card's rows");
+
+/* the owl's card's rows into the big desk's state, which its moving layer draws from (ui_bigdesk.c d_card) */
+static void card_to_big(ui_t *u)
+{
+    u->big.card_n = 0;
+    if (!s_has_card || u->desk.card != DC_HUB) {
+        return;
+    }
+    for (int i = 0; i < s_card.n; i++) {
+        snprintf(u->big.card_k[i], sizeof u->big.card_k[i], "%s", s_card.k[i]);
+        snprintf(u->big.card_v[i], sizeof u->big.card_v[i], "%s", s_card.v[i]);
+        u->big.card_c[i] = s_card.c[i];
+    }
+    u->big.card_n = (uint8_t)s_card.n;
+}
+#endif
+
 /* where the card stands, its rows and its colours: the drawing and the touch take them from here. big enough to
  * read at arm's length and to hit with a thumb: the words in the tiles' names' size, the card most of the screen */
 typedef struct { float x, y, w, h, lh, head, sw_y, sw_h, sw_w, sw_gap; } card_box_t;
@@ -2457,7 +2479,7 @@ int desk_hit(const ui_t *u, int x, int y)
 void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
 {
 #if RADAR_BIG
-    if (bigdesk_act(u, hit)) return;
+    if (bigdesk_act(u, hit, cmd)) return;
 #endif
     const int h = hit - HIT_DESK;
     if (h == H_CARD) { u->desk.card = DC_NONE; return; }

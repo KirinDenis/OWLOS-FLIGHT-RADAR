@@ -8,21 +8,35 @@ const theme_t UI_THEME[UI_THEMES] = {
     /* name        bg0              bg1              glass             panel
                    prim               quiet              focus               dim
                    low                alarm              home */
+#if RADAR_TUBE
+    /* the 7": its radars' colours (firmware/main/tube.c DIG), one for the whole board, their ramps' stops as the radars'
+     * pages take them (tube_left.c left_look), the warnings' as before. each in the place of the one it follows, so a
+     * colour kept from before stays near: ARCTIC's blue is SCI-FI, PHOSPHOR's green EMERALD, AMBER itself */
+    { "SCI-FI",   RGB(0, 5, 18),   RGB(0, 15, 36),  RGB(0, 34, 70),   RGB(0, 20, 44),
+                  RGB(24, 240, 196), RGB(0, 128, 152),  RGB(224, 255, 246), RGB(103, 189, 171),
+                  RGB(255, 184, 72), RGB(255, 80, 88), RGB(255, 84, 64) },
+    { "EMERALD",  RGB(0, 8, 4),    RGB(2, 21, 12),  RGB(5, 46, 26),   RGB(3, 27, 15),
+                  RGB(46, 232, 126), RGB(20, 130, 72),  RGB(220, 255, 234), RGB(111, 186, 143),
+                  RGB(255, 200, 70), RGB(255, 90, 80), RGB(255, 84, 64) },
+#else
     { "ARCTIC",   RGB(3, 8, 18),   RGB(9, 22, 46),  RGB(16, 42, 82),  RGB(8, 26, 54),
                   RGB(92, 225, 255), RGB(46, 130, 178), RGB(234, 247, 255), RGB(120, 160, 196),
                   RGB(255, 184, 72), RGB(255, 80, 88), RGB(255, 84, 64) },
     { "PHOSPHOR", RGB(2, 9, 4),    RGB(6, 24, 10),  RGB(10, 46, 20),  RGB(6, 28, 12),
                   RGB(90, 255, 130), RGB(40, 150, 70),  RGB(225, 255, 230), RGB(130, 190, 145),
                   RGB(255, 200, 70), RGB(255, 90, 80), RGB(255, 84, 64) },
+#endif
     { "AMBER",    RGB(10, 5, 0),   RGB(26, 14, 2),  RGB(46, 26, 4),   RGB(28, 16, 2),
                   RGB(255, 180, 40), RGB(160, 100, 20), RGB(255, 244, 214), RGB(200, 160, 110),
                   RGB(110, 215, 255), RGB(255, 70, 150), RGB(130, 255, 60) },
+#if !RADAR_TUBE
     { "CRIMSON",  RGB(10, 1, 4),   RGB(26, 5, 10),  RGB(46, 10, 18),  RGB(28, 6, 12),
                   RGB(255, 80, 100), RGB(160, 40, 60),  RGB(255, 226, 230), RGB(205, 140, 150),
                   RGB(255, 205, 90), RGB(255, 255, 255), RGB(60, 235, 255) },
     { "SYNTH",    RGB(6, 2, 16),   RGB(20, 6, 38),  RGB(34, 12, 64),  RGB(20, 8, 40),
                   RGB(205, 125, 255), RGB(110, 60, 170), RGB(250, 238, 255), RGB(170, 145, 205),
                   RGB(255, 190, 80), RGB(255, 90, 130), RGB(130, 255, 60) },
+#endif
 };
 const theme_t *TH = &UI_THEME[0];
 uint8_t FRAMES_PLAIN;
@@ -1787,7 +1801,8 @@ void ui_strip(ui_t *u, canvas_t *cv)
         desk_map_buttons(u, cv);                       // and on the map its DARK and LIGHT, its planes and ships
     }
 #endif
-    if (ui_until(u->toast_until, u->now) && !desk_covering(u) && !big_radar(u)) {   // an app opening says its name on its own screen
+    if (ui_until(u->toast_until, u->now) && !desk_covering(u) && !big_radar(u) && !big_set(u)) {   // an app opening says its name
+                                                       // on its own screen (the big face's SET says it on its top line)
                                                        // (the big face's radar has its own, on its scope: ui_bigradar.c)
         int w = font_width(&FONT_MEDIUM, u->toast) + 20;
         int ty = u->view == VIEW_CAL ? GFX_H / 2 + 52 : GFX_H / 2 - 16;

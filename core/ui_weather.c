@@ -47,6 +47,11 @@ static uint32_t temp_colour(int t10)
 #define W_TMIN (SR * 30 / 100)
 #define W_CORE (SR * 25 / 100)
 #define W_MID  ((W_RIN + W_ROUT) / 2)
+#if RADAR_TUBE
+#define W_LENS16 (MAP_LENS * 16 - 8)    /* the tube's glass, out to the lens's rim: sixteenths of a glass pixel */
+#else
+#define W_LENS16 0
+#endif
 
 /* the pages: the hours before now a graph shows, so now stands at about 0.382 of its width */
 #define PG_PAST 14
@@ -300,6 +305,8 @@ static uint32_t sky_colour(float el)
     return gfx_mix(RGB(40, 122, 222), RGB(70, 162, 246), (uint32_t)(clampf((el - 10.0f) / 40.0f, 0, 1) * 256.0f));
 }
 
+uint32_t wx_sky_colour(float el) { return sky_colour(el); }   /* the desk's dial has the page's sky (ui_bigdesk.c) */
+
 /* the tables: the sky's colour and the loop by the degree, once a minute and when the forecast
  * changes; the glass by radius and the arc tangent once they are taken. 0: no memory for them */
 static int make(const ui_t *u, const weather_t *w)
@@ -388,12 +395,13 @@ static inline int clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v
  * angle hang on |dx| alone within a row, so they are worked out once a row for both halves --- */
 static void dial_pass(ui_t *u, canvas_t *cv)
 {
-    (void)u;
     const wtab_t *T = W.t;
     const int cxg = W.gcx;
     const int k16 = (int)(GFX_PL(1.0f) * 16.0f + 0.5f);   // sixteenths of a glass pixel a layout pixel
-    const int rim16 = SR * k16, rin16 = W_RIN * k16, rout16 = W_ROUT * k16, core16 = W_CORE * k16;
-    const int edge16 = rim16 + 6 * k16, reach = (edge16 >> 4) + 1;
+    /* the tube's: the glass out to the lens's rim, the rim and the hours round it the lens's own (hour_scale), the sky's
+     * inner edge quiet */
+    const int tube = UI_TUBE(u), rim16 = tube ? W_LENS16 : SR * k16, rin16 = W_RIN * k16, rout16 = W_ROUT * k16;
+    const int core16 = W_CORE * k16, edge16 = tube ? rim16 + 8 : rim16 + 6 * k16, reach = (edge16 >> 4) + 1, edge_a = tube ? 70 : 150;
     const int loop_w = (23 * k16) / 20 + 8, rim_w = (13 * k16) / 20 + 8, rin_w = k16 / 2 + 8, glow16 = 5 * k16;
     const uint32_t prim = C_PRIM, bg0 = C_BG0, glassc = C_GLASS;
     uint16_t rad[G_RQ + 8], phi[G_RQ + 8];
@@ -447,11 +455,11 @@ static void dial_pass(ui_t *u, canvas_t *cv)
                     if (e) p = gfx_mix(p, lc, (uint32_t)(e * 240 / 16));
                 }
                 const int ri = clampi(rin_w - (r16 > rin16 ? r16 - rin16 : rin16 - r16), 0, 16);   // the sky's inner edge
-                if (ri) p = gfx_add(p, gfx_scale(prim, (uint32_t)(150 * ri / 16)));
+                if (ri) p = gfx_add(p, gfx_scale(prim, (uint32_t)(edge_a * ri / 16)));
             }
-            const int rr = clampi(rim_w - (r16 > rim16 ? r16 - rim16 : rim16 - r16), 0, 16);   // the rim, and its glow outside
+            const int rr = tube ? 0 : clampi(rim_w - (r16 > rim16 ? r16 - rim16 : rim16 - r16), 0, 16);   // the rim, and its glow outside
             if (rr) p = gfx_add(p, gfx_scale(prim, (uint32_t)(230 * rr / 16)));
-            if (r16 > rim16) {
+            if (r16 > rim16 && !tube) {
                 const int h = clampi(glow16 - (r16 - rim16), 0, glow16);
                 p = gfx_add(p, gfx_scale(prim, (uint32_t)(30 * h * h / (glow16 * glow16))));
             }
@@ -759,9 +767,9 @@ static void plan_falls(const weather_t *w, wtab_t *T, float t)
  * temperature: where each is this frame */
 static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
 {
-    // the hours: a tick each on the ring's inner edge, a longer one and its number every six
+    // the hours: a tick each on the ring's inner edge, a longer one and its number every six. the tube's stand outside its rim
     T->n_tick = T->n_lab = 0;
-    for (int h = 0; h < 24; h++) {
+    for (int h = 0; h < 24 && !UI_TUBE(u); h++) {
         const float deg = dial_deg((float)h), l = h % 6 ? 3.0f : 7.0f;
         float x0, y0, x1, y1;
         at_deg(deg, W_RIN - l, &x0, &y0);
@@ -2709,8 +2717,10 @@ static void big_graphs(const ui_t *u, canvas_t *cv, const weather_t *w, int movi
 {
     bigg_t G;
     gr_lay(&G);
-    big_panel(cv, G.p.x, G.p.y, G.p.w, G.p.h, uu(8), 0);
-    big_panel(cv, G.t.x, G.t.y, G.t.w, G.t.h, uu(8), 0);
+    if (!UI_TUBE(u)) {                                 // the tube boxes nothing but its keys: the graphs stand on its glass
+        big_panel(cv, G.p.x, G.p.y, G.p.w, G.p.h, uu(8), 0);
+        big_panel(cv, G.t.x, G.t.y, G.t.w, G.t.h, uu(8), 0);
+    }
     const float now_f = clampf(((float)(int32_t)(u->net.utc - w->at)) / 3600.0f, 0, 2), nowx = gr_x(&G, now_f);   // now, hours on from hour[0]
     const int nx = (int)lroundf(nowx);
     // the hours: a faint line every three by the clock, midnight stronger and named by its day
@@ -4383,6 +4393,40 @@ void weather_paper(ui_t *u, canvas_t *cv)
 void wxleft_plan(const ui_t *u) { prepare(u); }
 void wxleft_close(void) { weather_close(); }
 
+/* the lens's rim and the hours round it, as the radar's scale is (tube.c rings_make, scale_make), in its light as the board
+ * shows it: the rim the glass's blue, two pixels in from the edge; a tick an hour, longer every three, 12 18 00 06 where
+ * N E S W stand, noon up and white as the north. the glass's pixels */
+static void hour_scale(canvas_t *g)
+{
+    static const char *const H[4] = { "12", "18", "00", "06" };
+    const float cx = GFX_PX((float)W.cx), cy = GFX_PX((float)SCY), r = (float)MAP_LENS;
+    gfx_ring(g, cx, cy, r - 1.0f, 1.6f, C_GLASS, 255);
+    for (int k = 0; k < 24; k++) {                     // k hours after noon, clockwise from the top
+        const float a = (float)k * 15.0f * D2R, sn = sinf(a), cs = cosf(a);
+        if (k % 6) {
+            const float r0 = r + 4.0f, r1 = r0 + (k % 3 ? 6.0f : 11.0f);
+            gfx_line(g, cx + sn * r0, cy - cs * r0, cx + sn * r1, cy - cs * r1, 1.0f, k % 3 ? gfx_mix(C_GLASS, C_QUIET, 85) : C_QUIET, 255);
+            continue;
+        }
+        const char *s = H[k / 6];
+        const glyph_t *d[2] = { NULL, NULL };
+        for (int i = 0; i < FONT_LABEL.count; i++) {   // the ink of its two figures, to stand round its place
+            for (int j = 0; j < 2; j++) {
+                d[j] = FONT_LABEL.glyphs[i].cp == (uint8_t)s[j] ? &FONT_LABEL.glyphs[i] : d[j];
+            }
+        }
+        if (!d[0] || !d[1]) {
+            continue;
+        }
+        const float ink0 = (float)d[0]->xo, ink1 = (float)(d[0]->adv + d[1]->xo + d[1]->w);
+        const float top = (float)(d[0]->yo < d[1]->yo ? d[0]->yo : d[1]->yo), h = (float)(d[0]->h > d[1]->h ? d[0]->h : d[1]->h);
+        const float x = cx + sn * (r + 11.0f) - (ink0 + ink1) * 0.5f, y = cy - cs * (r + 11.0f) - h * 0.5f - top;
+        if (gfx_touches(g, (int)y - 1, (int)y + FONT_LABEL.line_h + 1)) {
+            font_text(g, &FONT_LABEL, (int)lroundf(x), (int)lroundf(y), s, k ? C_PRIM : C_FOCUS, 255);
+        }
+    }
+}
+
 void wxleft_draw(ui_t *u, canvas_t *cv)
 {
     const weather_t *w = u->wx;
@@ -4397,8 +4441,8 @@ void wxleft_draw(ui_t *u, canvas_t *cv)
         }
     }
     if (!ready || !W.room) {
-        gfx_ring(cv, (float)W.cx, (float)SCY, (float)SR, 1.3f, C_PRIM, 230);
-        gfx_ring(cv, (float)W.cx, (float)SCY, (float)W_RIN, 1.0f, C_QUIET, 200);
+        hour_scale(&g);
+        gfx_ring(cv, (float)W.cx, (float)SCY, (float)W_RIN, 1.0f, C_QUIET, 120);
         why_none(u, cv, W.cx, ready);
         return;
     }
@@ -4409,9 +4453,7 @@ void wxleft_draw(ui_t *u, canvas_t *cv)
         }
         draw_marks(cv, W.t, 0);
         dial_core(u, cv, w, 0);
-        if (gfx_touches(&g, 0, 30)) {
-            txt(&g, &FONT_SMALL, "NOON UP", (float)(BH + LEFT_DX), 22, C_QUIET, 255, T_RIGHT, 0);
-        }
+        hour_scale(&g);
     } else {
         canvas_t at = g;
         at.px += LEFT_DX;
@@ -4422,10 +4464,6 @@ void wxleft_draw(ui_t *u, canvas_t *cv)
         return;
     }
     txt(&g, &FONT_SMALL, "OPEN-METEO", LEFT_DX, (float)(BH - 10), C_QUIET, 255, T_LEFT, 0);      // its licence asks for the name
-    if (dial) {
-        txt(&g, &FONT_SMALL, "AHEAD", (float)(BH + LEFT_DX), (float)(BH - 34), C_QUIET, 255, T_RIGHT, 0);
-        txt(&g, &FONT_MEDIUM, "24 H", (float)(BH + LEFT_DX), (float)(BH - 10), C_FOCUS, 255, T_RIGHT, 0);
-    }
 }
 
 // the weather's clock for a picture, seconds: from the start again each hour, as after days its steps would be coarse

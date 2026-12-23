@@ -30,6 +30,15 @@ typedef struct { uint32_t magic; int32_t z, x, y; uint32_t len, seq, spare[2]; }
 typedef struct { int16_t z; int32_t x, y; uint32_t off, len, seq; } kept_t;
 
 static const esp_partition_t *s_part;
+static uint32_t s_end;                 /* the ring's end: the partition, less the desk's room on the big face */
+
+#if RADAR_BIG
+/* the desk's picture (deskpic.c): DESK_HEAD for its header and camera, then its packed frame, up to 5/8 of the glass's
+ * pixels (165 to 231 KB measured at 800 x 480, of 375 KB unpacked); in whole 64 KB blocks */
+#define DESK_ROOM ((DESK_HEAD + (uint32_t)GFX_PW * (uint32_t)GFX_PH * 5u / 8u + 0xFFFFu) & ~0xFFFFu)
+#else
+#define DESK_ROOM 0u
+#endif
 static CORE_BIG kept_t s_kept[MAX_KEPT];
 static int      s_n;
 static uint32_t s_wp, s_seq;           // where the next tile goes, and its number
@@ -85,21 +94,34 @@ int tiles_init(void)
 #endif
     s_part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "tiles");
     if (!s_part) { ESP_LOGW(TAG, "no tiles partition: no map"); return 0; }
+    s_end = s_part->size >= 4u * DESK_ROOM ? s_part->size - DESK_ROOM : s_part->size;   // tiles kept past it are let go
     uint32_t newest = 0, total = 0;
-    for (uint32_t off = 0; off + HEAD <= s_part->size; ) {
+    for (uint32_t off = 0; off + HEAD <= s_end; ) {
         head_t h;
         if (esp_partition_read(s_part, off, &h, sizeof h) != ESP_OK) break;
-        if (h.magic != MAGIC || !h.len || h.len > MAX_TILE || off + HEAD + h.len > s_part->size) { off += SECTOR; continue; }
+        if (h.magic != MAGIC || !h.len || h.len > MAX_TILE || off + HEAD + h.len > s_end) { off += SECTOR; continue; }
         keep(&h, off);
         total += h.len;
         if (h.seq >= newest) { newest = h.seq; s_wp = up4k(off + HEAD + h.len); }
         off = up4k(off + HEAD + h.len);
     }
     s_seq = newest + 1;
-    if (s_wp >= s_part->size) s_wp = 0;
-    ESP_LOGI(TAG, "%d tiles kept, %u KB of %u KB", s_n, (unsigned)(total / 1024), (unsigned)(s_part->size / 1024));
+    if (s_wp >= s_end) s_wp = 0;
+    ESP_LOGI(TAG, "%d tiles kept, %u KB of %u KB", s_n, (unsigned)(total / 1024), (unsigned)(s_end / 1024));
     return 1;
 }
+
+#if RADAR_BIG
+const esp_partition_t *tiles_desk_room(uint32_t *off, uint32_t *size)
+{
+    if (!s_part || s_end == s_part->size) {
+        return NULL;
+    }
+    *off = s_end;
+    *size = s_part->size - s_end;
+    return s_part;
+}
+#endif
 
 int tiles_have(const tile_id_t *t)
 {
@@ -182,7 +204,7 @@ static int is_big(const tile_id_t *t)
 // the room for a tile: from the write point, or from the start when the end is too near
 static void w_begin(writer_t *w)
 {
-    if (s_wp + HEAD + MAX_TILE > s_part->size) s_wp = 0;
+    if (s_wp + HEAD + MAX_TILE > s_end) s_wp = 0;
     *w = (writer_t){ s_wp, s_wp + HEAD, s_wp, 0, 0 };
 }
 
@@ -213,7 +235,7 @@ static int w_end(writer_t *w, const tile_id_t *t)
     keep(&h, w->start);
     unlock();
     s_wp = up4k(w->at);
-    if (s_wp >= s_part->size) s_wp = 0;
+    if (s_wp >= s_end) s_wp = 0;
     return 1;
 }
 

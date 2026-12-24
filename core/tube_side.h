@@ -173,6 +173,10 @@ typedef struct {
 #define SIX_H     184
 #define SIDE_SIX_ROOM (SIX_W * (SIX_H * 2 + 16 * 4))   // and they
 void side_begin(void *room, void *six); // NULL: they are gone
+/* the side's tab, out of its column: a key's face rounded at the left, three dots of the words' light on it; w x h into px,
+ * its top left at x0 y0 of the glass (the dither's place). a pixel its colour | how much of it is over the picture, of 32,
+ * << 16. on: pressed */
+void side_tab(const side_env_t *e, uint32_t *px, int w, int h, int x0, int y0, int on);
 int  side_hit(int x, int y, int page, const side_set_t *set);       // the key under a finger, wider than it looks; page: PG_*, set: SET's as drawn
 void side_status(const side_env_t *e, const side_status_t *s);
 void side_keys(const side_env_t *e, const side_keys_t *s);
@@ -181,6 +185,7 @@ void side_list(const side_env_t *e, const side_list_t *s);
 
 void side_set(const side_env_t *e, const side_set_t *s);
 void side_set_look(side_set_t *s, int on);                 // its first page, the look's questions and answers: what is lit is the caller's
+void side_set_map(side_set_t *s, int sea);                 // MAP's first page: what is on it, what it shows, what is behind them
 int  side_set_hit(const side_set_t *s, int x, int y);      // its key there, K_SEG + four a row
 void side_gauges(const side_env_t *e, const side_gauges_t *g, float dt, int fresh);   // fresh: all of it again
 int  side_gauges_ahead(const side_env_t *e, int rows);         // its still part made ahead, rows of it; 1: all of it is there

@@ -8,6 +8,11 @@ Real files: `../files/flight-radar/console.c`, `console.h` (the board), `site/li
 `../files/rigs/cfgrig.ps1` (the same from PowerShell). The handler `on_line()` is in the Flight Radar's
 `firmware/main/main.c`; the 0.4 page's `class Board` lives on in its `site/previous/index.html`.
 
+The same lines cut down to a small program that builds on its own:
+[decomposition/settings-over-usb](../../../decomposition/settings-over-usb/README.md). Its `core/line.c` (bytes into
+lines, a line too long dropped to its end), `core/json.c` (the reader with its fixes), `core/console.c` (HELLO, GET,
+SET all or none), `esp32/main/main.c` (both ports, READY last) and `web/link.js` (the page's side).
+
 How sure: UART0 through a CH340 is measured on the bench boards with `cfgrig.ps1`, and by people on the live
 site. The USB-Serial-JTAG path is built: boards with only that port are on the site (the ES3C28P, the Tab5),
 but it was not measured on such a board here.

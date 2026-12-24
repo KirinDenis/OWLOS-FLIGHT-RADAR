@@ -72,6 +72,8 @@ The big projects taken apart into small ones, one idea each, that the skills lin
 
 - [gfx-three-targets](../decomposition/gfx-three-targets/README.md): one renderer in C for an ESP32 board's screen, a PC
   and a web page, with two scenes, the basics and an aquarium. The 2.8" and 3.5" CYDs and the round 1.28" ESP32-C3.
+- [settings-over-usb](../decomposition/settings-over-usb/README.md): settings from a web page over the USB cable, kept in
+  NVS through updates and downgrades, the same C on a board, a PC and in the page as a twin. Any ESP32, C3 or S3.
 
 ## Ideas talked about, not built
 

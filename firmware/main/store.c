@@ -233,6 +233,11 @@ int store_load_tube(tube_set_t *t)
         return 1;
     }
     // the versions before are this one without its last bytes: all of them is kept
+    if (load_blob(NS, "tube", t, offsetof(tube_set_t, away)) && t->version == 4) {
+        t->version = TUBE_SET_VERSION;
+        t->away = 0;
+        return 1;
+    }
     if (load_blob(NS, "tube", t, offsetof(tube_set_t, page_sky)) && t->version == 3) {
         ;
     } else if (load_blob(NS, "tube", t, offsetof(tube_set_t, page_wx)) && t->version == 2) {
@@ -246,6 +251,7 @@ int store_load_tube(tube_set_t *t)
     t->version = TUBE_SET_VERSION;
     t->page_sky = 0;
     t->sky_show = 7;
+    t->away = 0;
     return 1;
 }
 

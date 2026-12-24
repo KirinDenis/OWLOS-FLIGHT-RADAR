@@ -8,9 +8,10 @@
 #include "config.h"
 
 /* the tube's settings, kept by themselves (store.c): a changed struct a new version */
-#define TUBE_SET_VERSION 4
-// behind: since version 2, the weather's and the WiFi's own pages since 3, SKY's page and what its dome shows since 4
-typedef struct { uint8_t version, look, colour, labels, lines, rings, speed, page, behind, page_wx, page_air, page_sky, sky_show; } tube_set_t;
+#define TUBE_SET_VERSION 5
+// behind: since version 2, the weather's and the WiFi's own pages since 3, SKY's page and what its dome shows since 4, the
+// windows whose side is put away since 5 (a bit each, tube.c AWAY_*)
+typedef struct { uint8_t version, look, colour, labels, lines, rings, speed, page, behind, page_wx, page_air, page_sky, sky_show, away; } tube_set_t;
 
 #if RADAR_TUBE
 #include "map.h"
@@ -32,6 +33,9 @@ int  tube_on(void);                    // it has the screen
 int  tube_waits(const ui_t *u);        // it is about to: no background is begun any more
 int  tube_behind(void);                // the ships are wanted behind the planes
 float tube_lens_km(const fr_cfg_t *c, float lat);      // the lens's radius at the range the settings have
+void tube_map_km(const fr_cfg_t *c, float lat, float *km_e, float *km_n);    // MAP's left: how far east and north it reaches
+float tube_map_far(void);              // MAP's glass to its farthest corner, in the lens's radii: the planes are asked for that far
+float tube_lens_far(void);             // and the radar's: 1.6 past the lens, or all of the glass's with its side away
 void tube_tiles(int most, int refused);   // the fetch task: the map's tiles there are not yet, so many of them. refused: none for home
 /* the board's one map (core/map.h), as the desk and the MAP app read it: the middle 800 x 480 of it, home in its middle. made here
  * whenever they are on the screen without it; the lens has the same */

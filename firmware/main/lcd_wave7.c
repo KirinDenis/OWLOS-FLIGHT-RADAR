@@ -48,6 +48,8 @@ void        w7_written(const void *addr, size_t len);
 void        w7_profile(int p);
 void        w7_third(void *fb);
 uint32_t    w7_frames(void);
+uint32_t    w7_late(void);
+void        w7_pace(void);
 
 static int s_ok, s_flip, s_draw = 1, s_two;
 
@@ -256,6 +258,8 @@ int       disp_tube_next(void) { return w7_pending(); }
 void      disp_tube_show(int k) { w7_show(k); }
 void      disp_tube_written(const void *at, size_t bytes) { w7_written(at, bytes); }
 uint32_t  disp_tube_frames(void) { return w7_frames(); }
+uint32_t  disp_tube_late(void) { return w7_late(); }
+void      disp_tube_pace(void) { w7_pace(); }
 #endif
 
 #if DISP_RGB_LAYER

@@ -6,3 +6,6 @@ CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_wave7.csv"
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+# only ever a TLS client: no server's code. its code is run from the PSRAM (XIP), a page of 64 KB each, and the tube
+# needs all that is left: the server's 6 KB kept the code past a page
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y

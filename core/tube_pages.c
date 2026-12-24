@@ -45,6 +45,26 @@ void side_set_look(side_set_t *s, int on)
     }
 }
 
+/* MAP's first page: it has no look and no beam; what stands on it, as its old button had it, then the radar's two */
+void side_set_map(side_set_t *s, int sea)
+{
+    static const ask_t ASK[4] = {
+        { "ON THE MAP", { "PLANES", "SHIPS" } },
+        { "SHOW", { "LABELS", "LINES", "RINGS" } },
+        { "SHIPS BEHIND THEM", { "NONE", "FAINT", "CLEAR" } },
+        { "PLANES BEHIND THEM", { "NONE", "FAINT", "CLEAR" } },
+    };
+    for (int k = 0; k < SIDE_ASKS && k < 3; k++) {
+        const ask_t *a = &ASK[k + (k == 2 && sea)];
+        side_ask_t *q = &s->a[k];
+        q->kind = ASK_PICK;
+        snprintf(q->name, sizeof q->name, "%s", a->name);
+        for (int i = 0; i < 4 && a->word[i]; i++) {
+            snprintf(q->word[i], sizeof q->word[i], "%s", a->word[i]);
+        }
+    }
+}
+
 void side_set(const side_env_t *e, const side_set_t *s)
 {
     part_rows(MID_Y, MID_H);

@@ -1,0 +1,8 @@
+# every chip. read before the IDF's own defaults, only where the build folder has no sdkconfig yet: after a change
+# here, delete build\<chip>\sdkconfig
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+# 2 MB of flash is the least any of these boards has; the WiFi needs more than the 1 MB app of the plain table
+CONFIG_ESPTOOLPY_FLASHSIZE_2MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# the console's two tasks and the WiFi's: nothing here needs a bigger stack than the defaults
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10

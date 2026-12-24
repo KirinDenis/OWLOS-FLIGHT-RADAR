@@ -60,6 +60,35 @@ when the project moves on the idea is cut out again. It builds on its own, says 
 its build outputs out of the folder people copy. The first:
 [gfx-three-targets](../../decomposition/gfx-three-targets/README.md), one renderer for a board, a PC and a page.
 
+How one is made (decided 2026-12-24, after the first one showed what was not written down):
+
+1. **The maintainer picks the idea.** The candidates wait in "Next, talked about" in
+   [decomposition/README.md](../../decomposition/README.md). An agent may propose one and say why; it does not start
+   one by itself. A finished one leaves that list.
+2. **One idea, one folder**, its name saying what it does, in small letters with dashes (`gfx-three-targets`,
+   `settings-over-usb`). Small enough to read in an evening: if it needs two evenings, it is two ideas.
+3. **Cut from the project's newest code**, and its README says from where: the project, its version, the files.
+   That line is what "cut out again" starts from when the project moves on.
+4. **It builds on its own**: nothing but the folder and the tools its README names. No link out of the folder, no
+   code shared with another decomposition. A file two of them need is copied into both.
+5. **The part without hardware goes in `core/`**, and each target builds it as it is, no file copied between the
+   targets. A target only where it teaches something: the PC always, because the PC is the test; the board when
+   the idea runs on one; the page when a person uses it.
+6. **A check that says yes or no by itself**: the PC run prints a line for each thing it checks and fails when one
+   fails (`strips SAME` in the first one). "It looked right" is not a check.
+7. **Its README** has what it shows, a tree of what is in it, how to build each target, "How sure this is" with the
+   same words as the skills, and the "cut from" line. Pictures in its own `pictures/`.
+8. **Build outputs never in the folder people copy**: its own `.gitignore`, and the copy into a repository skips
+   them.
+9. **The public text rules hold in the code too**: no network names, homes, MACs, ports or paths of real people or
+   boards. Test values are made up and look made up.
+10. **Linked both ways**: the skill that explains the idea names the file to look at, the index in
+    `decomposition/README.md` and the skills' own index list it.
+11. **Into a repository by copy, folder by folder**: the new folder and the skill files that changed, with the links
+    one folder deeper where a repository keeps the skills under `skills/` beside `decomposition/`. Compare first:
+    a repository's skills may have moved on by themselves (it happened), and a copy of the whole collection over
+    them would take that back.
+
 ## Open Skills
 
 These skills are given away, next to the open code, so that people and their own AI agents start where we stopped:

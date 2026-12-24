@@ -169,6 +169,35 @@ static int tone(const side_env_t *e, int l)
     return e->hue || l <= DIM ? l : DIM + (l - DIM) * 27 / 64;
 }
 
+void side_tab(const side_env_t *e, uint32_t *px, int w, int h, int x0, int y0, int on)
+{
+    const float r = 7.0f;
+    for (int j = 0; j < h; j++) {
+        int v = on ? LIT + 40 - 80 * j / h : FACE + 26 - 52 * j / h;          // as face() has a key
+        v += j < 1 ? (on ? 200 : 130) : j >= h - 1 ? -40 : 0;
+        for (int i = 0; i < w; i++) {
+            float cov = 1.0f;
+            const float cx = i < r ? r - (float)i - 0.5f : 0;
+            const float cy = j < r ? r - (float)j - 0.5f : j >= h - r ? (float)j + 0.5f - ((float)h - r) : 0;
+            if (cx > 0 && cy > 0) {
+                cov = r + 0.5f - sqrtf(cx * cx + cy * cy);
+                cov = cov < 0 ? 0 : cov > 1 ? 1 : cov;
+            }
+            int l = v < 0 ? 0 : v;
+            for (int d = -1; d <= 1; d++) {            // the dots: the small boards' drawer's, 7 apart
+                const float dx = (float)i + 0.5f - (float)w / 2.0f, dy = (float)j + 0.5f - ((float)h / 2.0f + 7.0f * (float)d);
+                float c = 2.4f - sqrtf(dx * dx + dy * dy);
+                if (c > 0) {
+                    c = c > 1 ? 1 : c;
+                    l = (int)((float)l * (1.0f - c) + (float)ink_on(on) * c);
+                }
+            }
+            const int x = x0 + i, y = y0 + j;
+            px[j * w + i] = (uint32_t)e->col[(y & 3) << 2 | (x & 3)][tone(e, l)] | (uint32_t)(int)(cov * 32.0f + 0.5f) << 16;
+        }
+    }
+}
+
 uint32_t lamp_colour(const side_env_t *e, int l)       // a light's colour in full, 0xRRGGBB: the mean of the dither's square
 {
     uint32_t r = 8, g = 8, b = 8;

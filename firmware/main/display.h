@@ -78,6 +78,8 @@ int         disp_tube_next(void);           // the one that is there from the ne
 void        disp_tube_show(int k);
 void        disp_tube_written(const void *at, size_t bytes);
 uint32_t    disp_tube_frames(void);         // the panel's frames so far
+uint32_t    disp_tube_late(void);           // the panel's fills that came late so far: those rows shown as they were
+void        disp_tube_pace(void);           // before a piece of a frame written in bulk: waits while the panel's fill is short of time
 #endif
 #endif
 void        disp_pack_under(const canvas_t *under);

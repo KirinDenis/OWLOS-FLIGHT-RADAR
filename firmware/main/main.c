@@ -207,7 +207,20 @@ static float vague(float deg) { return roundf(deg * 100.0f) / 100.0f; }
 
 // a bit more than the scope, so planes on their way in show on the rim first. the flat square
 // reaches further, into its corners
-static float ask_km(const fr_cfg_t *c) { return range_km(c) * (!RADAR_ROUND && c->look != LOOK_RADAR ? 2.4f : 1.6f); }
+/* the box the planes are asked for in: 1.6 of the range round the scope; the flat map's 2.4 for its darts at its edges. the
+ * tube's MAP has no darts: to its corners, its left's (1.57 of its lens) or all of the glass's with the side away (2.08);
+ * its lens 1.6, or to the glass's corners with the side away (2.12) */
+static float ask_km(const fr_cfg_t *c)
+{
+    const int map = RADAR_TUBE && (c->look == LOOK_MAP || c->look == LOOK_CLASSIC), flat = !RADAR_ROUND && c->look != LOOK_RADAR && !map;
+#if RADAR_TUBE
+    if (map) return range_km(c) * tube_map_far();
+    if (c->look == LOOK_RADAR) {
+        return range_km(c) * tube_lens_far();
+    }
+#endif
+    return range_km(c) * (flat ? 2.4f : 1.6f);
+}
 
 static void free_url(const fr_cfg_t *c, int server, char *url, int cap)
 {
@@ -936,6 +949,10 @@ static void sea_service(const fr_cfg_t *c, int demo)
         lens = tube_lens_km(c, lat);
         km_e = km_n = lens * 1.15f + 1.5f;
         less = km_e < for_e * 0.6f;                    // a closer range: its table is thinned to it (sea.c keep)
+    } else if (c->look == LOOK_MAP || c->look == LOOK_CLASSIC) {   // MAP: its left, as the glass is turned
+        lens = tube_lens_km(c, lat);
+        tube_map_km(c, lat, &km_e, &km_n);
+        less = km_e < for_e * 0.6f;
     }
 #endif
     // at once when they come on the screen, or home moved, or the scope reaches past what was asked
@@ -1236,7 +1253,8 @@ static void sky_out(void)
 #if RADAR_OVERLAY
 /* --- a sky to test with (chipguyhere, Waveshare 7/7B builds): the same planes on every run, so builds
  * can be compared. OWLOS SKYSAVE keeps the sky as it is now (NVS); OWLOS SKYPLAY 1 shows that one, still,
- * from now on and after restarts, instead of asking the network; OWLOS SKYPLAY 0 goes back to it */
+ * from now on and after restarts, instead of asking the network; OWLOS SKYPLAY 0 goes back to it; OWLOS SKYFORGET
+ * lets the kept one go (skyplay_forget) */
 #include "nvs.h"
 static CORE_BIG sky_t s_sky_saved;
 static volatile int   s_skyplay, s_skysave;
@@ -1274,6 +1292,28 @@ static void skyplay_store(int save, int on)
     }
     nvs_commit(h);
     nvs_close(h);
+}
+
+/* the kept sky let go, and the network's sky again. its 8 KB are a third of the NVS's room: kept, they leave no room
+ * for a new one (SKYSAVE's ESP_ERR_NVS_NOT_ENOUGH_SPACE), and that failed write kept the other settings out of the
+ * flash till a restart (the 7", 2026-12-24). by the console's task: the NVS has its own lock */
+static void skyplay_forget(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("skyplay", NVS_READWRITE, &h) != ESP_OK) {
+        ESP_LOGW(TAG, "test sky: the NVS did not open");
+        return;
+    }
+    size_t sz = 0;
+    const int had = nvs_get_blob(h, "sky", NULL, &sz) == ESP_OK;
+    esp_err_t e = nvs_erase_all(h);
+    e = e == ESP_OK ? nvs_commit(h) : e;
+    nvs_close(h);
+    s_skyplay = 0;
+    nvs_stats_t st = { 0 };
+    nvs_get_stats(NULL, &st);
+    ESP_LOGW(TAG, "test sky forgotten: %s (%u bytes), %s; the NVS's entries: %u used, %u free", had ? "one was kept" : "none was kept",
+             (unsigned)sz, esp_err_to_name(e), (unsigned)st.used_entries, (unsigned)st.free_entries);
 }
 
 // the kept sky put in place, its planes held still where they were
@@ -1954,6 +1994,7 @@ static void on_line(const char *line)
     if (!strcmp(line, "OWLOS SKYSAVE")) { s_skysave = 1; if (s_fetch) xTaskNotifyGive(s_fetch); return; }
     if (!strcmp(line, "OWLOS SKYPLAY 1")) { s_skysave = 2 << 1; if (s_fetch) xTaskNotifyGive(s_fetch); return; }
     if (!strcmp(line, "OWLOS SKYPLAY 0")) { s_skysave = 1 << 1; if (s_fetch) xTaskNotifyGive(s_fetch); return; }
+    if (!strcmp(line, "OWLOS SKYFORGET")) { skyplay_forget(); return; }
 #endif
     if (!strcmp(line, "OWLOS SKY ON")) {               // the page's radar, see sky_out
         s_align_told = -1;

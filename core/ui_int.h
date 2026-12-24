@@ -283,12 +283,15 @@ static inline const char *mid_country(const ui_t *u)
  * the screen. a picked plane brings it back for as long as it is picked. the weather's dots are the
  * radar's, kept the same way: without the panel its dial stands in the middle, now's numbers round it.
  * paper's map (ui_paper.c) has no panel: the sheet stays whole and home in its middle, a plane picked or not.
- * with one, its planes went to the panel's middle and off the printed map, and right of it to darts */
+ * with one, its planes went to the panel's middle and off the printed map, and right of it to darts. paper's radar
+ * has its column always (ui_paper.c rd_column), no drawer to put it in: its scope stays left of it, though an app
+ * opened from the desk comes bare (ui_open_look) */
 static inline int panel_shown(const ui_t *u)
 {
     if (u->t_panel) return u->t_panel - 1;          /* a finger turns or zooms: nothing moves under it till it lifts */
     if (u->cfg.look == LOOK_WEATHER) return !RADAR_ROUND && (RADAR_BIG || !u->bare);   /* the big face: its column always */
-    return square_look(u) ? !RADAR_EPAPER && (u->panel_open || u->sel || SEA_SEL(u)) : RADAR_ROUND || !u->bare || u->sel || SEA_SEL(u);
+    return square_look(u) ? !RADAR_EPAPER && (u->panel_open || u->sel || SEA_SEL(u))
+                          : RADAR_ROUND || RADAR_EPAPER || !u->bare || u->sel || SEA_SEL(u);
 }
 static inline int view_cx(const ui_t *u) { return !panel_shown(u) ? GFX_W / 2 : SCX; }
 static inline int view_right(const ui_t *u) { return !panel_shown(u) ? GFX_W : PX - 2; }

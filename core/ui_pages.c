@@ -117,7 +117,7 @@ enum { T_VIEW, T_DATA, T_UNITS, T_RADAR, T_LED };
 #endif
 
 static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = {
-    { "RANGE",       "or drag inside the scope",     K_NUM, T_VIEW },
+    { "RANGE",       RADAR_TUBE ? "or - and + on the side" : "or drag inside the scope", K_NUM, T_VIEW },   /* tube_side.c */
     { "ON GROUND",   "planes parked or taxiing",     K_BTN, T_DATA },
     { "WATCH",       "",                             UI_WIFI_PAGE ? K_BTN : K_INFO, T_DATA },   /* planes to follow */
     { "DISTANCE",    "km, nautical miles or miles",  K_BTN, T_UNITS },
@@ -220,15 +220,32 @@ enum { BT_SCREEN, BT_RADAR, BT_PLANES, BT_UNITS, BT_ALARM, BT_DATA, BTABS };
 #define BT_MAX 20
 static const int8_t BT_ROWS[BTABS][BT_MAX] = {
 #if RADAR_TUBE
-    /* the tube's board: each window's own SET has what is about that window (the end of this file); here the board's own
-     * alone, its screen and its data. the other tabs have nothing and are not on the rail */
+    /* the tube's board: the six tabs, as the other big faces have them (asked for on 2026-12-24: the radar's, the planes',
+     * the units' and the alarms' rows were in the windows' SET alone), each with the rows the tube does something with.
+     * what it draws its own way, its look, the beam, the labels' words and the lines ahead, is in the windows' SET (the
+     * end of this file). those keep the rows about their window too: the same settings, a press nearer */
     { S_BACKLIGHT, S_NIGHT,
 #if RADAR_BL_GPIO6
       S_DIMMING,
 #endif
       S_FLIP, S_THEME, S_TOUCH, -1 },
-    { -1 }, { -1 }, { -1 }, { -1 },
-    { S_WIFI, S_HOME, S_SOURCE, S_SERVER, S_HELP, S_ABOUT, -1 },
+    { S_RANGE, S_UP, S_MAP, S_TURN_WX, S_TURN_LOOK, -1 },
+    { S_GROUND, S_FL_LO, S_FL_HI, S_WATCH, -1 },
+    { S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN, -1 },
+    {
+#if UI_EVENTS
+      S_LED_SOS, S_LED_RANGE, S_LED_UP, S_LED_DOWN, S_LED_NEAR, S_LED_NEAR_KM, S_LED_NODATA, S_LED_WEATHER,
+#endif
+      S_WX_STORM, S_WX_PRESSURE, S_WX_AIR, S_WX_RADIATION,
+#if UI_EVENTS
+      S_LED_HOLD,                                      /* no ON SCREEN: the side's lamp lights in any case (main.c) */
+#endif
+      -1 },
+    { S_WIFI, S_HOME,
+#if DESK_SQUARE
+      S_SHIPS,
+#endif
+      S_SOURCE, S_SERVER, S_HELP, S_ABOUT, -1 },
 #else
     { S_BACKLIGHT, S_NIGHT,
 #if RADAR_BL_GPIO6
@@ -1635,8 +1652,13 @@ static void summary(const ui_t *u, int t, char *b, int sz)
         snprintf(b, (size_t)sz, "%s, %s", x, u->cfg.up ? y : "N UP");
         break;
     case BT_PLANES:
+#if RADAR_TUBE
+        // the tube writes its labels its own way (its windows' SET): here whether any plane is left out
+        snprintf(b, (size_t)sz, "%s", u->opt.fl_lo || u->opt.fl_hi || !u->cfg.ground ? "SOME HIDDEN" : "ALL SHOWN");
+#else
         value_text(u, S_LABELS, x, sizeof x);
         snprintf(b, (size_t)sz, "%s%s", x, u->opt.vectors ? ", VECTORS" : "");
+#endif
         break;
     case BT_UNITS: {
         value_text(u, S_ALT, y, sizeof y);
@@ -2663,7 +2685,7 @@ static void alarm_view(ui_t *u, canvas_t *cv, int i)
     int ev = -1, scr = 1;
     uint32_t ec = C_LOW;
 #if UI_EVENTS
-    scr = u->screen_alarm;
+    scr = RADAR_TUBE || u->screen_alarm;               // the tube's side lamp lights whatever ON SCREEN says (main.c)
     ev = alert ? LIGHT_WEATHER : led_event(i);
     if (ev >= 0) ec = event_colour(ev);
     if (i == S_LED_NEAR_KM) {                          // the ring ANY NEAR lights inside
@@ -2703,7 +2725,8 @@ static void alarm_view(ui_t *u, canvas_t *cv, int i)
     row_icon_at(u, cv, i, (float)(L.pic.x + uu(16)), (float)(L.pic.y + uu(16)));
     txt(cv, &FONT_MEDIUM, !on ? "OFF" : alert ? "A WEATHER WARNING" : ev >= 0 && ev < 7 ? WORD[ev] : "ON", mid, w1, on ? ec : C_DIM, 255,
         T_CENTRE, 0);
-    txt(cv, &FONT_TINY, on && !scr ? "ON SCREEN IS OFF" : "ON THE OWL", mid, w2, C_DIM, 255, T_CENTRE, T_SPACED);
+    txt(cv, &FONT_TINY, on && !scr ? "ON SCREEN IS OFF" : RADAR_TUBE ? "ON THE SIDE PANEL" : "ON THE OWL", mid, w2, C_DIM, 255, T_CENTRE,
+        T_SPACED);
 }
 
 /* DATA's: where the board's data comes from */
@@ -3022,8 +3045,8 @@ static int bigset_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
 #include "tube_facts.h"
 #include <string.h>
 /* --- the tube's SET (firmware/main/tube.c): its first page is the look, the tube's own; the pages after it hold the rows of
- * this file that are about what its window shows, laid out for the side (tube_side.h side_set_t). what is the board's own
- * stays under the desk's gear (BT_ROWS). a press goes through setup_act's switch, as on the old SET --- */
+ * this file that are about what its window shows, laid out for the side (tube_side.h side_set_t). the desk's gear has them
+ * too, in its six tabs (BT_ROWS), with the board's own. a press goes through setup_act's switch, as on the old SET --- */
 #define TS_PAGES 3                                     /* the most a window has after the look's */
 static const int8_t TUBE_ROWS[ONS][TS_PAGES][SIDE_ASKS] = {       /* to the first -1. the planes' third: the side's lamp */
     { { S_DIST, S_ALT, S_GROUND, S_FL_LO, S_FL_HI }, { S_WATCH, -1 },

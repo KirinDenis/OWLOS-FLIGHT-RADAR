@@ -158,7 +158,7 @@ on the site; none of the built ones here has been run on that board yet unless i
 
 - Asked: will one of the binaries work with the older Guition 4.3" ESP32 modules? No 4.3" build exists.
 - An 800x480 RGB one (Sunton ESP32-8048S043 and its kin) may take the JC8048W550 build, not tried and its
-  pins not checked. The 480x272 JC4827W543 (QSPI NV3041A) needs a new build. Missing: the exact model.
+  pins not checked. The 480x272 JC4827W543 (QSPI NV3041A) needs a new build (it has one since 2026-12-21, below). Missing: the exact model.
 - Asked 2026-11-08, maybe the same person: "my display is not one you have firmware for... The display
   is an ESP32-4827S043". Tried a couple of builds: no picture; the 5" one shows a picture that "spills
   over", as an 800x480 frame on a 480x272 glass would.
@@ -181,6 +181,24 @@ on the site; none of the built ones here has been run on that board yet unless i
 - To learn from the owner: a picture at all; colours (BOOT swaps RGB and BGR); the touch alignment
   and taps landing; shake while the map loads. If touch is dead it may be the R: then the XPT2046 on
   its own SPI is the next build.
+
+## Guition JC4827W543 4.3": built 2026-12-21 as `jc4827w543` in the 0.19 beta, run on a C
+
+- One family: C capacitive, R resistive, N no touch. An owner took theirs for an R; its XPT2046 never answered and a
+  GT911 did, so the build asks for the GT911 first and then takes the XPT2046. ESP32-S3-WROOM-1 N4R8, 480x272 IPS, NV3041A on QSPI, an SD slot, an NS4168 speaker amplifier. The
+  versions are sold under one label: one owner of an R found the C's firmware gave a picture and no touch.
+- Pins: screen SCLK 47, D0 21, D1 48, D2 40, D3 39, CS 45, backlight 1, no reset. The C's GT911 SDA 8, SCL 4,
+  reset 38, INT 3. The R's XPT2046 SCLK 12, MOSI 11, MISO 13,
+  CS 38, pen 3. SD CS 10 on the touch's wires.
+- Sources: the maker's demos (github.com/profi-max/JC4827W543_4.3inch_ESP32S3_board), and calint/JC4827W543R,
+  geeksville/touchy-pad (its jc4827w543r) and clackups/draftling (the C). They agree on every pin.
+- Built with: a driver of its own, `lcd_nv3041a.c`, with Arduino_GFX's start-up values; inversion off, on behind BOOT (the maker's
+  demos and calint have it on, and that was a negative on the C run here); 32 MHz, as touchy-pad saw wrong pixels from 40 up; the 2.8" CYD's bit-banged touch; the
+  ESP32-4827S043C's layout; the S3 LCD sdkconfig, whose 4 MB layout is this board's whole flash.
+- Not driven: the amplifier, the SD slot (its chip select is held up).
+- Run on a C 2026-12-21: the picture steady, the right way up with the USB on the left, 8 fps on the desktop, 86 KB of RAM free, the
+  touch right after the five crosses.
+- The colours right with the inversion off, the WiFi and live planes. To learn: anything at all from an R.
 
 ## Elecrow CrowPanel Advance 5.0": built 2026-11-05, experimental, runs on a viewer's V1.3
 

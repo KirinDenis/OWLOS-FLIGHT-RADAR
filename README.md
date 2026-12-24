@@ -118,6 +118,10 @@ on a PC and in a web page.
 - **4.3" ESP32-4827S043C**: ESP32-S3, 480x272 on the RGB bus, capacitive touch (GT911), with a layout of
   its own. Experimental, never run on a real board here: the pins and the panel's timing come from one
   board file. The R version, with resistive touch, is not in this build.
+- **4.3" Guition JC4827W543**: ESP32-S3 with 4 MB of flash and 8 MB of PSRAM, NV3041A 480x272 IPS on QSPI,
+  the same layout. Its C version has capacitive touch (GT911), its R version resistive (XPT2046), and the
+  firmware finds out which. Experimental, new in the 0.19 beta. Run on a C by its owner: the picture, the
+  colours, the touch and the WiFi are right. Not run on an R yet.
 - **7" Elecrow CrowPanel 7.0**, the plain one (DIS08070H), not the Advance: ESP32-S3, 800x480 on the RGB
   bus, capacitive touch (GT911), the 5" boards' layout. Experimental, never run on a real board here: the
   pins come from Elecrow's examples and its V3.0 schematic. Its BOOT button is the screen's clock line, so
@@ -256,7 +260,7 @@ New in 0.18, on the flat touch boards: the 2.8", 3.2" and 3.5" CYD, the ES3C28P,
 Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2, and the 5", 7" and 10.1" boards: the CrowPanel
 Advance 5.0, the CrowPanel 5" and 7", the Guition JC8048W550 and JC8012P4A1C, the M5Stack Tab5 and the Waveshare 7 and
 7B (new: not run on one here yet), the 4.2" e-paper, printed, and the round 1.28" CrowPanel and ESP32-2424S012C. The
-WT32S3-28S PRO, the ILI9488 on an S3 and the round Waveshare ESP32-S3-Touch-LCD-1.28 have it too. The 5.79" e-paper, the RPi LCD, the 1.9" board, and all of them on
+WT32S3-28S PRO, the ILI9488 on an S3, the round Waveshare ESP32-S3-Touch-LCD-1.28 and the Guition JC4827W543 have it too. The 5.79" e-paper, the RPi LCD, the 1.9" board, and all of them on
 the stable version, start on the radar.
 
 - **Six apps** stand round the owl: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. **Tap one** and it opens over the
@@ -667,11 +671,11 @@ and a PC preview.
   `ili9341` (2.8" CYD, the default), `st7796` (3.5" CYD), `esp2432s032` (3.2" CYD), `gc9a01` (round), `2424s012c` (round, ESP32-2424S012C), `ili9486` (RPi LCD),
   `es3c28p`, `nmcydc5`, `zlx2`, `fnk0104n`, `crowadv28`, `crowadv50`, `crow50`, `jc8048w550`, `tab5`, `esp4827s043`, `crow70`,
   `wave7`, `wave7b`, `jc8012`, `ili9488s3` (an ILI9488 by hand on an S3), `wt32s3`, `hw656` (1.9"),
-  `wave128` (round, Waveshare ESP32-S3-Touch-LCD-1.28),
+  `wave128` (round, Waveshare ESP32-S3-Touch-LCD-1.28), `jc4827w543` (4.3", Guition JC4827W543),
   `epd400` (4.2" e-paper), `epd792` (5.79" e-paper, not run on one yet and not on
   the site). Each screen has its own build folder and sdkconfig.
 - `firmware/build.sh <screen> [port]` does the same on macOS and Linux for `wave7`, `wave7b`, `jc8012`,
-  `crow70`, `crow50` and `fnk0104n`.
+  `crow70`, `crow50`, `fnk0104n`, `2424s012c` and `jc4827w543`.
 - `.github/workflows/pages.yml` builds them all in Espressif's ESP-IDF image and publishes the site
   with them on GitHub Pages, on every push to main. Run workflow with a board's build name in "board" builds that
   board only, in a few minutes: in a fork it becomes the fork's own flasher site, here it is built and never

@@ -11,6 +11,11 @@ The line under each heading says the version in a few words, for the dial of ver
 
 A new desk and radar for the big screens: the map of home under it all, the apps round the owl as windows, the radar as tall as the screen with a side view and a strip for each near plane, a picked plane's six instruments, and the beam soft, medium or classic, where a plane glows as the beam passes and fades before it comes round again.
 
+- A build for the 4.3" Guition JC4827W543 (`jc4827w543`), experimental: ESP32-S3, an NV3041A 480x272 screen on
+  QSPI, with the ESP32-4827S043C's layout. One build for its C version (capacitive, GT911) and its R version
+  (resistive, XPT2046): the firmware asks which touch is there. Run on a C by its owner, picture, colours,
+  touch and WiFi, not on an R yet. The other boards' firmware does not change with it.
+
 ## 0.18.5 (beta)
 
 The 4.2" e-paper's keys on the site; a plane's card that reads at any size; the round Waveshare 1.28"; a board starts where it was left; the Tab5's screen no longer stalls; the 7"'s picture is clean.

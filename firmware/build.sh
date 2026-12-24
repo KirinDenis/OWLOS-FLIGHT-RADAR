@@ -15,7 +15,8 @@ case "$DISP" in
   crow50) NUM=18 ;;
   fnk0104n) NUM=21 ;;
   2424s012c) NUM=22 ;;
-  *) echo "this script knows wave7 wave7b crow70 jc8012 crow50 fnk0104n 2424s012c; the rest: BUILD.BAT"; exit 1 ;;
+  jc4827w543) NUM=27 ;;
+  *) echo "this script knows wave7 wave7b crow70 jc8012 crow50 fnk0104n 2424s012c jc4827w543; the rest: BUILD.BAT"; exit 1 ;;
 esac
 TARGET=esp32s3
 [ "$NUM" = 17 ] && TARGET=esp32p4

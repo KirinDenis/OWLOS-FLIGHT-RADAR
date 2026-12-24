@@ -143,6 +143,11 @@ Three things cannot be known at build time, and each got its own answer:
 - Red LED on 4 or 22: LCDWIKI's boards look like the CYD, and their 4 is the amplifier's enable. A setting, default 4,
   never both pins.
 
+The same way of building, cut small: [decomposition/one-code-every-screen](../../decomposition/one-code-every-screen/README.md),
+five boards (round C3, both CYDs, the S3 5" on RGB, the 4.2" e-paper) from one line each in a `boards.txt`, which sets
+the chip, the screen size, the pins' block, the one driver file and the settings layers, and the 2.8"'s three
+screens behind BOOT.
+
 An open idea, not built: a "custom board", screen chip, touch and pins picked on the site and kept in NVS, one build per
 chip, for people who wire their own. A short known list to pick from at run time is fine. A general I2C scan is not:
 tried in old OWLOS and rejected.

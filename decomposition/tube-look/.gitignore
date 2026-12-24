@@ -1,0 +1,8 @@
+# what the builds make: every target builds it again from the sources
+desktop/build/
+desktop/shots/
+esp32/build/
+esp32/sdkconfig
+esp32/sdkconfig.old
+web/tube.js
+web/tube.wasm

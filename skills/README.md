@@ -74,6 +74,13 @@ The big projects taken apart into small ones, one idea each, that the skills lin
   and a web page, with two scenes, the basics and an aquarium. The 2.8" and 3.5" CYDs and the round 1.28" ESP32-C3.
 - [settings-over-usb](../decomposition/settings-over-usb/README.md): settings from a web page over the USB cable, kept in
   NVS through updates and downgrades, the same C on a board, a PC and in the page as a twin. Any ESP32, C3 or S3.
+- [tube-look](../decomposition/tube-look/README.md): drawing in light with three looks, keys, numbers, a chart and four
+  classic demos, only what changed sent to the glass. The 2.8" CYD with no PSRAM, a PC and a page.
+- [one-code-every-screen](../decomposition/one-code-every-screen/README.md): one small program built for five kinds of
+  screen, each board a line in `boards.txt`. The round C3, both CYDs, the S3 5" on RGB and the 4.2" e-paper, a test
+  card and the 2.8"'s BOOT card.
+- [data-from-the-web](../decomposition/data-from-the-web/README.md): one HTTPS question at a time on a 2.8" CYD with no
+  PSRAM, the weather from Open-Meteo, the memory TLS takes on the screen, and a PC that cuts the answer at every byte.
 
 ## Ideas talked about, not built
 

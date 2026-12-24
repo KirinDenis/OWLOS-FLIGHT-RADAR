@@ -188,3 +188,18 @@ Small pictures of the weather out of discs and lines, so they scale with the scr
   channel with its HUD, a big plot, a cursor by finger.
 - Thermo Relay: 1 h, 6 h, 24 h. Relay columns, target and band, the room's curve with a glow under it, a dashed line
   where the power came back, a cursor by finger.
+
+## The frame time beside a demo (decomposition/tube-look)
+
+The column of [decomposition/tube-look](../../../decomposition/tube-look/README.md), `core/hud.c`, is a small data screen
+that stands still beside a picture that never does (P: built for the 2.8" CYD, run and checked on the PC and in the
+browser):
+
+- The frames a second big, the milliseconds a frame small under it, both of the last half second: they change twice a
+  second, not every frame, so they can be read.
+- The chart: the time each frame took over the last 10 s, the slowest of each of 106 slices, a soft bar under the line
+  and "now" a dot at its right. Its top is the next of 20, 50, 100, 200 ms and on above the slowest frame shown, and
+  its label says which. "10 S AGO" and "NOW" under it say what the axis is.
+- Each of the three is its own part of the screen and goes to the glass only when it changed; the demo beside it goes
+  every frame. A PC check draws the whole screen every frame and compares it with what was sent, so a part that
+  changed without saying so is caught.

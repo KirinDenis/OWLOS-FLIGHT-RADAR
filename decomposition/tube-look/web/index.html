@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The tube look</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; min-height: 100vh; background: #04080d; color: #b9cbd6;
+    font: 15px/1.5 system-ui, sans-serif; display: flex; flex-direction: column; align-items: center;
+  }
+  main { width: min(100% - 32px, 820px); padding: 24px 0 40px; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #e6f4f4; font-weight: 600; }
+  p { margin: 0 0 16px; color: #7f93a0; }
+  .bezel {
+    position: relative; background: #010204; border: 1px solid #16212b; border-radius: 12px; padding: 16px;
+    box-shadow: 0 10px 40px #000a, inset 0 0 0 1px #0a1118;
+  }
+  .glass { position: relative; }
+  canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; border-radius: 3px; }
+  #screen { touch-action: none; cursor: pointer; }
+  #sent { position: absolute; inset: 0; pointer-events: none; }
+  .row { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 12px; color: #7f93a0; font-size: 14px; }
+  label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .stats { font: 13px ui-monospace, Consolas, monospace; color: #5d7280; }
+</style>
+</head>
+<body>
+<main>
+  <h1>The tube look</h1>
+  <p>A picture drawn in light, one number a pixel, and only at the end turned into one of three colours, as a
+     tube's phosphor. Keys, numbers, a chart and four classic demos, all drawn that way. The same C draws this on a
+     2.8" CYD, into PNG files on a PC, and here. Click or tap the picture: it is the board's touch screen. Try the
+     keys on the right, and the demos themselves: drag the cube, steer the stars, move the rings, throw sparks.</p>
+  <div class="bezel">
+    <div class="glass">
+      <canvas id="screen"></canvas>
+      <canvas id="sent"></canvas>
+    </div>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="outline"> Outline what is sent each frame</label>
+    <span class="stats" id="stats">loading</span>
+  </div>
+  <p style="margin-top: 10px">The frames a second and the chart in the picture are this browser's. On the board
+     they say the board's own: there the demo's window goes to the glass every frame, and the column beside it only
+     when something in it changed.</p>
+</main>
+<script src="tube.js"></script>
+<script>
+  const canvas = document.getElementById('screen');
+  const over = document.getElementById('sent');
+  const stats = document.getElementById('stats');
+  const outline = document.getElementById('outline');
+
+  async function start() {
+    if (!window.Tube) {
+      throw new Error('tube.js is not here');
+    }
+    const m = await window.Tube();
+    const w = m._web_width();
+    const h = m._web_height();
+    canvas.width = w;
+    canvas.height = h;
+    over.width = w * 4;                                  /* the outlines thinner than a screen pixel */
+    over.height = h * 4;
+    const ctx = canvas.getContext('2d');
+    const octx = over.getContext('2d');
+    const image = ctx.createImageData(w, h);
+    m._web_init();
+    const parts = [0, 1, 2, 3].map((p) => [0, 1, 2, 3].map((k) => m._web_part(p, k)));
+
+    /* the pointer is the finger, in the screen's own pixels */
+    let down = false;
+    function touch(e, d) {
+      const r = canvas.getBoundingClientRect();
+      const x = Math.floor((e.clientX - r.left) * w / r.width);
+      const y = Math.floor((e.clientY - r.top) * h / r.height);
+      m._web_touch(x, y, d ? 1 : 0);
+    }
+    canvas.addEventListener('pointerdown', (e) => {
+      down = true;
+      canvas.setPointerCapture(e.pointerId);
+      touch(e, true);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (down) {
+        touch(e, true);
+      }
+    });
+    const lift = (e) => {
+      if (down) {
+        down = false;
+        touch(e, false);
+      }
+    };
+    canvas.addEventListener('pointerup', lift);
+    canvas.addEventListener('pointercancel', lift);
+
+    /* what was sent, outlined: each part's frame fades over a fifth of a second */
+    const lit = [0, 0, 0, 0];
+    function outlines(sent, now) {
+      octx.clearRect(0, 0, over.width, over.height);
+      if (!outline.checked) {
+        return;
+      }
+      for (let p = 0; p < 4; p++) {
+        if (sent & (1 << p)) {
+          lit[p] = now;
+        }
+        const a = 1 - (now - lit[p]) / 200;
+        if (a > 0) {
+          const [x, y, pw, ph] = parts[p];
+          octx.strokeStyle = 'rgba(255, 210, 120, ' + a.toFixed(2) + ')';
+          octx.lineWidth = 3;
+          octx.strokeRect(x * 4 + 2, y * 4 + 2, pw * 4 - 4, ph * 4 - 4);
+        }
+      }
+    }
+
+    const t0 = performance.now();
+    let took = 0;
+    let frames = 0;
+    let spent = 0;
+    let since = t0;
+    function frame(now) {
+      const a = performance.now();
+      const sent = m._web_frame(now - t0 + 1000, took);
+      const ptr = m._web_rgba();
+      image.data.set(m.HEAPU8.subarray(ptr, ptr + w * h * 4));
+      ctx.putImageData(image, 0, 0);
+      took = Math.round(performance.now() - a);
+      spent += performance.now() - a;
+      outlines(sent, now);
+      frames++;
+      if (now - since >= 1000) {
+        stats.textContent = w + 'x' + h + ', the C draws and sends a frame in ' + (spent / frames).toFixed(1) + ' ms here';
+        frames = 0;
+        spent = 0;
+        since = now;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  start().catch((e) => {
+    stats.textContent = e.message + '. Build it first (web/BUILD.BAT or web/build.sh) and serve this folder over http.';
+  });
+</script>
+</body>
+</html>

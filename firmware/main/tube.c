@@ -230,9 +230,39 @@ static uint16_t  s_mg_up;
 static int       s_mg_old = 1;         // MAP's ground is new: taken again
 static int       s_mg_mode;            // this picture's: 0 as it is, 1 taken again from MAP's ground, 2 as it was, turned and scaled
 static uint8_t  *s_glow;               // MAP's: MAP_GLOW, in the lens's room
-/* the side put away by its tab (tube_set_t away, a bit each window): the picture has all of the glass, MAP the map over it.
- * a plane picked brings the side out and let go it goes again; out for a pick MAP's home stays where it was, unless the
- * plane would be under the side */
+/* CLASSIC, MAP's other look (cfg.look): the light paper map in OpenStreetMap's own colours, as the small boards paint it
+ * (core/ui_scope.c ground_paint). its ground keeps a kind where the dark one keeps a light: PAPER_AT on a kind, the coast and
+ * home their own, 9 where no map is, as there. what is drawn over it is mixed into its colour (paper_mix): the labels dark in
+ * a light halo, as the map's own names are; the leaders, the trails and the rings dark */
+enum { PAPER_COAST = 1, PAPER_HOME = 2, PAPER_AT = 16 };
+#define PAPER_LANDS (1 << M_LAND | 1 << M_WOOD | 1 << M_GREEN | 1 << M_URBAN | 1 << M_BUILDING)    // what water by them is a coast
+#define C565(r, g, b) (uint16_t)(((r) * 31 + 127) / 255 << 11 | ((g) * 63 + 127) / 255 << 5 | ((b) * 31 + 127) / 255)
+#define PAPER_HALO C565(250, 250, 247)         // round a label's letters
+#define PAPER_INK  C565(38, 44, 60)            // the letters, the lines
+#define PAPER_RING C565(84, 92, 110)           // the range rings
+static DRAM_ATTR const uint16_t PAPER_RGB[32] = {
+    [9] = C565(236, 233, 226), [PAPER_COAST] = C565(110, 160, 196), [PAPER_HOME] = C565(200, 30, 150),
+    [PAPER_AT + M_LAND] = C565(242, 239, 233), [PAPER_AT + M_WATER] = C565(170, 211, 223), [PAPER_AT + M_WOOD] = C565(173, 209, 158),
+    [PAPER_AT + M_GREEN] = C565(205, 235, 176), [PAPER_AT + M_URBAN] = C565(224, 223, 223), [PAPER_AT + M_BUILDING] = C565(217, 208, 201),
+    [PAPER_AT + M_ROAD] = C565(255, 255, 255), [PAPER_AT + M_MAJOR] = C565(252, 214, 164), [PAPER_AT + M_MOTOR] = C565(232, 146, 162),
+    [PAPER_AT + M_RAIL] = C565(112, 112, 112), [PAPER_AT + M_BORDER] = C565(172, 70, 172), [PAPER_AT + M_TEXT] = C565(40, 40, 40),
+    [PAPER_AT + M_AERO] = C565(187, 187, 204), [PAPER_AT + M_HALO] = C565(246, 245, 241), [PAPER_AT + M_SOFT] = C565(40, 40, 40),
+    [PAPER_AT + M_NONE] = C565(236, 233, 226),
+};
+static int       s_classic;            // the person's look is CLASSIC: MAP's map is made for it (made_want), drawn as made (s_made)
+
+static inline __attribute__((always_inline)) uint16_t paper_mix(uint32_t o, uint32_t ink, uint32_t a)    // ink over o, a of 32
+{
+    const uint32_t M = 0x07E0F81F;
+    o = (o | o << 16) & M;
+    ink = (ink | ink << 16) & M;
+    o = ((o * (32 - a) + ink * a) >> 5) & M;
+    return (uint16_t)(o | o >> 16);
+}
+/* the side put away by its tab (tube_set_t away, a bit each window): the picture has all of the glass, MAP the map over it,
+ * a page the glass's middle with its own dark round it. a plane picked brings the side out and let go it goes again; out for
+ * a pick MAP's home stays where it was, unless the plane would be under the side. what is picked on a page does not: its
+ * picture shows it */
 enum { AWAY_RADAR = 1, AWAY_SHIPS = 2, AWAY_MAP = 4, AWAY_WEATHER = 8, AWAY_AIR = 16, AWAY_SKY = 32, AWAY_ALL = 63 };
 static volatile int s_side_out = 1;    // the side is on the glass now: the side's task looks too
 static int       s_tab_on;             // this window has the tab: its side can go away
@@ -243,6 +273,7 @@ static int       s_map_hx = MAP_X;     // home on MAP while the side is out
 #define LENS_XA  401                   // odd as 247 is: the ground made for the one is the other's; the outside's 800 fit the glass
 #define LENS_SX0 160
 static int       s_sx0;                // the strips' first column on the glass
+#define PAGE_XA  (LENS_XA - LENS_X)    // a page's left on the glass with the side away: its middle, SKY's dome, where the lens's is
 /* the tab: a key of the side's look with three dots (tube_side.c side_tab), on the golden line while the side is out and at
  * the glass's edge while it is away; lit while pressed. the finger's room round it is wider (tab_hit) */
 #define TAB_W  18
@@ -252,8 +283,10 @@ static int       s_sx0;                // the strips' first column on the glass
 #define K_TAB  K_END                   // its key, past the side's own
 _Static_assert((TAB_X(1) & 3) == (TAB_X(0) & 3), "the tab's dither is the same at either place");
 _Static_assert(TAB_Y % 2 == 0 && TAB_H % 2 == 0, "the tab's rows are pairs of the lens's outside's");
+_Static_assert(DOME_X == LENS_X && TAB_X(1) + TAB_W <= LEFT_W && TAB_X(0) >= PAGE_XA + LEFT_W, "a page's tab: at the left's edge, or right of it");
 static uint32_t *s_tabpx;              // TAB_W x TAB_H: a pixel's colour | how much of it is over the picture, of 32, << 16
 static int       s_tab_made = -1;      // as it was made: pressed or not; -1 to be made, in the look's colours
+static int       s_tab_no;             // made so often: a page's frames have it put on again (tab_page)
 
 /* a row of the tab over a row of the picture, o at its first pixel: each of its pixels mixed in by how much it covers */
 static inline __attribute__((always_inline)) void tab_over(uint16_t *o, const uint32_t *tp)
@@ -427,7 +460,7 @@ static size_t  s_L_room, s_rows_room;  // the buffers' sizes: all of them 0 agai
 /* --- the map: the tiles round home into the ground's kinds, once for a place and a zoom, and from them the ground as
  * the look wants it. it takes the two workers a second or so, beside the picture: till then the old map stands in, taken
  * at the new range's scale. tiles that came since are put in, and the ground is made again --- */
-typedef struct { int z, blur, glow, odd, sea, map; double wx, wy; float kmpx; uint32_t came; } made_t;   // no gaps: compared as bytes. map: MAP's
+typedef struct { int z, blur, glow, odd, sea, map; double wx, wy; float kmpx; uint32_t came; } made_t;   // no gaps: compared as bytes. map: MAP's, 2 CLASSIC's
 static made_t       s_made, s_doing;   // the map shown; the one being made
 static volatile int s_making;          // 1 the workers are at it, 2 it is ready
 static float        s_map_k = 1.0f;    // the map's pixels a pixel of the screen: not 1 while an old map stands in
@@ -501,10 +534,10 @@ static made_t made_want(void)
     w.wy = s_wy;
     w.kmpx = s_kmpx;
     w.blur = s_look.blur;
-    w.glow = s_look.colour == SCIFI && !s_sea;
+    w.glow = s_look.colour == SCIFI && !s_sea && !(s_map && s_classic);
     w.odd = s_cx & 1;
     w.sea = s_sea;
-    w.map = s_map;
+    w.map = s_map ? 1 + s_classic : 0;
     w.came = s_came;
     return w;
 }
@@ -785,6 +818,30 @@ static void ground_make(void)
     const int X0 = SCX - dw / 2, Y0 = SCY - dh / 2;    // the lens's square in the map, or MAP's: all of it
     rows8_t *const w = rows8(1);
     walk_t walk = { 0 };                               // MAP's line walks: 1.2 KB of the maker's 8 KB stack
+    if (map == 2) {                                    // CLASSIC: each pixel its kind, the names in it; the coast and home their own
+        for (int y = 0; y < dh && !s_mk_stop; y++) {
+            int last = M_LAND;
+            for (int x = 0; x < dw; x++) {
+                int k = raw_at(X0 + x, Y0 + y);
+                const int ax = abs(2 * x + 1 - dw) >> 1, ay = abs(2 * y + 1 - dh) >> 1;
+                if (k == M_MOTOR && !line_goes_on(&walk, X0 + x, Y0 + y, k)) {
+                    k = last;                          // a peak's mark, no road: the ground left of it goes on, as under a name
+                } else if (k <= M_BUILDING) {
+                    last = k;
+                }
+                int v = k == M_NONE ? 9 : PAPER_AT + k;
+                if (k == M_WATER && ((1 << raw_at(X0 + x - 1, Y0 + y) | 1 << raw_at(X0 + x + 1, Y0 + y) | 1 << raw_at(X0 + x, Y0 + y - 1) |
+                                      1 << raw_at(X0 + x, Y0 + y + 1)) & PAPER_LANDS)) {
+                    v = PAPER_COAST;                   // as map_rim has it: a deeper blue
+                }
+                if ((ax == 0 && ay > 9 && ay < 34) || (ay == 0 && ax > 9 && ax < 34)) {
+                    v = PAPER_HOME;                    // the dark one's cross, in the small boards' pin's colour
+                }
+                s_dm2[DMM_AT(x, y)] = (uint8_t)v;
+            }
+        }
+        return;
+    }
     // sci-fi: the light of the big roads spreads round them. MAP's in the echo's room: it has no echo
     _Static_assert(MAP_GLOW >= DMW / 2 * (DMH / 2) + (DMW > DMH ? DMW : DMH) / 2, "MAP's glow and a line of it");
     uint8_t *glow = !s_doing.glow ? NULL : map ? s_glow : heap_caps_calloc(GW * GW + GW, 1, MALLOC_CAP_SPIRAM);
@@ -2521,7 +2578,7 @@ static void planes_step(const ui_t *u, uint32_t now_ms, float dt, uint32_t bprev
             float x, y;
             to_screen(p->x, p->y, &x, &y);
             const float e = 1.0f - (float)(uint16_t)((uint16_t)bnow - bearing16(x, y)) * (360.0f / 65536.0f) / 110.0f;
-            p->halo = (uint8_t)(s_map ? 8.0f : 5.0f + (e > 0 ? 17.0f * e * e : 0.0f));      // MAP has no beam: steady
+            p->halo = (uint8_t)(s_map ? (s_made.map == 2 ? 0.0f : 8.0f) : 5.0f + (e > 0 ? 17.0f * e * e : 0.0f));   // MAP: steady. CLASSIC: none
             continue;
         }
         for (int h = 0; h < p->nh; h++) {
@@ -3420,7 +3477,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
     uint16_t *fb = s_buf[s_back];
     const int lk = s_look.rings * 2;
     const int rings = s_show_rings, lines = s_show_lines, mode = s_mg_mode, kc = K->c, ks = K->s;
-    const int mw = s_mw, sw = s_sw, sh = s_sh, fade = s_side_out, tab = s_tab_on, tx = TAB_X(s_side_out);
+    const int mw = s_mw, sw = s_sw, sh = s_sh, fade = s_side_out, tab = s_tab_on, tx = TAB_X(s_side_out), classic = s_made.map == 2;
     uint8_t *const tmp = (uint8_t *)(void *)s_rows->extra[core];
     for (;;) {
         const int t = __atomic_fetch_add(&s_take, 1, __ATOMIC_RELAXED);
@@ -3478,6 +3535,9 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
             }
             const uint16_t *c0 = cp[0], *c1 = cp[1], *c2 = cp[2], *c3 = cp[3];
             int x = 0;
+            for (; x < mw && classic; x++) {           // CLASSIC: each kind its colour, sharp to the side's edge
+                o[x] = PAPER_RGB[g[x] & 31];
+            }
             for (; x < mw - (fade ? 32 : 0); x += 4) {
                 o[x] = c0[g[x] * 4];
                 o[x + 1] = c1[g[x + 1] * 4];
@@ -3488,8 +3548,8 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
                 o[x] = cp[x & 3][((g[x] << 2) * (mw - x) + SIDE_GROUND * (x + 32 - mw)) >> 5];
             }
             for (int k = s_lit0[y]; k < s_lit0[y + 1] && rings; k++) {      // the rings
-                const int px = LIT_X(s_lit[k]), l = (g[px] << 2) + ((LIT_V(s_lit[k]) * lk) >> 5);
-                o[px] = cp[px & 3][CLAMP_L(l)];
+                const int px = LIT_X(s_lit[k]), v = (LIT_V(s_lit[k]) * lk) >> 5, l = (g[px] << 2) + v;
+                o[px] = classic ? paper_mix(o[px], PAPER_RING, v > 255 ? 32 : (uint32_t)v >> 3) : cp[px & 3][CLAMP_L(l)];      // CLASSIC's darker
             }
             for (int k = 0; k < nline; k++) {          // where each plane is going: a thin line in its colour, a dark rim
                 const float ry = (float)y - line[k].y, bs = line[k].dx, dy = line[k].dy;
@@ -3528,9 +3588,13 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
                 if (px >= mw) {                        // laid out before the side came out: past MAP's width now
                     continue;
                 }
-                const int l = g[px] << 2;
-                const int v = ((l * (int)(w >> 24)) >> 6) + (int)((w >> 12) & 0xFFF);
-                o[px] = cp[px & 3][v > 1023 ? 1023 : v];
+                const int l = g[px] << 2, t = (int)((w >> 12) & 0xFFF);
+                const int v = ((l * (int)(w >> 24)) >> 6) + t;
+                if (classic) {                         // where the dark ones put the ground out, a light halo; their light, ink
+                    o[px] = paper_mix(paper_mix(o[px], PAPER_HALO, (64 - (w >> 24)) >> 1), PAPER_INK, t > 511 ? 32 : (uint32_t)t >> 4);
+                } else {
+                    o[px] = cp[px & 3][v > 1023 ? 1023 : v];
+                }
             }
             for (int i = 0; i < s_ndlab; i++) {
                 const int r = y - s_dlab[i].y;
@@ -3545,9 +3609,14 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
                     if (px < 0 || px >= mw) {
                         continue;
                     }
-                    const int l = g[px] << 2, stay = 1024 - (64 - (int)(*w >> 24)) * seen;
-                    const int v = ((l * stay) >> 10) + (((int)((*w >> 12) & 0xFFF) * seen) >> 4);
-                    o[px] = cp[px & 3][v > 1023 ? 1023 : v];
+                    const int l = g[px] << 2, t = (int)((*w >> 12) & 0xFFF), stay = 1024 - (64 - (int)(*w >> 24)) * seen;
+                    const int v = ((l * stay) >> 10) + ((t * seen) >> 4);
+                    if (classic) {                     // as the lines' above: dark in a light halo, as much as it is seen
+                        o[px] = paper_mix(paper_mix(o[px], PAPER_HALO, (uint32_t)(1024 - stay) >> 5), PAPER_INK,
+                                          t * seen > 8191 ? 32 : (uint32_t)(t * seen) >> 8);
+                    } else {
+                        o[px] = cp[px & 3][v > 1023 ? 1023 : v];
+                    }
                 }
             }
             for (int q = 0; q < nnear; q++) {          // the planes over all of it
@@ -3684,11 +3753,56 @@ static void share(int core)
 static int paged(void) { return s_kind >= ON_WEATHER; }            // a page in the lens's place
 static int s_sky_show = SHOW_NAMES | SHOW_FIGURES | SHOW_RINGS;     // what SKY's dome has on it
 
+/* a page with the side away stands in the glass's middle (page_place), the page's own dark round it: painted when a frame
+ * has something else there, and the tab on it. with the side out the tab is over the left's edge: put on again whenever the
+ * left may have been written under it, from the still picture, so never over itself */
+static uint16_t  s_dark[4][4];         // the dark as the left's still picture has it (left_dark)
+static int       s_bare[NFB];          // a frame to have the dark again
+static int       s_tab_has[NFB];       // the tab each frame has (s_tab_no)
+static uint16_t  s_dark_row[2][PAGE_XA + 4];       // a core's row of the dark
+
+static void page_dark(int core, int f, int y0, int y1)
+{
+    uint16_t *const row = s_dark_row[core];
+    const int x1 = PAGE_XA + LEFT_W;
+    _Static_assert((PAGE_XA & 3) + PW - PAGE_XA - LEFT_W <= PAGE_XA + 4, "the right's dark from the same row");
+    for (int y = y0; y < y1; y++) {
+        for (int x = 0; x < PAGE_XA + 4; x++) {
+            row[x] = s_dark[y & 3][(x - PAGE_XA) & 3];             // its dither goes on as the left's
+        }
+        run_to(s_buf[f], y * PW, row, PAGE_XA);
+        run_to(s_buf[f], y * PW + x1, row + (PAGE_XA & 3), PW - x1);
+    }
+}
+
+static void tab_page(int f, int y0, int y1)          // its rows of y0 .. y1 - 1, over what is under them
+{
+    const int x = TAB_X(s_side_out), lx = x - (s_side_out ? 0 : PAGE_XA);
+    const uint16_t *still = page_still();
+    for (int y = y0 > TAB_Y ? y0 : TAB_Y; y < y1 && y < TAB_Y + TAB_H; y++) {
+        uint16_t row[TAB_W];
+        for (int k = 0; k < TAB_W; k++) {
+            row[k] = s_side_out ? still[y * LEFT_W + lx + k] : s_dark[y & 3][(lx + k) & 3];
+        }
+        tab_over(row, s_tabpx + (y - TAB_Y) * TAB_W);
+        run_to(s_buf[f], y * PW + x, row, TAB_W);
+    }
+}
+
 static void page_share(int core)
 {
     const int64_t t = esp_timer_get_time();
-    page_half(core, s_back);
-    side_copy(s_back);
+    const int f = s_back, y0 = core ? PH / 2 : 0, y1 = y0 + PH / 2, bare = s_bare[f];
+    if (bare) {
+        page_dark(core, f, y0, y1);
+    }
+    const int wrote = page_half(core, f);
+    if (s_tab_on && ((wrote && s_side_out) || bare || s_tab_has[f] != s_tab_no)) {
+        tab_page(f, y0, y1);
+    }
+    if (s_side_out) {                                  // away: the dark is in its place
+        side_copy(f);
+    }
     s_core_us[core] = (uint32_t)(esp_timer_get_time() - t);
 }
 
@@ -3877,7 +3991,7 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
     if (k == K_TAB) {                                  // the side away, or out and kept: a plane picked goes with it away
         if (s_side_out) {
             s_set.away |= (uint8_t)away_bit();
-            if (s_sea ? u->sea_sel : u->sel) {
+            if (!paged() && (s_sea ? u->sea_sel : u->sel)) {         // a page's pick stays: its picture shows it
                 pick(u, -1);
             }
         } else {
@@ -3927,8 +4041,14 @@ static void key_do(ui_t *u, ui_cmd_t *cmd, int k, uint32_t t)
         tube_set_press(u, s_kind, s_set_page, (k - K_SEG) / 4, (k - K_SEG) % 4, cmd);
         s_set_again = u->kb_back ? s_kind + 1 : 0;
     } else if (k >= K_SEG && k < K_END) {              // SET's rows, the look's
-        const int row = (k - K_SEG) / 4, i = (k - K_SEG) % 4;
-        if (s_map && row == 0) {                       // MAP's: the planes on it or the ships, as its old button had it
+        const int row = (k - K_SEG) / 4 - s_map, i = (k - K_SEG) % 4;      // MAP's a row down: its look first
+        if (row < 0) {                                 // MAP's look: the dark map or CLASSIC, kept as the site's choice is
+            if (i < 2 && i != (u->cfg.look == LOOK_CLASSIC)) {
+                u->cfg.look = (uint8_t)(i ? LOOK_CLASSIC : LOOK_MAP);
+                u->map_light = (uint8_t)i;             // and the desk's MAP opens it
+                cmd->cfg = 1;
+            }
+        } else if (s_map && row == 0) {                // MAP's: the planes on it or the ships, as its old button had it
             if (i < 2 && i != (u->sea_on != 0)) {
                 u->sea_on = u->map_ships = (uint8_t)i;
                 u->sel = 0;                            // the one picked goes with what it was one of
@@ -4005,11 +4125,12 @@ static void set_facts(const ui_t *u, side_set_t *g)
         tube_set_page(u, s_kind, s_set_page, g);
         return;
     }
-    if (s_map) {                                       // MAP's: what is on it, what it shows, what is behind them
+    if (s_map) {                                       // MAP's: its look, what is on it, what it shows, what is behind them
         side_set_map(g, s_sea);
-        g->a[0].lit = (uint8_t)(1 << s_sea);
-        g->a[1].lit = (uint8_t)((s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0));
-        g->a[2].lit = (uint8_t)(1 << s_behind);
+        g->a[0].lit = (uint8_t)(1 << (u->cfg.look == LOOK_CLASSIC));
+        g->a[1].lit = (uint8_t)(1 << s_sea);
+        g->a[2].lit = (uint8_t)((s_show_labels ? 1 : 0) | (s_show_lines ? 2 : 0) | (s_show_rings ? 4 : 0));
+        g->a[3].lit = (uint8_t)(1 << s_behind);
         return;
     }
     side_set_look(g, s_kind);
@@ -4194,9 +4315,10 @@ int tube_touch(ui_t *u, ui_cmd_t *cmd, int down, int x, int y, uint32_t t)
             cmd->cfg = 1;
         } else if (s_key) {
             s_pressed = 0;
-        } else if (s_x0 < SIDE_X && paged()) {
-            if (!s_dragged) {
-                left_tap(u, s_x0, s_y0);
+        } else if (paged() && s_x0 < (s_side_out ? SIDE_X : PW)) {
+            const int x = s_x0 - (s_side_out ? 0 : PAGE_XA);         // the left's own pixels: with the side away it is in the middle
+            if (!s_dragged && (s_kind == ON_WEATHER || (x >= 0 && x < LEFT_W))) {          // the weather's other picture from anywhere
+                left_tap(u, x, s_y0);
             }
         } else if (s_x0 < (s_side_out ? SIDE_X : PW)) {
             lens_tap(u, s_x0, s_y0);
@@ -4474,7 +4596,7 @@ static void side_task(void *arg)
     uint32_t needles_no = 0;
     int press = 0, was_page = -1, was_gen = -1;
     for (;;) {
-        if (!s_on || (!s_side_out && !s_map)) {        // no tube, or the lens's side away: its picture is the outside's then
+        if (!s_on || (!s_side_out && !s_map)) {        // no tube, or the side away: the lens's outside or a page's dark in its place
             s_side_idle = 1;
             was_page = -1;
             press = 0;
@@ -4699,7 +4821,9 @@ static int arena_take(void)            // the moving layer's: the pictures' big 
         s_out = (uint16_t *)(at + UP64(PW * PH * 2));
         s_pan = s_out + SIDE_X;
         s_page_room = at + 2 * UP64(PW * PH * 2);
-        if (2 * UP64(PW * PH * 2) + page_room() <= OVL_ARENA) {
+        s_tabpx = (uint32_t *)(void *)((uint8_t *)s_page_room + UP64(page_room()));
+        s_tab_made = -1;
+        if (2 * UP64(PW * PH * 2) + UP64(page_room()) + UP64(TAB_W * TAB_H * sizeof *s_tabpx) <= OVL_ARENA) {
             return 1;
         }
         ESP_LOGE(TAG, "the page wants %u bytes: more than the layer has", (unsigned)page_room());
@@ -4877,6 +5001,7 @@ static void tab_make(int on)           // the tab in the look's colours
     const side_env_t e = { .col = (const uint16_t (*)[1024])s_col, .hue = s_look.digital ? DIG[s_look.colour].plane : NULL };
     side_tab(&e, s_tabpx, TAB_W, TAB_H, TAB_X(1), TAB_Y, on);
     s_tab_made = on;
+    s_tab_no++;
 }
 
 static void look_take(void)            // what a key asked for: the look, the colour, the speed
@@ -5085,6 +5210,7 @@ static void picture(ui_t *u, uint32_t now_ms)
         s_settle = 16;
         s_log.maps++;
     }
+    s_classic = u->cfg.look == LOOK_CLASSIC;           // MAP's map made again in its colours
     const made_t want = made_want();
     if (!s_making && s_ground && s_tiles_kept && memcmp(&want, &s_made, sizeof want)) {
         s_out_take = OUT_N;                            // its echo is about to change: painted when the map is taken
@@ -5113,7 +5239,8 @@ static void picture(ui_t *u, uint32_t now_ms)
     }
     if (s_fine_due && !away && !s_turning && s_map_k == 1.0f) {
         s_fine_due = 0;
-        s_fine_take = (s_map ? s_up % 16384u : s_up) && s_look.digital ? 0 : FINE_NM;      // MAP turned a quarter: the same pixels
+        s_fine_take = (s_map ? s_up % 16384u : s_up) && s_look.digital && s_made.map != 2 ? 0 : FINE_NM;   // MAP turned a quarter: the
+                                                       // same pixels; CLASSIC's are kinds, none between two
     }
     if (s_raw[f]) {
         frame_paint(f);
@@ -5165,12 +5292,36 @@ static void picture(ui_t *u, uint32_t now_ms)
 }
 
 /* --- a page in the lens's place (tube_page.h) --- */
+/* a page's side out or away as the window keeps it: away, the left goes to the glass's middle (page_place), the dark round it,
+ * and the side's task lets go (side_task). SKY's dome is turned round the lens's place, s_cx */
+static void page_follow(void)
+{
+    const int out = !(s_tab_on && (s_set.away & away_bit()));
+    if (out == s_side_out) {
+        return;
+    }
+    s_side_out = out;
+    lens_middle();
+    page_place(out ? 0 : PAGE_XA);
+    for (int k = 0; k < NFB; k++) {
+        s_raw[k] = 1;
+    }
+    s_facts_due = 1;
+    s_settle = s_settle < 8 ? 8 : s_settle;
+    ESP_LOGI(TAG, "the side %s, the page at %d", out ? "out" : "away", out ? 0 : PAGE_XA);
+}
+
 static void page_go(ui_t *u, uint32_t now_ms)          // the makers have none: what they made is taken, the next one begun
 {
-    page_take();
+    if (page_take() && !s_side_out) {                  // the first in other colours: the dark round it in them too
+        for (int k = 0; k < NFB; k++) {
+            s_bare[k] = 1;
+        }
+    }
     if (s_apply || s_colour_want >= 0) {               // their colours and the strips' room: only between two rounds
         look_take();
         left_look((const uint16_t (*)[1024])s_col, DIG[s_look.colour].ramp, s_look.colour, s_look.digital);
+        left_dark(s_dark);
         page_look();
     }
     if (page_due(u, now_ms) && page_round(u, now_ms)) {             // SKY's may be as it was: then nobody is woken
@@ -5184,13 +5335,20 @@ static void page_picture(ui_t *u, uint32_t now_ms)
     const int f = s_back;
     pace_free(f);
     const int64_t t0 = esp_timer_get_time();
+    page_follow();
     if (!page_busy()) {
         page_go(u, now_ms);
+    }
+    if (s_tab_on && s_tab_made != (s_pressed == K_TAB)) {          // in the look's colours, lit while pressed: on each frame again
+        tab_make(s_pressed == K_TAB);
     }
     const uint32_t due = pace_due(s_paging && s_held < 2 ? 2 : s_held);
     if (s_raw[f]) {
         page_paint(f);
-        side_paint(f);
+        if (s_side_out) {
+            side_paint(f);
+        }
+        s_bare[f] = !s_side_out;
         s_raw[f] = 0;
         s_settle = s_settle < 3 ? 3 : s_settle;
     }
@@ -5203,6 +5361,8 @@ static void page_picture(ui_t *u, uint32_t now_ms)
     xSemaphoreGive(s_go);
     page_share(0);
     xSemaphoreTake(s_done, portMAX_DELAY);
+    s_bare[f] = 0;
+    s_tab_has[f] = s_tab_no;
     pace_show(f, due);
     log_plan((uint32_t)(t1 - t0));
 }
@@ -5473,6 +5633,8 @@ static void page_start(ui_t *u, uint32_t now)
 {
     s_sea = 0;
     s_sel = s_found = -1;
+    s_side_out = !(s_tab_on && (s_set.away & away_bit()));        // the side as this window keeps it
+    lens_middle();
     if (s_kind == ON_SKY) {                            // turned as it was left, showing what it showed
         skyleft_open(u);
         skyleft_show(s_sky_show);
@@ -5480,6 +5642,7 @@ static void page_start(ui_t *u, uint32_t now)
     const size_t strip1 = UP64(sizeof s_L->col), bands = UP64(strip1 + PAGE_STRIP);     // what of the lights' room the strip leaves
     page_bands(s_L_room > bands ? (uint8_t *)s_L + bands : NULL, s_L_room > bands ? s_L_room - bands : 0);
     page_open(s_kind, s_page_room, s_buf, (uint32_t *)s_rows, (uint32_t *)((uint8_t *)s_L + strip1), s_turned);
+    page_place(s_side_out ? 0 : PAGE_XA);
     page_go(u, now);
 }
 
@@ -5558,7 +5721,7 @@ static int enter(ui_t *u, uint32_t now)
         s_left_at[f] = 0;
         s_scale[f] = -1;
     }
-    s_tab_on = !paged();                               // the windows whose side can go away: MAP, RADAR, SHIPS; the pages have it always
+    s_tab_on = 1;                                      // every window's side can go away: MAP's, the radar's, the ships', the pages'
     s_side_out = 1;
     if (paged()) {
         page_start(u, now);
@@ -5590,8 +5753,8 @@ static int enter(ui_t *u, uint32_t now)
     }
     s_due_prev = disp_tube_frames();
     if (paged()) {
-        ESP_LOGI(TAG, "a page opened in %d ms, the panel's fills %u late; RAM %u free, PSRAM %u free", (int)((esp_timer_get_time() - t0) / 1000),
-                 (unsigned)(disp_tube_late() - s_late_from),
+        ESP_LOGI(TAG, "a page opened in %d ms, its side %s; the panel's fills %u late; RAM %u free, PSRAM %u free", (int)((esp_timer_get_time() - t0) / 1000),
+                 s_side_out ? "out" : "away", (unsigned)(disp_tube_late() - s_late_from),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         return 1;
     }

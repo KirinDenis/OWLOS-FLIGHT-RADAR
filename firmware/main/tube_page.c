@@ -29,6 +29,7 @@ _Static_assert(LEFT_W == SIDE_X && ROWS % STRIP == 0, "the left ends where the s
 
 static int       s_kind;
 static int       s_turned;             // the glass turned over: the frames' pixels the other way round (frame_run)
+static int       s_x0;                 // the glass's column of the left's pixel 0 (page_place)
 static uint16_t *s_buf[3];
 static uint16_t *s_still[2];           // the still pictures, LEFT_W wide
 static uint8_t  *s_cover[2];
@@ -57,6 +58,7 @@ static int       s_row, s_making;      // the next rows to make; the makers stil
 static int64_t   s_from;
 static uint32_t  s_at, s_opened, s_rounds, s_us;
 static int       s_stale;
+static int       s_looked, s_looks[2]; // other colours since the last round; each still picture the first in them
 static uint32_t  s_sky_made;           // what SKY's still picture is made of (skyleft_key)
 static uint32_t  s_mark_no, s_half_no[3][2];       // the marks' number; the one each half of each frame has
 
@@ -124,6 +126,7 @@ void page_open(int kind, void *room, uint16_t *const buf[3], uint32_t *strip0, u
     s_sky_made = 0;
     s_stop = 0;
     s_stale = 1;
+    s_looked = s_looks[0] = s_looks[1] = 0;
     s_opened = 0;
     s_rounds = s_us = 0;
 }
@@ -141,15 +144,21 @@ void page_close(void)
 
 int page_busy(void) { return s_busy; }
 
-void page_take(void)
+int page_take(void)
 {
-    if (s_made) {
-        s_made = 0;
-        s_front ^= 1;
+    if (!s_made) {
+        return 0;
     }
+    s_made = 0;
+    s_front ^= 1;
+    return s_looks[s_front];
 }
 
-void page_look(void) { s_stale = 1; }
+void page_look(void) { s_stale = s_looked = 1; }
+
+void page_place(int x0) { s_x0 = x0; }
+
+const uint16_t *page_still(void) { return s_still[s_front]; }
 
 int page_due(const ui_t *u, uint32_t now)
 {
@@ -188,6 +197,8 @@ int page_round(ui_t *u, uint32_t now)
         s_u->air = s_air;
     }
     s_page[!s_front] = u->wx_page;
+    s_looks[!s_front] = s_looked;
+    s_looked = 0;
     s_from = esp_timer_get_time();
     s_row = 0;
     s_making = 2;
@@ -332,10 +343,10 @@ void frame_run(uint16_t *fb, int i, const uint16_t *from, int n, int turned)
     }
 }
 
-// a frame's pixels i .. e - 1 written: to the PSRAM, wherever they are on it
+// the left's pixels i .. e - 1 (y * PW + x) written on frame f: to the PSRAM, wherever the glass has them
 static void frame_written(int f, int i, int e)
 {
-    disp_tube_written(s_buf[f] + (s_turned ? PW * PH - e : i), (size_t)(e - i) * sizeof(uint16_t));
+    disp_tube_written(s_buf[f] + (s_turned ? PW * PH - e - s_x0 : i + s_x0), (size_t)(e - i) * sizeof(uint16_t));
 }
 
 // a row's pieces of bits onto frame f, those side by side together
@@ -347,7 +358,7 @@ static void pieces_out(int f, int y, const uint16_t *from, uint32_t bits)
             n++;
         }
         if (n) {
-            frame_run(s_buf[f], y * PW + k * LEFT_BIT, from + k * LEFT_BIT, n * LEFT_BIT, s_turned);
+            frame_run(s_buf[f], y * PW + s_x0 + k * LEFT_BIT, from + k * LEFT_BIT, n * LEFT_BIT, s_turned);
             k += n;
         }
     }
@@ -422,24 +433,24 @@ static void sky_half(int core, int f, int from, int to)
     }
 }
 
-void page_half(int core, int f)
+int page_half(int core, int f)
 {
     const int from = core ? PH / 2 : 0, to = from + PH / 2;
     const uint16_t *still = s_still[s_front];
-    const left_piece_t p = { .fb = s_buf[f], .cover = s_cover[s_front], .had = s_ls->now, .y0 = from, .y1 = to, .turned = s_turned };
+    const left_piece_t p = { .fb = s_buf[f], .cover = s_cover[s_front], .had = s_ls->now, .y0 = from, .y1 = to, .turned = s_turned, .x0 = s_x0 };
     if (s_half_no[f][core] == s_mark_no && !s_has_pic) {               // the same marks: only what the still picture has new
         int same = 1;
         for (int j = from / ROWS; j < to / ROWS && same; j++) {
             same = !memcmp(s_ls->no[s_front][j], s_ls->has[f][j], sizeof s_ls->has[f][j]);
         }
         if (same) {
-            return;
+            return 0;
         }
     }
     s_half_no[f][core] = s_mark_no;
     if (s_kind == ON_SKY && s_banded) {
         sky_half(core, f, from, to);
-        return;
+        return 1;
     }
     for (int j = from / ROWS; j < to / ROWS; j++) {
         uint32_t other = 0;
@@ -460,7 +471,7 @@ void page_half(int core, int f)
                     n++;
                 }
                 if (n) {
-                    frame_run(s_buf[f], y * PW + k * LEFT_BIT, still + y * LEFT_W + k * LEFT_BIT, n * LEFT_BIT, s_turned);
+                    frame_run(s_buf[f], y * PW + s_x0 + k * LEFT_BIT, still + y * LEFT_W + k * LEFT_BIT, n * LEFT_BIT, s_turned);
                     k += n;
                 }
             }
@@ -483,6 +494,7 @@ void page_half(int core, int f)
             frame_written(f, y0 * PW + a * LEFT_BIT, (y - 1) * PW + b * LEFT_BIT);
         }
     }
+    return 1;
 }
 
 void page_said(uint32_t *rounds, uint32_t *ms, int *marks)

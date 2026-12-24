@@ -45,17 +45,19 @@ void side_set_look(side_set_t *s, int on)
     }
 }
 
-/* MAP's first page: it has no look and no beam; what stands on it, as its old button had it, then the radar's two */
+/* MAP's first page: its look, the dark map or CLASSIC, the light one (the board's cfg.look, as the site and the desk's tile
+ * have it); what stands on it, as its old button had it; then the radar's two. it has no beam */
 void side_set_map(side_set_t *s, int sea)
 {
-    static const ask_t ASK[4] = {
+    static const ask_t ASK[5] = {
+        { "LOOK", { "MAP", "CLASSIC" } },
         { "ON THE MAP", { "PLANES", "SHIPS" } },
         { "SHOW", { "LABELS", "LINES", "RINGS" } },
         { "SHIPS BEHIND THEM", { "NONE", "FAINT", "CLEAR" } },
         { "PLANES BEHIND THEM", { "NONE", "FAINT", "CLEAR" } },
     };
-    for (int k = 0; k < SIDE_ASKS && k < 3; k++) {
-        const ask_t *a = &ASK[k + (k == 2 && sea)];
+    for (int k = 0; k < SIDE_ASKS && k < 4; k++) {
+        const ask_t *a = &ASK[k + (k == 3 && sea)];
         side_ask_t *q = &s->a[k];
         q->kind = ASK_PICK;
         snprintf(q->name, sizeof q->name, "%s", a->name);

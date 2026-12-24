@@ -100,6 +100,16 @@ uint32_t left_row(const uint32_t *px, int y, const uint16_t *was, uint16_t *out,
     return changed;
 }
 
+void left_dark(uint16_t dark[4][4])
+{
+    const uint32_t c = s_theme.bg0;                    // the pages' own ground (wxleft_draw, airleft_draw, skyleft_draw)
+    for (int y = 0; y < 4; y++) {
+        for (int x = 0; x < 4; x++) {
+            dark[y][x] = s_digital ? packed(c >> 16 & 255, c >> 8 & 255, c & 255, BAYER[y][x]) : s_light[y << 2 | x][s_at[bright(c)]];
+        }
+    }
+}
+
 static inline uint32_t ink_of(uint32_t c) { return s_digital ? c : s_ink[bright(c)]; }    // a colour as the page's phosphor has it
 
 static inline void put(uint16_t *o, uint32_t c, int a, unsigned d)             // an ink (ink_of) over a frame's pixel
@@ -122,7 +132,7 @@ static int box_in(const left_piece_t *p, float x0, float y0, float x1, float y1,
 /* a row's pixel 0; its pixels go on by step_of. a frame turned over has its rows last first, each back to front */
 static inline uint16_t *row_of(const left_piece_t *p, int y)
 {
-    return p->turned ? p->fb + (GFX_PH - 1 - y) * GFX_PW + GFX_PW - 1 : p->fb + (y - p->base) * (p->stride ? p->stride : GFX_PW);
+    return p->turned ? p->fb + (GFX_PH - 1 - y) * GFX_PW + GFX_PW - 1 - p->x0 : p->fb + (y - p->base) * (p->stride ? p->stride : GFX_PW) + p->x0;
 }
 static inline int step_of(const left_piece_t *p) { return p->turned ? -1 : 1; }
 

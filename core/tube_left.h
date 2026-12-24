@@ -58,11 +58,13 @@ void left_theme(void);                 // the drawing has its colours from here 
 /* a row of a strip into a still picture's, out. back: a bit for each LEFT_BIT pixels that are not as the other one's, was.
  * cover, if any: a bit a pixel, where the marks go under */
 uint32_t left_row(const uint32_t *px, int y, const uint16_t *was, uint16_t *out, uint8_t *cover);
+void left_dark(uint16_t dark[4][4]);   // its pixels where the page has nothing, as left_row makes them: [y & 3][x & 3], x the left's
 
 /* a piece of a frame, the rows y0 .. y1 - 1, to put what moves on: had, a bit for each LEFT_BIT pixels of a row it was put on */
 /* stride, base: fb is not the frame but rows of it from base on, so many pixels a row; 0, 0: the frame. turned: fb is the
- * frame of a glass turned over (SET SCREEN), its pixels the other way round: each put where it shows the right way up */
-typedef struct { uint16_t *fb; const uint8_t *cover; uint16_t *had; int y0, y1, stride, base, turned; } left_piece_t;
+ * frame of a glass turned over (SET SCREEN), its pixels the other way round: each put where it shows the right way up.
+ * x0: the glass's column of the left's pixel 0 on a frame, the left in the glass's middle (tube.c, its side away) */
+typedef struct { uint16_t *fb; const uint8_t *cover; uint16_t *had; int y0, y1, stride, base, turned, x0; } left_piece_t;
 void left_mark(const left_piece_t *p, const mark_t *m);
 int  left_mark_box(const mark_t *m, int box[4]);           // the frame's pixels it may touch: x0 y0 x1 y1, the left's only. 0: none
 void left_pic(const left_piece_t *p, const canvas_t *cv, const int box[4]);    // cv: drawn on nothing, so its top bytes say how much

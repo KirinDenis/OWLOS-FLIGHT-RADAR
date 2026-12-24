@@ -1,0 +1,6 @@
+# build outputs: never copied, never kept
+esp32/build/
+esp32/sdkconfig
+esp32/sdkconfig.old
+desktop/build/
+desktop/shots/

@@ -47,7 +47,7 @@ const BOARDS = {
   tab5: { name: '5" M5Stack Tab5', spec: 'ESP32-P4 and C6, 1280x720 IPS, capacitive touch, experimental', chip: 'p4', w: 1280, h: 720, inch: 5, touch: 'capacitive', twin: 'Twin11', was: 'Twin', shot: 'boards/tab5.png' },
   esp4827s043: { name: '4.3" ESP32-4827S043C', spec: 'ESP32-S3, 480x272, capacitive touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'capacitive', twin: 'Twin5', shot: 'boards/esp4827s043.png', screens: 'two' },
   // 0.19 beta: the same size, another board, its panel on QSPI. one build for the C (GT911) and the R (XPT2046)
-  jc4827w543: { name: '4.3" Guition JC4827W543', spec: 'ESP32-S3, 480x272 IPS, touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'resistive or capacitive', twin: 'Twin5', shot: 'esp4827s043/02-live.png', screens: 'negative' },
+  jc4827w543: { name: '4.3" Guition JC4827W543', spec: 'ESP32-S3, 480x272 IPS, touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'resistive or capacitive', twin: 'Twin5', shot: 'boards/esp4827s043.png', screens: 'negative' },
   // its BOOT is the screen's clock line: nothing to press while it runs
   crow70: { name: '7" CrowPanel 7.0', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin14', was: 'Twin', shot: 'boards/crowadv50.png', screens: 'two', noboot: true },
   // Michael Caldwell-Waller's (chipguyhere): the sweep at the panel's own frame rate. on the 7 and the

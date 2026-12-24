@@ -171,8 +171,9 @@ static const uint32_t *volatile s_pic;                /* bigdesk_picture's: the 
 static const uint32_t *volatile s_frost;
 static volatile float s_pic_lat, s_pic_lon;          /* the home it was made for */
 static volatile uint32_t s_pic_n;                    /* how many pictures were handed over: SET's thumbnail (bigdesk_thumb) */
+static volatile int s_pic_day;                       /* drawn by day: its own colours, under darker glass */
 
-void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, float lon)
+void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, float lon, int day)
 {
     if (!pic) {
         s_pic = NULL;                                  // the picture first: a frame takes the frost only with it
@@ -182,6 +183,7 @@ void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, floa
     s_frost = frost;
     s_pic_lat = lat;
     s_pic_lon = lon;
+    s_pic_day = day;
     s_pic_n++;
     s_pic = pic;
 }
@@ -256,7 +258,7 @@ static void tint_keep(const ui_t *u)
 {
     const uint32_t n = s_pic_n;
     const uint32_t *pic = s_pic;
-    if (!pic || (s_tint_at >= 0 && s_tint_n == n && s_tint_theme == u->theme)) {
+    if (!pic || s_pic_day || (s_tint_at >= 0 && s_tint_n == n && s_tint_theme == u->theme)) {   // a day's keeps its own
         return;
     }
     static const float AT[5] = { 0.0f, 0.14f, 0.42f, 0.72f, 1.0f };
@@ -279,7 +281,7 @@ static void tint_keep(const ui_t *u)
 }
 #endif
 
-/* the picture's 256 colours and its frost as the desk shows them: as they came, on the 7" in the board's colour */
+/* the picture's 256 colours and its frost as the desk shows them: as they came; a night's on the 7" in the board's colour */
 static const uint32_t *pic_colours(void)
 {
 #if RADAR_TUBE
@@ -301,6 +303,10 @@ static const uint32_t *pic_frost(void)
 #endif
     return s_frost;
 }
+
+/* the windows' glass over the picture, its paint of 256 (big_round_glass op): 0.618 of the way, the golden section, the
+ * picture through the rest; over a day's light 0.854 (1 - 0.382 squared), so the white words on it read as well */
+uint32_t bigdesk_glass_op(void) { return s_pic_day ? 219u : 158u; }
 
 /* row y's pixels x0..x1-1 from the frost, between its cells' middles (8i + 3.5) */
 static void frost_span(const uint32_t *f, uint32_t *row, int x0, int x1, int y)
@@ -506,11 +512,11 @@ static float desk_kpx(const ui_t *u)
 
 /* a window as the radar's plate (ui_big.h big_round_glass): the paint lit from the top left, its grain, the edge in the
  * same light, its corners round; a step brighter while a finger is on it. over the picture it is glass: its paint 0.618
- * of the way (the golden section), the picture through the rest */
+ * of the way (the golden section), the picture through the rest; over a day's darker (bigdesk_glass_op) */
 static void window_frame(canvas_t *cv, int k, int pressed, int on_pic)
 {
     const box_t *b = &G.win[k];
-    big_round_glass(cv, b->x, b->y, b->w, b->h, WIN_R, pressed, 0, 0, on_pic ? 158u : 256u);
+    big_round_glass(cv, b->x, b->y, b->w, b->h, WIN_R, pressed, 0, 0, on_pic ? bigdesk_glass_op() : 256u);
 }
 
 /* a button as the radar's plate, its word in the buttons' ink, white while pressed. op: its paint of 256, as a window's
@@ -2082,7 +2088,7 @@ void bigdesk_draw(ui_t *u, canvas_t *cv)
         src_chip(&g, W_WEATHER, "OPEN-METEO");
         src_chip(&g, W_SKY, "ON BOARD");
         src_chip(&g, W_SHIPS, "OPEN WATERS");
-        for (int k = 0; k < 2; k++) chip(&g, &G.chip[k], CHIP_NAME[k], b->press == 1 + CHIP_APP[k], b->pic ? 158u : 256u);
+        for (int k = 0; k < 2; k++) chip(&g, &G.chip[k], CHIP_NAME[k], b->press == 1 + CHIP_APP[k], b->pic ? bigdesk_glass_op() : 256u);
     }
     if (b->map || b->pic) {                            // whose map it is: the licence asks for the name to be read
         fill(&g, G.credit.x, G.credit.y, G.credit.w, G.credit.h, C_BG0, 115);
@@ -2149,7 +2155,7 @@ static void dim_planes(const ui_t *u, canvas_t *cv, const box_t *w)
     x0 = imx(x0, w->x);
     x1 = imn(x1, w->x + w->w);
     if (x1 > x0) {
-        dim_box(cv, x0, w->y, x1 - x0, w->h, 85u);
+        dim_box(cv, x0, w->y, x1 - x0, w->h, s_pic_day ? 37u : 85u);   // what the glass lets through: a day's less
     }
 }
 

@@ -234,7 +234,7 @@ export class Link {
     const err = (a, what) => new Error(a ? a.replace(/^OWLOS ERR DESK[A-Z]* /, '') : `the board did not answer ${what}`);
     const f = p.frame;
     drop();
-    await this.send(`OWLOS DESKPIC BEGIN ${p.w} ${p.h} ${f.length}`);
+    await this.send(`OWLOS DESKPIC BEGIN ${p.w} ${p.h} ${f.length}${p.day ? ' DAY' : ''}`);   // DAY: drawn by day, its colours kept
     const begun = await this.expect(['OWLOS DESKPIC OK', 'OWLOS ERR DESKPIC'], 3000);
     if (begun !== 'OWLOS DESKPIC OK 0') {
       throw err(begun, 'its start');

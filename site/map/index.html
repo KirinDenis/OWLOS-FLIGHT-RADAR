@@ -80,7 +80,7 @@
   #card.dragging .chead { cursor: grabbing; }
   #credit { position: absolute; right: 16px; bottom: 12px; font-size: 10px; color: var(--dim); }
   /* the board's wallpaper (main.js): the viewfinder, the board's shape, the map round it dimmed; in it the board's windows,
-     frosted as its glass frosts the picture under them, its owl and its two buttons. A drag turns and tilts the map */
+     frosted as its glass frosts the picture under them, its owl, home and the two buttons. A drag turns the map */
   #finder { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
   #finder[hidden] { display: none; }
   #finderframe { position: absolute; box-shadow: 0 0 0 100vmax rgba(3, 8, 20, 0.62); outline: 1px solid rgba(92, 225, 255, 0.35); --round: 18px; --key: 7px; }
@@ -92,6 +92,11 @@
   .ghost span { position: absolute; left: 7%; top: 6%; font: 600 10px var(--mono); letter-spacing: 0.14em; color: rgba(92, 225, 255, 0.8); }
   .ghost.chip { display: grid; place-items: center; border-radius: var(--key); }
   .ghost.chip span { position: static; font-size: 9px; letter-spacing: 0.08em; }
+  .ghost.home { border-radius: 50%; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 0 0 1.5px rgba(92, 225, 255, 0.8); }
+  .ghost.home::after { content: ""; position: absolute; left: 32%; top: 32%; width: 36%; height: 36%; border-radius: 50%; background: rgba(92, 225, 255, 0.9); }
+  #walllook { display: flex; }
+  #walllook button + button { margin-left: -1px; }
+  #walllook button.on { color: var(--high); background: rgba(92, 225, 255, 0.24); border-color: var(--wire); }
   #finder .finderbar { left: 50%; bottom: 14px; transform: translateX(-50%); justify-content: center; width: max-content; max-width: calc(100% - 24px); pointer-events: auto; }
   #finder .finderbar span { font-size: 11px; letter-spacing: 0.06em; color: var(--dim); background: rgba(5, 14, 34, 0.72); padding: 6px 10px; border-radius: 3px; }
   #wallsend:disabled { opacity: 0.45; cursor: default; }
@@ -102,7 +107,7 @@
   #wallnote.good { border-color: rgba(92, 225, 255, 0.85); }
   #wallnote.err { color: var(--sos); border-color: var(--sos); }
   body.finding #labels, body.finding .places, body.finding .tools, body.finding #layers, body.finding #alerts, body.finding #status,
-  body.finding #card, body.finding #hint, body.finding #stats, body.finding #wxwin, body.finding #wxtab { visibility: hidden; }
+  body.finding #card, body.finding #hint, body.finding #stats, body.finding #wxwin, body.finding #wxtab, body.finding #daynight { visibility: hidden; }
   @media (max-width: 700px) { #finder .finderbar span { display: none; } }
   #credit .wxcredit { display: none; }
   #credit[data-wx] .wxcredit { display: inline; }
@@ -239,7 +244,7 @@
     <button type="button" id="conflicts" class="on" title="Two planes that will pass close in the next two minutes, if they fly on as now">CLOSE PASSES</button>
     <button type="button" id="lock" title="The wheel brings the map nearer, without Ctrl">ZOOM LOCK</button>
     <button type="button" id="units" title="Heights, speeds and distances in">FT KT NM</button>
-    <button type="button" id="wall" hidden title="This map as your board's wallpaper, under its windows">WALLPAPER</button>
+    <button type="button" id="wall" hidden title="This 3D map on your board, under its windows: turn it, pick day or night, send it">3D MAP TO BOARD</button>
     <button type="button" id="ask" title="What the mouse and the fingers do">?</button>
   </div>
   <div id="layers" class="glass" aria-label="What the map shows"></div>
@@ -300,7 +305,11 @@
   <div id="finder" hidden>
     <div id="finderframe"></div>
     <div class="bar finderbar">
-      <span>YOUR BOARD'S WALLPAPER: TURN AND TILT THE MAP</span>
+      <span>3D MAP TO BOARD: TURN IT</span>
+      <div id="walllook" role="group" aria-label="The picture by day or by night">
+        <button type="button" data-look="day" title="By day: the map in its own colours">DAY</button>
+        <button type="button" data-look="night" title="By night: the city's lights">NIGHT</button>
+      </div>
       <button type="button" id="wallsend" class="on">SEND TO THE BOARD</button>
       <button type="button" id="walloff" hidden>TAKE IT OFF THE BOARD</button>
       <button type="button" id="wallshut">CANCEL</button>

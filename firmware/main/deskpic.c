@@ -22,7 +22,9 @@
  * it is kept in the tiles' partition, its last sectors (tiles.c tiles_desk_room): DESK_HEAD with the camera and a
  * header, written last so a picture cut short is never taken for one, the packed frame after it. at power on it goes
  * under the desk again if home is still the one it was made for, and the desk shows it only while home is that one.
- * its blocks are unpacked by ViewOwl's own decoder (lz4_block.c) */
+ * BEGIN's last word may be DAY: the map drawn by day keeps its own colours, under darker glass (ui_bigdesk.c); without
+ * it the picture is the night's, which the 7" paints in the board's colour. a board from before DAY reads the three
+ * numbers and leaves the word. its blocks are unpacked by ViewOwl's own decoder (lz4_block.c) */
 #include "deskpic.h"
 #include <math.h>
 #include <stdio.h>
@@ -52,6 +54,7 @@ static uint8_t  *s_in;                                  /* the packed frame as i
 static size_t    s_len, s_got;
 static int       s_w, s_h;
 static float     s_lat, s_lon;                          /* the home it is for */
+static int       s_day, s_day_in;                       /* drawn by day: the picture shown, the one coming (BEGIN's DAY) */
 static uint32_t *s_pic;                                 /* 256 colours (0x00RRGGBB), then w * h numbers. never let go:
                                                            the other core may be drawing the desk from it */
 static int       s_pic_n;                               /* the numbers it has room for */
@@ -64,6 +67,7 @@ typedef struct {
     uint32_t w, h, len, crc;                            /* the packed frame from the room's second sector on, its CRC-32 */
     float    lat, lon;                                  /* the home it was made for */
     bigcam_t cam;
+    uint32_t day;                                       /* 1: drawn by day. a header from before it has the erased 0xFFFFFFFF */
 } kept_t;
 static CORE_BIG kept_t s_kept;
 _Static_assert(sizeof(kept_t) <= DESK_HEAD, "the header and its camera in the room's head");
@@ -142,7 +146,7 @@ static const char *show(void)
         if (!p) {
             return "no room for the picture";
         }
-        bigdesk_picture(NULL, NULL, 0.0f, 0.0f);        // the old one is kept, not let go: see s_pic
+        bigdesk_picture(NULL, NULL, 0.0f, 0.0f, 0);     // the old one is kept, not let go: see s_pic
         s_pic = p;
         s_pic_n = n;
     }
@@ -151,13 +155,13 @@ static const char *show(void)
     }
     const char *why = unpack(s_in, s_len, s_pic, (uint8_t *)(s_pic + 256), n);
     if (why) {
-        bigdesk_picture(NULL, NULL, 0.0f, 0.0f);
+        bigdesk_picture(NULL, NULL, 0.0f, 0.0f, 0);
         return why;
     }
     if (s_frost) {
         bigdesk_frost(s_pic, s_frost);
     }
-    bigdesk_picture(s_pic, s_frost, s_lat, s_lon);
+    bigdesk_picture(s_pic, s_frost, s_lat, s_lon, s_day);
     return NULL;
 }
 
@@ -202,6 +206,7 @@ static const char *keep_frame(void)
     s_kept.crc = esp_rom_crc32_le(0, s_in, (uint32_t)s_len);
     s_kept.lat = s_lat;
     s_kept.lon = s_lon;
+    s_kept.day = (uint32_t)s_day;
     s_frame_kept = 1;
     return NULL;
 }
@@ -254,6 +259,7 @@ static void end(void)
         return;
     }
     main_home(&s_lat, &s_lon);                          // the home it is for: the board's now, which the site drew
+    s_day = s_day_in;
     bigdesk_camera(NULL);                              // the old camera is not this picture's: no planes till its own
     const int64_t t0 = esp_timer_get_time();
     const char *why = show();
@@ -270,8 +276,8 @@ static void end(void)
     }
     const unsigned free_kb = (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
     const unsigned big_kb = (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024);
-    ESP_LOGI(TAG, "the desk's picture: %dx%d from %u bytes, unpacked in %d ms; PSRAM %u KB free, %u KB in one", s_w, s_h,
-             (unsigned)s_len, ms, free_kb, big_kb);
+    ESP_LOGI(TAG, "the desk's picture%s: %dx%d from %u bytes, unpacked in %d ms; PSRAM %u KB free, %u KB in one",
+             s_day ? ", by day" : "", s_w, s_h, (unsigned)s_len, ms, free_kb, big_kb);
     printf("OWLOS DESKPIC SHOWN %d %u\n", ms, free_kb);
 }
 
@@ -307,6 +313,8 @@ void deskpic_init(void)
         s_len = s_got = s_kept.len;
         s_lat = s_kept.lat;
         s_lon = s_kept.lon;
+        s_day = s_kept.day == 1;                        // a header from before DAY: the night's
+        s_kept.day = (uint32_t)s_day;
         why = show();
     }
     heap_caps_free(s_in);
@@ -318,8 +326,8 @@ void deskpic_init(void)
     s_cam = s_kept.cam;
     bigdesk_camera(&s_cam);
     s_frame_kept = 1;                                   // the same frame stays: a camera sent again is kept with it
-    ESP_LOGI(TAG, "the kept picture under the desk again, %ux%u from %u bytes, in %d ms", (unsigned)s_kept.w,
-             (unsigned)s_kept.h, (unsigned)s_kept.len, (int)((esp_timer_get_time() - t0) / 1000));
+    ESP_LOGI(TAG, "the kept picture under the desk again%s, %ux%u from %u bytes, in %d ms", s_day ? ", by day" : "",
+             (unsigned)s_kept.w, (unsigned)s_kept.h, (unsigned)s_kept.len, (int)((esp_timer_get_time() - t0) / 1000));
 }
 
 /* OWLOS DESKCAM crc m0 .. m15 [k]: 1 if it came whole */
@@ -411,7 +419,9 @@ int deskpic_line(const char *line)
     if (!strncmp(a, " BEGIN ", 7)) {
         int w = 0, h = 0;
         unsigned long len = 0;
-        if (sscanf(a + 7, "%d %d %lu", &w, &h, &len) != 3 || len < 4 || len > MOST) {
+        char look[8] = "";
+        const int got = sscanf(a + 7, "%d %d %lu %7s", &w, &h, &len, look);
+        if (got < 3 || len < 4 || len > MOST) {
             say_err("BEGIN wants w h bytes");
             return 1;
         }
@@ -429,6 +439,7 @@ int deskpic_line(const char *line)
         s_got = 0;
         s_w = w;
         s_h = h;
+        s_day_in = got == 4 && !strcmp(look, "DAY");
         printf("OWLOS DESKPIC OK 0\n");                // the old picture stays with its planes till END
         return 1;
     }
@@ -442,7 +453,7 @@ int deskpic_line(const char *line)
         return 1;
     }
     if (!strcmp(a, " OFF")) {
-        bigdesk_picture(NULL, NULL, 0.0f, 0.0f);
+        bigdesk_picture(NULL, NULL, 0.0f, 0.0f, 0);
         bigdesk_camera(NULL);
         forget();
         printf("OWLOS DESKPIC OFF\n");

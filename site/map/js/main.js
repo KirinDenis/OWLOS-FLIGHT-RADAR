@@ -11,7 +11,7 @@
 //   ?place=ny|trencin   where it opens with no board
 import * as THREE from 'three';
 import { Post } from './post.js';
-import { Orbit } from './camera.js';
+import { Orbit, HOME_VIEW } from './camera.js';
 import { loadPlace, zoomFor } from './map.js';
 import { packFrame } from './deskpic.js';
 import { Sky, KINDS, UNIT_SETS, UNIT_NAMES, esc } from './things.js';
@@ -292,7 +292,7 @@ const status = $('status');
 async function go(p, again = false) {
   const my = ++token;
   atKey = p.key;
-  showWall();                                           // WALLPAPER only on the board's home
+  showWall();                                           // 3D MAP TO BOARD only on the board's home
   dropLeaving();
   for (const b of document.querySelectorAll('.places button')) {
     b.classList.toggle('on', b.dataset.place === p.key);
@@ -1570,9 +1570,10 @@ function smoothstep(a, b, x) {
 }
 
 // ------------------------------------------------------------------ the board's wallpaper
-// A board with the big face (firmware/main/deskpic.c) takes this map as the picture under its desk. WALLPAPER opens a
+// A board with the big face (firmware/main/deskpic.c) takes this map as the picture under its desk. 3D MAP TO BOARD opens a
 // viewfinder the board's shape over the map, its windows drawn where they will lie on it, frosted as its glass frosts
-// what is under it; the visitor turns it, tilts it, brings it nearer, home held in the middle, under the board's owl.
+// what is under it; the visitor turns it, by day or by night (the board keeps a day's own colours, its glass darker over
+// them), home held in the middle, where the board marks it. Its tilt and its distance are the board's own (DESK_VIEW).
 // What moves is off it: the planes, the ships, their lines, the rings, the clouds, the sun, the moon, the stars would
 // stand still in a picture, and the board draws its own planes on it, where the camera that drew it puts them. SEND
 // draws it at the board's size, packs it (deskpic.js) and gives it to the page, which sends it on the cable (site/link.js
@@ -1580,10 +1581,13 @@ function smoothstep(a, b, x) {
 let deskpic = null;                                     // the board's desk: { w, h, room, kept, grid }; null: none
 let finding = false, sending = false, shotBox = null, noteTimer = 0;
 const wallBtn = $('wall'), finderEl = $('finder'), frameEl = $('finderframe'), wallSend = $('wallsend'), wallOff = $('walloff');
-const wallNote = $('wallnote');
+const wallNote = $('wallnote'), wallLook = $('walllook');
+const DESK_VIEW = { pitch: 20 * Math.PI / 180, dist: HOME_VIEW.dist };   // the picture's camera, always: 20 degrees up, as far off as HOME
+let finderWas = null;                                   // the visitor's day or night, theirs again when the viewfinder shuts
 
-// the board's desk as core/ui_bigdesk.c lays it out (lay), in its pixels: the four windows, their corners round,
-// the owl, and its two buttons under it. its unit is the 7"'s pixel: 1.25 of them on the 7B's 1024 x 600
+// the board's desk as core/ui_bigdesk.c lays it out (lay), in its pixels: the four windows, their corners round, the
+// owl up in the top line, home where it stood (a dot in a ring), and the two buttons. its unit is the 7"'s pixel: 1.25
+// of them on the 7B's 1024 x 600
 function deskLayout(w, h) {
   const u = (n) => n * h / 480;
   const ww = u(224), wh = u(206), top = u(44), low = u(258), x1 = w - u(8) - ww;
@@ -1595,7 +1599,8 @@ function deskLayout(w, h) {
       { name: 'SKY', x: u(8), y: low },
       { name: 'SHIPS', x: x1, y: low },
     ].map((k) => ({ ...k, w: ww, h: wh })),
-    owl: { x: w / 2, y: (u(40) + h - u(46)) / 2, r: u(40) },
+    owl: { x: w / 2, y: u(56), r: u(34) },             // G.ox, G.oy, G.orr
+    home: { x: w / 2, y: (u(40) + h - u(46)) / 2, r: u(8) },   // G.hx, G.hy: where the camera looks
     chips: [{ name: 'MAP', x: x0, w: chips[0] }, { name: 'WIFI SCAN', x: x0 + chips[0] + gap, w: chips[1] }].map((c) => ({ ...c, y: h - u(56), h: u(30) })),
     round: u(18),                                       // its windows' corners (WIN_R), its buttons' (KEY_R)
     key: u(7),
@@ -1607,31 +1612,40 @@ function buildFinder() {
   const at = (b) => `left: ${(b.x / w * 100).toFixed(3)}%; top: ${(b.y / h * 100).toFixed(3)}%; width: ${(b.w / w * 100).toFixed(3)}%; height: ${(b.h / h * 100).toFixed(3)}%`;
   frameEl.innerHTML = L.wins.map((k) => `<div class="ghost" style="${at(k)}"><span>${k.name}</span></div>`).join('') +
     `<div class="ghost owl" style="${at({ x: L.owl.x - L.owl.r, y: L.owl.y - L.owl.r, w: 2 * L.owl.r, h: 2 * L.owl.r })}"></div>` +
+    `<div class="ghost home" style="${at({ x: L.home.x - L.home.r, y: L.home.y - L.home.r, w: 2 * L.home.r, h: 2 * L.home.r })}"></div>` +
     L.chips.map((c) => `<div class="ghost chip" style="${at(c)}"><span>${c.name}</span></div>`).join('');
   frameEl.dataset.size = `${w}x${h}`;
 }
 // the frame: the board's shape, as big as the map has room for under its top line and over the finder's bar, with
-// home (the middle of the map's picture, where the camera looks) on the owl
+// home (the middle of the map's picture, where the camera looks) where the board marks it
 function placeFinder() {
   if (!deskpic) {
     return;
   }
-  const { w, h } = deskpic, W = size.w, H = size.h, oy = deskLayout(w, h).owl.y / h;
+  const { w, h } = deskpic, W = size.w, H = size.h, L = deskLayout(w, h), oy = L.home.y / h;
   const fh = Math.max(60, Math.min((W - 24) * h / w, (H / 2 - 52) / oy, (H / 2 - 64) / (1 - oy)));
   const fw = fh * w / h;
   shotBox = { x: W / 2 - fw / 2, y: H / 2 - fh * oy, w: fw, h: fh };
   Object.assign(frameEl.style, { left: `${shotBox.x}px`, top: `${shotBox.y}px`, width: `${fw}px`, height: `${fh}px` });
-  const L = deskLayout(w, h);
   frameEl.style.setProperty('--round', `${(L.round * fw / w).toFixed(1)}px`);
   frameEl.style.setProperty('--key', `${(L.key * fw / w).toFixed(1)}px`);
 }
-// WALLPAPER: with a board that has the desk, on its home's map
+// 3D MAP TO BOARD: with a board that has the desk, on its home's map
 function showWall() {
   const can = !!deskpic && !!board && atKey === 'home';
   wallBtn.hidden = !can;
   wallBtn.disabled = sending;
   if (!can && finding) {
     closeFinder();
+  }
+}
+// the picture's look, DAY or NIGHT, and the map's with it while the viewfinder is open: not kept, the visitor's own
+// comes back when it shuts
+function setWallLook(mode) {
+  setDayNight(mode, false);
+  for (const b of wallLook.querySelectorAll('button')) {
+    b.classList.toggle('on', b.dataset.look === mode);
+    b.setAttribute('aria-pressed', String(b.dataset.look === mode));
   }
 }
 function openFinder() {
@@ -1646,6 +1660,9 @@ function openFinder() {
   showHelp(false);
   orbit.letGo();
   orbit.panLock = true;                                 // home to the middle, as HOME takes it, and kept there
+  orbit.fixed = DESK_VIEW;                              // the tilt and the distance the board's: only the turn the visitor's
+  finderWas = dnMode;
+  setWallLook(look > 0.5 ? 'day' : 'night');            // as the map is now: what is seen is what goes
   document.body.classList.add('finding');
   lentAside(true);
   finderEl.hidden = false;
@@ -1656,6 +1673,11 @@ function openFinder() {
 function closeFinder() {
   finding = false;
   orbit.panLock = false;
+  orbit.fixed = null;
+  if (finderWas) {
+    setDayNight(finderWas, false);                      // the visitor's own again
+    finderWas = null;
+  }
   document.body.classList.remove('finding');
   lentAside(false);
   finderEl.hidden = true;
@@ -1698,9 +1720,10 @@ function clothe(was) {
     }
   }
 }
-// ready to be taken: the map up and at home, the camera there
+// ready to be taken: the map up and at home, the camera there at the board's tilt and distance, the day or the night come
 const shootable = () => !!place && state === 'live' && !moving && place.cx === 0 && place.cz === 0 &&
-  Math.hypot(orbit.now.tx, orbit.now.tz) < 0.01;
+  Math.hypot(orbit.now.tx, orbit.now.tz) < 0.01 && Math.abs(look - (dnMode === 'day' ? 1 : 0)) < 0.004 &&
+  Math.abs(orbit.now.pitch - DESK_VIEW.pitch) < 1e-3 && Math.abs(orbit.now.dist - DESK_VIEW.dist) < 1e-3;
 // the picture as the board's glass will have it: drawn at its size with all the steps' glow, by the camera as it is
 // with its view cut to the frame; then the map's own size again, drawn at once (no frame of nothing between)
 function shoot() {
@@ -1764,7 +1787,7 @@ function send() {
   sending = true;
   showWall();
   note('TO THE BOARD: 0%');
-  tell({ type: 'deskpic-send', p: { frame: pack.bytes, w, h, m: shot.m, perKm: place.perKm, grid: groundGrid() } });
+  tell({ type: 'deskpic-send', p: { frame: pack.bytes, w, h, day: dnMode === 'day', m: shot.m, perKm: place.perKm, grid: groundGrid() } });
   setTimeout(closeFinder, 380);                         // the shutter seen, then the map as it was
 }
 function note(text, kind = '') {
@@ -1806,6 +1829,12 @@ wallOff.addEventListener('click', () => {
   closeFinder();
 });
 $('wallshut').addEventListener('click', closeFinder);
+wallLook.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b && finding) {
+    setWallLook(b.dataset.look);
+  }
+});
 
 // ------------------------------------------------------------------ the site round it
 // In the site's frame the map hears the page (site/map-link.js) by messages from the same origin only: board, the home

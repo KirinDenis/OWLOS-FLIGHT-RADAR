@@ -117,7 +117,7 @@
     }
 
     /* a board with the big face's desk (b.deskpic: { w, h, room }): its wallpaper's lines as firmware/main/deskpic.c
-     * answers them. What came is kept in b.pic: { frame, cam (16 numbers and the scale), grid { n, x0, z0, step, y } }.
+     * answers them. What came is kept in b.pic: { frame, day, cam (16 numbers and the scale), grid { n, x0, z0, step, y } }.
      * b.garble = 25: every 25th part comes wrong, as the UART garbles a line now and then */
     desk(l) {
       const d = this.b.deskpic;
@@ -125,6 +125,7 @@
         this.line(`OWLOS DESKPIC SIZE ${d.w} ${d.h} ${d.room} ${d.kept ? 1 : 0} ${d.grid ?? 97}`);
       } else if (l.startsWith('OWLOS DESKPIC BEGIN ')) {
         const [w, h, len] = l.slice(20).split(' ').map(Number);
+        d.day = l.slice(20).split(' ')[3] === 'DAY';        // BEGIN's last word: drawn by day
         if (w !== d.w || h !== d.h) {
           this.line('OWLOS ERR DESKPIC not this glass\'s size');
           return;
@@ -138,7 +139,7 @@
           this.line('OWLOS ERR DESKPIC END before all of it came');
           return;
         }
-        this.b.pic = { frame: d.in, cam: null, grid: null };
+        this.b.pic = { frame: d.in, day: d.day, cam: null, grid: null };
         d.in = null;
         this.line('OWLOS DESKPIC SHOWN 78 636');
       } else if (l === 'OWLOS DESKPIC OFF') {

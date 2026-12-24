@@ -630,7 +630,7 @@ mapLink.onPick = (hex) => {
   u.link.send(`OWLOS PICK ${hex ?? '0'}`).catch((e) => console.warn(e));
   u.screen.m?._twin_pick(hex ? parseInt(hex, 16) : 0);
 };
-/* the map's WALLPAPER: its picture to the board it shows, on that board's cable (link.js deskPicture), each step told
+/* the map's 3D MAP TO BOARD: its picture to the board it shows, on that board's cable (link.js deskPicture), each step told
  * back to the map; one at a time. TAKE IT OFF: the board's own map again */
 mapLink.onDeskSend = async (p) => {
   const u = skyUnit;
@@ -640,7 +640,7 @@ mapLink.onDeskSend = async (p) => {
   }
   u.deskBusy = true;
   const t0 = performance.now();
-  say(`${u.name}: a wallpaper, ${Math.round(p.frame.length / 1024)} KB`, 'dim');
+  say(`${u.name}: the 3D map, ${Math.round(p.frame.length / 1024)} KB`, 'dim');
   try {
     const r = await u.link.deskPicture(p, (got, of) => mapLink.deskState({ state: 'sending', got, of }));
     u.deskpic.kept = r.kept;
@@ -648,7 +648,7 @@ mapLink.onDeskSend = async (p) => {
     say(`${u.name} has it, in ${Math.round((performance.now() - t0) / 1000)} s${r.kept ? '' : `, not kept: ${r.why}`}`, 'dim');
   } catch (e) {
     mapLink.deskState({ state: 'failed', why: e.message });
-    say(`${u.name}: the wallpaper did not go, ${e.message}`, 'dim');
+    say(`${u.name}: the 3D map did not go, ${e.message}`, 'dim');
   }
   u.deskBusy = false;
 };
@@ -763,7 +763,7 @@ function pickSky() {
   }
   skyUnit = u;
   mapLink.board(u ? u.cfg : null);                     // the map on top goes to its home, or back to the made-up ones
-  mapLink.deskpic(u?.deskpic ?? null);                 // its desk: the map's WALLPAPER for it
+  mapLink.deskpic(u?.deskpic ?? null);                 // its desk: the map's 3D MAP TO BOARD for it
   if (u) {
     planesFrom(u);                                     // what it said last: a board answers only every 15 s
     mapLink.ships(u.sea ?? []);                         // none said yet: none, not the board before's

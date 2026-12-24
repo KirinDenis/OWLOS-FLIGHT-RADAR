@@ -2922,7 +2922,7 @@ static void bigset_draw(ui_t *u, canvas_t *cv)
     canvas_t g = *cv;
     g.glass = 1;
     if (bigdesk_frost_ground(u, &g)) {                // over the desk's picture, frosted: the plates see-through, as its windows
-        s_bs_op = 158u;
+        s_bs_op = bigdesk_glass_op();                  // a day's darker, as the desk's windows
     } else {
         big_ground(&g);
         s_bs_op = 256u;

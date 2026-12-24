@@ -685,6 +685,7 @@ void bigdesk_top(ui_t *u, canvas_t *cv);             /* a strip of its moving la
 int  bigdesk_hit(const ui_t *u, int x, int y);       /* x, y the layout's, as the touch has them */
 int  bigdesk_act(ui_t *u, int hit, ui_cmd_t *cmd);   /* 1: one of its own, done (the day and night switch, the panels) */
 int  bigdesk_frost_ground(const ui_t *u, canvas_t *cv);   /* SET's ground: the desk's picture frosted. 0: none */
+uint32_t bigdesk_glass_op(void);                       /* the windows' glass over the picture, of 256: darker over a day's */
 int  bigdesk_thumb(const ui_t *u, canvas_t *cv, int x, int y, int s, int r);   /* SET's SCREEN tab: the picture small */
 void bigdesk_layout(box_t win[4], box_t chip[2], box_t *owl);   /* the desk's boxes, for SET's small picture of it */
 void bigdesk_aim(int app, float *dx, float *dy);     /* which way the owl looks at an app's window, a unit vector */

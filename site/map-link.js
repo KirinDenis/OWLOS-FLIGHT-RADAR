@@ -1,6 +1,6 @@
 // The map on top of the page (map/, in its frame): what the page tells it and what it answers. The board on show
 // gives it its home, its planes, its ships and the plane picked on it; the console's map commands go to it and come
-// back as lines. The board's desk (the big face's, firmware/main/deskpic.c) is told it too: its WALLPAPER comes back
+// back as lines. The board's desk (the big face's, firmware/main/deskpic.c) is told it too: its 3D MAP TO BOARD comes back
 // as a picture to send. Messages only between this page and the frame, from the same origin.
 // km in one of a board's distance units: DIST_KM, DIST_NM, DIST_MI (core/ui.c TO_KM)
 const TO_KM = [1, 1.852, 1.609344];
@@ -15,7 +15,7 @@ export class MapLink {
     this.n = 0;
     this.onConsole = null;                              // Ctrl+` pressed in the map: the page's console, opened or put away
     this.onPick = null;                                 // a plane picked on the map by a hand (its hex), or let go (null)
-    this.onDeskSend = null;                             // the map's WALLPAPER: { frame, w, h, m, perKm, grid } for the board
+    this.onDeskSend = null;                             // the map's 3D MAP TO BOARD: { frame, w, h, day, m, perKm, grid } for the board
     this.onDeskOff = null;                              // and its TAKE IT OFF
     const bar = document.getElementById('bar');          // the page's top line: the full map starts under it, as tall as it is now
     if (bar) {

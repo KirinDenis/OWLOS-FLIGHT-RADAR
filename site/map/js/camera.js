@@ -37,7 +37,8 @@ export class Orbit {
     this.drag = null;
     this.slide = { x: 0, z: 0 };
     this.lock = false;                                  // ZOOM LOCK: the wheel is the map's
-    this.panLock = false;                               // the wallpaper's viewfinder: home in the middle, a drag turns and tilts
+    this.panLock = false;                               // the wallpaper's viewfinder: home in the middle
+    this.fixed = null;                                  // and its { pitch, dist }: held, only the turn is the hand's
     this.engaged = false;                               // the hand pressed on the map and has not left it                        // a thrown map sliding on, km a second
     this.ray = new THREE.Vector3();
     this.listen();
@@ -286,6 +287,10 @@ export class Orbit {
     const low = this.follow ? -25 * DEG : this.min.pitch;   // round a plane the camera may look up at it
     g.pitch = Math.max(low, Math.min(this.max.pitch, g.pitch));
     g.dist = Math.max(this.min.dist, Math.min(this.max.dist, g.dist));
+    if (this.fixed) {                                   // the viewfinder's: whatever a drag, the wheel or a pinch did to them
+      g.pitch = this.fixed.pitch;
+      g.dist = this.fixed.dist;
+    }
     const k = 1 - Math.exp(-dt * 11);
     for (const key of ['yaw', 'pitch', 'dist']) {
       const d = g[key] - n[key];

@@ -600,8 +600,9 @@ void ui_top_info(const ui_t *u, ui_top_t *t);
 void bigdesk_ground(const fr_cfg_t *c, float *kpx, int *w, int *h);
 /* the desk's picture under it all in place of its map (bigdesk_t.pic), or NULL for the map again; kept, not copied.
  * bigdesk_fits: whether a picture w x h is this glass's size */
-/* the desk's picture and its frost, made for home at lat, lon: shown only while home is that one. NULL: none */
-void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, float lon);
+/* the desk's picture and its frost, made for home at lat, lon: shown only while home is that one. NULL: none. day: the
+ * site drew it by day: its own colours, under darker glass; else the night's, on the 7" in the board's colour */
+void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, float lon, int day);
 /* the picture as the windows' glass shows it, frosted: an eighth of it each way, a cell the mean of its 8 x 8,
  * softened twice more. bigdesk_frost makes it from the picture into room for bigdesk_frost_size() colours, once a
  * picture, before both are handed to bigdesk_picture */

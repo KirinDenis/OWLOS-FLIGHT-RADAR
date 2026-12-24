@@ -160,9 +160,10 @@ static inline int btn_hit(int x, int two)
 #define UI_WIFI_PAGE (RADAR_HAS_TOUCH && !RADAR_ROUND && !RADAR_WEB)
 /* the LED's events lit on the screen (ui_t.alarm): every board's own screen but paper, whose picture cannot
  * blink, and the site's radar, which has no events of its own. SET has the events' rows where the LED or the
- * screen shows them: LED's tab, ALARM's where there is no LED, the round's under DATA */
+ * screen shows them: LED's tab, ALARM's where there is no LED, the round's under DATA. the 7"'s radar on the site
+ * has them too: it is the 7"'s SET, its side's lamp rows the board's own (tube_set_page) */
 #define UI_SCREEN_ALARM (!RADAR_EPAPER && !RADAR_WEB)
-#define UI_EVENTS (RADAR_HAS_LED || UI_SCREEN_ALARM)
+#define UI_EVENTS (RADAR_HAS_LED || UI_SCREEN_ALARM || (RADAR_WEB && RADAR_TUBE))
 
 #define D2R (3.14159265f / 180.0f)
 static inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }

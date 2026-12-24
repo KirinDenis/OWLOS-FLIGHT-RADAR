@@ -22,6 +22,7 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // led: an RGB LED on the board (core/config.h RADAR_HAS_LED). SET's LED tab is ALARM on the others, the screen alone.
 // redpin: its red on GPIO 4 or 22, nothing tells which (RADAR_LED_RED_PIN): SET's RED ON
 // tube: the beam radar's face, 0.19 on (core/config.h RADAR_TUBE): three colours, one for the whole board (THEMES_TUBE)
+// was: the twin a board had before its own came (twinFor): its versions from before that one show it
 const BOARDS = {
   ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three', led: true, redpin: true },
   st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true, led: true, redpin: true },
@@ -41,15 +42,15 @@ const BOARDS = {
   // plain DIS07050H: BOOT is the panel clock
   crow50: { name: '5" CrowPanel', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two', noboot: true },
   jc8048w550: { name: '5" Guition JC8048W550', spec: 'ESP32-S3, 800x480, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two' },
-  tab5: { name: '5" M5Stack Tab5', spec: 'ESP32-P4 and C6, 1280x720 IPS, capacitive touch, experimental', chip: 'p4', w: 1280, h: 720, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png' },
+  tab5: { name: '5" M5Stack Tab5', spec: 'ESP32-P4 and C6, 1280x720 IPS, capacitive touch, experimental', chip: 'p4', w: 1280, h: 720, inch: 5, touch: 'capacitive', twin: 'Twin11', was: 'Twin', shot: 'crowadv50/02-live.png' },
   esp4827s043: { name: '4.3" ESP32-4827S043C', spec: 'ESP32-S3, 480x272, capacitive touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'capacitive', twin: 'Twin5', shot: 'esp4827s043/02-live.png', screens: 'two' },
   // its BOOT is the screen's clock line: nothing to press while it runs
   crow70: { name: '7" CrowPanel 7.0', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two', noboot: true },
   // Michael Caldwell-Waller's (chipguyhere): the sweep at the panel's own frame rate. on the 7 and the
   // 7B BOOT is a line of the panel. the JC8012's touch firmware lives in NVS, so an erase takes it too
-  wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true, tube: true },
-  wave7b: { name: '7" Waveshare Touch-LCD-7B', spec: 'ESP32-S3, 1024x600, capacitive touch, experimental', chip: 's3', w: 1024, h: 600, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
-  jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin', shot: 'crowadv50/02-live.png', nvsfw: true },
+  wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin9', was: 'Twin', shot: 'crowadv50/02-live.png', noboot: true, tube: true },
+  wave7b: { name: '7" Waveshare Touch-LCD-7B', spec: 'ESP32-S3, 1024x600, capacitive touch, experimental', chip: 's3', w: 1024, h: 600, inch: 7, touch: 'capacitive', twin: 'Twin10', was: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
+  jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin12', was: 'Twin', shot: 'crowadv50/02-live.png', nvsfw: true },
   // the 4.2" e-paper (0.17 on): its own screen in 4 greys, printed when it changes. keys and a dial, no touch
   epd400: { name: '4.2" CrowPanel E-Paper', spec: 'ESP32-S3, 400x300 e-paper, 4 greys, keys and a dial', chip: 's3', w: 400, h: 300, inch: 4.2, touch: 'none, keys and a dial', twin: 'Twin6', shot: 'epd400/02-live.png', keys: true },
   // 0.18 beta, none run on one yet: an ILI9488 wired by hand (18-bit pixels), the WT32S3 (its screen on an 8-bit
@@ -188,16 +189,21 @@ const twinsAsked = fetch('radar/versions.json', { cache: 'no-cache' })
   .catch((e) => console.warn(e));
 
 /* the radar for a board of this build on this version: its version's, or the oldest kept after it (a beta a newer
- * number replaced, a version from before the site kept them), or the newest kept. { src, version }, src null: the
- * page's own */
+ * number replaced, a version from before the site kept them), or the newest kept. a board with a twin of its own
+ * since a version (BOARDS was: the one before it) has the one before on the older versions. { src, version, name },
+ * src null: the page's own, name: its factory */
 function twinFor(build, version) {
-  const file = BOARDS[build].twin.toLowerCase();
-  const have = (twinsKept?.versions ?? []).filter((x) => x.twins.includes(file)).sort((a, b) => (older(a.version, b.version) ? -1 : 1));
+  const b = BOARDS[build];
+  const kept = (twinsKept?.versions ?? []).slice().sort((x, y) => (older(x.version, y.version) ? -1 : 1));
+  const first = kept.find((x) => x.twins.includes(b.twin.toLowerCase()));      // the first version with its own
+  const name = b.was && version && first && older(version, first.version) ? b.was : b.twin;
+  const file = name.toLowerCase();
+  const have = kept.filter((x) => x.twins.includes(file));
   const pick = (version && have.find((x) => !older(x.version, version))) || have[have.length - 1];
   if (!pick || pick.version === twinsKept.current) {
-    return { src: null, version: twinsKept?.current ?? '' };
+    return { src: null, version: twinsKept?.current ?? '', name };
   }
-  return { src: `radar/${pick.version}/${file}.js`, version: pick.version };
+  return { src: `radar/${pick.version}/${file}.js`, version: pick.version, name };
 }
 
 /* --- a screen: one running radar --- */
@@ -592,7 +598,7 @@ function twinFactory(src, name) {
 /* a board's screen: the radar of the version it runs (twinFor) */
 function boardScreen(build, version) {
   const t = twinFor(build, version);
-  const s = new Screen(BOARDS[build].twin);
+  const s = new Screen(t.name);
   s.build = build;
   s.twinSrc = t.src;
   s.twinOf = t.version;
@@ -1373,7 +1379,8 @@ async function attach(link, port, who) {
     u = addUnit({ mac: who.mac, name: BOARDS[who.build].name, build: who.build });
     remember();
   }
-  if (twinFor(u.build, who.version).src !== u.screen.twinSrc) {
+  const twin = twinFor(u.build, who.version);
+  if (twin.src !== u.screen.twinSrc || twin.name !== u.screen.factory) {
     newScreen(u, who.version);                         // it runs another version than the radar it had here: that one's
   }
   await u.ready;

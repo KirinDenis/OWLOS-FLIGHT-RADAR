@@ -57,6 +57,9 @@
 #include "tube_wx.h"
 
 static const char *TAG = "tube";
+#ifndef RADAR_WEB
+#define RADAR_WEB 0                    // the site's page builds this file too, for the 7"'s twin (web/tube_web.c): 1 there
+#endif
 
 #define PW   GFX_PW
 #define PH   GFX_PH
@@ -465,7 +468,11 @@ static made_t       s_made, s_doing;   // the map shown; the one being made
 static volatile int s_making;          // 1 the workers are at it, 2 it is ready
 static float        s_map_k = 1.0f;    // the map's pixels a pixel of the screen: not 1 while an old map stands in
 static uint8_t     *s_dm2, *s_src2;    // where the new one goes
+#if RADAR_WEB
+#define s_mk_n 1                       // in the page one, which makes it all at once (makers_go)
+#else
 #define s_mk_n 2                       // how many make it
+#endif
 static int          s_mk_at, s_mk_left, s_mk_wait[4];
 static int          s_mk_new;          // it has tiles the last one had not
 static int64_t      s_mk_from;
@@ -973,6 +980,23 @@ static void make_task(void *arg)
     }
 }
 
+/* the makers woken, each to its part. the page has no tasks: there its one maker makes the map now, or the two parts of a
+ * page's picture are made one after the other */
+static void makers_go(void)
+{
+#if RADAR_WEB
+    if (page_busy()) {
+        page_make(0);
+        page_make(1);
+    } else {
+        make_part(0);
+    }
+#else
+    xSemaphoreGive(s_mk_go[0]);
+    xSemaphoreGive(s_mk_go[1]);
+#endif
+}
+
 static CORE_BIG map_t s_view;          // the map as core/map.h has one, the desk's part of it
 static void make_begin(const made_t *w, float lat, float lon)
 {
@@ -992,8 +1016,7 @@ static void make_begin(const made_t *w, float lat, float lon)
     s_mk_left = s_mk_n;
     s_mk_from = esp_timer_get_time();
     s_making = 1;
-    xSemaphoreGive(s_mk_go[0]);
-    xSemaphoreGive(s_mk_go[1]);
+    makers_go();
 }
 
 static uint32_t s_made_ms;             // how long the last map took, for the log
@@ -4583,31 +4606,43 @@ static void side_pace(int cells)
         had = 0;
     }
     had += cells;
-    while (had >= SIDE_A_PICTURE && s_frame_no == at && !s_paging && s_on && (s_side_out || s_map)) {    // going away: at once
+    // in the page the side is drawn whole between two pictures: nothing to wait for there
+    while (!RADAR_WEB && had >= SIDE_A_PICTURE && s_frame_no == at && !s_paging && s_on && (s_side_out || s_map)) {    // going away: at once
         vTaskDelay(1);
     }
 }
 
+static void side_rest(TickType_t ticks)                // the side lets the others on; in the page it is a pass of the frame's
+{
+#if RADAR_WEB
+    (void)ticks;
+#else
+    vTaskDelay(ticks);
+#endif
+}
+
+/* round and round on the board. in the page one pass each time it is called (tube_frame, others_turn), so what it keeps from
+ * one pass to the next is static */
 static void side_task(void *arg)
 {
     (void)arg;
     static CORE_BIG facts_t fa, was;
-    int64_t needles_at = 0, press_at = 0;
-    uint32_t needles_no = 0;
-    int press = 0, was_page = -1, was_gen = -1;
-    for (;;) {
+    static int64_t needles_at, press_at;
+    static uint32_t needles_no;
+    static int press, was_page = -1, was_gen = -1;
+    do {
         if (!s_on || (!s_side_out && !s_map)) {        // no tube, or the side away: the lens's outside or a page's dark in its place
             s_side_idle = 1;
             was_page = -1;
             press = 0;
-            vTaskDelay(pdMS_TO_TICKS(10));
+            side_rest(pdMS_TO_TICKS(10));
             continue;
         }
         s_side_idle = 0;
         if (!s_on || (!s_side_out && !s_map)) {        // it left just now, or went: not before the ui task has seen that
             continue;
         }
-        vTaskDelay(pdMS_TO_TICKS(was_page < 0 ? 1 : s_page == PG_GAUGES && !s_side_set ? 5 : 20));
+        side_rest(pdMS_TO_TICKS(was_page < 0 ? 1 : s_page == PG_GAUGES && !s_side_set ? 5 : 20));
         const int64_t now = esp_timer_get_time();
         if (s_pressed) {                               // a short tap's light is seen too
             press = s_pressed;
@@ -4717,7 +4752,7 @@ static void side_task(void *arg)
             const uint32_t no = s_frame_no;
             s_side_ready = 1;
             for (int k = 0; k < 200 && s_frame_no - no < 4 && s_on && (s_side_out || s_map); k++) {     // all three frames have it
-                vTaskDelay(1);
+                side_rest(1);
             }
             s_paging = 0;
         }
@@ -4739,7 +4774,16 @@ static void side_task(void *arg)
         } else if (page != PG_SKY && !air) {
             side_sky_ahead(&fa.sk, 2);
         }
-    }
+    } while (!RADAR_WEB);
+}
+
+/* the ui task waits a tick for the others. the page has no tasks: the side's pass is made here while it waits */
+static void others_turn(void)
+{
+#if RADAR_WEB
+    side_task(NULL);
+#endif
+    vTaskDelay(1);
 }
 
 /* --- the tiles: the fetch task's --- */
@@ -4769,7 +4813,8 @@ void tube_tiles(int most, int refused)
             t[miss++] = t[k];
         }
     }
-    if (!miss || !net_up() || (tried == a.id && now - tried_at < 15000u)) {
+    // the page's tiles come while it fetches them and the next round takes them (web/tube_web.c): there it waits for no round
+    if (!miss || !net_up() || (!RADAR_WEB && tried == a.id && now - tried_at < 15000u)) {
         return;
     }
     miss = miss < most ? miss : most;
@@ -5266,9 +5311,14 @@ static void picture(ui_t *u, uint32_t now_ms)
     __atomic_store_n(&s_scale_job, 1, __ATOMIC_RELAXED);
     const int64_t t2 = esp_timer_get_time();
     s_spare_until = t2 + (int64_t)on * PANEL_US - 4000;
+#if RADAR_WEB
+    share(0);
+    share(1);                                          // the page has one core: core 1's share after this one's
+#else
     xSemaphoreGive(s_go);
     share(0);
     xSemaphoreTake(s_done, portMAX_DELAY);
+#endif
     s_nd_old = 0;
     if (s_map && s_mg_mode == 1) {                     // s_mg is the ground as the glass stands now
         s_mg_old = 0;
@@ -5325,8 +5375,7 @@ static void page_go(ui_t *u, uint32_t now_ms)          // the makers have none: 
         page_look();
     }
     if (page_due(u, now_ms) && page_round(u, now_ms)) {             // SKY's may be as it was: then nobody is woken
-        xSemaphoreGive(s_mk_go[0]);
-        xSemaphoreGive(s_mk_go[1]);
+        makers_go();
     }
 }
 
@@ -5358,9 +5407,14 @@ static void page_picture(ui_t *u, uint32_t now_ms)
     page_facts(u, now_ms);
     __atomic_store_n(&s_side_take, 0, __ATOMIC_RELAXED);
     const int64_t t1 = esp_timer_get_time();
+#if RADAR_WEB
+    page_share(0);
+    page_share(1);                                     // core 1's after it, as in picture
+#else
     xSemaphoreGive(s_go);
     page_share(0);
     xSemaphoreTake(s_done, portMAX_DELAY);
+#endif
     s_bare[f] = 0;
     s_tab_has[f] = s_tab_no;
     pace_show(f, due);
@@ -5749,7 +5803,7 @@ static int enter(ui_t *u, uint32_t now)
     s_side_ready = 0;
     s_on = 1;
     for (int k = 0; k < 400 && ((s_side_out && !s_side_ready) || page_busy()); k++) {     // the side's page first, if it is out: the glass goes over to it as a whole
-        vTaskDelay(1);
+        others_turn();
     }
     s_due_prev = disp_tube_frames();
     if (paged()) {
@@ -5776,7 +5830,7 @@ static void leave(ui_t *u)
     s_mk_stop = 1;
     while (s_making == 1 || !s_side_idle) {
         esp_task_wdt_reset();
-        vTaskDelay(1);
+        others_turn();
     }
     if (paged()) {
         page_close();
@@ -5911,6 +5965,9 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
             return 0;
         }
     }
+#if RADAR_WEB
+    side_task(NULL);                                   // the side's pass: on the board its own task makes it meanwhile
+#endif
     if (paged()) {
         page_picture(u, now);
     } else {

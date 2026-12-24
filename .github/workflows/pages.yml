@@ -127,15 +127,27 @@ jobs:
         run: |
           VER=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' CHANGES.md | head -n 1)
           # one radar for each size of screen: 800x480, 320x240, 480x320, the round one, 480x272, the 4.2" e-paper,
-          # the 1.9"'s 320x170, the 3.5" RPi LCD's 480x320 (no touch: no desk, as the board). each with its own letters:
+          # the 1.9"'s 320x170, the 3.5" RPi LCD's 480x320 (no touch: no desk, as the board), the 7"'s with its tube,
+          # the 7B's 1024x600, the Tab5's 1280x720 and the JC8012's 1280x800 (the P4 boards: the glass's letters, not the
+          # big face). each with its own letters:
           # the 5" has its own set, in the glass's pixels, the paper its bold ones too
           FONTS="../core/font_small.c ../core/font_medium.c ../core/font_large.c ../core/font_huge.c"
           GLASS="../core/font_glass_small.c ../core/font_glass_medium.c ../core/font_glass_large.c ../core/font_glass_huge.c ../core/font_glass_tiny.c"
           PAPER="$FONTS ../core/font_paper_s.c ../core/font_paper_m.c ../core/font_paper_l.c ../core/font_paper_xl.c ../core/font_paper_xxl.c"
-          for one in 10:Twin:twin 1:Twin1:twin1 2:Twin2:twin2 4:Twin4:twin4 13:Twin5:twin5 5:Twin6:twin6 25:Twin7:twin7 3:Twin8:twin8; do
+          # the big face (core/config.h RADAR_BIG): its instruments' figures and the radar's labels, as core/CMakeLists.txt gives them
+          BIG="$GLASS ../core/font_fig.c ../core/font_fig_s.c ../core/font_glass_label.c"
+          # the 7"'s tube (core/config.h RADAR_TUBE): its side's letters, and the board's own tube.c and tube_page.c, on
+          # the board web/tube_web.c and web/shim/ make of the page
+          TUBE="$BIG ../core/font_side_s.c ../core/font_side_m.c ../core/font_side_l.c -Ishim -I../firmware/main ../firmware/main/tube.c ../firmware/main/tube_page.c tube_web.c"
+          for one in 10:Twin:twin 1:Twin1:twin1 2:Twin2:twin2 4:Twin4:twin4 13:Twin5:twin5 5:Twin6:twin6 25:Twin7:twin7 3:Twin8:twin8 15:Twin9:twin9 \
+                     16:Twin10:twin10 12:Twin11:twin11 17:Twin12:twin12; do
             IFS=: read -r display name file <<< "$one"
             letters=$FONTS
-            [ "$display" = 10 ] && letters=$GLASS
+            [ "$display" = 10 ] && letters=$BIG
+            [ "$display" = 16 ] && letters=$BIG
+            [ "$display" = 12 ] && letters=$GLASS
+            [ "$display" = 17 ] && letters=$GLASS
+            [ "$display" = 15 ] && letters=$TUBE
             [ "$display" = 5 ] && letters=$PAPER
             docker run --rm -v "${{ github.workspace }}:/project" -w /project/web --user root \
               emscripten/emsdk:6.0.13 emcc @emcc.args $letters "-DFLIGHT_VERSION=\"$VER\"" \

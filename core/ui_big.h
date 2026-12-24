@@ -6,6 +6,7 @@
 #define UI_BIG_H
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "ui_int.h"
 #include "font.h"

@@ -11,6 +11,8 @@
  * the desk boards' desk too (UI_DESK): it opens on the radar, as before, and a board that has the desk says which
  * app it is on (OWLOS APP), its servers' lines (OWLOS NET) and its ships (OWLOS SEA): the twin goes there and draws
  * them. a tap here that opens another app, the page tells the board
+ * the 7" (RADAR_TUBE) has its tube: its RADAR, its SHIPS and the apps' pages are drawn by firmware/main/tube.c itself,
+ * on the board web/tube_web.c makes of the page, and the page fetches its map's tiles
  */
 #include <emscripten.h>
 #include <math.h>
@@ -24,6 +26,10 @@
 #include "wx_parse.h"
 #if RADAR_EPAPER
 #include "paper.h"
+#endif
+#if RADAR_TUBE
+#include "tube.h"
+#include "tube_web.h"
 #endif
 
 #define STRIP 48
@@ -64,6 +70,14 @@ static uint8_t    s_paper[PAPER_STRIDE * GFX_H];       /* the e-paper's 4 greys,
 static map_t      s_map;
 static map_plan_t s_plan;
 static int        s_making;                            /* the page is fetching this plan's tiles */
+#if RADAR_TUBE
+#define TUBE_TILES 24                                  /* the most the page fetches for the tube at a time */
+#define TUBE_LOOK_MS 5000u                             /* the board's fetch task looks for missing tiles about as often */
+static tile_id_t  s_tube_ask[TUBE_TILES];              /* the tiles being fetched: the tube's map's (tube.c tube_tiles) */
+static int        s_tube_n;
+static int        s_tube_came;                         /* some came: the tube is to take them */
+static uint32_t   s_tube_looked;                       /* when tube_tiles last looked, the page's ms */
+#endif
 
 static void answer(uint32_t now)
 {
@@ -92,7 +106,13 @@ EMSCRIPTEN_KEEPALIVE int twin_init(uint32_t now)
     snprintf(c.place, sizeof c.place, "DEMO SKY");
     ui_set_cfg(&s_ui, &c);
     ui_version = FLIGHT_VERSION;
+#if RADAR_TUBE
+    static _Alignas(64) uint32_t a[GFX_PW * 16], b[GFX_PW * 4];     /* the room main.c lends it: its TOP_ROWS, the 7"'s DISP_STRIP */
+    tube_begin(a, sizeof a, b, sizeof b);
+    s_ui.map = tube_map();                             /* the board's one map, the tube's */
+#else
     s_ui.map = &s_map;
+#endif
     s_ui.net.configured = s_ui.net.wifi = 1;           // the status line says what the planes are: DEMO
 #if UI_DESK
     s_ui.desk.demo_home = 1;                           // no board: New York is the demo's, not someone's home to set
@@ -141,6 +161,36 @@ static void sea_demo(uint32_t now)
 }
 #endif
 
+/* what changed here that the board is to be told: the plane picked, the app open */
+static void told(void)
+{
+    if (s_ui.sel != s_sel_told || (s_ui.sel && s_ui.picked != s_picked_told)) {   // the same plane picked again by a hand:
+        s_sel_told = s_ui.sel;                         // told too, the board follows a person's pick, not its watch list's
+        s_changed |= TWIN_SEL;
+    }
+    s_picked_told = s_ui.picked;
+#if UI_DESK
+    const int app = ui_app_now(&s_ui);
+    if (app < UI_APPS && app != s_app_told) {          // a tap here opened the desk or another app: the board too
+        s_app_told = app;
+        s_changed |= TWIN_APP;
+    }
+#endif
+}
+
+#if RADAR_TUBE
+static void panel_rgba(const uint16_t *p)              // the panel's RGB565, in the bytes a canvas wants
+{
+    if (!p) {
+        return;
+    }
+    for (int i = 0; i < GFX_PW * GFX_PH; i++) {
+        const uint32_t c = p[i], r = (c >> 11) * 255u / 31u, g = (c >> 5 & 63u) * 255u / 63u, b = (c & 31u) * 255u / 31u;
+        s_rgba[i] = 0xFF000000u | b << 16 | g << 8 | r;
+    }
+}
+#endif
+
 /* a frame. down, x, y: the pointer on the canvas, in the glass's pixels: a sample every frame, with
  * a finger or without, as on the board. the answer is the bytes of the picture */
 EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, int x, int y)
@@ -157,7 +207,11 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
     memset(&cmd, 0, sizeof cmd);
     s_sky.keep = s_ui.sel;                             // the picked plane stays on the list, however far: the board's too
     s_ui.snap = s_sky;
-    if (!RADAR_EPAPER) {                               // the e-paper has keys, not a touch: a finger does nothing there
+    int tube_took = 0;                                 // the 7"'s tube has the finger first, as on the board (main.c)
+#if RADAR_TUBE
+    tube_took = tube_touch(&s_ui, &cmd, down, x, y, now);
+#endif
+    if (!RADAR_EPAPER && !tube_took) {                 // the e-paper has keys, not a touch: a finger does nothing there
         ui_touch(&s_ui, down, x * GFX_W / GFX_PW, y * GFX_H / GFX_PH, 0, 0, now, &cmd);
     }
     if (cmd.cfg || cmd.opt || cmd.bare || cmd.names) {
@@ -168,19 +222,19 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
         s_changed |= TWIN_PAGE;
     }
     s_ui.net.fetched = s_answered;
-    ui_frame(&s_ui, now);
-    if (s_ui.sel != s_sel_told || (s_ui.sel && s_ui.picked != s_picked_told)) {   // the same plane picked again by a hand:
-        s_sel_told = s_ui.sel;                         // told too, the board follows a person's pick, not its watch list's
-        s_changed |= TWIN_SEL;
+#if RADAR_TUBE
+    if (tube_on() && tube_web_ahead()) {               // the tube's last picture is still to come on the board's glass
+        told();
+        return (uint8_t *)s_rgba;
     }
-    s_picked_told = s_ui.picked;
-#if UI_DESK
-    const int app = ui_app_now(&s_ui);
-    if (app < UI_APPS && app != s_app_told) {          // a tap here opened the desk or another app: the board too
-        s_app_told = app;
-        s_changed |= TWIN_APP;
+    if (tube_frame(&s_ui, now, 0) > 0) {               // the tube drew it, all of the glass (main.c: no layers then)
+        told();
+        panel_rgba(tube_web_picture());
+        return (uint8_t *)s_rgba;
     }
 #endif
+    ui_frame(&s_ui, now);
+    told();
     for (int y0 = 0; y0 < GFX_PH; y0 += STRIP) {
         canvas_t cv = { s_strip, y0, y0 + STRIP <= GFX_PH ? STRIP : GFX_PH - y0, 0 };
         ui_strip(&s_ui, &cv);
@@ -594,6 +648,22 @@ EMSCRIPTEN_KEEPALIVE int twin_sky_end(uint32_t now, int total)
 
 EMSCRIPTEN_KEEPALIVE int twin_map_wanted(void)
 {
+#if RADAR_TUBE
+    /* the 7": its tube's map wants them (tube.c tube_tiles, asked as the board's fetch task asks it: when it says so, when
+     * some came, and every few seconds), and the page fetches them */
+    const uint32_t now = (uint32_t)emscripten_get_now();
+    if (s_making) {
+        return 0;
+    }
+    if (tube_map_asks() || s_tube_came || now - s_tube_looked >= TUBE_LOOK_MS) {
+        s_tube_came = 0;
+        s_tube_looked = now;
+        tube_tiles(99, 0);
+    }
+    s_tube_n = tube_web_ask(s_tube_ask, TUBE_TILES);
+    s_making = s_tube_n > 0;
+    return s_tube_n;
+#else
     const fr_cfg_t *c = &s_ui.cfg;
     if (s_making || s_ui.t_down || !c->map) {
         return 0;
@@ -613,15 +683,22 @@ EMSCRIPTEN_KEEPALIVE int twin_map_wanted(void)
     map_begin(&s_map);
     s_making = 1;
     return s_plan.ntiles;
+#endif
 }
 
 // the tile's address, "" past the poles
 EMSCRIPTEN_KEEPALIVE const char *twin_map_url(int k)
 {
     static char url[96];
+#if RADAR_TUBE
+    if (k < 0 || k >= s_tube_n || !map_url(&s_tube_ask[k], url, sizeof url)) {
+        return "";
+    }
+#else
     if (k < 0 || k >= s_plan.ntiles || !map_url(&s_plan.tiles[k], url, sizeof url)) {
         return "";
     }
+#endif
     return url;
 }
 
@@ -639,12 +716,23 @@ static int bytes_read(void *ctx, uint8_t *buf, int cap)
 
 EMSCRIPTEN_KEEPALIVE int twin_map_tile(int k, const uint8_t *png, int len)
 {
+#if RADAR_TUBE
+    if (k >= 0 && k < s_tube_n) {                      // kept as it came: the tube reads it as it makes its map
+        tube_web_came(&s_tube_ask[k], png, len);
+    }
+    return 1;
+#else
     bytes_t b = { png, len };
     return map_tile(&s_map, &s_plan, k, bytes_read, &b) == PNG_OK;
+#endif
 }
 
 EMSCRIPTEN_KEEPALIVE void twin_map_end(void)
 {
+#if RADAR_TUBE
+    s_tube_came = tube_web_end();
+#else
     map_end(&s_map, &s_plan);
+#endif
     s_making = 0;
 }

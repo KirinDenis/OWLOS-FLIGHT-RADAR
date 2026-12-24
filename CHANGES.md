@@ -13,8 +13,9 @@ A new desk and radar for the big screens: the map of home under it all, the apps
 
 - A build for the 4.3" Guition JC4827W543 (`jc4827w543`), experimental: ESP32-S3, an NV3041A 480x272 screen on
   QSPI, with the ESP32-4827S043C's layout. One build for its C version (capacitive, GT911) and its R version
-  (resistive, XPT2046): the firmware asks which touch is there. Run on a C by its owner, picture, colours,
-  touch and WiFi, not on an R yet. The other boards' firmware does not change with it.
+  (resistive, XPT2046): the firmware asks which touch is there. Written and run on a C by mikegreen
+  (pull request #28): the picture, the colours, the touch and the WiFi work there; not run on an R yet.
+  The other boards' firmware does not change with it.
 
 ## 0.18.5 (beta)
 

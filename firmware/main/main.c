@@ -4424,7 +4424,7 @@ static void ui_task(void *arg)
         uint32_t waited = 0;                           // this frame's, for where the halves' strips are cut
 #endif
         for (int sy0 = 0; !hold && sy0 < GFX_PH; sy0 += step) {
-            canvas_t cv = { work, sy0, sy0 + DISP_STRIP <= GFX_PH ? DISP_STRIP : GFX_PH - sy0, 0, 0, 0 };
+            canvas_t cv = { work, sy0, sy0 + DISP_STRIP <= GFX_PH ? DISP_STRIP : GFX_PH - sy0, 0, 0, 0, 0 };
 #if DISP_HELPER
             const int y1 = sy0 + DISP_STRIP, under = pair && y1 < GFX_PH;
             const int half = DISP_HELPER_HALF && s_helper && cv.h > 1;

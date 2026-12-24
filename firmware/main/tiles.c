@@ -94,7 +94,11 @@ int tiles_init(void)
 #endif
     s_part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "tiles");
     if (!s_part) { ESP_LOGW(TAG, "no tiles partition: no map"); return 0; }
+#if RADAR_BIG
     s_end = s_part->size >= 4u * DESK_ROOM ? s_part->size - DESK_ROOM : s_part->size;   // tiles kept past it are let go
+#else
+    s_end = s_part->size;                              // no desk's room here (DESK_ROOM 0): the ring is the partition
+#endif
     uint32_t newest = 0, total = 0;
     for (uint32_t off = 0; off + HEAD <= s_end; ) {
         head_t h;

@@ -201,3 +201,100 @@ export function packFrame(rgba, w, h, most = 255) {
   }
   return { bytes: out.slice(0, o), colours: pal.length, error: diff / (n * 3) };
 }
+
+// one block of LZ4 back, as the board's lz4_block.c undoes it: into out from at, want bytes. How many it made, -1 if
+// it is not LZ4 or would make more
+function unlz4(src, from, size, out, at, want) {
+  const end = from + size, stop = at + want;
+  let i = from, o = at;
+  while (i < end) {
+    const token = src[i++];
+    let ln = token >> 4;
+    if (ln === 15) {
+      let b = 255;
+      while (b === 255 && i < end) {
+        b = src[i++];
+        ln += b;
+      }
+    }
+    if (i + ln > end || o + ln > stop) {
+      return -1;
+    }
+    for (let k = 0; k < ln; k++) {
+      out[o++] = src[i++];
+    }
+    if (i === end) {
+      break;                                            // the last literals: no match after them
+    }
+    if (i + 2 > end) {
+      return -1;
+    }
+    const back = src[i] | (src[i + 1] << 8);
+    i += 2;
+    let m = token & 15;
+    if (m === 15) {
+      let b = 255;
+      while (b === 255 && i < end) {
+        b = src[i++];
+        m += b;
+      }
+    }
+    m += 4;
+    if (back === 0 || o - back < at || o + m > stop) {
+      return -1;
+    }
+    for (let k = 0; k < m; k++, o++) {
+      out[o] = out[o - back];                           // byte by byte: a match may run on into itself
+    }
+  }
+  return o - at;
+}
+
+// the frame back into the picture, as the board unpacks it (deskpic.c unpack): its 256 colours, 4 bytes each, 0x00RRGGBB
+// low byte first, then the w * h pixels' numbers into them. What the board's twin is handed (flow.js Screen.desk);
+// null: not a frame 0x03 of this size
+export function unpackFrame(f, w, h) {
+  const n = w * h;
+  if (f.length < 4 || f[0] !== 0x03 || f[1] === 0 || 2 + f[1] * 2 + 2 > f.length) {
+    return null;
+  }
+  const np = f[1];
+  const out = new Uint8Array(1024 + n);
+  const pal = new DataView(out.buffer);
+  let o = 2;
+  for (let k = 0; k < np; k++) {
+    const c = (f[o] << 8) | f[o + 1];
+    pal.setUint32(k * 4, (wide5(c >> 11) << 16) | (wide6((c >> 5) & 63) << 8) | wide5(c & 31), true);
+    o += 2;
+  }
+  const blocks = f[o] | (f[o + 1] << 8);
+  o += 2;
+  if (blocks !== Math.ceil(n / BLOCK)) {
+    return null;
+  }
+  for (let b = 0; b < blocks; b++) {
+    if (o + 2 > f.length) {
+      return null;
+    }
+    const s = f[o] | (f[o + 1] << 8), size = s & 0x7fff, want = Math.min(BLOCK, n - b * BLOCK), at = 1024 + b * BLOCK;
+    o += 2;
+    if (o + size > f.length) {
+      return null;
+    }
+    if (s & 0x8000) {                                   // kept as it was: LZ4 made it no smaller
+      if (size !== want) {
+        return null;
+      }
+      out.set(f.subarray(o, o + size), at);
+    } else if (unlz4(f, o, size, out, at, want) !== want) {
+      return null;
+    }
+    o += size;
+  }
+  for (let i = 1024; i < out.length; i++) {
+    if (out[i] >= np) {
+      return null;                                      // a pixel past the palette
+    }
+  }
+  return out;
+}

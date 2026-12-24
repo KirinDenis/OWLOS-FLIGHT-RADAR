@@ -12,6 +12,8 @@ import { BoardPaths, BOARD_GROUPS, boardCommands } from './board-console.js';
 import { startStats, askHelp, helpAnswer, onHelp, reportFlash, reportCable } from './stats.js';
 import { startHistory } from './history.js';
 import { MapLink } from './map-link.js';
+import { unpackFrame } from './map/js/deskpic.js';
+import { keepDesk, keptDesk, forgetDesk } from './desk-kept.js';
 import { MAP_GROUPS, mapCommands } from './map-console.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,40 +26,40 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // tube: the beam radar's face, 0.19 on (core/config.h RADAR_TUBE): three colours, one for the whole board (THEMES_TUBE)
 // was: the twin a board had before its own came (twinFor): its versions from before that one show it
 const BOARDS = {
-  ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three', led: true, redpin: true },
-  st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true, led: true, redpin: true },
-  esp2432s032: { name: '3.2" CYD', spec: 'ESP32-2432S032, 320x240 IPS, touch, experimental', chip: 'esp32', w: 320, h: 240, inch: 3.2, touch: 'resistive or capacitive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'two', led: true, redpin: true },
-  ili9486: { name: '3.5" RPi LCD', spec: 'on OWLOSAirQuality, no touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'none', twin: 'Twin8', shot: 'ili9486/03-picked-heavy.png' },
+  ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: 'boards/ili9341.png', yellow: true, screens: 'three', led: true, redpin: true },
+  st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'boards/st7796.png', yellow: true, led: true, redpin: true },
+  esp2432s032: { name: '3.2" CYD', spec: 'ESP32-2432S032, 320x240 IPS, touch, experimental', chip: 'esp32', w: 320, h: 240, inch: 3.2, touch: 'resistive or capacitive', twin: 'Twin20', was: 'Twin1', shot: 'boards/ili9341.png', yellow: true, screens: 'two', led: true, redpin: true },
+  ili9486: { name: '3.5" RPi LCD', spec: 'on OWLOSAirQuality, no touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'none', twin: 'Twin8', shot: 'boards/ili9486.png' },
   // LazyManJoe's (pull request #17): the ST77922 on QSPI, its own touch. USB-C is the S3's own USB
-  fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', led: true },
-  gc9a01: { name: '1.28" round', spec: 'Elecrow CrowPanel, ESP32-C3', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
-  '2424s012c': { name: '1.28" round ESP32-2424S012C', spec: 'ESP32-C3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
+  fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin21', was: 'Twin2', shot: 'boards/st7796.png', led: true },
+  gc9a01: { name: '1.28" round', spec: 'Elecrow CrowPanel, ESP32-C3', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'boards/gc9a01.png' },
+  '2424s012c': { name: '1.28" round ESP32-2424S012C', spec: 'ESP32-C3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'boards/gc9a01.png' },
   // 0.18.5 beta, not run on one yet: the 2424S012C's chips on an S3 with PSRAM, its USB-C through a CH343P
-  wave128: { name: '1.28" round Waveshare Touch-LCD-1.28', spec: 'ESP32-S3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 's3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
-  nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two', led: true },
-  zlx2: { name: '2.8" ZLX-ESP32-2', spec: 'ESP32-C5, 320x240, resistive touch, experimental', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
-  es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'three', led: true },
-  crowadv28: { name: '2.8" CrowPanel Advance', spec: 'ESP32-S3, 320x240 IPS, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
-  crowadv50: { name: '5" CrowPanel Advance', spec: 'ESP32-S3, 800x480 IPS, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two' },
+  wave128: { name: '1.28" round Waveshare Touch-LCD-1.28', spec: 'ESP32-S3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 's3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'boards/gc9a01.png' },
+  nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin17', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two', led: true },
+  zlx2: { name: '2.8" ZLX-ESP32-2', spec: 'ESP32-C5, 320x240, resistive touch, experimental', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin19', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two' },
+  es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin16', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'three', led: true },
+  crowadv28: { name: '2.8" CrowPanel Advance', spec: 'ESP32-S3, 320x240 IPS, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin18', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two' },
+  crowadv50: { name: '5" CrowPanel Advance', spec: 'ESP32-S3, 800x480 IPS, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'boards/crowadv50.png', screens: 'two' },
   // plain DIS07050H: BOOT is the panel clock
-  crow50: { name: '5" CrowPanel', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two', noboot: true },
-  jc8048w550: { name: '5" Guition JC8048W550', spec: 'ESP32-S3, 800x480, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two' },
-  tab5: { name: '5" M5Stack Tab5', spec: 'ESP32-P4 and C6, 1280x720 IPS, capacitive touch, experimental', chip: 'p4', w: 1280, h: 720, inch: 5, touch: 'capacitive', twin: 'Twin11', was: 'Twin', shot: 'crowadv50/02-live.png' },
-  esp4827s043: { name: '4.3" ESP32-4827S043C', spec: 'ESP32-S3, 480x272, capacitive touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'capacitive', twin: 'Twin5', shot: 'esp4827s043/02-live.png', screens: 'two' },
+  crow50: { name: '5" CrowPanel', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin15', was: 'Twin', shot: 'boards/crowadv50.png', screens: 'two', noboot: true },
+  jc8048w550: { name: '5" Guition JC8048W550', spec: 'ESP32-S3, 800x480, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin13', was: 'Twin', shot: 'boards/crowadv50.png', screens: 'two' },
+  tab5: { name: '5" M5Stack Tab5', spec: 'ESP32-P4 and C6, 1280x720 IPS, capacitive touch, experimental', chip: 'p4', w: 1280, h: 720, inch: 5, touch: 'capacitive', twin: 'Twin11', was: 'Twin', shot: 'boards/tab5.png' },
+  esp4827s043: { name: '4.3" ESP32-4827S043C', spec: 'ESP32-S3, 480x272, capacitive touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'capacitive', twin: 'Twin5', shot: 'boards/esp4827s043.png', screens: 'two' },
   // its BOOT is the screen's clock line: nothing to press while it runs
-  crow70: { name: '7" CrowPanel 7.0', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two', noboot: true },
+  crow70: { name: '7" CrowPanel 7.0', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin14', was: 'Twin', shot: 'boards/crowadv50.png', screens: 'two', noboot: true },
   // Michael Caldwell-Waller's (chipguyhere): the sweep at the panel's own frame rate. on the 7 and the
   // 7B BOOT is a line of the panel. the JC8012's touch firmware lives in NVS, so an erase takes it too
-  wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin9', was: 'Twin', shot: 'crowadv50/02-live.png', noboot: true, tube: true },
-  wave7b: { name: '7" Waveshare Touch-LCD-7B', spec: 'ESP32-S3, 1024x600, capacitive touch, experimental', chip: 's3', w: 1024, h: 600, inch: 7, touch: 'capacitive', twin: 'Twin10', was: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
-  jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin12', was: 'Twin', shot: 'crowadv50/02-live.png', nvsfw: true },
+  wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin9', was: 'Twin', shot: 'boards/wave7.png', noboot: true, tube: true },
+  wave7b: { name: '7" Waveshare Touch-LCD-7B', spec: 'ESP32-S3, 1024x600, capacitive touch, experimental', chip: 's3', w: 1024, h: 600, inch: 7, touch: 'capacitive', twin: 'Twin10', was: 'Twin', shot: 'boards/wave7b.png', noboot: true },
+  jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin12', was: 'Twin', shot: 'boards/jc8012.png', nvsfw: true },
   // the 4.2" e-paper (0.17 on): its own screen in 4 greys, printed when it changes. keys and a dial, no touch
-  epd400: { name: '4.2" CrowPanel E-Paper', spec: 'ESP32-S3, 400x300 e-paper, 4 greys, keys and a dial', chip: 's3', w: 400, h: 300, inch: 4.2, touch: 'none, keys and a dial', twin: 'Twin6', shot: 'epd400/02-live.png', keys: true },
+  epd400: { name: '4.2" CrowPanel E-Paper', spec: 'ESP32-S3, 400x300 e-paper, 4 greys, keys and a dial', chip: 's3', w: 400, h: 300, inch: 4.2, touch: 'none, keys and a dial', twin: 'Twin6', shot: 'boards/epd400.png', keys: true },
   // 0.18 beta, none run on one yet: an ILI9488 wired by hand (18-bit pixels), the WT32S3 (its screen on an 8-bit
   // parallel bus), the 1.9" HW-656 (320x170, its own twin, BOOT alone as on the RPi LCD)
-  ili9488s3: { name: '3.5" ILI9488 on an ESP32-S3', spec: 'wired by hand, 480x320, resistive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'resistive', twin: 'Twin2', shot: 'st7796/02-live.png' },
-  wt32s3: { name: '2.8" WT32S3-28S PRO', spec: 'ESP32-S3, 320x240 IPS, capacitive touch, experimental', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
-  hw656: { name: '1.9" ESP32 HW-656', spec: 'ESP32, 320x170 IPS, no touch, experimental', chip: 'esp32', w: 320, h: 170, inch: 1.9, touch: 'none', twin: 'Twin7', shot: 'hw656/02-live.png' },
+  ili9488s3: { name: '3.5" ILI9488 on an ESP32-S3', spec: 'wired by hand, 480x320, resistive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'resistive', twin: 'Twin22', was: 'Twin2', shot: 'boards/st7796.png' },
+  wt32s3: { name: '2.8" WT32S3-28S PRO', spec: 'ESP32-S3, 320x240 IPS, capacitive touch, experimental', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin23', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two' },
+  hw656: { name: '1.9" ESP32 HW-656', spec: 'ESP32, 320x170 IPS, no touch, experimental', chip: 'esp32', w: 320, h: 170, inch: 1.9, touch: 'none', twin: 'Twin7', shot: 'boards/hw656.png' },
 };
 const CHIP_NAME = { esp32: 'ESP32', s3: 'ESP32-S3', c3: 'ESP32-C3', c5: 'ESP32-C5', p4: 'ESP32-P4' };
 const THEMES = ['arctic', 'phosphor', 'amber', 'crimson', 'synth'];
@@ -175,8 +177,8 @@ const fwDir = (build, ver) => (ver === newest ? `fw/${build}` : `fw/${ver}/${bui
 
 /* each version's radar, so a board's window shows the screen of the version it runs: the site keeps them in
  * radar/<version>/ as it keeps their firmware (.github/twins.sh), radar/versions.json lists them. the page's own,
- * radar/twin*.js in index.html, is the newest build's and the demo's. none listed (an older site, a look on this
- * PC): every board gets the page's own */
+ * radar/twin*.js, is the newest build's: the demo's in index.html, a board's fetched when one first needs it
+ * (twinFactory). none listed (an older site, a look on this PC): every board gets the page's own */
 let twinsKept = null;                                  // { current, versions: [{ version, twins }] }
 const twinsAsked = fetch('radar/versions.json', { cache: 'no-cache' })
   .then((r) => (r.ok ? r.json() : null))
@@ -269,8 +271,9 @@ class Screen {
         this.twinOf = twinsKept?.current ?? '';
       }
     }
-    if (!m) {
-      m = await window[this.factory]();
+    if (!m) {                                          // the page's own: the demo's is there, a board's is fetched
+      const own = window[this.factory] ?? (await twinFactory(`radar/${this.factory.toLowerCase()}.js`, this.factory));
+      m = await own();
     }
     let started = performance.now();
     this.now = () => Math.round(performance.now() - started) + 1;
@@ -391,6 +394,40 @@ class Screen {
       this.m._free(place);
       this.m._free(country);
     }
+  }
+
+  /* the desk's picture the board has, as the site sent it (mapLink.onDeskSend) or keeps it since (desk-kept.js), under
+   * this twin's desk too, with the camera that drew it so the planes stand on it. null: the desk's own map again. a
+   * twin from before 0.19 has no such desk: nothing */
+  desk(p) {
+    const m = this.m;
+    if (!m?._twin_desk_picture) {
+      return;
+    }
+    if (!p) {
+      m._twin_desk_picture(0, 0, 0, 0, 0, 0);
+      return;
+    }
+    const pic = unpackFrame(p.frame, p.w, p.h);
+    if (!pic) {
+      console.warn('the desk picture kept here does not unpack');
+      return;
+    }
+    const at = m._malloc(pic.length);
+    m.HEAPU8.set(pic, at);
+    const shown = m._twin_desk_picture(at, p.w, p.h, p.lat ?? 0, p.lon ?? 0, p.day ? 1 : 0);
+    m._free(at);
+    if (!shown || !p.m || !p.grid) {
+      return;
+    }
+    const g = p.grid;
+    const cam = m._malloc(16 * 4);
+    const y = m._malloc(g.n * g.n * 2);
+    new Float32Array(m.HEAPU8.buffer, cam, 16).set(p.m);
+    new Int16Array(m.HEAPU8.buffer, y, g.n * g.n).set(g.y);
+    m._twin_desk_camera(cam, p.perKm ?? 1, g.n, g.x0, g.z0, g.step, y);
+    m._free(cam);
+    m._free(y);
   }
 
   /* the app a tap here opened on the desk (TWIN_APP): its word for OWLOS APP */
@@ -571,8 +608,10 @@ class Screen {
   }
 }
 
-/* a twin of another version: its script once, its factory taken as it runs. the script declares the same name as
- * the page's own (Twin1), so the page's own is put back under it: the demo and the boards on the newest keep it */
+/* a twin's script, fetched once, its factory taken as it runs: another version's, or the page's own for a board (only
+ * the demo's is in index.html). the browser runs a script and fires its load at once, nothing between. another
+ * version's declares the same name as the page's own (Twin1), so what was under the name is put back: the demo and
+ * the boards on the newest keep theirs */
 const twinScripts = new Map();                         // src: the promise of its factory
 function twinFactory(src, name) {
   if (!twinScripts.has(src)) {
@@ -636,6 +675,37 @@ mapLink.onPick = (hex) => {
   u.link.send(`OWLOS PICK ${hex ?? '0'}`).catch((e) => console.warn(e));
   u.screen.m?._twin_pick(hex ? parseInt(hex, 16) : 0);
 };
+/* a picture the board took: under its twin's desk too, and kept here for after a reload (desk-kept.js), with the home
+ * it was made for, the board's now, as the board keeps it */
+function deskShown(u, p) {
+  const g = p.grid;
+  const kept = {
+    frame: p.frame.slice(), w: p.w, h: p.h, day: !!p.day, m: Array.from(p.m), perKm: p.perKm,
+    grid: { n: g.n, x0: g.x0, z0: g.z0, step: g.step, y: Int16Array.from(g.y) },
+    lat: u.screen.home?.lat ?? 0, lon: u.screen.home?.lon ?? 0,
+  };
+  u.screen.desk(kept);
+  keepDesk(u.mac, kept).catch((e) => console.warn(e));
+}
+
+/* the board's desk picture under its twin's desk as the board comes on its cable: the one this browser sent it, if the
+ * board says one is kept. one sent from another browser is not here: the desk's own map then. none kept on the board:
+ * none here either */
+async function deskToTwin(u, link, d) {
+  if (!d) {
+    return;                                            // no big desk, or a board before 0.19
+  }
+  if (!d.kept) {
+    u.screen.desk(null);
+    await forgetDesk(u.mac);
+    return;
+  }
+  const p = await keptDesk(u.mac);
+  if (u.link === link) {
+    u.screen.desk(p ?? null);
+  }
+}
+
 /* the map's 3D MAP TO BOARD: its picture to the board it shows, on that board's cable (link.js deskPicture), each step told
  * back to the map; one at a time. TAKE IT OFF: the board's own map again */
 mapLink.onDeskSend = async (p) => {
@@ -650,6 +720,7 @@ mapLink.onDeskSend = async (p) => {
   try {
     const r = await u.link.deskPicture(p, (got, of) => mapLink.deskState({ state: 'sending', got, of }));
     u.deskpic.kept = r.kept;
+    deskShown(u, p);
     mapLink.deskState({ state: 'done', kept: r.kept, why: r.why });
     say(`${u.name} has it, in ${Math.round((performance.now() - t0) / 1000)} s${r.kept ? '' : `, not kept: ${r.why}`}`, 'dim');
   } catch (e) {
@@ -664,6 +735,8 @@ mapLink.onDeskOff = async () => {
     if (u.deskpic) {
       u.deskpic.kept = false;
     }
+    u.screen.desk(null);                               // its twin's desk too: its own map, and none kept here
+    forgetDesk(u.mac).catch((e) => console.warn(e));
     mapLink.deskState({ state: 'off' });
   }
 };
@@ -1520,12 +1593,13 @@ async function attach(link, port, who) {
   link.keep = setInterval(() => {
     link.send('OWLOS SKY ON').catch((e) => console.warn(e));
   }, 30000);
-  link.deskSize().then((d) => {                        // the big face's desk, or none: not waited for, the others say nothing
+  link.deskSize().then(async (d) => {                  // the big face's desk, or none: not waited for, the others say nothing
     if (u.link === link) {
       u.deskpic = d;
       if (u === skyUnit) {
         mapLink.deskpic(d);
       }
+      await deskToTwin(u, link, d);
     }
   }).catch((e) => console.warn(e));
   tellHelp(u, false);
@@ -2444,6 +2518,7 @@ function secBoard(u, el, w, tab) {
         await u.link.close();
       }
       app.units = app.units.filter((v) => v !== u);
+      forgetDesk(u.mac).catch((e) => console.warn(e));   // and the desk picture this browser kept for it
       remember();
       desk.remove(u.mac);
       desk.remove(portId(u));

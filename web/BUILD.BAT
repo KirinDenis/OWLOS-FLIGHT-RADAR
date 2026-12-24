@@ -17,9 +17,10 @@ cd /d "%~dp0"
 rem the version, as the firmware takes it: the first "## " line of CHANGES.md
 set VER=
 for /f "tokens=2" %%v in ('findstr /b /c:"## " ..\CHANGES.md') do if not defined VER set VER=%%v
-rem one radar for each size of screen: 800x480, 320x240, 480x320, the round one, 480x272, the 4.2" e-paper,
-rem the 1.9"'s 320x170, the 3.5" RPi LCD's 480x320 (no touch: no desk, as the board), the 7"'s with its tube,
-rem the 7B's 1024x600, the Tab5's 1280x720 and the JC8012's 1280x800 (the P4 boards: the glass's letters, not the big face)
+rem one radar for each board the site has, built as that board is built: its screen's size, its name in ABOUT, its
+rem pages (an LED tab only where there is an LED, BOOT only where there is one). the 3.5" RPi LCD has no touch: no
+rem desk, as the board. the 7"'s runs its tube. the round 2424S012C and Waveshare 1.28" make the very same file as the
+rem GC9A01 (the round face names no board, no twin has the light's rows): the site gives them twin4
 rem each with its own letters: the 5" has its own set, in the glass's pixels, the paper its bold ones too
 set FONTS=../core/font_small.c ../core/font_medium.c ../core/font_large.c ../core/font_huge.c
 set GLASS=../core/font_glass_small.c ../core/font_glass_medium.c ../core/font_glass_large.c ../core/font_glass_huge.c ../core/font_glass_tiny.c
@@ -41,6 +42,17 @@ call :one 15 Twin9 twin9 "%TUBE%" || exit /b 1
 call :one 16 Twin10 twin10 "%BIG%" || exit /b 1
 call :one 12 Twin11 twin11 "%GLASS%" || exit /b 1
 call :one 17 Twin12 twin12 "%GLASS%" || exit /b 1
+call :one 11 Twin13 twin13 "%BIG%" || exit /b 1
+call :one 14 Twin14 twin14 "%BIG%" || exit /b 1
+call :one 18 Twin15 twin15 "%BIG%" || exit /b 1
+call :one 7 Twin16 twin16 "%FONTS%" || exit /b 1
+call :one 8 Twin17 twin17 "%FONTS%" || exit /b 1
+call :one 9 Twin18 twin18 "%FONTS%" || exit /b 1
+call :one 19 Twin19 twin19 "%FONTS%" || exit /b 1
+call :one 20 Twin20 twin20 "%FONTS%" || exit /b 1
+call :one 21 Twin21 twin21 "%FONTS%" || exit /b 1
+call :one 23 Twin22 twin22 "%FONTS%" || exit /b 1
+call :one 24 Twin23 twin23 "%FONTS%" || exit /b 1
 echo built the radars, version %VER%
 exit /b 0
 

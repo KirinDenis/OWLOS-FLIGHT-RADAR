@@ -126,10 +126,11 @@ jobs:
       - name: Build
         run: |
           VER=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' CHANGES.md | head -n 1)
-          # one radar for each size of screen: 800x480, 320x240, 480x320, the round one, 480x272, the 4.2" e-paper,
-          # the 1.9"'s 320x170, the 3.5" RPi LCD's 480x320 (no touch: no desk, as the board), the 7"'s with its tube,
-          # the 7B's 1024x600, the Tab5's 1280x720 and the JC8012's 1280x800 (the P4 boards: the glass's letters, not the
-          # big face). each with its own letters:
+          # one radar for each board the site has, built as that board is built: its screen's size, its name in ABOUT,
+          # its pages (an LED tab only where there is an LED, BOOT only where there is one). the 3.5" RPi LCD has no
+          # touch: no desk, as the board. the 7"'s runs its tube. the round 2424S012C and Waveshare 1.28" make the very
+          # same file as the GC9A01 (the round face names no board, no twin has the light's rows): the site gives them
+          # twin4. each with its own letters:
           # the 5" has its own set, in the glass's pixels, the paper its bold ones too
           FONTS="../core/font_small.c ../core/font_medium.c ../core/font_large.c ../core/font_huge.c"
           GLASS="../core/font_glass_small.c ../core/font_glass_medium.c ../core/font_glass_large.c ../core/font_glass_huge.c ../core/font_glass_tiny.c"
@@ -140,11 +141,17 @@ jobs:
           # the board web/tube_web.c and web/shim/ make of the page
           TUBE="$BIG ../core/font_side_s.c ../core/font_side_m.c ../core/font_side_l.c -Ishim -I../firmware/main ../firmware/main/tube.c ../firmware/main/tube_page.c tube_web.c"
           for one in 10:Twin:twin 1:Twin1:twin1 2:Twin2:twin2 4:Twin4:twin4 13:Twin5:twin5 5:Twin6:twin6 25:Twin7:twin7 3:Twin8:twin8 15:Twin9:twin9 \
-                     16:Twin10:twin10 12:Twin11:twin11 17:Twin12:twin12; do
+                     16:Twin10:twin10 12:Twin11:twin11 17:Twin12:twin12 \
+                     11:Twin13:twin13 14:Twin14:twin14 18:Twin15:twin15 \
+                     7:Twin16:twin16 8:Twin17:twin17 9:Twin18:twin18 19:Twin19:twin19 \
+                     20:Twin20:twin20 21:Twin21:twin21 23:Twin22:twin22 24:Twin23:twin23; do
             IFS=: read -r display name file <<< "$one"
             letters=$FONTS
             [ "$display" = 10 ] && letters=$BIG
             [ "$display" = 16 ] && letters=$BIG
+            [ "$display" = 11 ] && letters=$BIG
+            [ "$display" = 14 ] && letters=$BIG
+            [ "$display" = 18 ] && letters=$BIG
             [ "$display" = 12 ] && letters=$GLASS
             [ "$display" = 17 ] && letters=$GLASS
             [ "$display" = 15 ] && letters=$TUBE

@@ -736,3 +736,77 @@ EMSCRIPTEN_KEEPALIVE void twin_map_end(void)
 #endif
     s_making = 0;
 }
+
+#if RADAR_BIG
+static uint32_t *s_desk_pic;                           /* twin_desk_picture's own copy, never let go: the desk draws from it */
+static uint32_t *s_desk_frost;
+static bigcam_t  s_desk_cam;
+#endif
+
+/* the desk's picture on the big face (firmware/main/deskpic.c): the one the site sent the board, or keeps from then
+ * (site/desk-kept.js), as the board unpacks it: 256 colours 0x00RRGGBB, then w * h numbers into them (the site's
+ * map/js/deskpic.js unpackFrame). lat, lon: the home it was made for, the desk shows it only while home is that one, as
+ * the board's. day: drawn by day. pic NULL: the desk's own map again. 1 if it went under the desk */
+EMSCRIPTEN_KEEPALIVE int twin_desk_picture(const uint8_t *pic, int w, int h, double lat, double lon, int day)
+{
+#if RADAR_BIG
+    bigdesk_picture(NULL, NULL, 0.0f, 0.0f, 0);
+    bigdesk_camera(NULL);                              // the old camera is not this picture's: no planes till its own
+    if (!pic) {
+        return 1;
+    }
+    if (!bigdesk_fits(w, h)) {
+        return 0;                                      // another glass's
+    }
+    const size_t n = 256 * sizeof(uint32_t) + (size_t)w * (size_t)h;
+    if (!s_desk_pic) {
+        s_desk_pic = malloc(n);                        // the glass's size: the same for every picture
+        s_desk_frost = malloc((size_t)bigdesk_frost_size() * sizeof(uint32_t));
+    }
+    if (!s_desk_pic || !s_desk_frost) {
+        return 0;
+    }
+    memcpy(s_desk_pic, pic, n);
+    bigdesk_frost(s_desk_pic, s_desk_frost);
+    bigdesk_picture(s_desk_pic, s_desk_frost, (float)lat, (float)lon, day);
+    return 1;
+#else
+    (void)pic;
+    (void)w;
+    (void)h;
+    (void)lat;
+    (void)lon;
+    (void)day;
+    return 0;                                          // no big desk
+#endif
+}
+
+/* the camera the picture was drawn with and the ground under it, as the board takes them (OWLOS DESKCAM, DESKGND), so
+ * its planes stand on it: m projection times view, 16 numbers as three.js has them; per_km the scene's units a km; y
+ * n * n heights in thousandths of the scene's unit, row by row from z0. m NULL: no planes on the picture */
+EMSCRIPTEN_KEEPALIVE void twin_desk_camera(const float *m, double per_km, int n, double x0, double z0, double step,
+                                           const int16_t *y)
+{
+#if RADAR_BIG
+    bigdesk_camera(NULL);
+    if (!m || !y || n < 2 || n > BIGCAM_N || !(step > 0.0)) {
+        return;
+    }
+    memcpy(s_desk_cam.m, m, sizeof s_desk_cam.m);
+    s_desk_cam.per_km = per_km > 0.0 ? (float)per_km : 1.0f;   // none: zoom 13's, a unit a km, as the board takes it
+    s_desk_cam.n = n;
+    s_desk_cam.x0 = (float)x0;
+    s_desk_cam.z0 = (float)z0;
+    s_desk_cam.step = (float)step;
+    memcpy(s_desk_cam.y, y, (size_t)n * (size_t)n * sizeof(int16_t));
+    bigdesk_camera(&s_desk_cam);
+#else
+    (void)m;
+    (void)per_km;
+    (void)n;
+    (void)x0;
+    (void)z0;
+    (void)step;
+    (void)y;
+#endif
+}

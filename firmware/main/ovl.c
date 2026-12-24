@@ -404,7 +404,9 @@ static int s_pie_solid;                                // (chipguyhere) and pie_
 #ifndef HAVE_PIE2
 #define HAVE_PIE2 0
 #endif
+#if HAVE_PIE2
 static int s_pie2;                                     // (chipguyhere) the SAR-once kernels agreed with C: used instead
+#endif
 /* the blend and the solid run, by whichever kernel passed */
 static IRAM_ATTR inline void blend_n8(uint16_t *d, const uint16_t *c, const uint16_t *u, int n8)
 {
@@ -2212,7 +2214,7 @@ void ovl_plan_next(uint32_t period_us)
      * composed in scan order, each before the panel gets to it in the next frame. by cost, not all over
      * the line: twenty chunks a frame from core 0 (~800 KB of PSRAM traffic) slowed the panel's DMA */
     const uint32_t chunk_us = period_us / PRE_CHUNKS;
-    static uint32_t cost_s[PRE_CHUNKS], cost_l[PRE_CHUNKS];
+    static uint32_t cost_l[PRE_CHUNKS];
     for (int c = 0; c < PRE_CHUNKS; c++) {
         /* the sweep's from every other row, twice over (its trail is on every other row anyway): half
          * the planner's time, which the layer on this core wants */
@@ -2225,7 +2227,6 @@ void ovl_plan_next(uint32_t period_us)
             }
             cl += 4u * s_l[li].cost[ly];
         }
-        cost_s[c] = cs;
         cost_l[c] = cl;
         s_pre_cost[c] = cs + cl;
     }

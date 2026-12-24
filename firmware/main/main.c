@@ -2518,7 +2518,7 @@ static void helper_set(int on)
         s_help_done = xSemaphoreCreateBinary();
     }
     if (!DISP_HELPER_HALF) {
-        s_help_cv = (canvas_t){ heap_caps_malloc(px, MALLOC_CAP_INTERNAL), 0, DISP_STRIP, 1, 0, 0 };
+        s_help_cv = (canvas_t){ heap_caps_malloc(px, MALLOC_CAP_INTERNAL), 0, DISP_STRIP, 1, 0, 0, 0 };
         if (!s_help_cv.px) {
             failed = now_ms() | 1u;
             return;
@@ -2617,7 +2617,7 @@ void disp_bg_stop_fn(int (*fn)(void));                 // lcd_jc8012.c
 static void bg_task(void *arg)
 {
     (void)arg;
-    canvas_t cv = { s_bg_px, 0, DISP_STRIP, 0, UI_LAYER_BG, 0 };
+    canvas_t cv = { s_bg_px, 0, DISP_STRIP, 0, UI_LAYER_BG, 0, 0 };
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         const int64_t t0 = esp_timer_get_time();
@@ -2669,7 +2669,7 @@ static void early_task(void *arg)
 #endif
     disp_flip(s_cfg.flip);
     disp_init();
-    s_top = (canvas_t){ heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_INTERNAL), 0, TOP_ROWS, 0, UI_LAYER_TOP, 0 };
+    s_top = (canvas_t){ heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_INTERNAL), 0, TOP_ROWS, 0, UI_LAYER_TOP, 0, 0 };
     if (!s_top.px)                                     // (chipguyhere) the JC8012: its RAM may have no 80 KB in one piece; slower, but there
         s_top.px = heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_SPIRAM);
     s_bg_px = heap_caps_malloc(GFX_PW * DISP_STRIP * sizeof(uint32_t), MALLOC_CAP_INTERNAL);
@@ -2858,7 +2858,7 @@ static void sc_render_step(void)
     sc_strip(s_sc_work);
     s_sc_work->now = now;
     ui_scrolled(s_sc_work, s_sc_step);
-    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };
+    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };
     for (int y = gy0 / TOP_ROWS * TOP_ROWS; y < gy1; y += TOP_ROWS) {
         sub.y0 = y;
         sub.h = y + TOP_ROWS <= GFX_PH ? TOP_ROWS : GFX_PH - y;
@@ -2986,13 +2986,13 @@ static void sc_ring(int on)
     s_sc_work->now = now;
     if (on) { s_sc_work->t_down = s_sc_work->t_moved = 1; s_sc_work->t_x = s_ring_x; s_sc_work->t_y = s_ring_y; }
     ui_scrolled(s_sc_work, s_ring_s);
-    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };
+    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };
     for (int y = a / TOP_ROWS * TOP_ROWS; y < b; y += TOP_ROWS) {
         sub.y0 = y;
         sub.h = y + TOP_ROWS <= GFX_PH ? TOP_ROWS : GFX_PH - y;
         ui_strip(s_sc_work, &sub);
         const int r0 = y > a ? y : a, r1 = y + sub.h < b ? y + sub.h : b;
-        const canvas_t part = { sub.px + (size_t)(r0 - y) * GFX_PW, r0, r1 - r0, 0, UI_LAYER_BG, 0 };
+        const canvas_t part = { sub.px + (size_t)(r0 - y) * GFX_PW, r0, r1 - r0, 0, UI_LAYER_BG, 0, 0 };
         disp_scroll_put(&part, GFX_Z(s_ring_s));
     }
     memset(s_top.px, 0, GFX_PW * TOP_ROWS * sizeof(uint32_t));
@@ -3003,7 +3003,7 @@ static int s_replay, s_replay_view;                    // (chipguyhere) staged b
 static void stage_turn(int nst)
 {
     for (int i = 0; i < nst; i++) {
-        const canvas_t st = { s_stage + (size_t)i * GFX_PW * TOP_ROWS, s_stage_y[i], s_stage_h[i], 0, UI_LAYER_BG, 0 };
+        const canvas_t st = { s_stage + (size_t)i * GFX_PW * TOP_ROWS, s_stage_y[i], s_stage_h[i], 0, UI_LAYER_BG, 0, 0 };
         disp_page_rect(&st, s_stage_x0[i], s_stage_x1[i], 0);
     }
     if (nst) disp_page_flush();
@@ -3032,7 +3032,7 @@ static int rects_to_glass(const ui_rect_t *rc, int nrc)
     if (!s_stage) s_stage = heap_caps_malloc((size_t)STAGE_BANDS * GFX_PW * TOP_ROWS * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
     if (!s_stage) return 0;
     int nst = 0;
-    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };
+    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };
     for (int i = 0; i < nrc && nst >= 0; i++) {
         int gx0 = GFX_Z(rc[i].x0) - 2, gx1 = GFX_Z(rc[i].x1) + 3, gy0 = GFX_Z(rc[i].y0) - 2, gy1 = GFX_Z(rc[i].y1) + 3;
         if (gx0 < 0) gx0 = 0;
@@ -3106,7 +3106,7 @@ static void page_draw(uint32_t now, int poked)
     s_replay = 0;                                      // (chipguyhere) drawn whole: no change to replay
     if (fresh) disp_bg_begin();
     else disp_page_begin();
-    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };   // the moving layer's band: internal RAM, idle on a page
+    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };   // the moving layer's band: internal RAM, idle on a page
     /* the changed bands are kept in the PSRAM till all are drawn, then turned one after another: turned as
      * each was drawn, a key reached the glass in pieces over the ~100 ms of drawing */
     if (!s_stage) s_stage = heap_caps_malloc((size_t)STAGE_BANDS * GFX_PW * TOP_ROWS * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
@@ -3135,7 +3135,7 @@ static void page_draw(uint32_t now, int poked)
     {
         const int64_t ts = esp_timer_get_time();
         for (int i = 0; i < staged; i++) {
-            const canvas_t st = { s_stage + (size_t)i * GFX_PW * TOP_ROWS, s_stage_y[i], s_stage_h[i], 0, UI_LAYER_BG, 0 };
+            const canvas_t st = { s_stage + (size_t)i * GFX_PW * TOP_ROWS, s_stage_y[i], s_stage_h[i], 0, UI_LAYER_BG, 0, 0 };
             disp_page_turn(&st);
         }
         s_send_us += (uint32_t)(esp_timer_get_time() - ts);
@@ -3277,7 +3277,8 @@ static void builder_task(void *arg)
         ui_top_t ti;
         ui_top_info(s_ui_top, &ti);
         if (s_build_view_up != VIEW_MAIN) ti.any = ti.beam = 0;   // (see frame_layered)
-        ovl_beam_t b = { ti.beam, ti.cx, ti.cy, ti.r, ti.prim, ti.focus, ti.turn_ms, ti.holes };
+        ovl_beam_t b = { .on = ti.beam, .cx = ti.cx, .cy = ti.cy, .r = ti.r, .prim = ti.prim, .focus = ti.focus,
+                         .turn_ms = ti.turn_ms, .holes = ti.holes };
         b.bright = ti.bright;
         b.fade = ti.fade;
         b.glass = ti.glass;
@@ -3339,7 +3340,7 @@ static void builder_start(void)
     if (tried) return;
     tried = 1;
     s_ui_top = heap_caps_malloc(sizeof(ui_t), MALLOC_CAP_SPIRAM);
-    s_top_b = (canvas_t){ heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_SPIRAM), 0, TOP_ROWS, 0, UI_LAYER_TOP, 0 };
+    s_top_b = (canvas_t){ heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_SPIRAM), 0, TOP_ROWS, 0, UI_LAYER_TOP, 0, 0 };
     if (!s_ui_top || !s_top_b.px ||
         xTaskCreatePinnedToCoreWithCaps(builder_task, "layer", 8192, NULL, 3, &s_builder, 1, MALLOC_CAP_SPIRAM) != pdPASS) {
         s_builder = NULL;
@@ -3461,7 +3462,8 @@ static void frame_layered(uint32_t now)
     /* the moving layer only over the radar page that is up: leaving a menu, the sweep waited for the
      * radar's background to replace the menu's, instead of turning over the menu meanwhile */
     if (s_view_up != s_ui.view || !layered(s_view_up)) ti.any = ti.beam = 0;
-    ovl_beam_t b = { ti.beam, ti.cx, ti.cy, ti.r, ti.prim, ti.focus, ti.turn_ms, ti.holes };
+    ovl_beam_t b = { .on = ti.beam, .cx = ti.cx, .cy = ti.cy, .r = ti.r, .prim = ti.prim, .focus = ti.focus,
+                     .turn_ms = ti.turn_ms, .holes = ti.holes };
     b.bright = ti.bright;
     b.fade = ti.fade;
     b.glass = ti.glass;
@@ -3518,7 +3520,7 @@ drawn:
         s_bg_busy = 1;                                 // the background task keeps off meanwhile
         s_page_down = s_ui.t_down;
         const int64_t t0 = esp_timer_get_time();
-        canvas_t cv = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };
+        canvas_t cv = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };
         const int rows = TOP_ROWS;
         disp_bg_begin();
         for (int y = 0; y < GFX_PH; y += rows) {
@@ -4434,10 +4436,10 @@ static void ui_task(void *arg)
                 s_help_cv.h = y1 + DISP_STRIP <= GFX_PH ? DISP_STRIP : GFX_PH - y1;
                 xSemaphoreGive(s_help_go);
             } else if (half) {                         // the lower half of this one, into this canvas
-                s_help_cv = (canvas_t){ work + top * GFX_PW, sy0 + top, cv.h - top, 1, 0, 0 };
+                s_help_cv = (canvas_t){ work + top * GFX_PW, sy0 + top, cv.h - top, 1, 0, 0, 0 };
                 xSemaphoreGive(s_help_go);
             }
-            canvas_t mine = { work, sy0, top, 0, 0, 0 };  // this core's: the strip, or its upper half
+            canvas_t mine = { work, sy0, top, 0, 0, 0, 0 };  // this core's: the strip, or its upper half
             ui_strip(&s_ui, &mine);
             if (under || half) {
                 uint32_t tw = now_us();

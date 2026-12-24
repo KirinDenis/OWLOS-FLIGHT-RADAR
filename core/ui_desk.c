@@ -681,6 +681,7 @@ static void src_text(const ui_t *u, int s, char *b, int sz)
     else snprintf(b, (size_t)sz, "200 \xC2\xB7 %u.%u S", (unsigned)(q->ms / 1000u), (unsigned)(q->ms / 100u % 10u));
 }
 
+#if !RADAR_BIG
 static void look_at(ui_t *u, float x, float y)
 {
     const float dx = x - L.cx, dy = y - L.cy, d = sqrtf(dx * dx + dy * dy);
@@ -689,6 +690,7 @@ static void look_at(ui_t *u, float x, float y)
     u->desk.ety = dy / d;
     u->desk.look_until = u->now + 900u;
 }
+#endif
 
 // at app i's tile, or on the big face its window (ui_bigdesk.c)
 static void look_tile(ui_t *u, int i)

@@ -541,12 +541,19 @@ static void place(int up)
     place_stars();
 }
 
+#if RADAR_BIG
+static void bigsky_lay(void);                          // below: the big SKY's boxes, made once
+#endif
+
 void dome_frame(ui_t *u)
 {
     if (u->view != VIEW_SKY) {
         if (D) dome_give();
         return;
     }
+#if RADAR_BIG
+    bigsky_lay();                                      // its boxes made before either core draws a strip
+#endif
     if (!D && (D = dome_room()) == NULL) return;
 #if RADAR_TUBE
     const int beside = u->tube != 0;

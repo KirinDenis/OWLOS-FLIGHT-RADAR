@@ -1207,11 +1207,62 @@ static void lens_make(void)
     }
 }
 
+/* OpenStreetMap's name wherever its map shows, as the other faces have it (core/ui_scope.c attribution): its licence
+ * asks for it. in the glass's lower left, on a plate: on RADAR and SHIPS in the dim map round the lens (out_rows), as
+ * bright as the rim's E S W; on MAP as its own names are (draw_map). one byte a letter, as lab_text looks them up */
+static const char OSM_NAME[] = "\xA9 OpenStreetMap";
+#define CR_N   ((int)sizeof OSM_NAME - 1)
+#define CR_X0  4                       // the plate: 2 round the letters, each 8 wide (lab_text)
+#define CR_W   (CR_N * 8 + 4)
+#define CR_H   16                      // FONT_LABEL's line, 14, and a row over and under it
+#define CR_Y0  (PH - CR_H - 2)
+static const glyph_t *s_cr_g[CR_N];
+static int            s_cr_found;
+
+static void credit_find(void)          // its letters, once, before the cores draw it (arena_take)
+{
+    for (int i = 0; i < CR_N && !s_cr_found; i++) {
+        for (int k = 0; k < FONT_LABEL.count && !s_cr_g[i]; k++) {
+            s_cr_g[i] = FONT_LABEL.glyphs[k].cp == (uint8_t)OSM_NAME[i] ? &FONT_LABEL.glyphs[k] : NULL;
+        }
+    }
+    s_cr_found = 1;
+}
+
+static int credit_cov(int x, int y)    // 0..15 at a pixel of the glass in the plate
+{
+    const int px = x - CR_X0 - 2, i = px >> 3;
+    const glyph_t *g = px >= 0 && i < CR_N ? s_cr_g[i] : NULL;
+    if (!g) {
+        return 0;
+    }
+    const int c = px - (i << 3) - g->xo, r = y - CR_Y0 - 1 - g->yo;
+    if ((unsigned)c >= g->w || (unsigned)r >= g->h) {
+        return 0;
+    }
+    const uint8_t *b = FONT_LABEL.bitmap + g->off + r * ((g->w + 1) / 2);
+    return (c & 1) ? b[c >> 1] & 15 : b[c >> 1] >> 4;
+}
+
+static void __attribute__((noinline)) credit_row(uint8_t *g, int y, int classic)   // MAP's row y, a copy
+{
+    for (int x = CR_X0; x < CR_X0 + CR_W; x++) {
+        const int c = credit_cov(x, y);
+        if (classic) {                                 // the ink on the paper's halo: kinds are not blended
+            g[x] = (uint8_t)(PAPER_AT + (c >= 6 ? M_TEXT : M_HALO));
+        } else {                                       // light on the dark, as ground_make's names (200), the ground a third
+            const int t = c * 200 / 15, lv = g[x] / 3;
+            g[x] = (uint8_t)(t > lv ? t : lv);
+        }
+    }
+}
+
 /* the outside of the lens, rows y0..y1 (both even), at the turn s_out_up: the map dim, a shade round the rim; two pixels
  * by two take one echo, it is soft and dark. into the still picture and the panel's frames that have it already */
 static void out_rows(int y0, int y1)
 {
     const float an = (float)s_out_up * (2.0f * (float)M_PI / 65536.0f);
+    const int cr = s_made.z && !s_map, clt = 9 * s_look.rings;     // a map round the lens: its name on it (credit_cov)
     const int c = (int)lroundf(cosf(an) * 65536.0f), sn = (int)lroundf(sinf(an) * 65536.0f);
     const int reach = (RAD + 10) * (RAD + 10);
     for (int y = y0; y < y1; y += 2) {
@@ -1247,10 +1298,16 @@ static void out_rows(int y0, int y1)
                 const float sh = (sqrtf((float)r2) - RAD) / 10.0f;
                 v = sh > 0 ? (int)((float)v * sh) : 0;
             }
+            const int on_cr = cr && x + 1 >= CR_X0 && x < CR_X0 + CR_W && y + 1 >= CR_Y0 && y < CR_Y0 + CR_H;
             for (int j = 0; j < 2; j++) {
                 for (int i = 0; i < 2; i++) {
                     if (x + i < s_xa[y + j] || x + i > s_xb[y + j]) {
-                        s_out[(y + j) * PW + x + i] = s_col[((y + j) & 3) << 2 | ((x + i) & 3)][v];
+                        int lv = v;
+                        if (on_cr && (unsigned)(x + i - CR_X0) < CR_W && (unsigned)(y + j - CR_Y0) < CR_H) {
+                            const int t = credit_cov(x + i, y + j) * clt / 15;
+                            lv = t > v / 3 ? t : v / 3;        // the plate: the dim map darker under the letters
+                        }
+                        s_out[(y + j) * PW + x + i] = s_col[((y + j) & 3) << 2 | ((x + i) & 3)][lv];
                     }
                 }
             }
@@ -3502,6 +3559,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
     const int rings = s_show_rings, lines = s_show_lines, mode = s_mg_mode, kc = K->c, ks = K->s;
     const int mw = s_mw, sw = s_sw, sh = s_sh, fade = s_side_out, tab = s_tab_on, tx = TAB_X(s_side_out), classic = s_made.map == 2;
     uint8_t *const tmp = (uint8_t *)(void *)s_rows->extra[core];
+    const int crm = s_made.z != 0;                     // a map: its name on it (credit_row)
     for (;;) {
         const int t = __atomic_fetch_add(&s_take, 1, __ATOMIC_RELAXED);
         if (t >= s_nband) {
@@ -3549,6 +3607,13 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
                 for (int x = 0; x < mw; x++, mx += kc, my += ks) {
                     tmp[x] = (unsigned)(mx >> 16) < ow && (unsigned)(my >> 16) < PH ? s_mg[(my >> 16) * MG_ROW + (mx >> 16)] : 9;
                 }
+                g = tmp;
+            }
+            if (crm && (unsigned)(y - CR_Y0) < CR_H) {        // the name's rows: on a copy, s_mg is what mode 2 turns
+                if (g != tmp) {
+                    memcpy(tmp, g, (size_t)mw);
+                }
+                credit_row(tmp, y, classic);
                 g = tmp;
             }
             uint16_t *o = s_strip[core]->px[s_strip[core]->half] + (y & (sh - 1)) * sw;
@@ -4861,6 +4926,7 @@ static int arena_take(void)            // the moving layer's: the pictures' big 
     if (!at) {
         return 0;
     }
+    credit_find();
     if (paged()) {
         s_third = (uint16_t *)at;
         s_out = (uint16_t *)(at + UP64(PW * PH * 2));

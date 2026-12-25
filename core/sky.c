@@ -645,7 +645,9 @@ void sky_read(sky_reader_t *r, const char *data, int len)
 
 int sky_read_end(sky_reader_t *r, sky_t *s)
 {
-    if (!r->state) return -1;
+    /* whole only with its list closed, as sea_read_end: an answer cut in the middle of it held the planes of its first
+     * part as the whole sky till the next one */
+    if (r->state != 2) return -1;
     /* the positions were read as if the answer was made when the question went out. it was made by the
      * server's clock at `made`: the free networks say it ("now"), FR24's is its newest position, each of
      * its positions as much older than that as their times say. without them every position counted as

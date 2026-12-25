@@ -9,3 +9,7 @@ void deskpic_init(void);
 
 /* main.c's: home as the settings have it now */
 void main_home(float *lat, float *lon);
+
+/* main.c's, from another task than the ui's: back once every frame begun before it is drawn. a picture taken off the
+ * glass is read by none then */
+void main_drawn(void);

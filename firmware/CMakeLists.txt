@@ -48,6 +48,14 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(COMPILE_DEFINITIONS "RADAR_DISPLAY=${RADAR_DISPLAY}" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "RADAR_RGB_LAYER=${RADAR_RGB_LAYER}" APPEND)
 
+# the Waveshare 7" (15) runs its code and its rodata from the PSRAM, in 64 KB pages, and its tube's apps
+# live in what the pages leave: one page more and no app opens (2026-12-24, rodata 1,864 bytes into a new
+# page). its AES is in software (sdkconfig.defaults.layer): mbedtls keeps one of each four round tables and
+# turns it for the other three, which are its rotations. 6 KB less rodata, the same answers
+if(RADAR_DISPLAY EQUAL 15)
+    idf_build_set_property(COMPILE_DEFINITIONS "MBEDTLS_AES_FEWER_TABLES" APPEND)
+endif()
+
 # the version is the first "## " line of CHANGES.md: the site shows that file as the history and
 # publishes the same number in version.json, which the board compares its own with
 set(CHANGES "${CMAKE_CURRENT_LIST_DIR}/../CHANGES.md")

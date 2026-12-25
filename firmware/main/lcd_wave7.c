@@ -80,7 +80,8 @@ static const char *const PROFILE_NAME[LCD_PROFILES] = { "RGB", "BGR" };   // as 
 /* the library tells a -7 from a 7B by which of the expander's addresses answers, and an answer can be missed (a -7 taken
  * for a 7B once on the bench, 2026-12-23, after a flash). the library cannot start its panel again, so the board starts
  * again, START_TRIES boots in a row at most, counted in the flash (on the -7 a restart ends in the RTC watchdog's reset,
- * which clears the RTC memory). a board that really is another one then stays dark, its console up, and says why */
+ * which clears the RTC memory). a board that really is another one then stays dark, its console up, and says why; so
+ * does one whose flash cannot count the tries (its settings' room full): else it would start again for ever */
 #define START_TRIES 3
 
 static void start_again(int model)
@@ -89,7 +90,10 @@ static void start_again(int model)
     if (tries >= START_TRIES) {
         return;
     }
-    store_save_screen_tries(tries + 1);
+    if (!store_save_screen_tries(tries + 1)) {
+        ESP_LOGE(TAG, "the screen's tries cannot be counted in the flash: the board is not started again");
+        return;
+    }
     if (model) {
         ESP_LOGW(TAG, "the board answered as a %s (%dx%d), this build is for a %dx%d glass: starting again, %d of %d",
                  w7_model_name(), w7_width(), w7_height(), GFX_PW, GFX_PH, tries + 1, START_TRIES);

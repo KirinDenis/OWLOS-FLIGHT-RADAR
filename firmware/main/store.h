@@ -85,4 +85,4 @@ void     store_save_ran(uint32_t s);
 /* the boots in a row whose screen came up as another board's, or not at all: lcd_wave7.c starts the board again a few
  * times, then it stays dark. in the flash: on the -7 a restart ends in the RTC watchdog's reset, which clears the RTC memory */
 int  store_load_screen_tries(void);
-void store_save_screen_tries(int tries);
+int  store_save_screen_tries(int tries);   // 1: kept

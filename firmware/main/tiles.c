@@ -11,6 +11,7 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_partition.h"
+#include "esp_timer.h"
 #if RADAR_TUBE
 #include <stdlib.h>
 #include "esp_heap_caps.h"
@@ -243,12 +244,20 @@ static int w_end(writer_t *w, const tile_id_t *t)
     return 1;
 }
 
+/* the tile server said no (HTTP 403 or 429): none asked of it for a while, a minute the first time and twice as long
+ * at each no after it, half an hour at most. its policy asks a client it refused to back off
+ * (operations.osmfoundation.org/policies/tiles). a tile that comes ends it. the fetch task's alone */
+#define NO_FIRST_MS 60000u
+#define NO_MOST_MS  1800000u
+static uint32_t s_no_ms, s_no_at;                      // the wait (0: none) and when it began
+
 int tiles_fetch(const tile_id_t *t, int n)
 {
     if (!s_part || !net_up()) return 0;
     static char url[96], buf[1024];
     esp_http_client_handle_t h = NULL;
-    int got = 0, fresh = 0, stop = 0;
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    int got = 0, fresh = 0, stop = s_no_ms && now - s_no_at < s_no_ms;   // refused a while ago: the kept ones counted
     for (int k = 0; k < n; k++) {
         if (tiles_have(&t[k])) { got++; continue; }
         if (stop || is_big(&t[k]) || !map_url(&t[k], url, sizeof url)) continue;   // after a stop the rest are counted, not asked for
@@ -299,7 +308,7 @@ int tiles_fetch(const tile_id_t *t, int n)
                     }
                     whole = !w.bad && esp_http_client_is_complete_data_received(h) && w_end(&w, &t[k]);
                     big = w.big;
-                    if (whole) { got++; fresh++; }
+                    if (whole) { got++; fresh++; s_no_ms = 0; }
                     else if (big) {
                         s_big[s_nbig++ % BIG_KEPT] = t[k];
                         ESP_LOGW(TAG, "%s is over %u KB: left out", url, MAX_TILE / 1024u);
@@ -328,6 +337,11 @@ int tiles_fetch(const tile_id_t *t, int n)
              * minutes, and on the 3.5" each tile cut short (TLS short of memory) cost two handshakes more */
             ESP_LOGW(TAG, "a tile did not come (HTTP %d): the others wait for the next round", status);
             stop = 1;
+            if (status == 403 || status == 429) {
+                s_no_ms = !s_no_ms ? NO_FIRST_MS : s_no_ms < NO_MOST_MS / 2u ? s_no_ms * 2u : NO_MOST_MS;
+                s_no_at = (uint32_t)(esp_timer_get_time() / 1000);
+                ESP_LOGW(TAG, "the tile server said no: none asked of it for %u s", (unsigned)(s_no_ms / 1000u));
+            }
         }
     }
     if (h) {

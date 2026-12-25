@@ -11,11 +11,12 @@ static const char *TAG = "store";
 
 /* the write made, kept by the commit, the handle closed. one refused (the partition full, a flash error) was not
  * seen before: the setting held until the next start and was gone then. now the log says so (a review of 2026-12-12) */
-static void kept(nvs_handle_t h, esp_err_t set, const char *what)
+static int kept(nvs_handle_t h, esp_err_t set, const char *what)   // 1: kept
 {
     const esp_err_t e = set == ESP_OK ? nvs_commit(h) : set;
     if (e != ESP_OK) ESP_LOGW(TAG, "%s not kept in the flash: %s", what, esp_err_to_name(e));
     nvs_close(h);
+    return e == ESP_OK;
 }
 
 static int load_blob(const char *ns, const char *key, void *p, size_t len)
@@ -28,11 +29,11 @@ static int load_blob(const char *ns, const char *key, void *p, size_t len)
     return e == ESP_OK && got == len;
 }
 
-static void save_blob(const char *key, const void *p, size_t len)
+static int save_blob(const char *key, const void *p, size_t len)   // 1: kept
 {
     nvs_handle_t h;
-    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
-    kept(h, nvs_set_blob(h, key, p, len), key);
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return 0;
+    return kept(h, nvs_set_blob(h, key, p, len), key);
 }
 
 static void load_str(nvs_handle_t h, const char *key, char *out, size_t cap)
@@ -492,8 +493,8 @@ int store_load_screen_tries(void)
     return load_blob(NS, "screen_tries", &v, sizeof v) ? v : 0;
 }
 
-void store_save_screen_tries(int tries)
+int store_save_screen_tries(int tries)
 {
     const uint8_t v = (uint8_t)tries;
-    save_blob("screen_tries", &v, sizeof v);
+    return save_blob("screen_tries", &v, sizeof v);
 }

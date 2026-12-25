@@ -141,12 +141,20 @@ static const char *unpack(const uint8_t *p, size_t len, uint32_t *pal, uint8_t *
 static const char *show(void)
 {
     const int n = s_w * s_h;
-    if (!s_pic || s_pic_n < n) {
-        uint32_t *p = heap_caps_malloc(256 * sizeof(uint32_t) + (size_t)n, MALLOC_CAP_SPIRAM);
+    uint32_t *p = s_pic;
+    if (!p || s_pic_n < n) {
+        p = heap_caps_malloc(256 * sizeof(uint32_t) + (size_t)n, MALLOC_CAP_SPIRAM);
         if (!p) {
             return "no room for the picture";
         }
-        bigdesk_picture(NULL, NULL, 0.0f, 0.0f, 0);     // the old one is kept, not let go: see s_pic
+    }
+    /* the one shown off the glass first, and the frames under way drawn: a frame drawn while its memory or its
+     * frost's was written showed the old picture and the new one in bits */
+    if (s_pic) {
+        bigdesk_picture(NULL, NULL, 0.0f, 0.0f, 0);
+        main_drawn();
+    }
+    if (p != s_pic) {                                   // a bigger one: the old one is kept, not let go (see s_pic)
         s_pic = p;
         s_pic_n = n;
     }

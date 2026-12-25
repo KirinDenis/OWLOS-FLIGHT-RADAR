@@ -135,6 +135,20 @@ static void next_network(void)
 static esp_timer_handle_t s_retry;
 static volatile int       s_retry_reason;
 
+/* a join. the driver may refuse it at once (an error of its own): then no DISCONNECTED comes, and nothing would ask
+ * again till a scan or a new setting. so the timer asks again in 2 s, as after a lost WiFi */
+static void join(void)
+{
+    const esp_err_t e = esp_wifi_connect();
+    if (e != ESP_OK) {
+        ESP_LOGW(TAG, "the WiFi driver would not join: %s, again in 2 s", esp_err_to_name(e));
+        if (s_retry) {
+            esp_timer_stop(s_retry);
+            esp_timer_start_once(s_retry, 2000000);
+        }
+    }
+}
+
 /* on the esp_timer task, every timer of the system behind it: the lock is not waited for. it is net_reconnect's
  * while that changes the network, and it connects by itself after. waiting held the timer task; and the connect
  * made outside the lock could land between its disconnect and its new settings, which the driver then refused,
@@ -159,7 +173,7 @@ static void retry(void *arg)
         } else if (s_retry_reason != WIFI_REASON_ASSOC_LEAVE) {
             next_network();                            // ASSOC_LEAVE is the board's own doing
         }
-        esp_wifi_connect();
+        join();
     }
     xSemaphoreGive(s_lock);
 }
@@ -188,7 +202,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        if (s_have_ssid) esp_wifi_connect();
+        if (s_have_ssid) join();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         s_up = 0;
         taskENTER_CRITICAL(&s_str_mux);
@@ -209,7 +223,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             esp_timer_stop(s_retry);                   // one pending at most: the newest reason
             esp_timer_start_once(s_retry, 2000000);
         } else if (s_have_ssid && s_scan != SCAN_RUNNING) {
-            esp_wifi_connect();                        // no timer: at once, as a last resort
+            join();                                    // no timer: at once, as a last resort
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
         const wifi_event_sta_scan_done_t *e = data;
@@ -217,7 +231,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (air_radio_back(e && e->status == 0)) return;   // WIFI SCAN's, not the WiFi page's
 #endif
         scan_collect(e && e->status == 0);
-        if (s_have_ssid && !s_up) esp_wifi_connect(); // back to joining
+        if (s_have_ssid && !s_up) join();              // back to joining
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
         char ip[sizeof s_ip];
@@ -250,7 +264,7 @@ void net_scan_poll(uint32_t now)
         if (now - s_scan_asked > 20000u) {            // its answer never came
             s_scan = SCAN_FAILED;
             s_scan_started = 0;
-            if (s_have_ssid && !s_up) esp_wifi_connect();
+            if (s_have_ssid && !s_up) join();
         }
         return;
     }
@@ -266,7 +280,7 @@ void net_scan_poll(uint32_t now)
     else if (now - s_scan_asked > 8000u) {
         s_scan = SCAN_FAILED;
         ESP_LOGW(TAG, "could not look round: %s", esp_err_to_name(e));
-        if (s_have_ssid && !s_up) esp_wifi_connect();
+        if (s_have_ssid && !s_up) join();
     }
 }
 
@@ -336,7 +350,7 @@ void net_reconnect(const nets_t *l)
     memset(s_weak, 0, sizeof s_weak);                  // another list: each network is asked for WPA2 again
     if (!apply(0)) ESP_LOGW(TAG, "the WiFi driver did not take the new settings");
     xSemaphoreGive(s_lock);
-    if (s_have_ssid) esp_wifi_connect();
+    if (s_have_ssid) join();
     ESP_LOGI(TAG, "WiFi settings changed, network \"%s\", %d kept", s_name, s_nets.count);
 }
 

@@ -420,6 +420,18 @@ static int home_refused(void)
     return r;
 }
 
+/* Nominatim takes a request a second (operations.osmfoundation.org/policies/nominatim): each one waits for the second
+ * since the one before it began. a home found by search was asked about in reverse at once after (geocode) */
+static void osm_gap(void)
+{
+    static uint32_t at;
+    const uint32_t gone = now_ms() - at;
+    if (at && gone < 1100u) {
+        vTaskDelay(pdMS_TO_TICKS(1100u - gone));
+    }
+    at = now_ms() | 1u;
+}
+
 /* asked once a home, after power on too, with the same rounded point the plane servers get. a home
  * Nominatim did not answer about is asked again five minutes on */
 static void geocode(void)
@@ -443,6 +455,7 @@ static void geocode(void)
     text_t t = { s_osm, 0, sizeof s_osm };
     s_osm[0] = 0;
     int status = 0;
+    osm_gap();
     net_get(s_osm_url, NULL, to_text, &t, &status);
     char place[sizeof c.place] = "", country[sizeof c.country] = "", code[sizeof s_home_cc] = "";
     for (int i = 0; i < (int)(sizeof PLACE_KIND / sizeof PLACE_KIND[0]) && !place[0]; i++) json_str(buf, PLACE_KIND[i], place, sizeof place);
@@ -547,6 +560,7 @@ static int search(const char *q)
     text_t t = { s_osm, 0, sizeof s_osm };
     s_osm[0] = 0;
     int status = 0;
+    osm_gap();
     net_get(s_osm_url, NULL, to_text, &t, &status);
     return status;
 }
@@ -573,7 +587,6 @@ static int find_place(const char *ask, const char *here, const char *what, float
         snprintf(q, sizeof q, "%s, %s", ask, here);
         status = search(q);
         json_str(buf, "lat", slat, sizeof slat);
-        if (!slat[0]) vTaskDelay(pdMS_TO_TICKS(1100));    // Nominatim takes a request a second
     }
     if (!slat[0]) {
         status = search(ask);
@@ -1564,7 +1577,9 @@ static void fetch_task(void *arg)
                      fr24 ? "FR24" : FREE_NAME[server], status, len, ms, rd.total, n, planes,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
             if (fr24) every = FR24_EVERY_MS;
-            if (status == 429) every *= 3;            // too many requests: slow down
+            static int slow;                           // 429s in a row: each waits twice as long as the one before
+            slow = status == 429 ? (slow < 4 ? slow + 1 : 4) : 0;
+            if (slow) every *= 3u << (slow - 1);       // too many requests: 3, 6, 12, then 24 times as long
             s_fp = FP_WATCH;
             if (status != 429) watch_lookup(&rd, server);   // on the free networks, FR24 or not
             s_fp = FP_UPDATE;
@@ -3671,6 +3686,26 @@ static void follow(uint32_t now)
     xTaskNotifyGive(s_fetch);                          // the planes round the new middle now, not in five seconds
 }
 
+/* the ui task's passes, counted as each begins (main_drawn) */
+static volatile uint32_t s_passes;
+
+/* deskpic.h: from another task, back once every frame begun before it is drawn: the pass under way over, and the
+ * background's frame copied in it, which the other core may draw for a while after (RADAR_OVERLAY). a second at most
+ * for each, the ui task held up somewhere: then as it is */
+void main_drawn(void)
+{
+    const uint32_t p = s_passes;
+    for (int k = 0; k < 100 && s_passes == p; k++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+#if RADAR_OVERLAY
+    const uint32_t g = s_bg_gen;
+    for (int k = 0; k < 100 && s_bg_busy && s_bg_gen == g; k++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+#endif
+}
+
 static void ui_task(void *arg)
 {
     (void)arg;
@@ -3790,6 +3825,7 @@ static void ui_task(void *arg)
     int64_t  pass_at = 0;
 #endif
     for (;;) {
+        s_passes++;
         uint32_t now = now_ms();
 #if RADAR_OVERLAY
         {

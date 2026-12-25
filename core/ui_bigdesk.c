@@ -39,6 +39,27 @@
 #define DAWN_C     RGB(255, 150, 72)
 #define WHITE      RGB(255, 255, 255)
 
+/* the windows by day (2026-12-25): over a light ground, the picture taken by day or the live map in the day's light, a
+ * window is frosted glass, as paper: light, lit from the top left, a soft shadow under it, its words dark; over the
+ * picture as much of it through as by night (DAY_OP). its rounds the day's sky (DAY_SKY), their lines dark. by night as
+ * ever. TH is global, and the other core draws with it meanwhile: the day's colours are handed down, never swapped in */
+static const theme_t DAY_GLASS = { "DAY", RGB(206, 213, 222), RGB(206, 213, 222), RGB(250, 251, 253), RGB(236, 240, 245), WHITE,
+                                   RGB(150, 160, 172), RGB(70, 82, 96), 0, 0, 0, 0 };
+#define DAY_NAME  RGB(70, 82, 96)                        /* a window's name by day */
+#define DAY_VALUE RGB(18, 26, 36)                        /* its numbers, and a state that is well */
+#define DAY_LABEL RGB(96, 108, 122)                      /* the names over them, and where its data comes from */
+#define DAY_KEY   RGB(40, 52, 66)                        /* a key's word */
+#define DAY_OP    158u                                   /* the frost's paint over the picture, of 256: 0.618, as the night's */
+/* the rounds by day: the day's sky, light glass over the frost, not dark set in it. RADAR's planes and SKY's sun in it,
+ * WEATHER's clouds white on it, SHIPS' sea. light, but under the white: the radar's beam adds its light on it */
+#define DAY_SKY   RGB(150, 195, 235)
+#define DAY_LENS  210
+typedef struct {
+    int      day;                                      /* the windows frosted: DAY_GLASS */
+    uint32_t name, value, label;                       /* their words' colours */
+    uint32_t line, quiet, dim, focus;                  /* the rounds': rims and ticks, rings, small words, what they show */
+} inks_t;
+
 /* --- where everything is (the mock's layout()) --- */
 enum { W_RADAR, W_WEATHER, W_SKY, W_SHIPS, WINS };
 static const uint8_t WIN_APP[WINS] = { DESK_A_RADAR, DESK_A_WEATHER, DESK_A_SKY, DESK_A_SHIPS };
@@ -124,7 +145,9 @@ static void lay(void)
     G.pkey = (box_t){ G.card.x + uu(20) + UI_THEMES * uu(32), G.card.y + G.card.h - uu(44), G.card.w - uu(36) - UI_THEMES * uu(32), uu(28) };
     for (int k = 0; k < WINS; k++) {
         G.dx[k] = G.win[k].x + (int)lroundf((float)G.win[k].w * 0.36f);
-        G.dy[k] = G.win[k].y + uu(106);
+        // the scopes with an N over them (RADAR, SHIPS) lower by its height: higher, the N ran into the header's state.
+        // the weather's dial and the sky's dome where they were: lower, the dial met its source's words at the foot
+        G.dy[k] = G.win[k].y + (k == W_RADAR || k == W_SHIPS ? uu(118) : uu(106));
     }
     G.sr = uu(64);
     G.dr = uu(62);
@@ -307,6 +330,43 @@ static const uint32_t *pic_frost(void)
 /* the windows' glass over the picture, its paint of 256 (big_round_glass op): 0.618 of the way, the golden section, the
  * picture through the rest; over a day's light 0.854 (1 - 0.382 squared), so the white words on it read as well */
 uint32_t bigdesk_glass_op(void) { return s_pic_day ? 219u : 158u; }
+
+/* the windows' words, and whether they are frosted: over the picture by its day, over the live map by its light (as
+ * ui_bigsea.c by_day) */
+static void inks_of(const ui_t *u, inks_t *k)
+{
+    k->day = u->big.pic ? s_pic_day : u->big.day > 0.55f;
+    k->name = k->day ? DAY_NAME : title_ink();
+    k->value = k->day ? DAY_VALUE : ink2();
+    k->label = k->day ? DAY_LABEL : C_QUIET;
+    k->line = k->day ? mixc(C_PRIM, RGB(0, 0, 0), 0.35f) : C_PRIM;   // by day the theme's own colour, deep
+    k->quiet = k->day ? DAY_LABEL : C_QUIET;
+    k->dim = k->day ? DAY_LABEL : C_DIM;
+    k->focus = k->day ? k->line : C_FOCUS;
+}
+
+/* a colour that says something, a state's or a height's: dark enough to read on the frosted glass by day */
+OUT_OF_LINE uint32_t day_ink(const inks_t *k, uint32_t c)
+{
+    return !k->day ? c : c == C_FOCUS ? DAY_VALUE : mixc(c, RGB(0, 0, 0), 0.45f);
+}
+
+/* a frosted window's soft shadow: three of its shapes under it, each a little lower and fainter, as the light from the
+ * top left casts it. a polygon of 12 corners, three round each of its own (gfx_poly's most): U the ways out to them
+ * from the round corners' middles, from the top right clockwise */
+static void plate_shadow(canvas_t *cv, const box_t *b, int r)
+{
+    static const float U[12][2] = { { 0, -1 }, { 0.7071f, -0.7071f }, { 1, 0 }, { 1, 0 }, { 0.7071f, 0.7071f }, { 0, 1 },
+                                    { 0, 1 }, { -0.7071f, 0.7071f }, { -1, 0 }, { -1, 0 }, { -0.7071f, -0.7071f }, { 0, -1 } };
+    for (int s = 3; s >= 1; s--) {
+        float xy[24];
+        for (int i = 0; i < 12; i++) {
+            xy[2 * i] = (float)(i < 6 ? b->x + b->w - r : b->x + r) + U[i][0] * (float)r + (float)s * BS;
+            xy[2 * i + 1] = (float)(i >= 3 && i < 9 ? b->y + b->h - r : b->y + r) + U[i][1] * (float)r + 2.0f * (float)s * BS;
+        }
+        gfx_poly(cv, xy, 12, RGB(0, 0, 0), 38 - 8 * s);
+    }
+}
 
 /* row y's pixels x0..x1-1 from the frost, between its cells' middles (8i + 3.5) */
 static void frost_span(const uint32_t *f, uint32_t *row, int x0, int x1, int y)
@@ -512,20 +572,27 @@ static float desk_kpx(const ui_t *u)
 
 /* a window as the radar's plate (ui_big.h big_round_glass): the paint lit from the top left, its grain, the edge in the
  * same light, its corners round; a step brighter while a finger is on it. over the picture it is glass: its paint 0.618
- * of the way (the golden section), the picture through the rest; over a day's darker (bigdesk_glass_op) */
-static void window_frame(canvas_t *cv, int k, int pressed, int on_pic)
+ * of the way (the golden section), the picture through the rest; over a day's darker (bigdesk_glass_op). by day frosted
+ * (inks_t), its shadow under it */
+static void window_frame(canvas_t *cv, int k, int pressed, int on_pic, int day)
 {
     const box_t *b = &G.win[k];
-    big_round_glass(cv, b->x, b->y, b->w, b->h, WIN_R, pressed, 0, 0, on_pic ? bigdesk_glass_op() : 256u);
+    if (day) {
+        plate_shadow(cv, b, WIN_R);
+    }
+    big_round_glass_of(day ? &DAY_GLASS : TH, cv, b->x, b->y, b->w, b->h, WIN_R, pressed, 0, 0, on_pic ? (day ? DAY_OP : bigdesk_glass_op()) : 256u);
 }
 
 /* a button as the radar's plate, its word in the buttons' ink, white while pressed. op: its paint of 256, as a window's
- * (window_frame): over the picture it is glass */
-static void chip(canvas_t *cv, const box_t *b, const char *s, int lit_up, uint32_t op)
+ * (window_frame): over the picture it is glass; day: frosted as the windows */
+static void chip(canvas_t *cv, const box_t *b, const char *s, int lit_up, uint32_t op, int day)
 {
-    big_round_glass(cv, b->x, b->y, b->w, b->h, KEY_R, lit_up, 0, 0, op);
+    if (day) {
+        plate_shadow(cv, b, KEY_R);
+    }
+    big_round_glass_of(day ? &DAY_GLASS : TH, cv, b->x, b->y, b->w, b->h, KEY_R, lit_up, 0, 0, op);
     txt(cv, &FONT_SMALL, s, (float)b->x + (float)b->w / 2.0f, (float)b->y + (float)b->h / 2.0f + 15.36f * BS * 0.34f,
-        lit_up ? C_FOCUS : icon_ink(), 255, T_CENTRE, T_SPACED);
+        day ? DAY_KEY : lit_up ? C_FOCUS : icon_ink(), 255, T_CENTRE, T_SPACED);
 }
 
 /* SET: the radar's gear (flat teeth) on a key; the hole the key's own paint */
@@ -1300,6 +1367,31 @@ static void d_pic_ships(const ui_t *u, canvas_t *cv)
     }
 }
 
+/* how much the picture's camera shortens the ground down the glass against across it, round home: 1 from above, some
+ * 0.35 from the desk's low view (the site's DESK_VIEW, 20 degrees up). the ways east and north take at the glass's
+ * middle, the area they span over the square of their widths across, for a camera that does not lean, whichever way it
+ * faces: of the matrix alone, the rest cancels */
+static float cam_squash(const bigcam_t *c)
+{
+    const float *m = c->m, l2 = m[0] * m[0] + m[8] * m[8];
+    return l2 > 1e-12f ? clampf((float)BH / (float)BW * fabsf(m[0] * m[9] - m[1] * m[8]) / l2, 0.1f, 1.0f) : 1.0f;
+}
+
+/* a plane's axes on the glass, for silhouette_on: drawn as from above, turned and then shortened down the glass as the
+ * picture's camera shortens the ground (k, cam_squash), but to SQUASH at most, its nose on the way the glass has it head
+ * (f: the pixels to 0.3 of the scene's units ahead of it). drawn flat as from above and only turned, a plane heading
+ * across the desk's low view had its wings up and down the glass: it flew on its side */
+#define SQUASH 0.55f
+static void plane_axes(float ax[4], float fx, float fy, float k)
+{
+    const float q = fmaxf(k, SQUASH), a = q * fx, b = -fy, h = hypotf(a, b), ih = h > 1e-4f ? 1.0f / h : 0.0f;
+    const float s = a * ih, c = h > 1e-4f ? b * ih : 1.0f;   // its heading turned so, that shortened it lies on f
+    ax[0] = c;
+    ax[1] = q * s;
+    ax[2] = -s;
+    ax[3] = q * c;
+}
+
 /* once a frame, for the moving layer's bands to draw: each plane where the picture's camera has it, the ground under it,
  * where it heads, its size and colour, the farthest first; then its words, in that order, beside it where they are
  * clear of the windows, the keys and the owl (and on the tube of the words before them): none under a window's glass */
@@ -1311,7 +1403,7 @@ static void planes_frame(ui_t *u)
     if (!b->pic || !c) {
         return;
     }
-    const float side = (float)(c->n - 1) * c->step, home_w = pic_home_w(c);
+    const float side = (float)(c->n - 1) * c->step, home_w = pic_home_w(c), squash = cam_squash(c);
     float pw[SKY_MAX];
     for (int i = 0; i < u->snap.n && i < SKY_MAX; i++) {
         const plane_t *p = &u->snap.p[i];
@@ -1324,10 +1416,10 @@ static void planes_frame(ui_t *u)
         const int over = x > c->x0 && x < c->x0 + side && z > c->z0 && z < c->z0 + side;   // over the map
         const float g = cam_ground(c, x, z);
         const float y = p->ground ? g + 0.004f : fmaxf(shown_km((float)p->alt * 0.0003048f), g + 0.02f);
-        const float tr = p->track * D2R;
+        const float tr = p->track * D2R, ts = sinf(tr), tc = cosf(tr);
         float sx, sy, w, bx, by, bw, hx, hy, hw;
         if (!cam_put(c, x, y, z, &sx, &sy, &w) || !cam_put(c, x, g, z, &bx, &by, &bw) ||
-            !cam_put(c, x + sinf(tr) * 0.3f, y, z - cosf(tr) * 0.3f, &hx, &hy, &hw)) {
+            !cam_put(c, x + ts * 0.3f, y, z - tc * 0.3f, &hx, &hy, &hw)) {
             continue;
         }
         bigplane_t *q = &b->pl[b->npl];
@@ -1335,7 +1427,7 @@ static void planes_frame(ui_t *u)
         q->y = sy;
         q->gx = bx;
         q->gy = by;
-        q->hd = atan2f(hx - sx, -(hy - sy)) / D2R;  // where it heads, as the glass shows it
+        plane_axes(q->ax, hx - sx, hy - sy, squash);   // its nose and its wings, as the glass shows them
         q->k = clampf(home_w / w, 0.6f, 1.7f);       // nearer, bigger: 1 at home's distance
         q->col = alt_colour(u, p);
         q->kind = p->kind;
@@ -1433,8 +1525,8 @@ static void d_pic_planes(const ui_t *u, canvas_t *cv)
             gfx_line(cv, q->gx, q->gy, q->x, q->y, 1.0f * BS, q->col, al(0.45f));
             gfx_disc(cv, q->gx, q->gy, 1.6f * BS, q->col, al(0.6f));
         }
-        silhouette(cv, q->kind, q->x, q->y, q->hd, 8.0f * BS / 9.0f * 1.3f * q->k, C_BG0, 216);
-        silhouette(cv, q->kind, q->x, q->y, q->hd, 8.0f * BS / 9.0f * q->k, q->col, 255);
+        silhouette_on(cv, q->kind, q->x, q->y, q->ax, 0.0f, 8.0f * BS / 9.0f * 1.3f * q->k, C_BG0, 216);
+        silhouette_on(cv, q->kind, q->x, q->y, q->ax, 0.0f, 8.0f * BS / 9.0f * q->k, q->col, 255);
         if (q->words_on) {
             txt(cv, &FONT_LABEL, q->words, (float)q->lx, (float)(q->ly + uu(11)), ink2(), 255, T_LEFT, T_SHADOW);
         }
@@ -1531,7 +1623,7 @@ static void d_top(const ui_t *u, canvas_t *cv)
     const bigdesk_t *b = &u->big;
     if (!gfx_touches(cv, 0, uu(44))) return;
     const box_t pb = place_box(u);
-    if (b->home_hint) chip(cv, &pb, b->place, 1, 256u);
+    if (b->home_hint) chip(cv, &pb, b->place, 1, 256u, 0);
     else txt(cv, &FONT_MEDIUM, b->place, (float)pb.x, (float)uu(28), ink2(), 255, T_LEFT, T_SHADOW);
     gear(cv, &G.gear);
     if (!b->pic) {                                     // over a picture no switch: it lights the desk's own map only
@@ -1552,61 +1644,81 @@ static void d_top(const ui_t *u, canvas_t *cv)
         const int on = k < b->bars;
         fill(cv, gx - uu(30) + k * uu(6), uu(28) - (k + 1) * uu(4), uu(4), (k + 1) * uu(4), on ? icon_ink() : C_QUIET, on ? 255 : 128);
     }
-    txt(cv, &FONT_MEDIUM, b->clock, (float)(gx - uu(38)), (float)uu(23), ink2(), 255, T_RIGHT, T_SHADOW);
-    if (b->date[0]) txt(cv, &FONT_TINY, b->date, (float)(gx - uu(38)), (float)uu(37), C_DIM, 255, T_RIGHT, T_SHADOW);
+    // the clock in the width the switch was laid out for: the UTC it says till the weather has home's zone goes on the
+    // date's line, in the year's place (on the clock's it ran into AUTO)
+    char t[8], d[sizeof b->date + 4];
+    const int utc = strstr(b->clock, "UTC") != NULL;
+    snprintf(t, sizeof t, "%.5s", b->clock);
+    if (utc) {
+        snprintf(d, sizeof d, "UTC %s", b->date);
+        char *yr = strrchr(d, ' ');
+        if (yr > d + 3) {
+            *yr = 0;
+        }
+    } else {
+        snprintf(d, sizeof d, "%s", b->date);
+    }
+    txt(cv, &FONT_MEDIUM, t, (float)(gx - uu(38)), (float)uu(23), ink2(), 255, T_RIGHT, T_SHADOW);
+    if (d[0]) txt(cv, &FONT_TINY, d, (float)(gx - uu(38)), (float)uu(37), C_DIM, 255, T_RIGHT, T_SHADOW);
 }
 
 /* --- the windows --- */
-static void window_title(canvas_t *cv, int k, const char *state, uint32_t sc)
+static void window_title(canvas_t *cv, int k, const char *state, uint32_t sc, const inks_t *ik)
 {
     const box_t *w = &G.win[k];
     const int x = w->x + uu(14), y = w->y + uu(22);     // no tag before the name: a bar there reads as I
-    const int nw = txt(cv, &FONT_SMALL, WIN_NAME[k], (float)x, (float)y, title_ink(), 255, T_LEFT, T_SPACED);
-    const int sx = x + nw + uu(8), room = w->x + w->w - uu(10) - sx;
-    if (sc == C_FOCUS) sc = ink2();                    // a state that is well: the values' ink. a trouble keeps its colour
+    const int nw = txt(cv, &FONT_SMALL, WIN_NAME[k], (float)x, (float)y, ik->name, 255, T_LEFT, T_SPACED);
+    // the state at the right, on the line its source keeps at the foot (src_chip): the name and the state read as one
+    // header, not as a name with words run on after it into the column beside the picture
+    const int right = w->x + w->w - uu(14), sx = x + nw + uu(8), room = right - sx;
+    sc = sc == C_FOCUS ? ik->value : day_ink(ik, sc);   // a state that is well: the values' ink. a trouble keeps its colour
     char s[32];
     snprintf(s, sizeof s, "%s", state);
     char *sp;
     while (tw(&FONT_SMALL, s, T_SPACED) > room && (sp = strrchr(s, ' ')) != NULL) *sp = 0;   // the last words go when they do not fit
-    if (s[0] && tw(&FONT_SMALL, s, T_SPACED) <= room) txt(cv, &FONT_SMALL, s, (float)sx, (float)y, sc, 255, T_LEFT, T_SPACED);
+    if (s[0] && tw(&FONT_SMALL, s, T_SPACED) <= room) txt(cv, &FONT_SMALL, s, (float)right, (float)y, sc, 255, T_RIGHT, T_SPACED);
 }
 
-static void src_chip(canvas_t *cv, int k, const char *s)   /* where the window's data comes from: quiet words at its foot */
+static void src_chip(canvas_t *cv, int k, const char *s, const inks_t *ik)   /* where the window's data comes from: quiet words at its foot */
 {
     const box_t *w = &G.win[k];
-    const int right = w->x + w->w - uu(12);           // the round corner is clear of it
-    txt(cv, &FONT_TINY, s, (float)right, (float)(w->y + w->h - uu(12)), C_QUIET, 255, T_RIGHT, T_SPACED);
+    const int right = w->x + w->w - uu(14);           // the round corner is clear of it; the header's state ends here too
+    txt(cv, &FONT_TINY, s, (float)right, (float)(w->y + w->h - uu(12)), ik->label, 255, T_RIGHT, T_SPACED);
 }
 
-static void rows3(canvas_t *cv, int x, int y, const char *const k[3], const char *const v[3])   /* a name over its number, three */
+/* a name over its number, three, in the column beside window w's round. a name spaced out as the rest where it fits the
+ * column, else close (WIND MPH and PRESSURE ran into WEATHER's edge) */
+static void rows3(canvas_t *cv, int w, const char *const k[3], const char *const v[3], const inks_t *ik)
 {
+    const int x = G.dx[w] + G.dr + uu(14), room = G.win[w].x + G.win[w].w - uu(8) - x;
+    int y = G.win[w].y + uu(62);
     for (int i = 0; i < 3; i++, y += uu(38)) {
-        txt(cv, &FONT_TINY, k[i], (float)x, (float)y, C_QUIET, 255, T_LEFT, T_SPACED);
-        txt(cv, &FONT_SMALL, v[i], (float)x, (float)(y + uu(18)), ink2(), 255, T_LEFT, 0);
+        txt(cv, &FONT_TINY, k[i], (float)x, (float)y, ik->label, 255, T_LEFT, tw(&FONT_TINY, k[i], T_SPACED) <= room ? T_SPACED : 0);
+        txt(cv, &FONT_SMALL, v[i], (float)x, (float)(y + uu(18)), ik->value, 255, T_LEFT, 0);
     }
 }
 
-static void d_radar(const ui_t *u, canvas_t *cv)
+static void d_radar(const ui_t *u, canvas_t *cv, const inks_t *ik)
 {
     const bigdesk_t *b = &u->big;
     const box_t *w = &G.win[W_RADAR];
     const float x = (float)G.dx[W_RADAR], y = (float)G.dy[W_RADAR], r = (float)G.sr;
-    gfx_disc(cv, x, y, r, C_GLASS, 115);
-    gfx_ring(cv, x, y, r, lw(1.5f), C_PRIM, 204);
-    dash_ring(cv, x, y, r / 3.0f, (float)uu(2), (float)uu(4), C_QUIET, 179);
-    dash_ring(cv, x, y, r * 2.0f / 3.0f, (float)uu(2), (float)uu(4), C_QUIET, 179);
+    gfx_disc(cv, x, y, r, ik->day ? DAY_SKY : C_GLASS, ik->day ? DAY_LENS : 115);   // by day the day's sky, its lines dark
+    gfx_ring(cv, x, y, r, lw(1.5f), ik->line, 204);
+    dash_ring(cv, x, y, r / 3.0f, (float)uu(2), (float)uu(4), ik->quiet, 179);
+    dash_ring(cv, x, y, r * 2.0f / 3.0f, (float)uu(2), (float)uu(4), ik->quiet, 179);
     for (int d = 0; d < 360; d += 30) {
         const float r0 = r + (float)uu(2), r1 = r + (float)uu(d % 90 == 0 ? 7.0f : 4.0f), s = sinf((float)d * D2R), c = cosf((float)d * D2R);
-        gfx_line(cv, x + s * r0, y - c * r0, x + s * r1, y - c * r1, 1.0f, C_PRIM, 204);
+        gfx_line(cv, x + s * r0, y - c * r0, x + s * r1, y - c * r1, 1.0f, ik->line, 204);
     }
-    txt(cv, &FONT_SMALL, "N", x + 0.5f, y - r - (float)uu(9), ink2(), 255, T_CENTRE, 0);
+    txt(cv, &FONT_SMALL, "N", x + 0.5f, y - r - (float)uu(9), ik->value, 255, T_CENTRE, 0);
     const float nx = x + r + (float)uu(12);
     float ny = (float)(w->y + uu(62));
-    txt(cv, &FONT_TINY, "NEAREST", nx, ny, C_QUIET, 255, T_LEFT, T_SPACED);
+    txt(cv, &FONT_TINY, "NEAREST", nx, ny, ik->label, 255, T_LEFT, T_SPACED);
     ny += (float)uu(20);
     for (int n = 0; n < b->nn; n++, ny += (float)uu(38)) {
-        txt(cv, &FONT_SMALL, b->near_f[n], nx, ny, ink2(), 255, T_LEFT, 0);
-        txt(cv, &FONT_SMALL, b->near_d[n], nx, ny + (float)uu(16), b->near_c[n], 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, b->near_f[n], nx, ny, ik->value, 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, b->near_d[n], nx, ny + (float)uu(16), day_ink(ik, b->near_c[n]), 255, T_LEFT, 0);
     }
 }
 
@@ -1707,19 +1819,22 @@ static void wx_puffs(canvas_t *cv, float cx, float cy, float a, float r, float w
 static void moon_disc(canvas_t *cv, float cx, float cy, float r, float phase);
 
 #define WX_RING uu(12)                                   /* the ring of sky: wide enough for its clouds */
-static void d_weather(const ui_t *u, canvas_t *cv)
+static void d_weather(const ui_t *u, canvas_t *cv, const inks_t *ik)
 {
     const bigdesk_t *b = &u->big;
     const float x = (float)G.dx[W_WEATHER], y = (float)G.dy[W_WEATHER], r = (float)G.dr, band = (float)WX_RING;
     if (!gfx_touches(cv, (int)(y - r - band), (int)(y + r + band))) {
         // its rows stand beside it, higher
     } else {
+        if (ik->day) {                                 // by day its middle is the day's sky: the clouds white on it
+            gfx_disc(cv, x, y, r - band * 0.5f, DAY_SKY, DAY_LENS);
+        }
         for (int i = 0; i < 72; i++) {                 // the sky, a third of an hour a piece, each a little over the last: no seam
             const uint32_t c = b->sky ? wx_sky_colour((float)b->skye[i]) : mixc(C_BG0, C_QUIET, 0.35f);
             ring_piece(cv, x, y, r, band, hour_a((float)i / 3.0f), hour_a((float)(i + 1) / 3.0f) + 0.4f, c, 255);
         }
-        gfx_ring(cv, x, y, r + band * 0.5f, 1.0f, C_PRIM, al(0.55f));   // its edges in the theme's line
-        gfx_ring(cv, x, y, r - band * 0.5f, 1.0f, C_PRIM, al(0.4f));
+        gfx_ring(cv, x, y, r + band * 0.5f, 1.0f, ik->line, al(0.55f));   // its edges in the theme's line
+        gfx_ring(cv, x, y, r - band * 0.5f, 1.0f, ik->line, al(0.4f));
         for (int i = 0; i < 72 && b->sky; i++) {       // the night's stars on it: two a piece where the sky is dark
             if (b->skye[i] > -9) {
                 continue;
@@ -1763,9 +1878,9 @@ static void d_weather(const ui_t *u, canvas_t *cv)
             if (h % 12 == 0) {
                 char t[4];
                 snprintf(t, sizeof t, "%02d", h);
-                txt(cv, &FONT_TINY, t, x + s * (ri - (float)uu(9)) + 0.5f, y - c * (ri - (float)uu(9)) + (float)uu(4), C_DIM, 255, T_CENTRE, 0);
+                txt(cv, &FONT_TINY, t, x + s * (ri - (float)uu(9)) + 0.5f, y - c * (ri - (float)uu(9)) + (float)uu(4), ik->dim, 255, T_CENTRE, 0);
             } else {
-                gfx_line(cv, x + s * (ri - (float)uu(1)), y - c * (ri - (float)uu(1)), x + s * (ri - (float)uu(6)), y - c * (ri - (float)uu(6)), 1.0f, C_DIM, 255);
+                gfx_line(cv, x + s * (ri - (float)uu(1)), y - c * (ri - (float)uu(1)), x + s * (ri - (float)uu(6)), y - c * (ri - (float)uu(6)), 1.0f, ik->dim, 255);
             }
         }
         if (b->has_wx) {
@@ -1778,21 +1893,21 @@ static void d_weather(const ui_t *u, canvas_t *cv)
                 xy[2 * k] = x + sinf(a) * rr;
                 xy[2 * k + 1] = y - cosf(a) * rr;
             }
-            loop_line(cv, xy, LOOP_N, lw(1.5f), C_FOCUS);
+            loop_line(cv, xy, LOOP_N, lw(1.5f), ik->focus);
             const int hh[2] = { b->lo_h, b->hi_h };
             const int16_t tt[2] = { b->lo10, b->hi10 };
             for (int i = 0; i < 2; i++) {              // the coldest and the warmest hour, as the site's dial says them
                 const float a = hour_a((float)hh[i]) * D2R, rr = loop_r(b, (float)tt[i]), qx = x + sinf(a) * rr, qy = y - cosf(a) * rr;
-                gfx_disc(cv, qx, qy, 2.2f * BS, C_FOCUS, 255);
+                gfx_disc(cv, qx, qy, 2.2f * BS, ik->focus, 255);
                 char t[8];
                 deg_text(u, tt[i], t, sizeof t);
                 const float lo = rr + (float)uu(12) > r - band * 0.5f - (float)uu(5) ? -(float)uu(11) : (float)uu(12);   // inside the loop when the ring is near
-                txt(cv, &FONT_TINY, t, qx + sinf(a) * lo + 0.5f, qy - cosf(a) * lo + (float)uu(4), C_FOCUS, 255, T_CENTRE, 0);
+                txt(cv, &FONT_TINY, t, qx + sinf(a) * lo + 0.5f, qy - cosf(a) * lo + (float)uu(4), ik->focus, 255, T_CENTRE, 0);
             }
             wx_pic(cv, b->wx_kind, b->sky_el < -0.833f, x, y - (float)uu(17), (float)uu(18), 0.0f, 255);   // the weather now, as the page's middle
-            txt(cv, &FONT_MEDIUM, b->now_t, x + 0.5f, y + (float)uu(8), ink2(), 255, T_CENTRE, 0);
+            txt(cv, &FONT_MEDIUM, b->now_t, x + 0.5f, y + (float)uu(8), ik->value, 255, T_CENTRE, 0);
         }
-        txt(cv, &FONT_TINY, b->clock, x + 0.5f, y + (float)uu(26), C_DIM, 255, T_CENTRE, 0);
+        txt(cv, &FONT_TINY, b->clock, x + 0.5f, y + (float)uu(26), ik->dim, 255, T_CENTRE, 0);
         if (b->sky) {                                  // the now hand, the same on every page; the sun or the moon at its tip
             const float a = hour_a(b->now_h) * D2R, s = sinf(a), c = cosf(a), tx = x + s * r, ty = y - c * r;
             gfx_line(cv, x + s * r * 0.42f, y - c * r * 0.42f, x + s * (r - band * 0.5f), y - c * (r - band * 0.5f), lw(1.5f), C_LOW, 255);
@@ -1806,7 +1921,7 @@ static void d_weather(const ui_t *u, canvas_t *cv)
     }
     const char *const k[3] = { "FEELS", b->has_wx ? b->wind_k : "WIND", b->has_wx ? b->pres_k : "PRESSURE" };
     const char *const v[3] = { b->has_wx ? b->feels : "--", b->has_wx ? b->wind : "--", b->has_wx ? b->pres : "--" };
-    rows3(cv, G.dx[W_WEATHER] + G.dr + uu(14), G.win[W_WEATHER].y + uu(62), k, v);
+    rows3(cv, W_WEATHER, k, v, ik);
 }
 
 /* the moon in its phase: a faint disc of earthshine, the lit part over it, its edge half an ellipse cos(phase) wide;
@@ -1833,12 +1948,15 @@ static void moon_disc(canvas_t *cv, float cx, float cy, float r, float phase)
 /* the sky as the dome from below: the horizon a circle, the zenith its middle, north up and east on the left, as SKY's
  * dome and a star chart held over your head; the stars as dark as it is, the sun where it is, its warmth on the rim
  * when it is just under. the real sky, whatever the switch says */
-static void d_sky(const ui_t *u, canvas_t *cv)
+static void d_sky(const ui_t *u, canvas_t *cv, const inks_t *ik)
 {
     const bigdesk_t *b = &u->big;
-    const float x = (float)G.dx[W_SKY], y = (float)G.dy[W_SKY], r = (float)G.dr;
+    // the dome a little smaller than the other windows' rounds: its four letters round it clear of the column beside it
+    // (the W ran into SUNRISE)
+    const float x = (float)G.dx[W_SKY], y = (float)G.dy[W_SKY], r = (float)(G.dr - uu(8));
     if (gfx_touches(cv, (int)(y - r - uu(14)), (int)(y + r + uu(14)))) {
-        const uint32_t dome = mixc(C_BG0, DAY_DOME, b->sky_day * 0.45f);   // a star chart: the day only a blue over it
+        // a star chart: the day only a blue over it. by the desk's day look the day's sky, as WEATHER's middle
+        const uint32_t dome = ik->day ? DAY_SKY : mixc(C_BG0, DAY_DOME, b->sky_day * 0.45f);
         const float gx = x - sinf(b->sky_az * D2R) * r, gy = y - cosf(b->sky_az * D2R) * r;
         for (int yy = (int)(y - r - 1); yy <= (int)(y + r + 1); yy++) {   // the dome, the low sun's light on its rim inside
             uint32_t *row = gfx_row(cv, yy);
@@ -1854,7 +1972,7 @@ static void d_sky(const ui_t *u, canvas_t *cv)
                 row[xx] = gfx_mix(row[xx], c | GFX_OPAQUE, (uint32_t)(cov * 0.95f * 256.0f));
             }
         }
-        gfx_ring(cv, x, y, r, lw(1.5f), C_PRIM, 204);
+        gfx_ring(cv, x, y, r, lw(1.5f), ik->line, 204);
         if (b->sky && b->sky_el > -0.833f) {           // the sun: the higher, the nearer the middle
             const float rr = r * fmaxf(0.0f, 90.0f - b->sky_el) / 90.0f;
             const float sx = x - sinf(b->sky_az * D2R) * rr, sy = y - cosf(b->sky_az * D2R) * rr;
@@ -1865,12 +1983,12 @@ static void d_sky(const ui_t *u, canvas_t *cv)
         if (b->sky) {                                  // the stars up now, by day too: SKY's chart, a little quieter then
             const float k = (r - (float)uu(3)) / 4096.0f, st = 0.7f + 0.3f * b->sky_stars;
             for (int l = 0; l < b->nl; l++) {
-                gfx_line(cv, x + b->lx[l][0] * k, y + b->lx[l][1] * k, x + b->lx[l][2] * k, y + b->lx[l][3] * k, 1.0f, C_PRIM,
+                gfx_line(cv, x + b->lx[l][0] * k, y + b->lx[l][1] * k, x + b->lx[l][2] * k, y + b->lx[l][3] * k, 1.0f, ik->line,
                          al(0.45f * st));
             }
             for (int s = 0; s < b->ns; s++) {
                 const float m = (float)b->sa[s] / 255.0f;
-                gfx_disc(cv, x + b->sx[s] * k, y + b->sy[s] * k, (0.6f + m * 0.9f) * BS, C_FOCUS, al((0.35f + m * 0.6f) * st));
+                gfx_disc(cv, x + b->sx[s] * k, y + b->sy[s] * k, (0.6f + m * 0.9f) * BS, ik->focus, al((0.35f + m * 0.6f) * st));
             }
         }
         if (b->sky && b->moon_el > 0.0f) {             // the moon where it is now, as much of it lit; by day too
@@ -1880,35 +1998,36 @@ static void d_sky(const ui_t *u, canvas_t *cv)
         static const char *const NESW[4] = { "N", "E", "S", "W" };
         for (int i = 0; i < 4; i++) {
             const float a = (float)(i * 90) * D2R;
-            txt(cv, &FONT_TINY, NESW[i], x - sinf(a) * (r + (float)uu(9)) + 0.5f, y - cosf(a) * (r + (float)uu(9)) + (float)uu(4), C_DIM, 255, T_CENTRE, 0);
+            txt(cv, &FONT_TINY, NESW[i], x - sinf(a) * (r + (float)uu(8)) + 0.5f, y - cosf(a) * (r + (float)uu(8)) + (float)uu(4),
+                ik->dim, 255, T_CENTRE, 0);
         }
     }
     const char *const k[3] = { "SUNSET", "SUNRISE", b->third_k };
     const char *const v[3] = { b->sunset, b->sunrise, b->third_v };
-    rows3(cv, G.dx[W_SKY] + G.dr + uu(14), G.win[W_SKY].y + uu(62), k, v);
+    rows3(cv, W_SKY, k, v, ik);
 }
 
 /* SHIPS as RADAR has its planes: a scope round where SHIPS looks, north up, out to the radar's range, the ships on it
  * the moving layer's (d_scope_ships); beside it how many there are, how many under way, and the nearest */
-static void d_ships(const ui_t *u, canvas_t *cv)
+static void d_ships(const ui_t *u, canvas_t *cv, const inks_t *ik)
 {
     const bigdesk_t *b = &u->big;
     const float x = (float)G.dx[W_SHIPS], y = (float)G.dy[W_SHIPS], r = (float)G.dr;
-    gfx_disc(cv, x, y, r, C_GLASS, 115);
-    gfx_ring(cv, x, y, r, lw(1.5f), C_PRIM, 204);
-    dash_ring(cv, x, y, r / 3.0f, (float)uu(2), (float)uu(4), C_QUIET, 179);
-    dash_ring(cv, x, y, r * 2.0f / 3.0f, (float)uu(2), (float)uu(4), C_QUIET, 179);
+    gfx_disc(cv, x, y, r, ik->day ? DAY_SKY : C_GLASS, ik->day ? DAY_LENS : 115);   // by day the sea's light, as RADAR's sky
+    gfx_ring(cv, x, y, r, lw(1.5f), ik->line, 204);
+    dash_ring(cv, x, y, r / 3.0f, (float)uu(2), (float)uu(4), ik->quiet, 179);
+    dash_ring(cv, x, y, r * 2.0f / 3.0f, (float)uu(2), (float)uu(4), ik->quiet, 179);
     for (int d = 0; d < 360; d += 30) {
         const float r0 = r + (float)uu(2), r1 = r + (float)uu(d % 90 == 0 ? 7.0f : 4.0f), s = sinf((float)d * D2R), c = cosf((float)d * D2R);
-        gfx_line(cv, x + s * r0, y - c * r0, x + s * r1, y - c * r1, 1.0f, C_PRIM, 204);
+        gfx_line(cv, x + s * r0, y - c * r0, x + s * r1, y - c * r1, 1.0f, ik->line, 204);
     }
-    txt(cv, &FONT_SMALL, "N", x + 0.5f, y - r - (float)uu(9), ink2(), 255, T_CENTRE, 0);
+    txt(cv, &FONT_SMALL, "N", x + 0.5f, y - r - (float)uu(9), ik->value, 255, T_CENTRE, 0);
     char vn[8], vm[8];
     snprintf(vn, sizeof vn, "%d", b->nship);
     snprintf(vm, sizeof vm, "%d", b->nmove);
     const char *const k[3] = { "SHIPS", "MOVING", "NEAREST" };
     const char *const v[3] = { b->ships_here ? vn : "--", b->ships_here ? vm : "--", b->ships_here && b->nship ? b->ship_d : "--" };
-    rows3(cv, G.dx[W_SHIPS] + G.dr + uu(14), G.win[W_SHIPS].y + uu(62), k, v);
+    rows3(cv, W_SHIPS, k, v, ik);
 }
 
 /* --- the owl at home: the desk's owl, smaller, in the theme's colours; its rings --- */
@@ -1975,7 +2094,7 @@ static void d_scope_planes(const ui_t *u, canvas_t *cv)
 
 /* SHIPS' window's ships on its scope, as RADAR's planes are on its own: each in what it carries' colour as SHIPS has
  * it, its bow where it heads, filled under way and an outline standing, a dot when it says neither. no buoys */
-static void d_scope_ships(const ui_t *u, canvas_t *cv)
+static void d_scope_ships(const ui_t *u, canvas_t *cv, const inks_t *ik)
 {
     const bigdesk_t *b = &u->big;
     for (int i = 0; i < b->nsm; i++) {                 // from their marks (ships_frame), each in the bands it touches
@@ -1983,7 +2102,7 @@ static void d_scope_ships(const ui_t *u, canvas_t *cv)
         if (!gfx_touches(cv, (int)m->y - uu(8), (int)m->y + uu(8))) {
             continue;
         }
-        const uint32_t col = mark_col(m->col);
+        const uint32_t col = day_ink(ik, mark_col(m->col));   // by day dark enough for the clear glass
         if (m->a < 0.0f) {
             gfx_disc(cv, m->x, m->y, 1.5f * BS, col, al(0.9f));
             continue;
@@ -1991,7 +2110,7 @@ static void d_scope_ships(const ui_t *u, canvas_t *cv)
         float p[6];
         ship_corners(m->x, m->y, m->a, 0.9f * BS, p);
         if (m->moving) {
-            gfx_tri(cv, p[0], p[1], p[2], p[3], p[4], p[5], mixc(col, C_FOCUS, 0.24f), 255);
+            gfx_tri(cv, p[0], p[1], p[2], p[3], p[4], p[5], mixc(col, ik->focus, 0.24f), 255);
         } else {
             ship_outline(cv, p, 1.0f, col, al(0.92f));
         }
@@ -2047,7 +2166,7 @@ static void d_card(const ui_t *u, canvas_t *cv)
         gfx_glow(cv, cx, cy, (float)s->h * 0.42f, UI_THEME[t].prim, cur ? 200 : 130);
         gfx_disc(cv, cx, cy, (float)s->h * 0.2f, UI_THEME[t].prim, 255);
     }
-    chip(cv, &G.pkey, b->bare ? "SHOW PANELS" : "HIDE PANELS", ui_pressing(u) && u->t_hit == HIT_DESK + BIG_H_PANELS, 256u);
+    chip(cv, &G.pkey, b->bare ? "SHOW PANELS" : "HIDE PANELS", ui_pressing(u) && u->t_hit == HIT_DESK + BIG_H_PANELS, 256u, 0);
 }
 
 /* --- the strips --- */
@@ -2062,6 +2181,8 @@ void bigdesk_draw(ui_t *u, canvas_t *cv)
     canvas_t g = *cv;
     g.glass = 1;
     const bigdesk_t *b = &u->big;
+    inks_t ik;                                         // the windows' words, frosted by day: this draw's own, the other core's TH stays
+    inks_of(u, &ik);
     d_ground(u, &g);
     d_rings(u, &g);
     if (!b->bare) {                                    // the windows put away (the owl's card): no lines to them
@@ -2081,14 +2202,17 @@ void bigdesk_draw(ui_t *u, canvas_t *cv)
     d_top(u, &g);
     if (!b->bare) {
         for (int k = 0; k < WINS; k++) {
-            window_frame(&g, k, b->press == 1 + WIN_APP[k], b->pic != NULL);
-            window_title(&g, k, k == W_SHIPS && b->ships_here ? b->ships_at : b->state[k], k == W_SHIPS && b->ships_here ? C_FOCUS : b->state_c[k]);
+            window_frame(&g, k, b->press == 1 + WIN_APP[k], b->pic != NULL, ik.day);
+            window_title(&g, k, k == W_SHIPS && b->ships_here ? b->ships_at : b->state[k], k == W_SHIPS && b->ships_here ? C_FOCUS : b->state_c[k],
+                         &ik);
         }
-        src_chip(&g, W_RADAR, u->net.server[0] ? u->net.server : "ADSB.LOL");
-        src_chip(&g, W_WEATHER, "OPEN-METEO");
-        src_chip(&g, W_SKY, "ON BOARD");
-        src_chip(&g, W_SHIPS, "OPEN WATERS");
-        for (int k = 0; k < 2; k++) chip(&g, &G.chip[k], CHIP_NAME[k], b->press == 1 + CHIP_APP[k], b->pic ? bigdesk_glass_op() : 256u);
+        src_chip(&g, W_RADAR, u->net.server[0] ? u->net.server : "ADSB.LOL", &ik);
+        src_chip(&g, W_WEATHER, "OPEN-METEO", &ik);
+        src_chip(&g, W_SKY, "ON BOARD", &ik);
+        src_chip(&g, W_SHIPS, "OPEN WATERS", &ik);
+        for (int k = 0; k < 2; k++) {
+            chip(&g, &G.chip[k], CHIP_NAME[k], b->press == 1 + CHIP_APP[k], b->pic ? (ik.day ? DAY_OP : bigdesk_glass_op()) : 256u, ik.day);
+        }
     }
     if (b->map || b->pic) {                            // whose map it is: the licence asks for the name to be read
         fill(&g, G.credit.x, G.credit.y, G.credit.w, G.credit.h, C_BG0, 115);
@@ -2096,11 +2220,11 @@ void bigdesk_draw(ui_t *u, canvas_t *cv)
     }
     d_owl(&g);
     if (!b->bare) {
-        d_radar(u, &g);
-        d_weather(u, &g);
-        d_sky(u, &g);
-        d_ships(u, &g);
-        d_scope_ships(u, &g);                          // its ships on its scope: the background's too
+        d_radar(u, &g, &ik);
+        d_weather(u, &g, &ik);
+        d_sky(u, &g, &ik);
+        d_ships(u, &g, &ik);
+        d_scope_ships(u, &g, &ik);                     // its ships on its scope: the background's too
     }
     if (!bg_only) {
         d_eyes(u, &g);
@@ -2247,13 +2371,13 @@ int bigdesk_hit(const ui_t *u, int x, int y)
 #endif
     for (int k = 0; k < WINS && !u->big.bare; k++) if (in(&G.win[k], gx, gy, 0)) return HIT_DESK + DESK_H_APP + WIN_APP[k];
     for (int k = 0; k < 2 && !u->big.bare; k++) if (in(&G.chip[k], gx, gy, uu(4))) return HIT_DESK + DESK_H_APP + CHIP_APP[k];
-    return HIT_NONE;
+    return gy >= uu(44) ? HIT_DESK + BIG_H_MAP : HIT_NONE;   // the map under the top line: the windows away, or back
 }
 
 int bigdesk_act(ui_t *u, int hit, ui_cmd_t *cmd)
 {
     const int h = hit - HIT_DESK;
-    if (h == BIG_H_PANELS) {                           // the card's key: the windows away, or back; the card goes with it
+    if (h == BIG_H_PANELS || h == BIG_H_MAP) {         // the card's key or the map: the windows away, or back; the card goes too
         u->big.bare = (uint8_t)!u->big.bare;
         u->desk.card = 0;
         cmd->desk_bare = 1;                            // kept: the desk starts so again

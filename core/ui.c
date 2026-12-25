@@ -821,6 +821,8 @@ void touch_apply(const touch_cal_t *c, int rx, int ry, int *x, int *y)
 
 void ui_start_calibration(ui_t *u)
 {
+    u->cal_back = u->view == VIEW_SETUP ? VIEW_SETUP : VIEW_MAIN;   // from SET's ALIGN back to SET, not to the desk
+    u->cal_ask = 0;
     u->view = VIEW_CAL;
     u->cal_step = 0;
     u->cal_n = 0;
@@ -888,7 +890,7 @@ static void cal_touch(ui_t *u, int down, int rx, int ry, uint32_t now, ui_cmd_t 
     }
     u->cal = (touch_cal_t){ X[0], X[1], X[2], Y[0], Y[1], Y[2] };
     cmd->save_cal = 1;
-    u->view = VIEW_MAIN;
+    u->view = u->cal_back;
     toast(u, "TOUCH ALIGNED");
 }
 
@@ -1513,9 +1515,10 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             u->t_long = 1;
             act(u, u->t_hit, 1, u->t_x0, u->t_y0, cmd);
         }
-        if (!u->t_moved && u->t_long == 1 && (u->t_hit == HIT_NONE || u->t_hit == HIT_WXPAGE) && now - u->t_since >= 4000u) {
+        if (!u->t_moved && u->t_long == 1 && (u->t_hit == HIT_NONE || u->t_hit == HIT_WXPAGE || u->t_hit == HIT_DESK_MAP) &&
+            now - u->t_since >= 4000u) {
             u->t_long = 2;
-            ui_start_calibration(u);                   // hold 4 s on nothing: align the touch again
+            ui_start_calibration(u);                   // hold 4 s on nothing (the big desk's map too): align the touch again
         }
     } else if (u->t_down) {
         u->t_down = 0;
@@ -1571,7 +1574,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
 // BOOT: short = next range, long = back to the scope. on the alignment page: skip it
 void ui_button(ui_t *u, int ev, ui_cmd_t *cmd)
 {
-    if (u->view == VIEW_CAL) { u->view = VIEW_MAIN; toast(u, "TOUCH SKIPPED"); return; }
+    if (u->view == VIEW_CAL) { u->view = u->cal_back; toast(u, "TOUCH SKIPPED"); return; }
     /* the weather has no range and no planes to step through: a press turns its pages, the one way to them
      * on a board without touch */
     if (ev == 1 && u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER) { next_wx_page(u); return; }

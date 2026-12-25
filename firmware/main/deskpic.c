@@ -1,6 +1,6 @@
-/* the desk's picture on the big face (0.19): the site's 3D map of home as the browser draws it, packed there the way
- * ViewOwl packs a frame (its format 0x03: a palette of at most 255 colours, then the pixels' numbers in LZ4 blocks of
- * 4096), sent on the console a line at a time, each answered so the sender waits for it:
+/* the desk's picture on the big face (0.19): the site's 3D map of home as the browser draws it, packed there (format
+ * 0x03: a palette of at most 255 colours, then the pixels' numbers in LZ4 blocks of 4096; site/map/js/deskpic.js),
+ * sent on the console a line at a time, each answered so the sender waits for it:
  *   OWLOS DESKPIC SIZE               what the desk wants                   OWLOS DESKPIC SIZE w h room kept n
  *   OWLOS DESKPIC BEGIN w h bytes    room for it                           OWLOS DESKPIC OK 0
  *   OWLOS DESKPIC at crc <base64>    the part from byte at, its CRC-32      OWLOS DESKPIC OK <bytes so far>
@@ -24,7 +24,7 @@
  * under the desk again if home is still the one it was made for, and the desk shows it only while home is that one.
  * BEGIN's last word may be DAY: the map drawn by day keeps its own colours, under darker glass (ui_bigdesk.c); without
  * it the picture is the night's, which the 7" paints in the board's colour. a board from before DAY reads the three
- * numbers and leaves the word. its blocks are unpacked by ViewOwl's own decoder (lz4_block.c) */
+ * numbers and leaves the word. its blocks are unpacked by lz4_block.c */
 #include "deskpic.h"
 #include <math.h>
 #include <stdio.h>
@@ -45,7 +45,7 @@
 
 static const char *TAG = "deskpic";
 
-#define BLOCK  4096                                     /* ViewOwl's LZ4_BLOCK_SIZE: the pixels' numbers a block */
+#define BLOCK  4096                                     /* the pixels' numbers an LZ4 block, as deskpic.js packs them */
 #define MOST   (1024 * 1024)                            /* a packed frame bigger than this is not a picture of ours */
 #define SECTOR 4096u
 #define MAGIC  0x43495044u                              /* "DPIC" */
@@ -78,18 +78,18 @@ static void say_err(const char *why)
     printf("OWLOS ERR DESKPIC %s\n", why);
 }
 
-/* a colour of the palette, RGB565 as ViewOwl sends it, as the canvas has one */
+/* a colour of the palette, RGB565 as the site sends it, as the canvas has one */
 static uint32_t wide(int c)
 {
     const int r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
     return (uint32_t)(((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2));
 }
 
-/* ViewOwl's frame 0x03 into the palette and the numbers, n of them: NULL, or why not */
+/* a packed picture, format 0x03, into the palette and the numbers, n of them: NULL, or why not */
 static const char *unpack(const uint8_t *p, size_t len, uint32_t *pal, uint8_t *idx, int n)
 {
     if (len < 4 || p[0] != 0x03) {
-        return "not a ViewOwl frame 0x03";
+        return "not a picture 0x03";
     }
     const int np = p[1];
     size_t o = 2;

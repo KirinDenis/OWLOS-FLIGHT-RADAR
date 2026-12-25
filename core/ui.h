@@ -247,7 +247,7 @@ typedef struct {
 /* a plane on the desk's picture, worked out once a frame (ui_bigdesk.c planes_frame) for the moving layer's bands */
 typedef struct {
     float    x, y, gx, gy;         /* on the glass, and the ground under it there, for its line down */
-    float    hd, k;                /* where it heads there, degrees; its size, 1 at home's distance */
+    float    ax[4], k;             /* its axes there, as the camera sees it (ui_bigdesk.c plane_axes); its size, 1 at home's distance */
     uint32_t col;                  /* its height's colour */
     int      lx, ly;               /* its words' box's corner, when they are shown */
     int      x0, x1, y0, y1;       /* the glass it touches, its words with it: its columns and its rows */
@@ -414,6 +414,8 @@ typedef struct {
     int      cal_n;
     float    cal_err;
     int      cal_wait;
+    uint32_t cal_ask;      /* the big face's ALIGN asked then, 0 not asked (ui_pages.c touch_asked) */
+    int      cal_back;     /* the view the alignment goes back to: SET when it came from there */
     uint32_t toast_until;
     char     toast[40];
     uint32_t menu_until;   /* round glass: the HUE LIST SET row shows till then */

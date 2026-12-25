@@ -23,6 +23,10 @@
 #define SIDE_ACROSS (SIDE_W / SIDE_CELL_W)
 #define SIDE_CELLS  (SIDE_ACROSS * SIDE_H / SIDE_CELL_H)
 #define SIDE_GROUND 10                 // the light of the glass here, of 1023
+/* the side's picture goes this far right on its way to the glass (glass_row), its keys as far (side_hit): the words 8 from
+ * the tab as from the glass's edge. drawn from SIDE_X they began at the tab, with 16 at the right. a multiple of 4: the
+ * dither's square is the same where it goes */
+#define SIDE_SHIFT  8
 
 enum { K_NONE, K_HOME, K_PAGE, K_LESS, K_MORE, K_SET, K_CARD, K_ROW, K_SEG = K_ROW + 3, K_END = K_SEG + 20 };     // K_SEG: SET's, four a row
 enum { PG_PLANE, PG_GAUGES, PG_HEIGHTS, PG_SKY, PG_WEATHER, PAGES, PG_SET = PAGES, PG_SET_WX, PG_SET_AIR, PG_SET_SKY };

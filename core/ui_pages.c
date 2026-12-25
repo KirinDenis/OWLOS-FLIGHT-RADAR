@@ -379,6 +379,10 @@ static int led_event(int i)
 }
 #endif
 
+/* the big face's ALIGN asks first: a press says START on its key, a second within six seconds aligns (setup_act). one
+ * touch began it at once and the crosses took the taps after it */
+static int touch_asked(const ui_t *u) { return RADAR_BIG && u->cal_ask && u->now - u->cal_ask < 6000u; }
+
 static void value_text(const ui_t *u, int i, char *b, int sz)
 {
     const fr_cfg_t *c = &u->cfg;
@@ -446,7 +450,7 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     case S_CONFLICT:  snprintf(b, (size_t)sz, u->opt.conflict ? "ON" : "OFF"); break;
     case S_SOURCE: snprintf(b, (size_t)sz, c->source == SRC_FR24 ? "FR24" : "FREE"); break;
     case S_SERVER: snprintf(b, (size_t)sz, "%s", SERVER_NAME[c->server < FREE_SERVERS ? c->server : 0]); break;
-    case S_TOUCH:  snprintf(b, (size_t)sz, "ALIGN"); break;
+    case S_TOUCH:  snprintf(b, (size_t)sz, "%s", touch_asked(u) ? "START" : "ALIGN"); break;
     case S_WIFI:   snprintf(b, (size_t)sz, u->net.configured ? "CHANGE" : "SET UP"); break;
     case S_HOME:   snprintf(b, (size_t)sz, "CHANGE"); break;
 #if DESK_SQUARE
@@ -524,6 +528,46 @@ static void ic_sun(canvas_t *cv, float cx, float cy, uint32_t c, int rays)
     for (int k = 0; k < rays; k++) {
         const float a = (float)k * 6.2831853f / (float)rays, s = sinf(a), co = cosf(a);
         ic(cv, cx + 5.4f * s, cy - 5.4f * co, cx + 8.4f * s, cy - 8.4f * co, c);
+    }
+}
+
+/* a crescent moon lit on the left, as the sun is a filled disc: the moon's disc less one a little up and right of its
+ * middle. in strips from horn to horn, each between the two edges and a little over the next: convex pieces with no
+ * seam, the horns sharp where the edges meet (two arcs ran past them: a hook). a horn is one corner of its strip: the
+ * fill takes no edge of no length */
+static void ic_moon(canvas_t *cv, float cx, float cy, uint32_t c)
+{
+    const float R = 7.5f, r = 6.6f, sx = 3.8f, sy = -2.4f;       // the shadow's middle from the moon's, its radius
+    const float D = sqrtf(sx * sx + sy * sy), ux = sx / D, uy = sy / D, vx = -uy, vy = ux;
+    const float a = (R * R - r * r + D * D) / (2.0f * D), h = sqrtf(R * R - a * a);   // a horn: a towards the shadow, h across
+    const float am = atan2f(h, a), as = atan2f(h, a - D);  // the horns' angles round the moon's middle and round the shadow's
+    const int N = 10;
+    for (int k = 0; k < N; k++) {
+        const float t[2] = { (float)k / (float)N, fminf(1.0f, ((float)k + 1.25f) / (float)N) };
+        float p[2][2], q[2][2];
+        for (int e = 0; e < 2; e++) {
+            const float m = am + (6.2831853f - 2.0f * am) * t[e], s = as + (6.2831853f - 2.0f * as) * t[e];
+            const float pu = R * cosf(m), pv = R * sinf(m), qu = D + r * cosf(s), qv = r * sinf(s);
+            p[e][0] = cx + pu * ux + pv * vx;              // on the moon's edge
+            p[e][1] = cy + pu * uy + pv * vy;
+            q[e][0] = cx + qu * ux + qv * vx;              // on the shadow's
+            q[e][1] = cy + qu * uy + qv * vy;
+        }
+        float xy[8];
+        int n = 0;
+        xy[n++] = p[0][0];
+        xy[n++] = p[0][1];
+        xy[n++] = p[1][0];
+        xy[n++] = p[1][1];
+        if (k < N - 1) {                               // the last strip ends on a horn
+            xy[n++] = q[1][0];
+            xy[n++] = q[1][1];
+        }
+        if (k > 0) {                                   // and the first begins on one
+            xy[n++] = q[0][0];
+            xy[n++] = q[0][1];
+        }
+        gfx_poly(cv, xy, n / 2, c, 255);
     }
 }
 
@@ -606,8 +650,7 @@ static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
         ic_sun(cv, cx, cy, P_AMBER, 8);
         return 1;
     case S_NIGHT:                                      // a moon lit on the left, a star
-        gfx_arc(cv, cx, cy, 7.5f, 150.0f, 390.0f, IC_W, P_VIOLET, 255);
-        gfx_arc(cv, cx + 3.4f, cy, 6.0f, 158.0f, 382.0f, IC_W, P_VIOLET, 210);
+        ic_moon(cv, cx, cy, P_VIOLET);
         gfx_disc(cv, cx + 6.5f, cy - 5.5f, 1.1f, P_AMBER, 255);
         return 1;
 #if RADAR_BL_GPIO6
@@ -1241,7 +1284,13 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
         cmd->refetch = 1;
         break;
     case S_SERVER: c->server = (uint8_t)((c->server + 1) % FREE_SERVERS); cmd->refetch = 1; break;
-    case S_TOUCH:  ui_start_calibration(u); return;
+    case S_TOUCH:
+        if (RADAR_BIG && !touch_asked(u)) {            // asked first: the next press starts it
+            u->cal_ask = u->now | 1u;
+            return;
+        }
+        ui_start_calibration(u);
+        return;
     case S_WIFI:   wifi_open(u, cmd); return;
     case S_HOME:   home_open(u); return;
 #if DESK_SQUARE && UI_WIFI_PAGE
@@ -2337,7 +2386,9 @@ static void scope_view(ui_t *u, canvas_t *cv)
     const fr_cfg_t *c = &u->cfg;
     const float cx = (float)L.pic.x + (float)L.pic.w / 2.0f, cy = (float)(L.pic.y + uu(6) + L.r), r = (float)L.r, up = (float)c->up;
     gfx_disc(cv, cx, cy, r, C_BG0, al(0.92f));
-    if (c->look == LOOK_WEATHER) {                     // the weather's look: the scope gives way to its dial
+    // the weather's look: the scope gives way to its dial. not on the big face: the weather is its own window there,
+    // SET's RADAR and PLANES are the radar's (the look stays the weather's after that window, and the dial showed here)
+    if (c->look == LOOK_WEATHER && !RADAR_BIG) {
         gfx_ring(cv, cx, cy, r, lw(1.2f), C_PRIM, al(0.7f));
         row_icon_at(u, cv, S_TURN_WX, cx, cy - (float)uu(28));
         char t[16];
@@ -2492,13 +2543,24 @@ static void mini_desk(canvas_t *cv, int x, int y, int w, int h, int flip)
     }
     const float ox = (float)x + ((float)owl.x + (float)owl.w / 2.0f) * k, oy0 = (float)owl.y + (float)owl.h / 2.0f;
     const float oy = (float)y + (flip ? (float)BH - oy0 : oy0) * k, orr = (float)owl.w / 2.0f * k;
-    gfx_disc(cv, ox, oy, orr, C_GLASS, 255);
-    gfx_ring(cv, ox, oy, orr, 1.0f, C_LOW, 255);
-    gfx_disc(cv, ox - orr * 0.38f, oy - orr * 0.1f, orr * 0.27f, C_LOW, 255);
-    gfx_disc(cv, ox + orr * 0.38f, oy - orr * 0.1f, orr * 0.27f, C_LOW, 255);
+    // the desk's owl, small: its two rings and its face, the ALARM tab's (a disc with two dots read as a yellow ball)
+    gfx_disc(cv, ox, oy, orr * 1.47f, C_BG0, 204);    // the desk's r + 16 and r + 10, in its owl's radius
+    gfx_ring(cv, ox, oy, orr * 1.29f, 1.0f, C_PRIM, 217);
+    gfx_ring(cv, ox, oy, orr * 1.47f, 1.0f, C_LOW, 230);
+    owl_face(cv, ox, oy, orr, 0);
     if (flip) fill(cv, x + uu(4), y + h - uu(9), uu(16), uu(6), C_LOW, 255);   // the clock's corner, where it goes
     else fill(cv, x + w - uu(20), y + uu(3), uu(16), uu(6), C_LOW, 255);
     rbox(cv, (float)(x - 1), (float)(y - 1), (float)(w + 2), (float)(h + 2), (float)uu(6), 0, 0, 1.0f, C_QUIET, 230);
+}
+
+/* COLOURS' swatch of theme k under the little desk (screen_view), where a finger takes it as the key under the window
+ * (bigset_hit): it went there first */
+static box_t swatch_box(int k)
+{
+    const int w = L.pic.w, below = L.pic.y + uu(4) + w * BH / BW + uu(18);   // screen_view's below
+    const int gap = uu(6), slots = UI_THEMES > 5 ? UI_THEMES : 5, sw = (w - gap * (slots - 1)) / slots;   // as big as five
+    const int x0 = L.pic.x + (slots - UI_THEMES) * (sw + gap) / 2;      // fewer (the 7"'s three): in the middle
+    return (box_t){ x0 + k * (sw + gap), below, sw, sw };
 }
 
 static void screen_view(ui_t *u, canvas_t *cv, int i)
@@ -2554,11 +2616,11 @@ static void screen_view(ui_t *u, canvas_t *cv, int i)
         txt(cv, &FONT_TINY, u->cfg.flip ? "FOR A GLASS HUNG UPSIDE DOWN" : "AS IT CAME", mid, (float)(below + uu(44)), C_DIM, 255, T_CENTRE, T_SPACED);
         break;
     case S_THEME: {                                    // each in its own colours
-        const int gap = uu(6), slots = UI_THEMES > 5 ? UI_THEMES : 5, sw = (w - gap * (slots - 1)) / slots;   // as big as five
-        const int x0 = x + (slots - UI_THEMES) * (sw + gap) / 2;          // fewer (the 7"'s three): in the middle
+        const int sw = swatch_box(0).w;
         for (int k = 0; k < UI_THEMES; k++) {
             const theme_t *th = &UI_THEME[k];
-            const int sx = x0 + k * (sw + gap), sy = below;
+            const box_t s = swatch_box(k);
+            const int sx = s.x, sy = s.y;
             rbox(cv, (float)sx, (float)sy, (float)sw, (float)sw, (float)uu(7), mixc(th->bg1, th->bg0, 0.5f), 256, 1.0f, mixc(th->prim, th->bg0, 0.5f), 200);
             gfx_ring(cv, (float)sx + (float)sw / 2.0f, (float)sy + (float)sw / 2.0f, (float)sw * 0.3f, 1.0f, th->prim, 255);
             gfx_disc(cv, (float)sx + (float)sw * 0.66f, (float)sy + (float)sw * 0.36f, (float)uu(2.5f), th->low, 255);
@@ -2589,7 +2651,12 @@ static void screen_view(ui_t *u, canvas_t *cv, int i)
             gfx_line(cv, cx - d, cy, cx + d, cy, lw(1.5f), C_LOW, 255);
             gfx_line(cv, cx, cy - d, cx, cy + d, lw(1.5f), C_LOW, 255);
         }
-        txt(cv, &FONT_SMALL, "TAP EACH CROSS", mid, (float)(below + uu(22)), C_FOCUS, 255, T_CENTRE, 0);
+        if (touch_asked(u)) {                          // the press before START: what comes
+            txt(cv, &FONT_SMALL, "READY TO ALIGN?", mid, (float)(below + uu(22)), C_FOCUS, 255, T_CENTRE, 0);
+            txt(cv, &FONT_TINY, "START, THEN EACH CROSS", mid, (float)(below + uu(42)), C_DIM, 255, T_CENTRE, T_SPACED);
+        } else {
+            txt(cv, &FONT_SMALL, "TAP EACH CROSS", mid, (float)(below + uu(22)), C_FOCUS, 255, T_CENTRE, 0);
+        }
         break;
     }
     }
@@ -2756,7 +2823,8 @@ static void two_panels(canvas_t *cv, const char *const name[2], const char *cons
 static void data_view(ui_t *u, canvas_t *cv, int i)
 {
     const float mid = (float)L.pic.x + (float)L.pic.w / 2.0f;
-    const int ty = L.pic.y + uu(116);
+    const int ty = L.pic.y + uu(132);                  // the words' first line clear of the pictures over it: at 116 COUNT
+                                                       // ME's NOT COUNTED met the Earth, HOME's name ran into its ring
     char a[96], b[48];                                 // a town of 47, its country of 31
     switch (i) {
     case S_WIFI: {
@@ -2781,14 +2849,30 @@ static void data_view(ui_t *u, canvas_t *cv, int i)
         break;
     }
 #if DESK_SQUARE
-    case S_SHIPS: {                                    // a ship on the water
-        const float cx = mid, cy = (float)(L.pic.y + uu(62)), k = 2.2f * BS;
-        const float hull[8] = { cx - 16 * k, cy, cx + 16 * k, cy, cx + 11 * k, cy + 7 * k, cx - 12 * k, cy + 7 * k };
+    case S_SHIPS: {                                    // a container ship under way, side on: its boxes in their colours
+        const float cx = mid, wy = (float)(L.pic.y + uu(84));   // the water's line
+        const float hull[8] = { cx - uu(72), wy - uu(10), cx + uu(76), wy - uu(13), cx + uu(64), wy, cx - uu(70), wy };   // the deck rising to the raked bow
         gfx_poly(cv, hull, 4, C_PRIM, 255);
-        gfx_fill(cv, (int)(cx - 6 * k), (int)(cy - 7 * k), (int)(10 * k), (int)(7 * k), C_PRIM, 200);
-        gfx_line(cv, cx - 1 * k, cy - 7 * k, cx - 1 * k, cy - 16 * k, lw(2.0f), C_PRIM, 255);
-        for (int w = 0; w < 3; w++) dash(cv, cx - 22 * k, cy + (10.0f + 3.5f * (float)w) * k, cx + 22 * k, cy + (10.0f + 3.5f * (float)w) * k,
-                                         (float)uu(6), (float)uu(5), 1.0f, P_BLUE, al(0.7f - 0.2f * (float)w));
+        static const uint8_t box_hue[14] = { 0, 2, 1, 3, 2, 0, 1, 1, 3, 0, 2, 1, 0, 3 };   // two high, from the bridge to the bow
+        const uint32_t hues[4] = { P_AMBER, P_BLUE, P_GREEN, P_RED };
+        for (int s = 0; s < 7; s++) {
+            for (int t = 0; t < 2; t++) {
+                gfx_fill(cv, (int)cx - uu(30) + s * uu(12), (int)wy - uu(18) - t * uu(8), uu(11), uu(7), hues[box_hue[2 * s + t]], al(0.85f));
+            }
+        }
+        gfx_fill(cv, (int)cx - uu(62), (int)wy - uu(36), uu(22), uu(27), C_PRIM, 255);   // the bridge at the stern, its wings
+        gfx_fill(cv, (int)cx - uu(66), (int)wy - uu(39), uu(30), uu(3), C_PRIM, 255);
+        for (int w = 0; w < 4; w++) {                  // its windows
+            gfx_fill(cv, (int)cx - uu(59) + w * uu(5), (int)wy - uu(33), uu(3), uu(3), C_BG0, 255);
+        }
+        const float funnel[8] = { cx - uu(56), wy - uu(39), cx - uu(46), wy - uu(39), cx - uu(47), wy - uu(49), cx - uu(55), wy - uu(49) };
+        gfx_poly(cv, funnel, 4, C_LOW, 255);
+        gfx_line(cv, cx - uu(92), wy + 1.0f, cx + uu(92), wy + 1.0f, lw(1.4f), P_BLUE, al(0.85f));   // the water, quieter under it
+        for (int w = 1; w <= 2; w++) {
+            const float y = wy + (float)(w * uu(6));
+            dash(cv, cx - uu(86) + (float)(w * uu(8)), y, cx + uu(86) - (float)(w * uu(8)), y, (float)uu(6), (float)uu(5), 1.0f, P_BLUE,
+                 al(0.6f - 0.2f * (float)w));
+        }
         const sea_at_t *s = &u->sea_at;
         if (s->own) {
             char p[48];
@@ -2846,38 +2930,49 @@ static void data_view(ui_t *u, canvas_t *cv, int i)
 }
 
 /* the window's foot: a number's - and +, a row that opens a page its key, a switch each word it says. back: how many, their
- * boxes, their taps and their words */
+ * boxes, their taps and their words. one block on the golden line of the room the picture leaves, 0.618 of it over them:
+ * 16 under the picture with the rest empty under them, they hung in the air */
 static int under(const ui_t *u, int i, box_t *b, int *hit, char w[][24])
 {
-    const int x0 = L.pv.x + uu(10), x1 = L.pv.x + L.pv.w - uu(10), h = uu(28);
-    int y = L.pic.y + L.pic.h + uu(16);
+    const int x0 = L.pv.x + uu(10), x1 = L.pv.x + L.pv.w - uu(10), h = uu(28), gap = uu(6);
+    int n, tall = h;                                   // laid out from 0 down, then moved to their place
     if (ROWS[i].kind == K_NUM) {
-        b[0] = (box_t){ x0, y, uu(44), h };
-        b[1] = (box_t){ x1 - uu(44), y, uu(44), h };
+        b[0] = (box_t){ x0, 0, uu(44), h };
+        b[1] = (box_t){ x1 - uu(44), 0, uu(44), h };
         hit[0] = HIT_SDEC + i;
         hit[1] = HIT_SINC + i;
-        return 2;
-    }
-    if (ROWS[i].kind != K_BTN) return 0;
-    const int n = is_act(i) ? 0 : opt_word(u, i, 0, w[0], 24);
-    if (n <= 0 || n > SET_OPTS) {                      // one key: its page, or the next word
-        value_text(u, i, w[0], 24);
-        b[0] = (box_t){ x0, y, x1 - x0, h };
-        hit[0] = HIT_SBTN + i;
-        return 1;
-    }
-    const int gap = uu(6);
-    int x = x0;
-    for (int k = 0; k < n; k++) {
-        if (k) opt_word(u, i, k, w[k], 24);
-        const int bw = tw(&FONT_SMALL, w[k], T_SPACED) + uu(16);
-        if (x + bw > x1 && x > x0) {
-            x = x0;
-            y += h + gap;
+        n = 2;
+        tall = h + uu(24);                             // HELD, THE KEYS RUN under them (under_draw)
+    } else if (ROWS[i].kind != K_BTN) {
+        return 0;
+    } else {
+        n = is_act(i) ? 0 : opt_word(u, i, 0, w[0], 24);
+        if (n <= 0 || n > SET_OPTS) {                  // one key: its page, or the next word
+            value_text(u, i, w[0], 24);
+            b[0] = (box_t){ x0, 0, x1 - x0, h };
+            hit[0] = HIT_SBTN + i;
+            n = 1;
+        } else {
+            const int column = i == S_THEME && UI_THEMES <= 3;   // the 7"'s three colours one under another, the window wide
+            int x = x0, y = 0;
+            for (int k = 0; k < n; k++) {
+                if (k) opt_word(u, i, k, w[k], 24);
+                const int bw = column ? x1 - x0 : tw(&FONT_SMALL, w[k], T_SPACED) + uu(16);
+                if (x + bw > x1 && x > x0) {
+                    x = x0;
+                    y += h + gap;
+                }
+                b[k] = (box_t){ x, y, bw, h };
+                hit[k] = HIT_SET_OPT + k;
+                x += bw + gap;
+            }
+            tall = y + h;
         }
-        b[k] = (box_t){ x, y, bw, h };
-        hit[k] = HIT_SET_OPT + k;
-        x += bw + gap;
+    }
+    const int top = L.pic.y + L.pic.h, room = L.pv.y + L.pv.h - top - tall;
+    const int y0 = top + (room > 0 ? (int)lroundf((float)room * 0.618f) : 0);
+    for (int k = 0; k < n; k++) {
+        b[k].y += y0;
     }
     return n;
 }
@@ -3000,6 +3095,12 @@ static int bigset_hit(const ui_t *u, int x, int y)
     char w[SET_OPTS][24];
     const int n = under(u, i, b, hit, w);
     for (int k = 0; k < n; k++) if (big_in(&b[k], gx, gy, uu(3))) return hit[k];
+    if (i == S_THEME) {                                // the swatches in the picture: the keys under it
+        for (int k = 0; k < UI_THEMES; k++) {
+            const box_t s = swatch_box(k);
+            if (big_in(&s, gx, gy, uu(3))) return HIT_SET_OPT + k;
+        }
+    }
     return HIT_NONE;
 }
 

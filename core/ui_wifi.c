@@ -22,10 +22,13 @@ void wifi_open(ui_t *u, ui_cmd_t *cmd)
     cmd->scan = 1;
 }
 
+/* the header's arrow and name look like the way back (page_header), and a finger goes there: they are BACK, CANCEL.
+ * they took no touch, the key at the foot only */
 int wifi_hit(const ui_t *u, int x, int y)
 {
     int b = bar_hit(x, y, 2);
     if (b >= 0) return HIT_BAR + b;
+    if (y < HEAD_H) return HIT_BAR + 1;                // BACK
     if (y < LIST_Y0 || y > BAR_Y - 3) return HIT_NONE;
     int k = (y - LIST_Y0 + u->wifi_scroll) / NET_H;
     return k >= 0 && k < u->net.n_aps ? HIT_NET + k : HIT_NONE;
@@ -182,6 +185,7 @@ int keys_hit(const ui_t *u, int x, int y)
 {
     int b = bar_hit(x, y, u->kb_mode == KB_PASS || u->kb_mode == KB_SHIPS ? 3 : 2);
     if (b >= 0) return HIT_BAR + b;
+    if (y < HEAD_H) return HIT_BAR + (u->kb_mode == KB_PASS || u->kb_mode == KB_SHIPS ? 1 : 0);   // CANCEL, as wifi_hit's header
     if (y < KB_Y0 || y >= KB_Y0 + 4 * KB_RH) return HIT_NONE;
     int col = x / KB_CW, row = (y - KB_Y0) / KB_RH;
     if (col < 0 || col > 9 || row < 0 || row > 3) return HIT_NONE;

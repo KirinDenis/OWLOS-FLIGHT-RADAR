@@ -1,4 +1,4 @@
-/* ViewOwl's LZ4 block decoder (lz4_block.h says whose and where from) */
+/* the LZ4 block decoder (lz4_block.h) */
 #include "lz4_block.h"
 #include <string.h>
 #include "esp_log.h"

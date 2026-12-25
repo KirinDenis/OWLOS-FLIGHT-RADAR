@@ -4285,6 +4285,7 @@ static void high_tap(ui_t *u, int x, int y)            // the plane nearest the 
     for (int i = 0; i < s_fa.hi.n; i++) {
         int px, py;
         side_height_at(&s_fa.hi.p[i], &px, &py);
+        px += SIDE_SHIFT;                              // on the glass, where glass_row put it
         const int d = (px - x) * (px - x) + (py - y) * (py - y);
         if (d < d2 && s_pl[s_high_k[i]].idx >= 0) {
             d2 = d;

@@ -9,13 +9,87 @@ The line under each heading says the version in a few words, for the dial of ver
 
 ## 0.19 (beta)
 
-A new desk and radar for the big screens: the map of home under it all, the apps round the owl as windows, the radar as tall as the screen with a side view and a strip for each near plane, a picked plane's six instruments, and the beam soft, medium or classic, where a plane glows as the beam passes and fades before it comes round again.
+A new face for the 5" and 7" S3 boards: the apps as windows over the map of home or the site's 3D map of it, light by day; the radar as tall as the screen, on the 7" drawn anew every frame; the beam's speed in SET.
 
+- A new face for the six boards with an 800x480 or 1024x600 screen on the RGB bus: the Elecrow CrowPanel Advance
+  5.0, the CrowPanel 5" and 7", the Guition JC8048W550 and the Waveshare 7 and 7B. Their pages are drawn in the
+  glass's own pixels, not the 3.5" layout made half as big again. The desk is the map of home, the owl standing on
+  home, and four windows of glass round it, each saying where its news comes from: RADAR, a small scope and the
+  three nearest planes; WEATHER, the next 24 hours on a dial with FEELS, WIND and PRESSURE; SKY, the sky's dome
+  with SUNSET and SUNRISE; SHIPS, a scope of the ships round home with how many there are, how many move and the
+  nearest. A tap on a window opens its app over the whole screen, MAP and WIFI SCAN are keys at the foot, and the
+  house brings the desk back. The top line has the place (SET YOUR HOME till there is one), the clock and the
+  date, the WiFi and the gear. Over the board's own map AUTO, the sun, the sunset and the moon set the map's
+  light; after a restart it is AUTO again. Till the weather has said home's time zone the clock is UTC, and the
+  date line says so. The owl's card, THIS BOARD, says how the board is doing, as on the small desks, and has the
+  colours and HIDE PANELS. SET has six tabs there: SCREEN, RADAR, PLANES, UNITS, ALARM and DATA. The 4.3" 480x272
+  boards and the P4 boards keep 0.18's desktop.
+- A tap on the desk's map, where there is no window or key, hides the windows, and another brings them back. The
+  board keeps it, as HIDE PANELS.
+- By day the desk's windows are frosted glass, as paper: light, a soft shadow under each, their words dark, and as
+  much of the map seen through them as by night. Their rounds are the day's sky, with dark lines. By night dark
+  glass with light words. The day is the 3D map's own when one was sent, else the light of the board's map. Run on
+  a 7".
+- The 3D map of home under the desk, from the site. On the site's map, with one of these boards on the cable, 3D
+  MAP TO BOARD among the map's buttons opens a frame of the board's shape over it, the board's windows where they
+  will stand. Turn the map, pick DAY or NIGHT, then SEND TO THE BOARD: the board shows it under its windows at
+  once and keeps it for its next start. The board draws its planes on it where the camera that drew it puts them,
+  lying on the ground as the camera's tilt shortens it, and a ship behind a hill is not drawn. Away from home the
+  button takes the site's map home first. The picture goes packed: about 180 KB took 26 seconds over the cable,
+  each line with its place and its CRC, so a line lost on the way is sent again; a picture too big for the board's
+  room is packed again in fewer colours. It is kept in the last part of the board's tile cache (256 KB on the 7"),
+  which keeps that many fewer map tiles: on its first start 0.19 lets go of the tiles that were there. It is shown
+  only while home is the one it was made for, and TAKE IT OFF THE BOARD gives the board its own map again. The
+  site keeps the last one sent to a board and shows it under the board's twin. Run on a 7".
+- On the CrowPanels, the JC8048W550 and the 7B the radar stands as tall as the screen, with a side: the planes
+  seen from the side by their heights, a strip for each near plane, and a picked plane's six instruments. SWEEP
+  has SOFT, MEDIUM and CLASSIC there, and OFF: a plane glows as the beam passes it and fades before the beam comes
+  round again. SHIPS, WEATHER, SKY and WIFI SCAN are laid out for the big glass too; MAP keeps 0.18's layout, made
+  bigger. Seen in their twins; not run on these boards here.
+- On the Waveshare 7 the apps are drawn by a radar tube of its own (`firmware/main/tube.c`): every pixel of the
+  scope is lit anew each frame, 34 frames a second, none late. The beam leaves an afterglow as a scope's phosphor
+  does, an echo is an arc, and a plane just past the rim is a dart, up to 1.6 times the range. RADAR, SHIPS, MAP,
+  WEATHER, SKY and WIFI SCAN each have a side beside the scope: on RADAR the time, the place, the plane picked,
+  the beam, the range and SET, and PAGE goes through the plane, its six instruments, the heights, the sky and the
+  weather. The three dots at the side's edge put it away, each app on its own, and the board keeps it; a picked
+  plane brings it back while it is picked. Each app has a SET of its own: RADAR's LOOK, CLASSIC, DIGITAL or SOFT,
+  its BEAM, SLOW, MEDIUM or FAST (a turn in 8, 4 or 2 seconds), what it SHOWS (labels, lines, rings) and the ships
+  behind the planes (none, faint, clear); SHIPS the same the other way round; MAP's LOOK, the dark map or CLASSIC,
+  OpenStreetMap's colours on light paper; SKY's names, figures and rings and the way you face; WEATHER's units.
+  The gear's SET has the big face's six tabs with the rows the tube uses. The 7" has three colours for the whole
+  board, SCI-FI, EMERALD and AMBER: a 7" that had another takes SCI-FI or EMERALD. The OpenStreetMap credit stands
+  in a corner of RADAR, SHIPS and MAP. An app with too little memory left to open says NOT ENOUGH MEMORY, and the
+  desk stays. Run on a 7".
+- SET, RADAR, BEAM SPEED: how long the beam takes to go round, FAST 6 seconds, MEDIUM 12 or SLOW 20. MEDIUM at
+  first, so after the update the beam goes round half as fast as up to 0.18, till FAST is picked. On every board
+  with a beam; the 7"'s own radar has BEAM in its app's SET. GET and SET call it `beam_speed`: 0 FAST, 1 MEDIUM, 2
+  SLOW. The site's settings do not have it.
+- Every board has a screen twin of its own on the site, built with its firmware, so the picture beside a board is
+  its own pages; a board on an older version gets the twin of that version. The 7"'s twin runs the 7"'s own tube.
+  The radar in a page, `/radar/`, is now the big face. The board list shows a picture of each kind of screen.
 - A build for the 4.3" Guition JC4827W543 (`jc4827w543`), experimental: ESP32-S3, an NV3041A 480x272 screen on
   QSPI, with the ESP32-4827S043C's layout. One build for its C version (capacitive, GT911) and its R version
-  (resistive, XPT2046): the firmware asks which touch is there. Written and run on a C by mikegreen
-  (pull request #28): the picture, the colours, the touch and the WiFi work there; not run on an R yet.
-  The other boards' firmware does not change with it.
+  (resistive, XPT2046): the firmware asks which touch is there. Written and run on a C by mikegreen (pull request
+  #28): the picture, the colours, the touch and the WiFi work there; not run on an R yet. The other boards'
+  firmware does not change with it.
+- On every touch board a tap on the title line of the WiFi list, the keyboard and ABOUT goes back, as its arrow
+  says. It took no touch before; only the key at the foot did.
+- A planes answer cut off on the way was taken for the whole sky, so the planes of its first part stood for all of
+  them till the next answer. Now only a whole answer counts. Every board.
+- When the WiFi driver refused a join outright, nothing asked again till a scan or a new setting. Now the board
+  tries again in 2 seconds. Every board.
+- When the map's tile server says no (HTTP 403 or 429), the board asks it for no tile for a minute, then twice as
+  long after each no, half an hour at most, as OpenStreetMap's policy asks; a tile that comes ends the wait.
+  Nominatim is asked at most once a second, and after each 429 in a row the board waits twice as long. Every
+  board.
+- The Waveshare 7 and 7B: the panel's library tells one from the other by which chip answers, and an answer can be
+  missed: a 7" taken for a 7B crashed at start. The moving layer now starts only when the model and the size are
+  the build's; else the board starts again, three times in a row at most, and a board that really is the other one
+  then stays dark with its USB console up, its log saying why. One whose room for settings is full, so it cannot
+  count the tries, stays dark too, where it would have started again for ever. Seen once on a 7".
+- An answer broken off on the way now closes its connection and counts as no answer. Kept as a good one, the next
+  question on it could crash the 7". The boards with the moving layer: the Waveshare 7 and 7B, the JC8012 and the
+  5" CrowPanels.
 
 ## 0.18.5 (beta)
 

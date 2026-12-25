@@ -213,20 +213,40 @@ uint32_t lamp_colour(const side_env_t *e, int l)       // a light's colour in fu
 /* a row's piece to the glass; the cells it changes are marked. a cell is counted up only when all of it is there */
 static CORE_BIG uint8_t s_new[SIDE_CELLS];
 
+_Static_assert(SIDE_SHIFT % 4 == 0 && SIDE_SHIFT < SIDE_CELL_W, "the side's shift keeps the dither's square, in its first cell");
+
+/* the glass's first SIDE_SHIFT columns of the side: its ground, as part_colour makes it there */
+static void ground_cols(const side_env_t *e, int y)
+{
+    uint16_t *to = e->pan + y * SIDE_STRIDE;
+    const uint16_t (*q)[1024] = &e->col[(y & 3) << 2];
+    for (int d = 0; d < SIDE_SHIFT; d++) {
+        const uint16_t c = q[d & 3][tone(e, SIDE_GROUND)];
+        if (to[d] != c) {
+            to[d] = c;
+            s_new[y / SIDE_CELL_H * SIDE_ACROSS] = 1;
+        }
+    }
+}
+
+/* the piece's columns x.. go SIDE_SHIFT right of where they were drawn; the last SIDE_SHIFT, the right margin's, stay off */
 void glass_row(const side_env_t *e, int y, int x, int w, const uint16_t *from)
 {
     x -= SIDE_X;
     from -= x;
-    const int x1 = x + w;
+    if (x == 0) {
+        ground_cols(e, y);
+    }
+    const int x1 = x + w < SIDE_W - SIDE_SHIFT ? x + w : SIDE_W - SIDE_SHIFT;
     while (x < x1) {
-        const int c = x / SIDE_CELL_W, xe = (c + 1) * SIDE_CELL_W < x1 ? (c + 1) * SIDE_CELL_W : x1;
-        uint16_t *to = e->pan + y * SIDE_STRIDE + x;
-        const size_t n = (size_t)(xe - x) * 2;
+        const int d = x + SIDE_SHIFT, c = d / SIDE_CELL_W, de = (c + 1) * SIDE_CELL_W < x1 + SIDE_SHIFT ? (c + 1) * SIDE_CELL_W : x1 + SIDE_SHIFT;
+        uint16_t *to = e->pan + y * SIDE_STRIDE + d;
+        const size_t n = (size_t)(de - d) * 2;
         if (memcmp(from + x, to, n)) {
             memcpy(to, from + x, n);
             s_new[y / SIDE_CELL_H * SIDE_ACROSS + c] = 1;
         }
-        x = xe;
+        x += de - d;
     }
 }
 
@@ -498,6 +518,7 @@ void side_keys(const side_env_t *e, const side_keys_t *s)
 
 int side_hit(int x, int y, int page, const side_set_t *set)
 {
+    x -= SIDE_SHIFT;                                   // where its keys were drawn: the picture went right (glass_row)
     if (x < SIDE_X - 6) {
         return K_NONE;
     }

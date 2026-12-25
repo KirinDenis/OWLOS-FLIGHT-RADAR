@@ -161,7 +161,7 @@ void about_draw(ui_t *u, canvas_t *cv)
 int about_hit(const ui_t *u, int x, int y)
 {
     (void)u;
-    return bar_hit(x, y, 1) == 0 ? HIT_BAR : HIT_NONE;
+    return bar_hit(x, y, 1) == 0 || y < HEAD_H ? HIT_BAR : HIT_NONE;   // the header's arrow and ABOUT: BACK too (wifi_hit)
 }
 
 void about_act(ui_t *u, int hit)

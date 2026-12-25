@@ -108,6 +108,9 @@
   #wallnote.err { color: var(--sos); border-color: var(--sos); }
   body.finding #labels, body.finding .places, body.finding .tools, body.finding #layers, body.finding #alerts, body.finding #status,
   body.finding #card, body.finding #hint, body.finding #stats, body.finding #wxwin, body.finding #wxtab, body.finding #daynight { visibility: hidden; }
+  /* the map's credit with the viewfinder open: up over its bar, under the frame (placeFinder keeps 64 px below it), and
+     over the frame's shade, as bright as ever */
+  body.finding #credit { bottom: 46px; z-index: 7; }
   @media (max-width: 700px) { #finder .finderbar span { display: none; } }
   #credit .wxcredit { display: none; }
   #credit[data-wx] .wxcredit { display: inline; }

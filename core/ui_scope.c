@@ -67,25 +67,41 @@ static const shape_t SHAPES[KINDS] = {
     [KIND_GROUND]  = { GROUND, 1, 4.0f },
 };
 
-void silhouette(canvas_t *cv, int kind, float x, float y, float heading, float size, uint32_t c, int a)
+/* a silhouette on axes of its own: ax[0], ax[1] where its x goes on the glass, ax[2], ax[3] its y, of its size each (the
+ * desk's picture lays a plane so, as its camera sees the ground there: ui_bigdesk.c plane_axes); NULL: turned to
+ * heading, flat as from above */
+void silhouette_on(canvas_t *cv, int kind, float x, float y, const float *ax, float heading, float size, uint32_t c, int a)
 {
     if (kind < 0 || kind >= KINDS) kind = KIND_JET;
     const shape_t *sh = &SHAPES[kind];
     float s = sh->size * size;
     if (!gfx_touches(cv, (int)(y - s - 2), (int)(y + s + 2))) return;
     if (kind == KIND_BALLOON) { gfx_disc(cv, x, y, s, c, a); return; }
-    float ch = cosf(heading * D2R), sn = sinf(heading * D2R);
+    float turn[4];
+    if (!ax) {                                         // the turn's sums only for a band it is in
+        const float ch = cosf(heading * D2R), sn = sinf(heading * D2R);
+        turn[0] = ch;
+        turn[1] = sn;
+        turn[2] = -sn;
+        turn[3] = ch;
+        ax = turn;
+    }
     for (int i = 0; i < sh->np; i++) {
         const part_t *p = &sh->parts[i];
         float xy[14];
         for (int k = 0; k < p->n; k++) {
             float px = p->xy[2 * k], py = p->xy[2 * k + 1];
-            xy[2 * k] = x + (px * ch - py * sn) * s;
-            xy[2 * k + 1] = y + (px * sn + py * ch) * s;
+            xy[2 * k] = x + (px * ax[0] + py * ax[2]) * s;
+            xy[2 * k + 1] = y + (px * ax[1] + py * ax[3]) * s;
         }
         gfx_poly(cv, xy, p->n, c, a);
     }
-    if (kind == KIND_HELI) gfx_ring(cv, x, y - 0.12f * s * ch, 0.9f * s, 1.0f, c, a / 2);   /* the rotor */
+    if (kind == KIND_HELI) gfx_ring(cv, x, y - 0.12f * s * ax[3], 0.9f * s, 1.0f, c, a / 2);   /* the rotor */
+}
+
+void silhouette(canvas_t *cv, int kind, float x, float y, float heading, float size, uint32_t c, int a)
+{
+    silhouette_on(cv, kind, x, y, NULL, heading, size, c, a);
 }
 
 /* --- the disc: glass, rings, ticks, the cross and the beam in one pass over its pixels, the

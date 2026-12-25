@@ -26,7 +26,7 @@ on a PC and in a web page.
 
 **Contents:** [What it does](#what-it-does) · [The boards](#the-boards) · [Flash it](#flash-it) ·
 [Stable or beta](#stable-or-beta) · [WiFi and home](#wifi-and-home) · [Where to tap](#where-to-tap):
-[the desktop](#the-desktop), [SHIPS](#ships), [SKY](#sky), [WIFI SCAN](#wifi-scan), [the radar](#the-radar), [a plane picked](#a-plane-picked), [the map](#the-map), [the weather](#the-weather),
+[the desktop](#the-desktop), [the big screens](#the-big-screens), [the 3D map of home](#the-3d-map-of-home), [SHIPS](#ships), [SKY](#sky), [WIFI SCAN](#wifi-scan), [the radar](#the-radar), [a plane picked](#a-plane-picked), [the map](#the-map), [the weather](#the-weather),
 [weather warnings](#weather-warnings), [LIST](#list), [SET](#set), [the demo](#no-wifi-yet-the-demo),
 [the networks](#the-networks), [the password](#the-password), [home](#home), [watch](#watch),
 [the LED](#the-led), [ABOUT and a new version](#about-and-a-new-version),
@@ -51,7 +51,11 @@ on a PC and in a web page.
 - From 0.18 the flat touch boards and the 4.2" e-paper open on a desktop with six apps: the radar, the map
   and the weather, and three new ones: the ships round home, the stars and planets over it, and the WiFi networks the board hears.
   The round boards open on one with four: the radar, the map, the weather and the stars.
-- Five colour themes, the colour of a plane always says its height.
+- From 0.19 the 5" and 7" boards on the RGB bus have a face of their own: the apps as windows of glass over
+  the map of home, light by day, and the radar as tall as the screen; on the Waveshare 7 a radar drawn anew
+  every frame. The site can send them a 3D map of home to lie under their windows. See [the big
+  screens](#the-big-screens).
+- Five colour themes (three on the Waveshare 7), the colour of a plane always says its height.
 - Next to an airport the planes parked and taxiing there can be hidden: SET, ON GROUND.
 - A watch list of up to 8 planes: the board picks one when it comes in range, and says when one takes
   off or lands anywhere in the world.
@@ -107,14 +111,15 @@ on a PC and in a web page.
   on the RGB bus, capacitive touch (GT911). Experimental, never run on a real board here: the pins come
   from Elecrow's examples. Since 0.17 the sweep turns at the panel's own frame rate (see The
   moving layer), experimental too; an owner runs it and finds the sweep very smooth.
+  From 0.19 [the big face](#the-big-screens).
 - **5" Elecrow CrowPanel**, the plain one (DIS07050H), not the Advance: ESP32-S3, 800x480 on the RGB
   bus, capacitive touch (GT911), the same layout. Experimental, brought in by Bert van Mullem (bertvm,
   pull request #11): the pins are the ones a P2000 firmware already runs on this board, and the radar
   itself has not run on one yet. Its BOOT button is the screen's clock line, so the firmware does not
   read it. Since 0.17 the sweep turns at the panel's own frame rate (see The moving layer),
-  experimental too.
+  experimental too. From 0.19 [the big face](#the-big-screens).
 - **5" Guition JC8048W550**: ESP32-S3, 800x480 on the RGB bus, capacitive touch (GT911). Experimental,
-  never run on a real board here: the pins come from one board file so far.
+  never run on a real board here: the pins come from one board file so far. From 0.19 [the big face](#the-big-screens).
 - **4.3" ESP32-4827S043C**: ESP32-S3, 480x272 on the RGB bus, capacitive touch (GT911), with a layout of
   its own. Experimental, never run on a real board here: the pins and the panel's timing come from one
   board file. The R version, with resistive touch, is not in this build.
@@ -126,7 +131,7 @@ on a PC and in a web page.
 - **7" Elecrow CrowPanel 7.0**, the plain one (DIS08070H), not the Advance: ESP32-S3, 800x480 on the RGB
   bus, capacitive touch (GT911), the 5" boards' layout. Experimental, never run on a real board here: the
   pins come from Elecrow's examples and its V3.0 schematic. Its BOOT button is the screen's clock line, so
-  the firmware does not read it.
+  the firmware does not read it. From 0.19 [the big face](#the-big-screens).
 - **1.28" round** (Elecrow CrowPanel): ESP32-C3, GC9A01 240x240, capacitive touch.
 - **1.28" round ESP32-2424S012C**: ESP32-C3, GC9A01 240x240, capacitive touch (CST816), its light on a
   PWM pin. Experimental, brought in by johntheweegie (pull request #24), who wrote it and runs it on one:
@@ -147,19 +152,21 @@ on a PC and in a web page.
   the touch work. Not run on one here yet, nor on the two other panels the Tab5 is sold with. No BOOT
   the firmware can see; its console is the USB port alone, and the writing is smaller than on the other
   5" boards for now.
-- **7" Waveshare ESP32-S3-Touch-LCD-7**: ESP32-S3, 800x480 on the RGB bus, capacitive touch (GT911), the
-  5" boards' layout, with the sweep turning at the panel's own frame rate (see The moving layer).
+- **7" Waveshare ESP32-S3-Touch-LCD-7**: ESP32-S3, 800x480 on the RGB bus, capacitive touch (GT911). From 0.19
+  [the big face](#the-big-screens), its apps drawn by a radar tube of its own; up to 0.18 the 5" boards' layout,
+  with the sweep turning at the panel's own frame rate (see The moving layer).
   Brought in by Michael Caldwell-Waller (chipguyhere) from
   the fork [chipguyhere/OWLOS-FLIGHT-RADAR-7-7B](https://github.com/chipguyhere/OWLOS-FLIGHT-RADAR-7-7B),
-  and run on one there. Its BOOT button
+  and run on one there and here. Its BOOT button
   is a line of the panel, so the firmware does not read it. Its light only turns on and off, unless the
   board has the backlight mod an owner described in issue #15: a wire from GPIO 6 (the J8 connector's
   sensor pin) to the feedback test point of the backlight driver, nothing taken off. With the mod, SET,
   VIEW, DIMMING, GPIO 6 makes BACKLIGHT and NIGHT dim it, down to 5%: under that its backlight driver
   goes out, so its 2% is as light as 5%. Leave it off without the mod: a sensor on J8 would fight it.
-- **7" Waveshare ESP32-S3-Touch-LCD-7B**: the same board with a 1024x600 panel, the layout 15/8 as big,
-  the moving layer too. Brought in by Michael Caldwell-Waller, who runs it on one. The writing is 4/5
-  of its size for now.
+- **7" Waveshare ESP32-S3-Touch-LCD-7B**: the same board with a 1024x600 panel, the moving layer too. From 0.19
+  [the big face](#the-big-screens), its pages laid out as on the 800x480 boards, scaled to its width; its MAP
+  keeps the layout 15/8 as big, the writing 4/5 of its size. Brought in by Michael Caldwell-Waller, who runs it on
+  one. The big face is not run on one here.
 - **10.1" Guition JC8012P4A1C**: ESP32-P4 with an ESP32-C6 for the WiFi, 800x1280 on MIPI-DSI shown
   lying as 1280x800, capacitive touch (GSL3680), the moving layer by columns. Brought in by Michael
   Caldwell-Waller, who runs it on one. The touch needs its controller's firmware, Silead's, which is
@@ -258,11 +265,11 @@ smaller letters and its list of the nearest planes without their heights.
 ![The desktop with arrows to an app, the owl and the gear](shots/guide/desk.png)
 
 New in 0.18, on the flat touch boards: the 2.8", 3.2" and 3.5" CYD, the ES3C28P, the FNK0104N, the CrowPanel
-Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2, and the 5", 7" and 10.1" boards: the CrowPanel
-Advance 5.0, the CrowPanel 5" and 7", the Guition JC8048W550 and JC8012P4A1C, the M5Stack Tab5 and the Waveshare 7 and
-7B (new: not run on one here yet), the 4.2" e-paper, printed, and the round 1.28" CrowPanel and ESP32-2424S012C. The
-WT32S3-28S PRO, the ILI9488 on an S3, the round Waveshare ESP32-S3-Touch-LCD-1.28 and the Guition JC4827W543 have it too. The 5.79" e-paper, the RPi LCD, the 1.9" board, and all of them on
-the stable version, start on the radar.
+Advance 2.8", the ESP32-4827S043, the NM-CYD-C5 and the ZLX-ESP32-2, the two P4 boards, the 5" M5Stack Tab5 and the
+10.1" Guition JC8012P4A1C, the 4.2" e-paper, printed, and the round 1.28" CrowPanel and ESP32-2424S012C. The
+WT32S3-28S PRO, the ILI9488 on an S3, the round Waveshare ESP32-S3-Touch-LCD-1.28 and the Guition JC4827W543 have it
+too. The 5" and 7" boards on the RGB bus have it up to 0.18; from 0.19 they have [a face of their own](#the-big-screens).
+The 5.79" e-paper, the RPi LCD and the 1.9" board start on the radar.
 
 - **Six apps** stand round the owl: RADAR, MAP, WEATHER, SHIPS, SKY and WIFI SCAN. **Tap one** and it opens over the
   whole screen. **The house**, top right, brings the desktop back, **the gear** opens SET.
@@ -292,6 +299,61 @@ the stable version, start on the radar.
   every five minutes. WIFI SCAN is drawn in black lines on white and moves every 5 seconds without a whole print.
   In both the dial turns the pages, pressed it picks the highest star or the loudest network, and then the dial goes
   from one to the next.
+
+### The big screens
+
+New in 0.19, on the 5" and 7" boards on the RGB bus: the CrowPanel Advance 5.0, the CrowPanel 5" and 7", the Guition
+JC8048W550 and the Waveshare 7 and 7B. Their pages are drawn in their own pixels, not the 3.5" layout made bigger.
+Run on a Waveshare 7; on the others seen only as the site draws their screens.
+
+- **The desk** is the map of home, the owl standing on home, and four windows of glass round it: RADAR, a small
+  scope and the three nearest planes; WEATHER, the next 24 hours on a dial, FEELS, WIND and PRESSURE; SKY, the sky's
+  dome, SUNSET and SUNRISE; SHIPS, a scope of the ships round home, how many there are, how many move, the nearest.
+  Each window says where its news comes from. **Tap a window** and its app opens over the whole screen. **MAP** and
+  **WIFI SCAN** are keys at the foot, **the house** brings the desk back.
+- **The top line**: the place (SET YOUR HOME till there is one), the clock and the date, the WiFi and **the gear**
+  for SET. Till the weather has said home's time zone the clock is UTC, and the date line says so. Over the board's
+  own map **AUTO**, **the sun**, **the sunset** and **the moon** set the map's light; after a restart it is AUTO
+  again.
+- **Tap the map** where there is no window or key, and the windows go; another tap brings them back. **The owl**
+  opens its card, THIS BOARD, with the colours and **HIDE PANELS**, which does the same. The board keeps it.
+- **By day** the windows are frosted glass with dark words, their rounds the day's sky; **by night** dark glass with
+  light words. The day is the map's light, or the 3D map's own when one was sent.
+- **The radar** on the CrowPanels, the JC8048W550 and the 7B stands as tall as the screen, with a side: the planes
+  seen from the side by their heights, a strip for each near plane, and a picked plane's six instruments. **SWEEP**
+  has OFF, SOFT, MEDIUM and CLASSIC there: a plane glows as the beam passes it and fades before the beam comes round
+  again. SHIPS, WEATHER, SKY and WIFI SCAN are laid out for the big glass too; MAP keeps the small boards' layout,
+  made bigger.
+- **On the Waveshare 7** the apps are drawn by a radar tube of its own: every pixel of the scope lit anew each
+  frame, 34 frames a second, the beam leaving an afterglow, an echo an arc, a plane just past the rim a dart. Each
+  app has a side beside its scope: on RADAR the time, the place, the plane picked, the beam, the range and SET, and
+  **PAGE** goes through the plane, its six instruments, the heights, the sky and the weather. **The three dots** at
+  the side's edge put it away, each app on its own; a picked plane brings it back while it is picked.
+- **SET in the side** is the app's own: RADAR's LOOK (CLASSIC, DIGITAL or SOFT), BEAM (SLOW, MEDIUM or FAST: a turn
+  in 8, 4 or 2 seconds), what it shows and the ships behind the planes; SHIPS the same the other way round; MAP's
+  LOOK, the dark map or CLASSIC, OpenStreetMap's colours on light paper; SKY's names, figures and rings and the way
+  you face; WEATHER's units. The 7" has three colours: SCI-FI, EMERALD and AMBER.
+- **SET** from the gear has six tabs: SCREEN, RADAR, PLANES, UNITS, ALARM and DATA. On the Waveshare 7 they hold the
+  rows its tube uses.
+
+### The 3D map of home
+
+On the big screens the desk can lie on a 3D map of home, drawn on the site and sent over the USB cable.
+
+1. Open [the site](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/) in Chrome or Edge on a computer, plug the board
+   in and press CONNECT A DEVICE. The 3D map on the page goes to the board's home.
+2. Among the map's buttons at its foot, **3D MAP TO BOARD**. Away from home it takes the map home first.
+3. A frame of the board's shape stands over the map, its windows where they will lie. **Drag** to turn it round
+   home; the tilt and the distance stay fixed. **DAY** or **NIGHT** picks the light.
+4. **SEND TO THE BOARD**. A note counts it up, TO THE BOARD: 40%, then says ON THE BOARD: about half a minute.
+
+- The board shows it at once and keeps it for its next start. It draws its own planes on it, lying on the ground
+  where the camera that drew it puts them, and a ship behind a hill is not drawn.
+- It shows only while home is the one it was made for: with a new home the board's own map is back, and a new 3D map
+  can be sent from there.
+- **TAKE IT OFF THE BOARD** in the frame's bar gives the board its own map again.
+- It is kept in the last part of the board's tile cache, which keeps that many fewer map tiles.
+- The site keeps the last one sent and shows it under the board's screen in the page.
 
 ### SHIPS
 
@@ -472,6 +534,9 @@ the stable version, start on the radar.
   planes come from, home, the WiFi, the weather's warnings and ABOUT; **UNITS** the distance, the height and the
   weather's; **RADAR** the radar look's options; **LED** what lights the LED and the look's button (on the
   boards with no LED the tab is **ALARM**, on the round glass these rows are under DATA).
+- On [the big screens](#the-big-screens) SET has six tabs of its own: **SCREEN**, **RADAR**, **PLANES**, **UNITS**,
+  **ALARM** and **DATA**, the rows above sorted another way. On the Waveshare 7 they hold the rows its tube uses, and
+  each app has more in its own SET.
 - **The gear** under the scope opens the RADAR tab. On the round glass these rows and the units are under VIEW. All of it
   is off until you turn it on. TYPE, DATA BLOCK and AUTOPILOT change the labels on the maps too; the rest is
   for the radar look only:
@@ -483,7 +548,10 @@ the stable version, start on the radar.
   - **AUTOPILOT**: the label says the height set on the autopilot, when the plane sends it: `FL280>350`.
   - **VECTORS**: a line ahead of each plane, its length says how fast.
   - **SWEEP**: the beam as bright as ever (FULL), DIM, or OFF, the ground then lit evenly. Not on e-paper,
-    which has no beam.
+    which has no beam. On the big screens OFF, SOFT, MEDIUM or CLASSIC: a plane glows as the beam passes it
+    and fades before the beam comes round again.
+  - **BEAM SPEED**: how long the beam takes to go round: FAST 6 seconds, MEDIUM 12 or SLOW 20. MEDIUM at
+    first. Not on e-paper. The Waveshare 7's radar has its own BEAM in its app's SET.
   - **BEAM STEPS**: a plane moves only when the beam goes over it, as on a real scope.
   - **CLOCK**: the time in UTC. The board asks pool.ntp.org for it as soon as the WiFi is up, whether
     this is on or not.
@@ -642,6 +710,9 @@ the same library with their own pins and clocks. That is experimental: an owner 
 and finds the sweep very smooth; the plain 5.0 has not run it yet. Up to 0.16 they drew the whole picture again for every frame, a few frames a second. A line in
 `firmware/CMakeLists.txt` (`RADAR_RGB_LAYER`) puts a board back on that way.
 
+From 0.19 the Waveshare 7's apps are drawn by a radar tube of its own (`firmware/main/tube.c`): every pixel of the
+scope is lit anew each frame, 34 frames a second.
+
 - The frame in PSRAM holds only what stands still, and is drawn again in the background as time allows.
   The planes, the sweep and the compass ring are laid over each piece of it while the panel is fed:
   after a chunk of the frame lands in a bounce buffer, the fill lays the moving layer over it just
@@ -721,8 +792,8 @@ and a PC preview.
   ones it marks as flying, a few out of date codes set right by hand in the tool, no Russian airlines, the names
   in English letters (AEROMEXICO, WIDEROE). Then `dotnet run -- --json ../../core ../../site/map/airlines.json`
   writes the same table for the plane card on the site's map, which names the airline as the board does.
-- `web/BUILD.BAT` (Emscripten in `C:\emsdk`) builds `core/` for WebAssembly: `web/index.html` is the radar
-  in a web page, the 5" layout. A demo sky till a board is connected over Web Serial, then the board's
+- `web/BUILD.BAT` (Emscripten in `C:\emsdk`) builds `core/` for WebAssembly, once for each kind of
+  screen: `web/index.html` is the radar in a web page, the 800x480 boards' big face. A demo sky till a board is connected over Web Serial, then the board's
   planes, and what a finger does on either side goes to the other. Serve that folder with any web server.
 - `tools/preview/BUILD.BAT <screen>` (Visual Studio 2022) draws every page on the PC into `shots/`.
   `TOUR.BAT` films the how-to tour, `GIF.BAT` makes the GIF above from it (both with ffmpeg).
@@ -752,7 +823,7 @@ What is where:
 - `skills/`: what we learned building it, in the Agent Skills format, and `AGENTS.md` for an AI agent.
 - `decomposition/`: ideas of the skills cut out into small projects that build on their own.
 
-Pull requests are welcome. They go to the next version's branch (now `0.18`), not to `main`: see
+Pull requests are welcome. They go to the next version's branch (now `0.19`), not to `main`: see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## The site's console
@@ -800,7 +871,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
 - `OWLOS GET` is answered with `OWLOS CFG {...}`: the network's name, `nets` (all it remembers, names only;
   `OWLOS SET {"forget":"name"}` takes one out), home (`lat`, `lon`, `place`, `country`), `src`, whether a
   `key` is stored, `up`, `flip`, `theme`, `look`, `map`, `ground`, `watch`, `vectors`, `beam_step`, `clock`,
-  `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `frames`, `fl_lo`, `fl_hi`, `utc` (seconds since
+  `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `beam_speed`, `frames`, `fl_lo`, `fl_hi`, `utc` (seconds since
   1970, 0 not known), `led`, `led_level`, `led_hold`, `led_near`, `led_red`, `version`, `newest` (the
   site's, `""` not heard yet), `uptime` and `ran` in seconds, `reset`, `help` (counted on the map of boards:
   0 never asked, 1 yes, 2 no), `bare` (1 the radar and the weather without their panel), `alerts` (the
@@ -813,11 +884,12 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   where the light turns down, `bl_pwm` on the Waveshare 7, and `screen` on the 2.8" boards. Never the
   password, never the key.
 - `OWLOS SET {...}` with any of `ssid`, `pass`, `key`, `lat`, `lon`, `place`, `country`, `src` (`free` or
-  `fr24`), `up` (degrees), `flip`, `theme` (0 to 4), `look` (0 radar, 1 map, 2 classic, 3 weather), `wxpage`
+  `fr24`), `up` (degrees), `flip`, `theme` (0 to 4; 0 to 2 on the Waveshare 7), `look` (0 radar, 1 map, 2 classic, 3 weather), `wxpage`
   (the weather's page: 0 the dial, 1 the pressure, 2 the temperature; not kept), `map`, `ground` (1 planes
   on the ground shown, 0 hidden), `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`,
   `type` (each 1 on, 0 off), `cards` (1 CLEAR, the map seen through the cards under the writing, 0 SOLID),
-  `sweep` (the radar's beam: 0 FULL, 1 DIM, 2 OFF), `frames` (0 GLOW, 1 PLAIN; 0.18.5 on), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
+  `sweep` (the radar's beam: 0 FULL, 1 DIM, 2 OFF; on the big screens 0 is SOFT, 3 MEDIUM, 4 CLASSIC), `beam_speed`
+  (once round: 0 FAST 6 s, 1 MEDIUM 12 s, 2 SLOW 20 s; 0.19 on), `frames` (0 GLOW, 1 PLAIN; 0.18.5 on), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
   (`"EZY12AB, G-EUPT"`, `""` empties it), `led` (what lights it, added up: 1 SOS, 2 in range, 4 take-off, 8
   landing, 16 any near, 32 no data, 64 weather), `led_near` (1, 2, 5 or 10 of the distance unit),
   `led_level` (0 low, 1 mid, 2 high), `led_hold` (0 till touched, 1 10 s, 2 while it lasts), `led_red` (4 or
@@ -834,6 +906,8 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   Waveshare 7 with the backlight mod only: 1 it dims by PWM on GPIO 6, 0 off), `screen` (0 v1, 1 v2, 2 v3;
   on the 3.2" CYD, the NM-CYD-C5, the ZLX-ESP32-2, the CrowPanel Advance and the 5" boards 0 RGB, 1 BGR).
   What is left out stays as it is. Answered with `OWLOS OK` or `OWLOS ERR <why>`.
+- The big screens take the site's 3D map of home in `OWLOS DESKPIC` lines, each one answered:
+  `firmware/main/deskpic.c` says how.
 
 ## Data and licences
 
@@ -849,12 +923,27 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   BarentsWatch, the Norwegian Coastal Administration (Kystverket) and Digitraffic. SHIPS names Open Waters in its panel
   and a ship's card the receivers that heard it.
 - The map and the town names: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
+- The relief of the site's 3D map, and so of the 3D map a big screen takes from it: [Terrain
+  Tiles](https://registry.opendata.aws/terrain-tiles/), Mapzen. ArcticDEM terrain data DEM(s) were created from
+  DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681, 1559691, and 1542736.
+  Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017. Austria terrain data © offene
+  Daten Österreichs, Digitales Geländemodell (DGM) Österreich. Canada terrain data contains information licensed
+  under the Open Government Licence, Canada. Europe terrain data produced using Copernicus data and information
+  funded by the European Union, EU-DEM layers. Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric
+  Administration. Mexico terrain data source: INEGI, Continental relief, 2016. New Zealand terrain data Copyright
+  2011 Crown copyright (c) Land Information New Zealand and the New Zealand Government (All rights reserved). Norway
+  terrain data © Kartverket. United Kingdom terrain data © Environment Agency copyright and/or database right 2015.
+  All rights reserved. United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the
+  U.S. Geological Survey.
 - The stars' places, magnitudes and colours: the [HYG database](https://codeberg.org/astronexus/hyg) 4.4 by
   David Nash ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the bright ones only, their places
   turned to 2030. The tables made from it, `core/stars.c` and `core/stars.h`, are under CC BY-SA 4.0 too. The
   constellations' figures are drawn for this project.
 - The desktop's icons of MAP, SHIPS and WIFI SCAN (`core/desk_icons.c`): cut from a picture the project's author made
   with [Grok](https://grok.com/). The others are drawn by the code.
+- The letters: baked into bitmaps by `tools/FontBake` from [Cascadia
+  Mono](https://github.com/microsoft/cascadia-code) (Microsoft, SIL Open Font License 1.1) and [DejaVu
+  Sans](https://dejavu-fonts.github.io/) (Bitstream Vera's licence, DejaVu's changes in the public domain).
 - The airlines' names: [OpenFlights](https://openflights.org/data.php) airline database (ODbL 1.0). The
   table made from it, `core/airlines.c`, is under the ODbL too.
 - The weather and the air: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). The WEATHER look names it

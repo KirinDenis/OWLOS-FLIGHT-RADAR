@@ -535,20 +535,22 @@ OUT_OF_LINE void plate_rim(uint32_t *p, int px, int py, int rx, int tx, int edge
 }
 
 /* the same plate with its corners round, as the tube's keys have them (tube_side.c face), r their radius: its paint, its
- * grain and its light; its edge in the same light, round the corners too. op and back as big_plate_glass's */
-static inline uint32_t big_round_glass(canvas_t *cv, int x, int y, int w, int h, int r, int lit_up, float hx, float hy, uint32_t op)
+ * grain and its light; its edge in the same light, round the corners too. op and back as big_plate_glass's. in th's
+ * colours: big_round_glass below is it in the theme's, and the desk's windows by day have their own (ui_bigdesk.c) */
+static inline uint32_t big_round_glass_of(const theme_t *th, canvas_t *cv, int x, int y, int w, int h, int r, int lit_up, float hx,
+                                          float hy, uint32_t op)
 {
     const shade_t paint = lit_up
-        ? shade(x, y, w, h, 0.55f, mixc(C_GLASS, C_PRIM, 0.22f), 1, mixc(C_PANEL, C_GLASS, 0.7f), 1, mixc(C_BG0, C_PANEL, 0.6f), 1)
-        : shade(x, y, w, h, 0.55f, mixc(C_PANEL, C_GLASS, 0.8f), 1, mixc(C_BG0, C_PANEL, 0.8f), 1, mixc(C_BG0, C_PANEL, 0.25f), 1);
+        ? shade(x, y, w, h, 0.55f, mixc(th->glass, th->prim, 0.22f), 1, mixc(th->panel, th->glass, 0.7f), 1, mixc(th->bg0, th->panel, 0.6f), 1)
+        : shade(x, y, w, h, 0.55f, mixc(th->panel, th->glass, 0.8f), 1, mixc(th->bg0, th->panel, 0.8f), 1, mixc(th->bg0, th->panel, 0.25f), 1);
     const float lx = (float)x + (float)w * 0.25f, ly = (float)y + (float)h * 0.1f, ilr = 1.0f / ((float)imx(w, h) * 0.8f);
     const float lk = lit_up ? 0.14f : 0.08f;
     const uint32_t back = paint_at(&paint, hx, hy, lx, ly, ilr, lk);
     if (!gfx_touches(cv, y - 1, y + h + 1)) {
         return back;
     }
-    const shade_t edge = lit_up ? shade(x, y, w, h, 0.6f, C_FOCUS, 0.9f, C_PRIM, 0.5f, C_QUIET, 0.45f)
-                                : shade(x, y, w, h, 0.6f, C_PRIM, 0.55f, C_PRIM, 0.28f, C_QUIET, 0.25f);
+    const shade_t edge = lit_up ? shade(x, y, w, h, 0.6f, th->focus, 0.9f, th->prim, 0.5f, th->quiet, 0.45f)
+                                : shade(x, y, w, h, 0.6f, th->prim, 0.55f, th->prim, 0.28f, th->quiet, 0.25f);
     const int rr = imn(r, imn(w, h) / 2);              // the corners' radius
     const float R = (float)rr;
     const int px0 = imx(x, 0), px1 = imn(x + w - 1, GFX_PW - 1);
@@ -598,6 +600,7 @@ static inline uint32_t big_round_glass(canvas_t *cv, int x, int y, int w, int h,
     }
     return back;
 }
+#define big_round_glass(...) big_round_glass_of(TH, __VA_ARGS__)
 
 /* the gear's picture at x, y: a round body, eight flat-topped teeth on it (a trapezoid each), the hole in its middle
  * in back, the paint under it. the pointed teeth it had read as a star */

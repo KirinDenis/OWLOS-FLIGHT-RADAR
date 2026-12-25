@@ -1,12 +1,12 @@
-// The board's wallpaper (firmware/main/deskpic.c): the map's picture packed as ViewOwl packs a frame, its format 0x03.
-// A palette of at most 255 colours, made by an octree from the colours as the board's glass shows them (RGB565, as
-// ViewOwl's grabber does with ImageSharp's OctreeQuantizer); then each pixel's number, in LZ4 blocks of 4096, the
+// The board's wallpaper (firmware/main/deskpic.c): the map's picture packed, format 0x03.
+// A palette of at most 255 colours, made by an octree from the colours as the board's glass shows them (RGB565, the
+// way ImageSharp's OctreeQuantizer makes one); then each pixel's number, in LZ4 blocks of 4096, the
 // plain greedy way. No dithering: it made the frame half as big again (165 KB to 246 KB for Hong Kong by night) and
-// the picture no truer. The board unpacks it with ViewOwl's own decoder (firmware/main/lz4_block.c).
+// the picture no truer. The board unpacks it with firmware/main/lz4_block.c.
 //   [0x03] [colours n] [n x RGB565, high byte first] [blocks, low byte first] then each block: its size, low byte first
 //   (bit 15: stored as it is, LZ4 made it no smaller), then its bytes
 
-const BLOCK = 4096;                                     // ViewOwl's LZ4_BLOCK_SIZE: the pixels' numbers a block
+const BLOCK = 4096;                                     // the pixels' numbers an LZ4 block, as deskpic.c unpacks them
 
 const wide5 = (v) => (v << 3) | (v >> 2);               // a 5 or 6 bit channel back to 8, as the glass shows it
 const wide6 = (v) => (v << 2) | (v >> 4);

@@ -292,7 +292,7 @@ const status = $('status');
 async function go(p, again = false) {
   const my = ++token;
   atKey = p.key;
-  showWall();                                           // 3D MAP TO BOARD only on the board's home
+  showWall();                                           // 3D MAP TO BOARD's viewfinder only on the board's home
   dropLeaving();
   for (const b of document.querySelectorAll('.places button')) {
     b.classList.toggle('on', b.dataset.place === p.key);
@@ -1630,12 +1630,13 @@ function placeFinder() {
   frameEl.style.setProperty('--round', `${(L.round * fw / w).toFixed(1)}px`);
   frameEl.style.setProperty('--key', `${(L.key * fw / w).toFixed(1)}px`);
 }
-// 3D MAP TO BOARD: with a board that has the desk, on its home's map
+// 3D MAP TO BOARD: with a board that has the desk, wherever the map is; away from home it takes the map home first
+// (its click, below). the viewfinder is open on its home's map only
 function showWall() {
-  const can = !!deskpic && !!board && atKey === 'home';
+  const can = !!deskpic && !!board;
   wallBtn.hidden = !can;
   wallBtn.disabled = sending;
-  if (!can && finding) {
+  if (finding && (!can || atKey !== 'home')) {
     closeFinder();
   }
 }
@@ -1822,7 +1823,17 @@ function deskState(m) {
   }
   showWall();
 }
-wallBtn.addEventListener('click', openFinder);
+// away from home: home first, as its HOME takes the map there, then the viewfinder; not if another place was asked
+// for meanwhile, the map did not come or the board went
+wallBtn.addEventListener('click', async () => {
+  if (board && atKey !== 'home') {
+    await go(homePlace());
+    if (atKey !== 'home' || !place || !board) {
+      return;
+    }
+  }
+  openFinder();
+});
 wallSend.addEventListener('click', send);
 wallOff.addEventListener('click', () => {
   tell({ type: 'deskpic-off' });

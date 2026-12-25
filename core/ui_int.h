@@ -487,6 +487,7 @@ int  main_hit(const ui_t *u, int x, int y);
 void panel_dots(ui_t *u, canvas_t *cv, int x, int y, int w);   /* the three dots: the panel in and out */
 int  scope_pick(const ui_t *u, int x, int y);      /* plane index or -1 */
 void silhouette(canvas_t *cv, int kind, float x, float y, float heading, float size, uint32_t c, int a);
+void silhouette_on(canvas_t *cv, int kind, float x, float y, const float *ax, float heading, float size, uint32_t c, int a);
 
 /* the other pages (ui_pages.c) */
 void list_draw(ui_t *u, canvas_t *cv);
@@ -600,6 +601,7 @@ float moon_phase(uint32_t utc);                      /* 0 new, 0.5 full */
 /* the OWLOS desktop (ui_desk.c): UI_DESK, the boards it is on, is in ui.h */
 #define HIT_DESK      400                            /* + the desktop's own (ui_desk.c), under HIT_DESK_HOME */
 #define HIT_DESK_HOME 499                            /* the way home, on an app's screen */
+#define HIT_DESK_MAP  461                            /* the big desk's map, a tap past all on it (BIG_H_MAP): held, as on nothing */
 #define HIT_MAP_STYLE 498                            /* the map's DARK and LIGHT, beside the way home */
 #define HIT_MAP_SHIPS 497                            /* the map's planes and ships, left of it */
 #if UI_DESK
@@ -706,6 +708,7 @@ enum { DESK_A_RADAR, DESK_A_SKY, DESK_A_WEATHER, DESK_A_SHIPS, DESK_A_SCAN, DESK
 #define DESK_H_CARD 40                               /* a tap past the card: it goes */
 #define DESK_H_THEME 41                              /* + the colour's number: one of the card's (UI_THEMES) */
 #define BIG_H_PANELS 60                              /* the card's key: the windows put away, or back */
+#define BIG_H_MAP    (HIT_DESK_MAP - HIT_DESK)       /* a tap on the map, past all on it: the same */
 #endif
 #define HUD_BIG (GFX_H >= 320)                       /* the 3.5": the pixel font too small there, see hud_text */
 #else

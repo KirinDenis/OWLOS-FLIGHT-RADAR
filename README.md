@@ -1,6 +1,6 @@
 # OWLOS Flight Radar
 
-[![What it does: the planes round your home, the radar turned and zoomed, the looks, an emergency on the RGB LED](shots/promo.gif)](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/shots/promo.mp4)
+[![The site and four boards on its USB cables, a 1.28" round one, a yellow CYD, the 4.2" e-paper and a 7", each with a face of its own](shots/promo.gif)](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/)
 
 **Flash it from the browser: [kirindenis.github.io/OWLOS-FLIGHT-RADAR](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/)**
 

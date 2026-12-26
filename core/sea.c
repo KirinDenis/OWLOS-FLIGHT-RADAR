@@ -233,7 +233,7 @@ static int feature(sea_reader_t *r, vessel_t *v)
     if (skip || !got || !v->mmsi || !(fabsf(lat) <= 90.0f) || !(fabsf(lon) <= 180.0f)) return 0;
     v->lat = lat;
     v->lon = lon;
-    if (v->len && v->beam) v->has |= SEA_DIM;
+    if (v->len && v->beam && v->len <= SEA_LONGEST) v->has |= SEA_DIM;
     if (v->to_bow > v->len) v->to_bow = -1;            // a receiver off the hull it says it has: the hull drawn round its middle
     if (v->to_port > v->beam) v->to_port = -1;
     // as much older than the question as the server says: a guess moves it on from where it really was then
@@ -245,6 +245,85 @@ static int feature(sea_reader_t *r, vessel_t *v)
     return 1;
 }
 
+#if RADAR_TUBE
+/* which goes when the table is full: the one that lies closest to another. a port has a thousand in the scope's reach
+ * (Rotterdam, 2026-12-21: 1433), and the nearest hundred all lie at the nearest quay. a ship that sails or a long one is
+ * let stand closer, a buoy less close; the eight nearest home and a distress beacon stay */
+static float worth(const vessel_t *v, float gap)
+{
+    const float w = v->kind == SEAK_ATON ? 0.4f : (vessel_moving(v) ? 3.0f : 1.0f) * (1.0f + (v->has & SEA_DIM ? (float)v->len * 0.01f : 0.0f));
+    return gap * w;
+}
+
+static float apart(const vessel_t *a, const vessel_t *b) { return hypotf(a->x - b->x, a->y - b->y); }
+
+static void gap_of(sea_reader_t *r, int i)             // the one nearest to the table's i
+{
+    const sea_t *s = r->s;
+    r->gap[i] = 1e9f;
+    for (int k = 0; k < s->n; k++) {
+        const float d = k == i ? 1e9f : apart(&s->v[i], &s->v[k]);
+        if (d < r->gap[i]) {
+            r->gap[i] = d;
+            r->by[i] = (uint8_t)k;
+        }
+    }
+}
+
+static void keep(sea_reader_t *r, const vessel_t *v)
+{
+    _Static_assert(SEA_MAX <= 256, "a table's place in a byte");
+    sea_t *s = r->s;
+    int at = s->n;
+    if (s->n == SEA_MAX) {
+        float near[8], own = 1e9f;
+        int n = 0;
+        for (int i = 0; i < s->n; i++) {               // how far the eighth nearest home is
+            const float d = s->v[i].dist;
+            int k = n < 8 ? n++ : 8;
+            for (; k > 0 && near[k - 1] > d; k--) {
+                if (k < 8) {
+                    near[k] = near[k - 1];
+                }
+            }
+            if (k < 8) {
+                near[k] = d;
+            }
+        }
+        for (int i = 0; i < s->n; i++) {
+            own = fminf(own, apart(v, &s->v[i]));
+        }
+        float least = v->kind == SEAK_SAR || v->dist < near[7] ? 1e9f : worth(v, own);
+        at = -1;
+        for (int i = 0; i < s->n; i++) {
+            const vessel_t *o = &s->v[i];
+            if (o->kind != SEAK_SAR && o->dist > near[7] && worth(o, r->gap[i]) < least) {
+                least = worth(o, r->gap[i]);
+                at = i;
+            }
+        }
+        if (at < 0) {
+            return;
+        }
+    } else {
+        s->n++;
+    }
+    s->v[at] = *v;
+    gap_of(r, at);
+    for (int i = 0; i < s->n; i++) {
+        if (i == at) {
+            continue;
+        }
+        const float d = apart(v, &s->v[i]);
+        if (d < r->gap[i]) {
+            r->gap[i] = d;
+            r->by[i] = (uint8_t)at;
+        } else if (r->by[i] == at) {                   // the one that went was its nearest
+            gap_of(r, i);
+        }
+    }
+}
+#else
 /* which goes when the table is full: the farthest, a buoy counted three times as far (the ships are what is
  * watched, the buoys round them only say where the fairway is), a distress beacon never */
 static float rank(const vessel_t *v) { return v->kind == SEAK_SAR ? 0.0f : v->kind == SEAK_ATON ? v->dist * 3.0f : v->dist; }
@@ -262,6 +341,7 @@ static void keep(sea_reader_t *r, const vessel_t *v)
     }
     s->v[at] = *v;
 }
+#endif
 
 void sea_read_begin(sea_reader_t *r, sea_t *s, float lat, float lon, uint32_t now, uint32_t utc)
 {
@@ -269,7 +349,7 @@ void sea_read_begin(sea_reader_t *r, sea_t *s, float lat, float lon, uint32_t no
     r->s = s;
     r->now = now;
     r->utc = utc;
-    s->n = s->total = 0;
+    s->n = s->total = s->in_lens = 0;
     s->truncated = s->demo = 0;
     s->home_lat = lat;
     s->home_lon = lon;
@@ -312,7 +392,10 @@ void sea_read(sea_reader_t *r, const char *data, int len)
                 vessel_t v;
                 r->obj[r->objn] = 0;
                 r->s->total++;
-                if (!r->too_long && feature(r, &v)) keep(r, &v);
+                if (!r->too_long && feature(r, &v)) {
+                    r->s->in_lens += v.kind != SEAK_ATON && v.dist <= r->s->lens_km;
+                    keep(r, &v);
+                }
             } else if (r->state == 1 && r->depth == 1) {
                 r->state = 2;
             }

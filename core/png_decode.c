@@ -1,5 +1,6 @@
 // a PNG, row by row, see png_decode.h
 #include "png_decode.h"
+#include "config.h"      /* RADAR_TUBE */
 #include <stdlib.h>
 #include <string.h>
 
@@ -7,7 +8,11 @@
  * map a heap of 56 KB, broken up, had too few of them, every tile failed and every retry too. 1 KB
  * was not either: 4 maps in 151 came empty, 43 KB free but the largest block 34 KB and the rest of it
  * in bits under 1 KB (2026-11-16). 512 bytes fit in those bits */
+#if RADAR_TUBE
+#define WIN_PIECE  4096u                       /* over 1 KB: malloc takes the PSRAM. the RAM has no 32 KB to spare there */
+#else
 #define WIN_PIECE  512u
+#endif
 #define WIN_PIECES (32768u / WIN_PIECE)
 
 /* a Huffman code the canonical way (RFC 1951): how many codes of each length, then the

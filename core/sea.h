@@ -13,8 +13,12 @@
  */
 #pragma once
 #include <stdint.h>
+#include "config.h"
 
-#define SEA_MAX       24          /* the nearest kept: a board keeps two tables of them while the ships are on the screen */
+/* the nearest kept: a board keeps two tables of them while the ships are on the screen. the tube's board has the memory for
+ * more: round a port the first two dozen all lie at its piers, and those that sail are farther out */
+#define SEA_MAX       (RADAR_TUBE ? 96 : 24)
+#define SEA_LONGEST   460         /* metres: no ship was ever longer. one that says so has not set its AIS up (511 is its most) */
 #define SEA_OBJ       1024        /* one Feature, some 450 bytes */
 #define SEA_EVERY_MS  30000u      /* asked this often while the ships are on the screen, and only then */
 #define SEA_DEMO_MS   5000u       /* the made-up ones move on this often */
@@ -65,6 +69,8 @@ typedef struct {
     vessel_t v[SEA_MAX];
     int      n;
     int      total;               /* how many the answer had, before the nearest were kept */
+    float    lens_km;             /* who asks says how far its scope reaches, 0: does not. sea_read_begin leaves it */
+    int      in_lens;             /* and so many ships the answer had there, buoys not counted */
     float    home_lat, home_lon;
     uint32_t updated;             /* our ms clock of the last answer read, 0: none */
     uint32_t glided;              /* our ms clock when it took over from the table before: its ships slide from there */
@@ -93,6 +99,10 @@ typedef struct {
     char     key[12];             /* the last string at the top level: the name of what follows */
     char     obj[SEA_OBJ];
     int      objn, too_long;
+#if RADAR_TUBE
+    float    gap[SEA_MAX];        /* how far each in the table is from the one nearest it, km, */
+    uint8_t  by[SEA_MAX];         /* and which that is (keep) */
+#endif
 } sea_reader_t;
 
 /* the box round (lat, lon) reaching km_e east and west and km_n north and south, as Open Waters takes it */

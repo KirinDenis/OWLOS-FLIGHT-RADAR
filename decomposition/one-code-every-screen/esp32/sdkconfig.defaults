@@ -1,0 +1,6 @@
+# every board. the chip's own settings are in sdkconfig.defaults.<chip>, read after this; a board's own, where it has
+# any, in boards/<name>.defaults, read last
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

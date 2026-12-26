@@ -1,0 +1,9 @@
+# the boards, one a line: its name, its chip, the screen's width and height, its shape (rect, round or paper), the
+# file that drives the screen (esp32/main/<driver>.c), and the rest of the line what the picture calls it.
+# every build reads this one file: esp32/CMakeLists.txt for one board, esp32/BUILD.BAT all for each of them, and
+# desktop/BUILD.BAT for a shot of each. a new board is a line here and a block in esp32/main/board.h
+round     esp32c3  240  240  round  lcd_spi  CROWPANEL 1.28 ROUND
+cyd28     esp32    320  240  rect   lcd_spi  CYD 2.8
+cyd35     esp32    480  320  rect   lcd_spi  CYD 3.5
+crowadv5  esp32s3  800  480  rect   lcd_rgb  CROWPANEL ADVANCE 5
+epaper42  esp32s3  400  300  paper  epd      CROWPANEL E-PAPER 4.2

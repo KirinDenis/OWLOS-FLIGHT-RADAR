@@ -104,6 +104,10 @@ RTC guard), [references/buttons-keys.md](references/buttons-keys.md), [reference
   subject.
 - Pixel byte order: SPI sends the high byte first, so `gfx_pack565` swaps; a frame the chip reads out of memory
   (RGB, DSI) wants the native order (`RADAR_RGB_BUS 1`).
+- The same shape cut small, five boards and three driver files (SPI, RGB, e-paper) behind a cut-down `display.h`:
+  [decomposition/one-code-every-screen](../../decomposition/one-code-every-screen/README.md). There the board's line in
+  a `boards.txt` picks the chip, the size and the one driver file, and its test card shows colour order, inversion
+  and a picture the wrong way round at a glance, with the 2.8" CYD's BOOT card.
 
 ## 2. The buses, in one screen
 

@@ -20,6 +20,7 @@
 #include "freertos/task.h"
 #include "ovl.h"
 #include "sdkconfig.h"
+#include "store.h"
 
 /* sdkconfig.defaults.layer is read only when a build folder's sdkconfig is first made: a folder built
  * before it (or for another board) keeps the old settings, and the board then runs out of internal
@@ -30,8 +31,9 @@
 
 static const char *TAG = "lcd";
 
-int         w7_begin(void (*overlay)(uint16_t *, int, int, uint32_t, void *), void (*prepare)(uint16_t *, int, int, uint32_t, void *),
-                     bool (*want)(int, int, uint32_t, void *), const uint16_t *(*src)(int, int, uint32_t, void *));
+int         w7_begin(int model, int w, int h, void (*overlay)(uint16_t *, int, int, uint32_t, void *),
+                     void (*prepare)(uint16_t *, int, int, uint32_t, void *), bool (*want)(int, int, uint32_t, void *),
+                     const uint16_t *(*src)(int, int, uint32_t, void *));
 int         w7_width(void);
 int         w7_height(void);
 uint16_t   *w7_fb(int idx);
@@ -44,6 +46,10 @@ const char *w7_model_name(void);
 void        w7_log(void);
 void        w7_written(const void *addr, size_t len);
 void        w7_profile(int p);
+void        w7_third(void *fb);
+uint32_t    w7_frames(void);
+uint32_t    w7_late(void);
+void        w7_pace(void);
 
 static int s_ok, s_flip, s_draw = 1, s_two;
 
@@ -71,6 +77,33 @@ static int s_profile, s_started;
 static const char *const PROFILE_NAME[LCD_PROFILES] = { "RGB", "BGR" };   // as lcd_rgb.c's
 #endif
 
+/* the library tells a -7 from a 7B by which of the expander's addresses answers, and an answer can be missed (a -7 taken
+ * for a 7B once on the bench, 2026-12-23, after a flash). the library cannot start its panel again, so the board starts
+ * again, START_TRIES boots in a row at most, counted in the flash (on the -7 a restart ends in the RTC watchdog's reset,
+ * which clears the RTC memory). a board that really is another one then stays dark, its console up, and says why; so
+ * does one whose flash cannot count the tries (its settings' room full): else it would start again for ever */
+#define START_TRIES 3
+
+static void start_again(int model)
+{
+    const int tries = store_load_screen_tries();
+    if (tries >= START_TRIES) {
+        return;
+    }
+    if (!store_save_screen_tries(tries + 1)) {
+        ESP_LOGE(TAG, "the screen's tries cannot be counted in the flash: the board is not started again");
+        return;
+    }
+    if (model) {
+        ESP_LOGW(TAG, "the board answered as a %s (%dx%d), this build is for a %dx%d glass: starting again, %d of %d",
+                 w7_model_name(), w7_width(), w7_height(), GFX_PW, GFX_PH, tries + 1, START_TRIES);
+    } else {
+        ESP_LOGW(TAG, "the panel did not start: starting again, %d of %d", tries + 1, START_TRIES);
+    }
+    vTaskDelay(pdMS_TO_TICKS(300));                    // the line out first
+    esp_restart();
+}
+
 void disp_init(void)
 {
 #if DISP_RGB_LAYER
@@ -79,13 +112,20 @@ void disp_init(void)
     w7_profile(s_profile);                             // the colour order the panel starts with
 #endif
     const int layer = ovl_init();
-    const int model = w7_begin(layer ? ovl_chunk : NULL, layer ? ovl_prepare : NULL, layer ? ovl_want : NULL,
-                               layer ? ovl_src : NULL);
-    if (!model) return;
+    const int model = w7_begin(WANT_MODEL, GFX_PW, GFX_PH, layer ? ovl_chunk : NULL, layer ? ovl_prepare : NULL,
+                               layer ? ovl_want : NULL, layer ? ovl_src : NULL);
+    if (!model) {
+        start_again(model);
+        return;
+    }
     if (model != WANT_MODEL || w7_width() != GFX_PW || w7_height() != GFX_PH) {
+        start_again(model);                            // back here once the tries are spent
         ESP_LOGE(TAG, "this build is for a %dx%d glass, the board is a %s (%dx%d): flash the %s build. the screen stays dark",
                  GFX_PW, GFX_PH, w7_model_name(), w7_width(), w7_height(), OTHER_BUILD);
         return;
+    }
+    if (store_load_screen_tries()) {
+        store_save_screen_tries(0);                    // up as this build's: a later boot that is not gets its tries again
     }
     s_two = w7_fb(2) != NULL;
     ovl_source(shown_row);
@@ -181,7 +221,7 @@ void disp_strip(const canvas_t *cv)
     }
     static CORE_BIG uint16_t line[GFX_PW];                      // turned over: last row first, each back to front
     for (int r = 0; r < cv->h; r++) {
-        const canvas_t one = { cv->px + r * GFX_PW, cv->y0 + r, 1, 0, 0, 0 };
+        const canvas_t one = { cv->px + r * GFX_PW, cv->y0 + r, 1, 0, 0, 0, 0 };
         gfx_pack565(&one, line);
         uint16_t *to = fb + (GFX_PH - 1 - one.y0) * GFX_PW;
         for (int x = 0; x < GFX_PW; x++) to[GFX_PW - 1 - x] = line[x];
@@ -199,11 +239,32 @@ uint32_t disp_frame_us(void)
 
 void disp_log(void) { if (s_ok) w7_log(); }
 
+/* the frame the panel shows, for OWLOS SHOT (main.c): the background alone, what moves (ovl.c) is put over it as the
+ * panel is fed and is not in it. flipped: it holds the picture turned 180 degrees (disp_flip) */
+const uint16_t *disp_shown(int *flipped)
+{
+    if (flipped) *flipped = s_flip;
+    return s_ok ? w7_fb(w7_active()) : NULL;
+}
+
 void disp_flip(int on)
 {
     s_flip = on ? 1 : 0;
     ovl_flip(on);
 }
+
+#if RADAR_TUBE
+int       disp_tube_ready(void) { return s_ok && s_two; }     // turned over too: the tube writes its frames turned (tube.c)
+void      disp_tube_third(void *fb) { w7_third(fb); }
+uint16_t *disp_tube_frame(int k) { return w7_fb(k); }
+int       disp_tube_shown(void) { return w7_active(); }
+int       disp_tube_next(void) { return w7_pending(); }
+void      disp_tube_show(int k) { w7_show(k); }
+void      disp_tube_written(const void *at, size_t bytes) { w7_written(at, bytes); }
+uint32_t  disp_tube_frames(void) { return w7_frames(); }
+uint32_t  disp_tube_late(void) { return w7_late(); }
+void      disp_tube_pace(void) { w7_pace(); }
+#endif
 
 #if DISP_RGB_LAYER
 /* the two colour orders, BOOT in the first seconds or the site, as lcd_rgb.c has them. before disp_init: the

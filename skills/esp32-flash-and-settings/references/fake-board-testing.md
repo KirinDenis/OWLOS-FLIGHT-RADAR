@@ -9,6 +9,12 @@ How sure: measured in the browser. The fake board and a test copy carried the si
 the board windows, the console's `set` and `config`, and the 0.16 weather controls; all passed. What a fake cannot
 prove: the browser's real port picker, a real USB chip's timing, the glass.
 
+A small program to start from, where the fake board is not a second copy of the answers in JavaScript but the
+board's own console code built for the page:
+[decomposition/settings-over-usb](../../../decomposition/settings-over-usb/README.md), `web/twin.c`, `web/twinport.js`
+(a pretend port whose cable mutes, sticks, garbles, restarts and is pulled out) and `web/check.js` (the page tried
+against it).
+
 ## The fake port in the repository: tools/fakeserial.js
 
 A plain script, loaded before the page's own, that puts a pretend `navigator.serial` in place. Four boards speak

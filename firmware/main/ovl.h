@@ -25,10 +25,23 @@ typedef struct {
     uint32_t turn_ms;       // once round in this
     int      holes;         // boxes the app draws over the scope (popups): neither the sweep nor the layer in them
     int16_t  hx0[4], hy0[4], hx1[4], hy1[4];   // glass pixels, x1 and y1 past the end
+    int      bright;        // the big face's SWEEP: 1 MEDIUM, 2 CLASSIC, the trail and the edge brighter (0.19). 0 as before
+    int      fade;          // the big face's SWEEP MEDIUM and CLASSIC: the scope lit as the beam passes, faint away from it,
+                            // (8 - fade) / 8 of its light there. 0: never faint
+    uint32_t glass;         // what it fades towards: the scope's glass, 0x00RRGGBB
+    int      floor;         // and a floor over it (0.19): what is faint goes out first, what is bright stays longer.
+                            // steps of red and blue (green twice) where the beam has long gone, none at it. 0: none
 } ovl_beam_t;
 
 int  ovl_init(void);                          // 0: no memory for it
 void ovl_flip(int on);                        // the picture turned 180 degrees (disp_flip)
+#if RADAR_TUBE
+/* the radar as a tube (tube.c) draws whole pictures of its own, nothing goes over them, and it draws in the layer's
+ * memory: OVL_ARENA bytes of the PSRAM, on a cache line. NULL: there is no such piece. ovl_back gives it back */
+#define OVL_ARENA 3072576
+void *ovl_lend(void);
+void  ovl_back(void);
+#endif
 void ovl_waiter(TaskHandle_t t);              // notified at the start of every panel frame
 // the background's row py as the panel shows it now: the busiest rows are made from it
 void ovl_source(const uint16_t *(*row)(int py));

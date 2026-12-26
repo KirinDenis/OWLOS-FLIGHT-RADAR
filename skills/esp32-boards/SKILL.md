@@ -88,6 +88,8 @@ Flight Radar's builds, by `RADAR_DISPLAY` number (core/config.h; WiFi Radar uses
   Built, experimental.
 - 26 [wave128](references/boards/wave128.md): Waveshare ESP32-S3-Touch-LCD-1.28, S3, round GC9A01, CST816S with its reset
   on a GPIO (`CST816_RESET`). Built, experimental.
+- 27 [jc4827w543](references/boards/jc4827w543.md): Guition JC4827W543 4.3", S3, NV3041A 480x272 on QSPI, GT911 (C) or
+  XPT2046 (R), asked at the start. Run on a C.
 
 Boards without a build of their own:
 
@@ -142,6 +144,11 @@ Three things cannot be known at build time, and each got its own answer:
 - 3.5" R or C touch: one build for both. Ask for a GT911 on I2C, give the pins back if nobody answers.
 - Red LED on 4 or 22: LCDWIKI's boards look like the CYD, and their 4 is the amplifier's enable. A setting, default 4,
   never both pins.
+
+The same way of building, cut small: [decomposition/one-code-every-screen](../../decomposition/one-code-every-screen/README.md),
+five boards (round C3, both CYDs, the S3 5" on RGB, the 4.2" e-paper) from one line each in a `boards.txt`, which sets
+the chip, the screen size, the pins' block, the one driver file and the settings layers, and the 2.8"'s three
+screens behind BOOT.
 
 An open idea, not built: a "custom board", screen chip, touch and pins picked on the site and kept in NVS, one build per
 chip, for people who wire their own. A short known list to pick from at run time is fine. A general I2C scan is not:

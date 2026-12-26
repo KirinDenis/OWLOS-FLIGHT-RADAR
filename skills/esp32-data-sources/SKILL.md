@@ -161,6 +161,9 @@ Whichever way:
 - Date positions by the server's clock when the answer gives one: a request takes 2.5 to 4 s and the answer is made somewhere
   inside it. [measured on recorded answers]
 
+The second way as a small program of its own, with the WiFi, the memory a question takes shown on the screen and a
+PC that cuts a recorded answer at every byte: [decomposition/data-from-the-web](../../decomposition/data-from-the-web/README.md).
+
 ## Rate limits and pacing
 
 - adsb.lol: every 5 s. Limits "dynamic"; a key will be needed in future. adsb.fi: every 5 s, 1 a second at most, and error answers

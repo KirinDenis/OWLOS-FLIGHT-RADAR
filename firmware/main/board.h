@@ -11,6 +11,7 @@
  *   DISP_LCD_RGB   a frame in the PSRAM on the S3's 16-bit RGB bus (the 5" boards, lcd_rgb.c)
  *   DISP_ILI9486   raw SPI, every byte padded to 16 bits (RPi LCD with shift registers)
  *   DISP_ST77922   QSPI, the glass standing and the picture turned in software (Freenove FNK0104N, lcd_st77922.c)
+ *   DISP_NV3041A   QSPI, the glass lying as the picture does (Guition JC4827W543, lcd_nv3041a.c)
  *   DISP_EPD       SSD1683 e-paper, bit-banged, 1 bit a pixel (core/paper.c)
  *   DISP_LCD_DSI   a frame in the PSRAM on the P4's MIPI-DSI, the panel standing (the Tab5, lcd_dsi.c)
  *   DISP_WAVE7     the Waveshare 7/7B through chipguyhere's library, the moving layer over it (lcd_wave7.c)
@@ -686,6 +687,46 @@
 #define PIN_T_IRQ     47        // not used: the chip is asked
 #define PIN_BUTTON     0        // BOOT
 #define PIN_LED_WS2812 40       // one WS2812B, green red blue (Freenove's TYPE_GRB)
+
+#elif RADAR_DISPLAY == DISPLAY_JC4827W543_480x272
+/* Guition JC4827W543, 4.3": ESP32-S3-WROOM-1 N4R8 (4 MB of flash, 8 MB octal PSRAM), NV3041A 480x272
+ * IPS on QSPI, an SD slot, a speaker amplifier (NS4168). the C version has a capacitive GT911, the R a
+ * resistive XPT2046, sold under one label, and this build is for both: touch.c asks for the GT911 first.
+ * run on a C by its owner, 2026-12-21: the picture steady and the right way up with the USB on the left,
+ * the touch works. NOT run on an R.
+ * the pins from the maker's demos (profi-max/JC4827W543_4.3inch_ESP32S3_board on GitHub), the same in
+ * three ports: calint/JC4827W543R and geeksville/touchy-pad for the R, clackups/draftling for the C. not
+ * the ESP32-4827S043, whose panel is on the RGB bus. the amplifier (I2S on 42, 2, 41) is left alone: with
+ * no clock it is silent. the panel's tearing line is on GPIO 0 with BOOT, and stays off */
+#define DISP_NV3041A   1
+#define PIN_LCD_SCLK  47
+#define PIN_LCD_D0    21
+#define PIN_LCD_D1    48
+#define PIN_LCD_D2    40
+#define PIN_LCD_D3    39
+#define PIN_LCD_CS    45
+#define PIN_LCD_BL     1        // high = lit. no reset pin
+#define LCD_SPI_HZ    (32 * 1000 * 1000)   // no faster: touchy-pad saw wrong pixels at 40 and more at 50
+#define DISP_STRIP    16        // 272 / 16 = 17 strips
+/* inversion off first: on the C run here the colours were a negative with it on, as the maker's demos have
+ * it. on is behind BOOT, for a panel of another batch */
+#define LCD_PROFILES   2
+#define LCD_ORDER      { 0, 1 }
+#define TOUCH_XPT_BITBANG 1
+#define PIN_T_CLK     12
+#define PIN_T_MOSI    11
+#define PIN_T_MISO    13
+#define PIN_T_CS      38
+#define PIN_T_IRQ      3
+#define PIN_T_IRQ_PULLUP 1      // no source says there is one on the board
+/* the C's GT911: its reset and INT are the R's chip select and pen line */
+#define TOUCH_GT911_TOO 1
+#define PIN_I2C_SDA    8
+#define PIN_I2C_SCL    4
+#define PIN_GT_RST    38
+#define PIN_GT_INT     3
+#define PIN_SD_CS     10        // the SD slot on the touch's wires: held up, so a card in it keeps quiet
+#define PIN_BUTTON     0        // BOOT
 
 #elif RADAR_DISPLAY == DISPLAY_EPD_400x300 || RADAR_DISPLAY == DISPLAY_EPD_792x272
 /* Elecrow CrowPanel e-paper 4.2" (400x300) and 5.79" (792x272), ESP32-S3 N8R8. panel pins and command

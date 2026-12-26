@@ -67,25 +67,41 @@ static const shape_t SHAPES[KINDS] = {
     [KIND_GROUND]  = { GROUND, 1, 4.0f },
 };
 
-void silhouette(canvas_t *cv, int kind, float x, float y, float heading, float size, uint32_t c, int a)
+/* a silhouette on axes of its own: ax[0], ax[1] where its x goes on the glass, ax[2], ax[3] its y, of its size each (the
+ * desk's picture lays a plane so, as its camera sees the ground there: ui_bigdesk.c plane_axes); NULL: turned to
+ * heading, flat as from above */
+void silhouette_on(canvas_t *cv, int kind, float x, float y, const float *ax, float heading, float size, uint32_t c, int a)
 {
     if (kind < 0 || kind >= KINDS) kind = KIND_JET;
     const shape_t *sh = &SHAPES[kind];
     float s = sh->size * size;
     if (!gfx_touches(cv, (int)(y - s - 2), (int)(y + s + 2))) return;
     if (kind == KIND_BALLOON) { gfx_disc(cv, x, y, s, c, a); return; }
-    float ch = cosf(heading * D2R), sn = sinf(heading * D2R);
+    float turn[4];
+    if (!ax) {                                         // the turn's sums only for a band it is in
+        const float ch = cosf(heading * D2R), sn = sinf(heading * D2R);
+        turn[0] = ch;
+        turn[1] = sn;
+        turn[2] = -sn;
+        turn[3] = ch;
+        ax = turn;
+    }
     for (int i = 0; i < sh->np; i++) {
         const part_t *p = &sh->parts[i];
         float xy[14];
         for (int k = 0; k < p->n; k++) {
             float px = p->xy[2 * k], py = p->xy[2 * k + 1];
-            xy[2 * k] = x + (px * ch - py * sn) * s;
-            xy[2 * k + 1] = y + (px * sn + py * ch) * s;
+            xy[2 * k] = x + (px * ax[0] + py * ax[2]) * s;
+            xy[2 * k + 1] = y + (px * ax[1] + py * ax[3]) * s;
         }
         gfx_poly(cv, xy, p->n, c, a);
     }
-    if (kind == KIND_HELI) gfx_ring(cv, x, y - 0.12f * s * ch, 0.9f * s, 1.0f, c, a / 2);   /* the rotor */
+    if (kind == KIND_HELI) gfx_ring(cv, x, y - 0.12f * s * ax[3], 0.9f * s, 1.0f, c, a / 2);   /* the rotor */
+}
+
+void silhouette(canvas_t *cv, int kind, float x, float y, float heading, float size, uint32_t c, int a)
+{
+    silhouette_on(cv, kind, x, y, NULL, heading, size, c, a);
 }
 
 /* --- the disc: glass, rings, ticks, the cross and the beam in one pass over its pixels, the
@@ -574,7 +590,6 @@ static void ring_label_at(const ui_t *u, int k, int *x, int *y)
 }
 
 static void grid_frame(ui_t *u);
-static int plane_lost(const ui_t *u, const plane_t *p);
 
 /* a label's second line: the height (with TYPE the plane's type), and what the radar's options add to
  * it, the way a real data block goes: FL280, up or down, >350 where the autopilot is taking it, 45 for
@@ -684,7 +699,7 @@ static void gear_button(ui_t *u, canvas_t *cv)
 #define ALERT_FLOOR 5000
 
 // LOWEST and HIGHEST. the picked plane stays: what the panel follows does not vanish by itself
-static int in_band(const ui_t *u, const plane_t *p)
+int in_band(const ui_t *u, const plane_t *p)
 {
     const scope_opt_t *o = &u->opt;
     if (u->cfg.look != LOOK_RADAR || (!o->fl_lo && !o->fl_hi) || !p->has_alt || p->icao == u->sel) return 1;
@@ -692,7 +707,7 @@ static int in_band(const ui_t *u, const plane_t *p)
     return fl >= o->fl_lo && (!o->fl_hi || fl <= o->fl_hi);
 }
 
-static int plane_lost(const ui_t *u, const plane_t *p)
+int plane_lost(const ui_t *u, const plane_t *p)
 {
     int32_t lost = u->snap.fr24 ? LOST_FR24_MS : LOST_MS;
     return u->opt.lost && u->cfg.look == LOOK_RADAR && !p->ground && (int32_t)(u->now - p->seen) > lost;
@@ -848,6 +863,11 @@ void scope_frame(ui_t *u)
 #if UI_DESK
     phi_frame(u);
 #endif
+#if RADAR_BIG
+    if (u->view == VIEW_DESK) {                        // the big desk works out its own planes and ships (bigdesk_frame): the
+        return;                                        // scope's, unread there, were 70% of the 7"'s frame (2026-12-23)
+    }
+#endif
     tick_lines(u->cfg.up);                             // the disc's ticks and the compass letters stand on them
     grid_frame(u);
 #if DESK_SQUARE
@@ -888,7 +908,7 @@ void scope_frame(ui_t *u)
          * plane froze and jumped once a turn with nothing on the glass to say why */
         if (radar && u->opt.beam_step && u->opt.sweep != SWEEP_OFF && !RADAR_EPAPER) {
             float since = wrap360(u->beam - atan2f(sx - (float)view_cx(u), (float)SCY - sy) / D2R);
-            plane_now(s, p, u->now - (uint32_t)(since * (BEAM_TURN_MS / 360.0f)), &x, &y);
+            plane_now(s, p, u->now - (uint32_t)(since * ((float)beam_turn_ms(u) / 360.0f)), &x, &y);
             to_screen(u, x, y, &sx, &sy);
         }
         float d = sqrtf(x * x + y * y);
@@ -1902,7 +1922,7 @@ static void corners(ui_t *u, canvas_t *cv)
             micro_text(cv, HUD_L, py - 7, cap, C_QUIET, 220, 1);
         }
         char d[16];
-        fmt_dist(u, range_km(&u->cfg), d, sizeof d);
+        fmt_dist(u, range_said(&u->cfg), d, sizeof d);
         const int yr = UI_DESK && !panel && GEAR_SHOWN(u) ? GEAR_Y(u) - (HUD_BIG ? 16 : 11) : y0;   // the range: over the gear in its corner, or the lowest line
         corner_text(cv, rim_right(u, HUD_TOP(yr), HUD_BOT(yr)), HUD_R(u), yr, d, C_PRIM, 240, 1);
         if (RADAR_HAS_TOUCH) {                         // how the fingers work it: both lines in their corner or neither
@@ -2445,6 +2465,20 @@ void main_draw(ui_t *u, canvas_t *cv)
      * draw at the same time, which here both gave them back */
     weather_close();
 #endif
+#if BIG_OWN
+    if (big_radar(u)) {                                // the big face's own (ui_bigradar.c)
+        bigradar_draw(u, cv);
+        ui_lap(u, cv, 4);
+        return;
+    }
+    if (big_ships(u)) {                                // and its SHIPS (ui_bigsea.c)
+        bigsea_draw(u, cv);
+        ui_lap(u, cv, 4);
+        return;
+    }
+#elif RADAR_BIG
+    if (big_radar(u) || big_ships(u)) return;          // the tube's board: the tube is its radar and its SHIPS (tube.c)
+#endif
 #if !RADAR_ROUND
     if (square_look(u)) {                              // the flat square: no glass, no rim, no rings
         sq_ground(u, cv);
@@ -2565,6 +2599,23 @@ void main_top(ui_t *u, canvas_t *cv)
     if (u->view != VIEW_MAIN || u->cfg.look == LOOK_WEATHER) return;   // no planes over the weather
     const int was = cv->layer;
     cv->layer = UI_LAYER_TOP;
+#if BIG_OWN
+    if (big_radar(u)) {
+        bigradar_top(u, cv);
+        cv->layer = was;
+        return;
+    }
+    if (big_ships(u)) {
+        bigsea_top(u, cv);
+        cv->layer = was;
+        return;
+    }
+#elif RADAR_BIG
+    if (big_radar(u) || big_ships(u)) {                // the tube's board: the tube is its radar and its SHIPS (tube.c)
+        cv->layer = was;
+        return;
+    }
+#endif
 #if !RADAR_ROUND
     if (square_look(u)) {
         if (!SHIPS_UP(u)) planes(u, cv);
@@ -2584,6 +2635,15 @@ void main_top(ui_t *u, canvas_t *cv)
 #if RADAR_OVERLAY
 void ui_top_info(const ui_t *u, ui_top_t *t)
 {
+#if RADAR_BIG
+    if (u->view == VIEW_DESK) { bigdesk_top_info(u, t); return; }   // the big face's desk: its radar's sweep, its map's planes
+#if BIG_OWN
+    if (big_radar(u)) { bigradar_top_info(u, t); return; }
+    if (big_ships(u)) { bigsea_top_info(u, t); return; }
+#else
+    if (big_radar(u) || big_ships(u)) { memset(t, 0, sizeof *t); return; }   // the tube's board: nothing of theirs moves here
+#endif
+#endif
     t->beam = u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !square_look(u) && u->opt.sweep != SWEEP_OFF;
     t->cx = scope_glass_cx(u);
     t->cy = G_SCY;
@@ -2592,7 +2652,7 @@ void ui_top_info(const ui_t *u, ui_top_t *t)
      * as disc_pass does on the other boards */
     t->prim = u->opt.sweep == SWEEP_DIM ? gfx_scale(C_PRIM, SWEEP_DIM_K) : C_PRIM;
     t->focus = u->opt.sweep == SWEEP_DIM ? gfx_scale(C_FOCUS, SWEEP_DIM_K) : C_FOCUS;
-    t->turn_ms = BEAM_TURN_MS;
+    t->turn_ms = beam_turn_ms(u);
     t->clip_x = !RADAR_ROUND && square_look(u) && panel_shown(u) ? GFX_Z(PX - 2) : GFX_PW;
     t->any = u->view == VIEW_MAIN;
     t->ring_only = t->any && ring_turning(u);
@@ -2648,7 +2708,8 @@ void ui_top_info(const ui_t *u, ui_top_t *t)
 void boot_banner(ui_t *u, canvas_t *cv)
 {
     uint32_t t = u->now - u->boot;
-    const int cx = panel_shown(u) ? SCX : GFX_W / 2;   // beside the panel (the radar's, or the map's slid in), or the screen's middle
+    const int cx = big_radar(u) ? (int)lroundf(BIGR_LCX) : big_scope(u) ? (int)lroundf(BIGR_LC) : panel_shown(u) ? SCX : GFX_W / 2;   // beside the panel (the radar's, or the
+                                                       // map's slid in), or the screen's middle; the big face's scope its own
     if (!u->started && t < 1800u) {                   // not again when the clock comes round, 49.7 days on
         float f = (float)t / 1800.0f;
         gfx_ring(cv, (float)cx, SCY, 8.0f + SR * f, 2.0f, C_FOCUS, (int)(230 * (1.0f - f)));

@@ -22,7 +22,7 @@ endif()
 # a board whose settings differ from the rest on its chip: its own file goes after
 # sdkconfig.defaults and sdkconfig.defaults.<chip> and wins over them. read only when a build
 # folder's sdkconfig is made
-if(RADAR_DISPLAY EQUAL 7 OR RADAR_DISPLAY EQUAL 9 OR RADAR_DISPLAY EQUAL 21 OR RADAR_DISPLAY EQUAL 23)   # the S3 boards with an LCD (21: the Freenove FNK0104N, 23: an ILI9488 by hand)
+if(RADAR_DISPLAY EQUAL 7 OR RADAR_DISPLAY EQUAL 9 OR RADAR_DISPLAY EQUAL 21 OR RADAR_DISPLAY EQUAL 23 OR RADAR_DISPLAY EQUAL 27)   # the S3 boards with an LCD (21: the Freenove FNK0104N, 23: an ILI9488 by hand, 27: the Guition JC4827W543)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3lcd")
 elseif(RADAR_DISPLAY EQUAL 24 OR RADAR_DISPLAY EQUAL 26)   # S3 boards with an LCD and their PSRAM on four lines: the WT32S3-28S PRO (N8R2), the Waveshare 1.28 (S3R2)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3lcd;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3quad")
@@ -31,6 +31,8 @@ elseif(RADAR_DISPLAY EQUAL 10 OR RADAR_DISPLAY EQUAL 11 OR RADAR_DISPLAY EQUAL 1
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3lcd;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3rgb")
     if(RADAR_DISPLAY EQUAL 15 OR RADAR_DISPLAY EQUAL 16 OR RADAR_RGB_LAYER)   # the moving layer's memory
         list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.layer")
+    elseif(RADAR_DISPLAY EQUAL 11 OR RADAR_DISPLAY EQUAL 14)   # the big face without that layer: its tables' memory (not 13, the 4.3")
+        list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.big")
     endif()
     if(RADAR_DISPLAY EQUAL 15 OR RADAR_DISPLAY EQUAL 16)
         list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.wave7")
@@ -45,6 +47,14 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 idf_build_set_property(COMPILE_DEFINITIONS "RADAR_DISPLAY=${RADAR_DISPLAY}" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "RADAR_RGB_LAYER=${RADAR_RGB_LAYER}" APPEND)
+
+# the Waveshare 7" (15) runs its code and its rodata from the PSRAM, in 64 KB pages, and its tube's apps
+# live in what the pages leave: one page more and no app opens (2026-12-24, rodata 1,864 bytes into a new
+# page). its AES is in software (sdkconfig.defaults.layer): mbedtls keeps one of each four round tables and
+# turns it for the other three, which are its rotations. 6 KB less rodata, the same answers
+if(RADAR_DISPLAY EQUAL 15)
+    idf_build_set_property(COMPILE_DEFINITIONS "MBEDTLS_AES_FEWER_TABLES" APPEND)
+endif()
 
 # the version is the first "## " line of CHANGES.md: the site shows that file as the history and
 # publishes the same number in version.json, which the board compares its own with

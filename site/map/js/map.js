@@ -254,6 +254,7 @@ async function reliefOf(px0, py0, w, zoom) {
   for (let i = 0; i < cw * ch; i++) {
     m[i] = tiles ? px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768 : 0;
   }
+  despike(m, cw, ch);
   // the sea's floor: zoom 11's tiles have the sea as 0, zoom 10's still have its depths (measured off Monaco: nothing
   // below 0 at 11, down to -2206 m at 10). where the map has sea, zoom 10's depth goes under it, for the day map's blues;
   // the land stays zoom 11's. the mesh shows no depths (shown() takes 0 for them), only the colours do
@@ -313,6 +314,46 @@ async function reliefOf(px0, py0, w, zoom) {
   };
 }
 
+// the relief's needles: Terrain Tiles have a few pixels far off, alone or some together (off Hong Kong's Repulse Bay six
+// of them, 231 to 1257 m, in a sea 0 to 20 deep: a spike on the night map). Hampel's way: where a pixel's 3 x 3 spans
+// more than 300 m, the middle of its 5 x 5 (the median) and how far its pixels are from it (their median, the MAD);
+// a pixel more than 4.45 MADs off the middle, and 150 m at least, is put to it. A real top stays: the slopes round it
+// are as far off, so its MAD is as big. (A 3 x 3 median alone left two of the six: 583 and 481 m.)
+function despike(m, w, h) {
+  const src = Float32Array.from(m), win = new Float32Array(25), dev = new Float32Array(25);
+  for (let y = 2; y < h - 2; y++) {
+    for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x;
+      let lo = Infinity, hi = -Infinity;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const v = src[i + dy * w + dx];
+          lo = Math.min(lo, v);
+          hi = Math.max(hi, v);
+        }
+      }
+      if (hi - lo <= 300) {
+        continue;
+      }
+      let k = 0;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          win[k++] = src[i + dy * w + dx];
+        }
+      }
+      win.sort();
+      const mid = win[12];
+      for (let j = 0; j < 25; j++) {
+        dev[j] = Math.abs(win[j] - mid);
+      }
+      dev.sort();
+      if (Math.abs(src[i] - mid) > Math.max(150, 4.45 * dev[12])) {
+        m[i] = mid;
+      }
+    }
+  }
+}
+
 // ------------------------------------------------------------------ the night
 const C = (hex, k = 1) => new THREE.Color(hex).multiplyScalar(k);   // the site's colours, made linear by three
 
@@ -329,7 +370,7 @@ void main() {
 
 const FRAG = `
 uniform sampler2D light; uniform sampler2D noiseTex; uniform float noisePeriod; uniform float time; uniform float reveal; uniform float revealing; uniform float fadeA; uniform float fadeB;
-uniform float shimmer; uniform float grid; uniform float dim; uniform vec2 moonDir; uniform float moonK; uniform float look; uniform float reliefK;
+uniform float shimmer; uniform float grid; uniform float rings; uniform float dim; uniform vec2 moonDir; uniform float moonK; uniform float look; uniform float reliefK;
 uniform vec2 mid; uniform float alpha;
 uniform vec3 dBack; uniform vec3 dMajor; uniform vec3 dMinor;
 uniform vec3 cBack; uniform vec3 cLand; uniform vec3 cWater; uniform vec3 cShore; uniform vec3 cWarm; uniform vec3 cWhite; uniform vec3 cRing;
@@ -382,7 +423,7 @@ void main() {
   // the range rings: 2, 5 and 8 units round home (km at zoom 13), still; a pixel draws only the one its distance is in
   // (three were 0.57 ms more)
   float rk = d < 2.5 ? 2.0 : d < 5.5 ? 5.0 : 8.0;
-  c += cRing * wire(d / rk, fwidth(d) / rk) * 0.16;
+  c += cRing * wire(d / rk, fwidth(d) / rk) * 0.16 * rings;   // none on the board's wallpaper (main.js bare)
   // the reveal: dark ahead of the ring, a bright edge on it, the land just passed brighter for a moment. only while it
   // runs: once the place is up reveal is 1e4 (main.js) and none of it changes a pixel
   if (reveal < 1e3) {
@@ -417,6 +458,7 @@ function nightMaterial(tex, x0, z0, size, edge, cx, cz) {
       alpha: { value: 1 },
       shimmer: { value: 1 },
       grid: { value: 1 },
+      rings: { value: 1 },
       dim: { value: 1 },
       moonDir: { value: new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2) },
       moonK: { value: 1 },

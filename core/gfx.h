@@ -22,9 +22,10 @@
 #define CORE_DATA DRAM_ATTR
 #endif
 /* big state no interrupt touches (chipguyhere): in the PSRAM on the Waveshare 7/7B, whose internal
- * RAM the 1024-wide bounce buffers and strips leave short (sdkconfig.defaults.wave7 lets the PSRAM
+ * RAM the 1024-wide bounce buffers and strips leave short, and on all boards with the big face, whose
+ * pictures and sprites do not fit in the RAM at all (sdkconfig.defaults.layer and .big let the PSRAM
  * take .bss). in the RAM as before everywhere else */
-#if RADAR_OVERLAY
+#if RADAR_OVERLAY || RADAR_BIG
 #define CORE_BIG  EXT_RAM_BSS_ATTR
 #else
 #define CORE_BIG
@@ -75,6 +76,8 @@ typedef struct {
     int layer;      /* RADAR_OVERLAY builds: which layer it is drawn for (ui.h UI_LAYER_*), 0 everywhere else */
     int soft;       /* paper: the letters' edges in the panel's greys (font.c), for what is printed whole with
                        them. 0: edges round to the ink or the paper, what the black and white refresh can draw */
+    int glass;      /* the big face's pages (config.h RADAR_BIG): what is drawn on it is in the glass's own pixels, nothing
+                       scaled. 0 everywhere else: the layout's pixels, as GFX_Z puts them on the glass */
 } canvas_t;
 
 #define RGB(r, g, b) ((uint32_t)((((r) & 255) << 16) | (((g) & 255) << 8) | ((b) & 255)))
@@ -150,6 +153,9 @@ static inline uint32_t *gfx_row(const canvas_t *cv, int y)
 // is any of the rows ya..yb inside this strip?
 static inline int gfx_touches(const canvas_t *cv, int ya, int yb)
 {
+#if GFX_SCALED
+    if (cv->glass) return yb >= cv->y0 && ya < cv->y0 + cv->h;
+#endif
     return GFX_Z(yb) + GFX_SCALED >= cv->y0 && GFX_Z(ya) < cv->y0 + cv->h;
 }
 
@@ -170,11 +176,11 @@ static inline int gfx_lrow1(const canvas_t *cv) { return gfx_lrow(cv, cv->h - 1)
 // the rows ya..yb of a strip as a canvas of their own: what is drawn on it stops there. 0: none here
 static inline int gfx_sub(const canvas_t *cv, int ya, int yb, canvas_t *out)
 {
-    int a = GFX_Z(ya), b = GFX_Z(yb + 1) - 1;
+    int a = cv->glass ? ya : GFX_Z(ya), b = cv->glass ? yb : GFX_Z(yb + 1) - 1;
     if (a < cv->y0) a = cv->y0;
     if (b > cv->y0 + cv->h - 1) b = cv->y0 + cv->h - 1;
     if (a > b) return 0;
-    *out = (canvas_t){ cv->px + (a - cv->y0) * GFX_PW, a, b - a + 1, cv->helper, cv->layer, cv->soft };
+    *out = (canvas_t){ cv->px + (a - cv->y0) * GFX_PW, a, b - a + 1, cv->helper, cv->layer, cv->soft, cv->glass };
     return 1;
 }
 

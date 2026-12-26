@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings over USB</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #121a30;
+    --line: #243154;
+    --text: #dfe7f5;
+    --dim: #8a98b8;
+    --good: #7fe0a8;
+    --bad: #ff9a8a;
+    --key: #9fd3ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: 0.02em; }
+  header p { color: var(--dim); margin: 0 0 24px; max-width: 62ch; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  button {
+    font: inherit;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 10px 18px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--key);
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--key); }
+  button.main { background: #1d3a66; border-color: #2e5c9c; color: #fff; }
+  #say { min-height: 24px; margin: 18px 0; }
+  #say.good { color: var(--good); }
+  #say.bad { color: var(--bad); }
+  #board { display: grid; grid-template-columns: 1.618fr 1fr; gap: 20px; margin-bottom: 20px; }
+  #face {
+    --glow: 0.67;
+    border-radius: 14px;
+    padding: 22px 24px;
+    min-height: 160px;
+    border: 1px solid var(--line);
+  }
+  #face > * { opacity: var(--glow); }
+  #face-name { font-size: 28px; font-weight: 700; margin-bottom: 8px; word-break: break-all; }
+  #face-bars { font-family: ui-monospace, Consolas, monospace; letter-spacing: 2px; margin-top: 10px; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-content: start; }
+  dt { color: var(--dim); }
+  dd { margin: 0; font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+  form {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 20px;
+  }
+  label { display: grid; gap: 4px; color: var(--dim); font-size: 13px; }
+  label.wide { grid-column: 1 / -1; }
+  input, select {
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+  input[type=range] { padding: 0; }
+  input:disabled { opacity: 0.4; }
+  .check { display: flex; align-items: center; gap: 8px; }
+  .buttons { grid-column: 1 / -1; display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+  details { margin-top: 20px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+  summary { cursor: pointer; color: var(--dim); }
+  #log {
+    max-height: 320px;
+    overflow: auto;
+    margin: 12px 0 0;
+    font: 12px/1.45 ui-monospace, Consolas, monospace;
+    color: var(--dim);
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  #twinbox p { color: var(--dim); margin: 10px 0; }
+  #twinbox code { color: var(--text); }
+  #break-said { color: var(--good); min-height: 22px; }
+  #check { font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--text); white-space: pre-wrap; }
+  @media (max-width: 640px) {
+    #board, form { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Settings over USB</h1>
+    <p>A board's settings from a web page, over the cable that flashed it: plain text lines at 115200, kept in its
+      flash. No board on the desk? The twin is the board's own code, built for this page, behind a pretend cable.</p>
+  </header>
+
+  <div class="row">
+    <button id="connect" class="main">CONNECT A BOARD</button>
+    <button id="try">TRY THE TWIN</button>
+    <button id="leave" hidden>LET IT GO</button>
+  </div>
+  <p id="say" role="status"></p>
+
+  <section id="board" hidden>
+    <div id="face" aria-label="what the settings look like">
+      <div id="face-name"></div>
+      <div id="face-home"></div>
+      <div id="face-every"></div>
+      <div id="face-bars"></div>
+    </div>
+    <dl>
+      <dt>Firmware</dt><dd id="who-fw"></dd>
+      <dt>Build</dt><dd id="who-build"></dd>
+      <dt>MAC</dt><dd id="who-mac"></dd>
+      <dt>WiFi</dt><dd id="who-wifi"></dd>
+    </dl>
+  </section>
+
+  <form id="form" hidden autocomplete="off">
+    <label class="wide">Name, what the device is called
+      <input id="f-name" type="text" spellcheck="false">
+    </label>
+    <label>Home, latitude
+      <input id="f-lat" type="number" step="any" min="-90" max="90">
+    </label>
+    <label>Home, longitude
+      <input id="f-lon" type="number" step="any" min="-180" max="180">
+    </label>
+    <label>Theme
+      <select id="f-theme">
+        <option value="0">Night</option>
+        <option value="1">Day</option>
+        <option value="2">Amber</option>
+        <option value="3">Sea</option>
+      </select>
+    </label>
+    <label>Units
+      <select id="f-units">
+        <option value="0">Metric</option>
+        <option value="1">Imperial</option>
+      </select>
+    </label>
+    <label>Brightness, <span id="bright-out"></span> of 4
+      <input id="f-bright" type="range" min="0" max="4" step="1">
+    </label>
+    <label>A reading every
+      <select id="f-every">
+        <option value="1">1 second</option>
+        <option value="5">5 seconds</option>
+        <option value="10">10 seconds</option>
+        <option value="60">60 seconds</option>
+      </select>
+    </label>
+    <label>WiFi network, 2.4 GHz
+      <input id="f-ssid" type="text" spellcheck="false">
+    </label>
+    <label>WiFi password, never shown again
+      <input id="f-pass" type="password" autocomplete="new-password">
+    </label>
+    <label class="check wide"><input id="f-open" type="checkbox"> The network is open, it has no password</label>
+    <div class="buttons">
+      <button type="submit" class="main">SEND</button>
+      <button type="button" id="read">READ WHAT IT HAS</button>
+    </div>
+  </form>
+
+  <details id="twinbox" hidden>
+    <summary>The twin's networks, and its cable broken on purpose</summary>
+    <p>The twin can join two pretend networks: <code>OWL-TEST</code> with the password
+      <code>owls-fly-at-night</code>, and <code>OWL-OPEN</code>, open. Any other name is not found, and a wrong
+      password fails as it does on a board. Its flash is this page's memory: a restart keeps the settings, a reload
+      of the page forgets them.</p>
+    <div class="row">
+      <button type="button" id="t-mute">MUTE</button>
+      <button type="button" id="t-stuck">STUCK</button>
+      <button type="button" id="t-noise">NOISE</button>
+      <button type="button" id="t-restart">RESTART</button>
+      <button type="button" id="t-erase">ERASE</button>
+      <button type="button" id="t-unplug">UNPLUG</button>
+    </div>
+    <p id="break-said"></p>
+  </details>
+
+  <details>
+    <summary>What the board says</summary>
+    <pre id="log"></pre>
+  </details>
+  <pre id="check" hidden></pre>
+</main>
+<script src="twin.js"></script>
+<script type="module" src="page.js"></script>
+</body>
+</html>

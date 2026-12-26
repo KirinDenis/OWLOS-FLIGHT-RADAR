@@ -1,5 +1,6 @@
 // the aircraft list, see sky.h
 #include "sky.h"
+#include "gfx.h"        // CORE_BIG
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -644,7 +645,9 @@ void sky_read(sky_reader_t *r, const char *data, int len)
 
 int sky_read_end(sky_reader_t *r, sky_t *s)
 {
-    if (!r->state) return -1;
+    /* whole only with its list closed, as sea_read_end: an answer cut in the middle of it held the planes of its first
+     * part as the whole sky till the next one */
+    if (r->state != 2) return -1;
     /* the positions were read as if the answer was made when the question went out. it was made by the
      * server's clock at `made`: the free networks say it ("now"), FR24's is its newest position, each of
      * its positions as much older than that as their times say. without them every position counted as
@@ -696,7 +699,7 @@ int sky_read_end(sky_reader_t *r, sky_t *s)
 
 static int parse_all(sky_t *s, const char *json, int len, int fr24, uint32_t now)
 {
-    static sky_reader_t r;                             // 10 KB, too much for a task's stack
+    static CORE_BIG sky_reader_t r;                    // 10 KB, too much for a task's stack
     sky_read_begin(&r, s, fr24, now);
     sky_read(&r, json, len);
     return sky_read_end(&r, s);

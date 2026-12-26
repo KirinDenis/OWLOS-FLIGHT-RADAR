@@ -1,0 +1,4 @@
+# the S3 boards: two cores at 240 MHz. 4 MB of flash is assumed: the 5" board has 16 and the e-paper 8, and this
+# small program wants neither. their PSRAM is left off here: only the 5" one needs it, boards/crowadv5.defaults
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

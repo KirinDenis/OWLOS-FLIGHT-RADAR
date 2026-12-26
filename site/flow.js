@@ -12,6 +12,8 @@ import { BoardPaths, BOARD_GROUPS, boardCommands } from './board-console.js';
 import { startStats, askHelp, helpAnswer, onHelp, reportFlash, reportCable } from './stats.js';
 import { startHistory } from './history.js';
 import { MapLink } from './map-link.js';
+import { unpackFrame } from './map/js/deskpic.js';
+import { keepDesk, keptDesk, forgetDesk } from './desk-kept.js';
 import { MAP_GROUPS, mapCommands } from './map-console.js';
 
 const $ = (id) => document.getElementById(id);
@@ -21,44 +23,52 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 // led: an RGB LED on the board (core/config.h RADAR_HAS_LED). SET's LED tab is ALARM on the others, the screen alone.
 // redpin: its red on GPIO 4 or 22, nothing tells which (RADAR_LED_RED_PIN): SET's RED ON
+// tube: the beam radar's face, 0.19 on (core/config.h RADAR_TUBE): three colours, one for the whole board (THEMES_TUBE)
+// was: the twin a board had before its own came (twinFor): its versions from before that one show it
 const BOARDS = {
-  ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'three', led: true, redpin: true },
-  st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', yellow: true, led: true, redpin: true },
-  esp2432s032: { name: '3.2" CYD', spec: 'ESP32-2432S032, 320x240 IPS, touch, experimental', chip: 'esp32', w: 320, h: 240, inch: 3.2, touch: 'resistive or capacitive', twin: 'Twin1', shot: '02-live.png', yellow: true, screens: 'two', led: true, redpin: true },
-  ili9486: { name: '3.5" RPi LCD', spec: 'on OWLOSAirQuality, no touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'none', twin: 'Twin8', shot: 'ili9486/03-picked-heavy.png' },
+  ili9341: { name: '2.8" CYD', spec: 'ESP32-2432S028R or E32R28T, 320x240, resistive touch', chip: 'esp32', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: 'boards/ili9341.png', yellow: true, screens: 'three', led: true, redpin: true },
+  st7796: { name: '3.5" CYD', spec: 'ESP32-3248S035 or E32R35T, 480x320, touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'resistive or capacitive', twin: 'Twin2', shot: 'boards/st7796.png', yellow: true, led: true, redpin: true },
+  esp2432s032: { name: '3.2" CYD', spec: 'ESP32-2432S032, 320x240 IPS, touch, experimental', chip: 'esp32', w: 320, h: 240, inch: 3.2, touch: 'resistive or capacitive', twin: 'Twin20', was: 'Twin1', shot: 'boards/ili9341.png', yellow: true, screens: 'two', led: true, redpin: true },
+  ili9486: { name: '3.5" RPi LCD', spec: 'on OWLOSAirQuality, no touch', chip: 'esp32', w: 480, h: 320, inch: 3.5, touch: 'none', twin: 'Twin8', shot: 'boards/ili9486.png' },
   // LazyManJoe's (pull request #17): the ST77922 on QSPI, its own touch. USB-C is the S3's own USB
-  fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin2', shot: 'st7796/02-live.png', led: true },
-  gc9a01: { name: '1.28" round', spec: 'Elecrow CrowPanel, ESP32-C3', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
-  '2424s012c': { name: '1.28" round ESP32-2424S012C', spec: 'ESP32-C3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
+  fnk0104n: { name: '3.5" Freenove FNK0104N', spec: 'ESP32-S3, 480x320 IPS, capacitive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'capacitive', twin: 'Twin21', was: 'Twin2', shot: 'boards/st7796.png', led: true },
+  gc9a01: { name: '1.28" round', spec: 'Elecrow CrowPanel, ESP32-C3', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'boards/gc9a01.png' },
+  '2424s012c': { name: '1.28" round ESP32-2424S012C', spec: 'ESP32-C3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 'c3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'boards/gc9a01.png' },
   // 0.18.5 beta, not run on one yet: the 2424S012C's chips on an S3 with PSRAM, its USB-C through a CH343P
-  wave128: { name: '1.28" round Waveshare Touch-LCD-1.28', spec: 'ESP32-S3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 's3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'gc9a01/03-picked-heavy.png' },
-  nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two', led: true },
-  zlx2: { name: '2.8" ZLX-ESP32-2', spec: 'ESP32-C5, 320x240, resistive touch, experimental', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
-  es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'three', led: true },
-  crowadv28: { name: '2.8" CrowPanel Advance', spec: 'ESP32-S3, 320x240 IPS, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
-  crowadv50: { name: '5" CrowPanel Advance', spec: 'ESP32-S3, 800x480 IPS, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two' },
+  wave128: { name: '1.28" round Waveshare Touch-LCD-1.28', spec: 'ESP32-S3, GC9A01 240x240, CST816 capacitive touch, experimental', chip: 's3', w: 240, h: 240, inch: 1.28, touch: 'capacitive', round: true, twin: 'Twin4', shot: 'boards/gc9a01.png' },
+  nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin17', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two', led: true },
+  zlx2: { name: '2.8" ZLX-ESP32-2', spec: 'ESP32-C5, 320x240, resistive touch, experimental', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin19', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two' },
+  es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin16', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'three', led: true },
+  crowadv28: { name: '2.8" CrowPanel Advance', spec: 'ESP32-S3, 320x240 IPS, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin18', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two' },
+  crowadv50: { name: '5" CrowPanel Advance', spec: 'ESP32-S3, 800x480 IPS, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'boards/crowadv50.png', screens: 'two' },
   // plain DIS07050H: BOOT is the panel clock
-  crow50: { name: '5" CrowPanel', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two', noboot: true },
-  jc8048w550: { name: '5" Guition JC8048W550', spec: 'ESP32-S3, 800x480, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two' },
-  tab5: { name: '5" M5Stack Tab5', spec: 'ESP32-P4 and C6, 1280x720 IPS, capacitive touch, experimental', chip: 'p4', w: 1280, h: 720, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png' },
-  esp4827s043: { name: '4.3" ESP32-4827S043C', spec: 'ESP32-S3, 480x272, capacitive touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'capacitive', twin: 'Twin5', shot: 'esp4827s043/02-live.png', screens: 'two' },
+  crow50: { name: '5" CrowPanel', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin15', was: 'Twin', shot: 'boards/crowadv50.png', screens: 'two', noboot: true },
+  jc8048w550: { name: '5" Guition JC8048W550', spec: 'ESP32-S3, 800x480, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin13', was: 'Twin', shot: 'boards/crowadv50.png', screens: 'two' },
+  tab5: { name: '5" M5Stack Tab5', spec: 'ESP32-P4 and C6, 1280x720 IPS, capacitive touch, experimental', chip: 'p4', w: 1280, h: 720, inch: 5, touch: 'capacitive', twin: 'Twin11', was: 'Twin', shot: 'boards/tab5.png' },
+  esp4827s043: { name: '4.3" ESP32-4827S043C', spec: 'ESP32-S3, 480x272, capacitive touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'capacitive', twin: 'Twin5', shot: 'boards/esp4827s043.png', screens: 'two' },
+  // 0.19 beta: the same size, another board, its panel on QSPI. one build for the C (GT911) and the R (XPT2046)
+  jc4827w543: { name: '4.3" Guition JC4827W543', spec: 'ESP32-S3, 480x272 IPS, touch, experimental', chip: 's3', w: 480, h: 272, inch: 4.3, touch: 'resistive or capacitive', twin: 'Twin5', shot: 'boards/esp4827s043.png', screens: 'negative' },
   // its BOOT is the screen's clock line: nothing to press while it runs
-  crow70: { name: '7" CrowPanel 7.0', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', screens: 'two', noboot: true },
+  crow70: { name: '7" CrowPanel 7.0', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin14', was: 'Twin', shot: 'boards/crowadv50.png', screens: 'two', noboot: true },
   // Michael Caldwell-Waller's (chipguyhere): the sweep at the panel's own frame rate. on the 7 and the
   // 7B BOOT is a line of the panel. the JC8012's touch firmware lives in NVS, so an erase takes it too
-  wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
-  wave7b: { name: '7" Waveshare Touch-LCD-7B', spec: 'ESP32-S3, 1024x600, capacitive touch, experimental', chip: 's3', w: 1024, h: 600, inch: 7, touch: 'capacitive', twin: 'Twin', shot: 'crowadv50/02-live.png', noboot: true },
-  jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin', shot: 'crowadv50/02-live.png', nvsfw: true },
+  wave7: { name: '7" Waveshare Touch-LCD-7', spec: 'ESP32-S3, 800x480, capacitive touch, experimental', chip: 's3', w: 800, h: 480, inch: 7, touch: 'capacitive', twin: 'Twin9', was: 'Twin', shot: 'boards/wave7.png', noboot: true, tube: true },
+  wave7b: { name: '7" Waveshare Touch-LCD-7B', spec: 'ESP32-S3, 1024x600, capacitive touch, experimental', chip: 's3', w: 1024, h: 600, inch: 7, touch: 'capacitive', twin: 'Twin10', was: 'Twin', shot: 'boards/wave7b.png', noboot: true },
+  jc8012: { name: '10.1" Guition JC8012P4A1C', spec: 'ESP32-P4 and C6, 1280x800, capacitive touch, experimental', chip: 'p4', w: 1280, h: 800, inch: 10.1, touch: 'capacitive, its firmware installed once (see the README)', twin: 'Twin12', was: 'Twin', shot: 'boards/jc8012.png', nvsfw: true },
   // the 4.2" e-paper (0.17 on): its own screen in 4 greys, printed when it changes. keys and a dial, no touch
-  epd400: { name: '4.2" CrowPanel E-Paper', spec: 'ESP32-S3, 400x300 e-paper, 4 greys, keys and a dial', chip: 's3', w: 400, h: 300, inch: 4.2, touch: 'none, keys and a dial', twin: 'Twin6', shot: 'epd400/02-live.png', keys: true },
+  epd400: { name: '4.2" CrowPanel E-Paper', spec: 'ESP32-S3, 400x300 e-paper, 4 greys, keys and a dial', chip: 's3', w: 400, h: 300, inch: 4.2, touch: 'none, keys and a dial', twin: 'Twin6', shot: 'boards/epd400.png', keys: true },
   // 0.18 beta, none run on one yet: an ILI9488 wired by hand (18-bit pixels), the WT32S3 (its screen on an 8-bit
   // parallel bus), the 1.9" HW-656 (320x170, its own twin, BOOT alone as on the RPi LCD)
-  ili9488s3: { name: '3.5" ILI9488 on an ESP32-S3', spec: 'wired by hand, 480x320, resistive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'resistive', twin: 'Twin2', shot: 'st7796/02-live.png' },
-  wt32s3: { name: '2.8" WT32S3-28S PRO', spec: 'ESP32-S3, 320x240 IPS, capacitive touch, experimental', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin1', shot: '02-live.png', screens: 'two' },
-  hw656: { name: '1.9" ESP32 HW-656', spec: 'ESP32, 320x170 IPS, no touch, experimental', chip: 'esp32', w: 320, h: 170, inch: 1.9, touch: 'none', twin: 'Twin7', shot: 'hw656/02-live.png' },
+  ili9488s3: { name: '3.5" ILI9488 on an ESP32-S3', spec: 'wired by hand, 480x320, resistive touch, experimental', chip: 's3', w: 480, h: 320, inch: 3.5, touch: 'resistive', twin: 'Twin22', was: 'Twin2', shot: 'boards/st7796.png' },
+  wt32s3: { name: '2.8" WT32S3-28S PRO', spec: 'ESP32-S3, 320x240 IPS, capacitive touch, experimental', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin23', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two' },
+  hw656: { name: '1.9" ESP32 HW-656', spec: 'ESP32, 320x170 IPS, no touch, experimental', chip: 'esp32', w: 320, h: 170, inch: 1.9, touch: 'none', twin: 'Twin7', shot: 'boards/hw656.png' },
 };
 const CHIP_NAME = { esp32: 'ESP32', s3: 'ESP32-S3', c3: 'ESP32-C3', c5: 'ESP32-C5', p4: 'ESP32-P4' };
 const THEMES = ['arctic', 'phosphor', 'amber', 'crimson', 'synth'];
+/* a tube board's colours (tube in BOARDS), 0.19 on: its radars' three, one for the whole board, in the places of the
+ * first three (core/ui.c). it takes no other: offered all five, CRIMSON or SYNTH would show here and not on the board */
+const THEMES_TUBE = ['sci-fi', 'emerald', 'amber'];
+const themesOf = (build, version) => (BOARDS[build]?.tube && version && !older(version, '0.19') ? THEMES_TUBE : THEMES);
 const LOOKS = ['radar', 'map', 'classic', 'weather'];  // core/ui.h LOOK_*, in its order
 const WX_PAGES = ['dial', 'pressure', 'temperature'];  // the WEATHER look's pages, core/ui.h WXP_*
 const WX_EVERY_MS = 30 * 60 * 1000;                    // a screen's forecast asked again, as often as the board asks
@@ -96,7 +106,14 @@ const OWN = {
   dimming: { key: 'bl_pwm', words: ['off', 'on'] },
 };
 const owns = (u, n) => u.cfg?.[n.key] !== undefined && (!n.need || BOARDS[u.build][n.need]);
-const SWEEPS = ['full', 'dim', 'off'];               // the radar's beam, core/ui.h SWEEP_*, in its order (0.17 on, issue #14)
+const SWEEPS = ['full', 'dim', 'off', 'medium', 'classic'];   // the radar's beam, core/ui.h SWEEP_*, in its order (0.17 on, issue #14)
+// the big face (0.19 on, an S3 with 800x480 or more): its beam off, soft (FULL), medium or classic, DIM only if set before
+const bigFace = (u) => Boolean(u && BOARDS[u.build].chip === 's3' && BOARDS[u.build].w >= 800 && u.version && !older(u.version, '0.19'));
+function sweepChips(u, s) {
+  const big = bigFace(u);
+  const words = big ? ['off', ...(s.opts.sweep === 1 ? ['dim'] : []), 'full', 'medium', 'classic'] : SWEEPS.slice(0, 3);
+  return words.map((w) => sChip(big && w === 'full' ? 'SOFT' : w.toUpperCase(), `sweep=${w}`, s.opts.sweep === SWEEPS.indexOf(w))).join('');
+}
 const FRAMES = ['glow', 'plain'];                      // the buttons and the screen's corners, core/ui.h scope_opt_t frames (0.18.5 on, issue #21)
 const BACKLIGHTS = [100, 50, 25, 10, 5, 2];           // the board's BACKLIGHT steps, % as core/ui.h has them (5 and 2: 0.17)
 /* the steps a board has: as many as it says (backlights, 0.17 on), 4 when it says none. offered all six, a 0.16
@@ -162,8 +179,8 @@ const fwDir = (build, ver) => (ver === newest ? `fw/${build}` : `fw/${ver}/${bui
 
 /* each version's radar, so a board's window shows the screen of the version it runs: the site keeps them in
  * radar/<version>/ as it keeps their firmware (.github/twins.sh), radar/versions.json lists them. the page's own,
- * radar/twin*.js in index.html, is the newest build's and the demo's. none listed (an older site, a look on this
- * PC): every board gets the page's own */
+ * radar/twin*.js, is the newest build's: the demo's in index.html, a board's fetched when one first needs it
+ * (twinFactory). none listed (an older site, a look on this PC): every board gets the page's own */
 let twinsKept = null;                                  // { current, versions: [{ version, twins }] }
 const twinsAsked = fetch('radar/versions.json', { cache: 'no-cache' })
   .then((r) => (r.ok ? r.json() : null))
@@ -176,16 +193,21 @@ const twinsAsked = fetch('radar/versions.json', { cache: 'no-cache' })
   .catch((e) => console.warn(e));
 
 /* the radar for a board of this build on this version: its version's, or the oldest kept after it (a beta a newer
- * number replaced, a version from before the site kept them), or the newest kept. { src, version }, src null: the
- * page's own */
+ * number replaced, a version from before the site kept them), or the newest kept. a board with a twin of its own
+ * since a version (BOARDS was: the one before it) has the one before on the older versions. { src, version, name },
+ * src null: the page's own, name: its factory */
 function twinFor(build, version) {
-  const file = BOARDS[build].twin.toLowerCase();
-  const have = (twinsKept?.versions ?? []).filter((x) => x.twins.includes(file)).sort((a, b) => (older(a.version, b.version) ? -1 : 1));
+  const b = BOARDS[build];
+  const kept = (twinsKept?.versions ?? []).slice().sort((x, y) => (older(x.version, y.version) ? -1 : 1));
+  const first = kept.find((x) => x.twins.includes(b.twin.toLowerCase()));      // the first version with its own
+  const name = b.was && version && first && older(version, first.version) ? b.was : b.twin;
+  const file = name.toLowerCase();
+  const have = kept.filter((x) => x.twins.includes(file));
   const pick = (version && have.find((x) => !older(x.version, version))) || have[have.length - 1];
   if (!pick || pick.version === twinsKept.current) {
-    return { src: null, version: twinsKept?.current ?? '' };
+    return { src: null, version: twinsKept?.current ?? '', name };
   }
-  return { src: `radar/${pick.version}/${file}.js`, version: pick.version };
+  return { src: `radar/${pick.version}/${file}.js`, version: pick.version, name };
 }
 
 /* --- a screen: one running radar --- */
@@ -207,6 +229,8 @@ class Screen {
     this.last = 0;
     this.told = null;
     this.home = null;                                  // a board's: lat, lon, place, country
+    this.build = null;                                 // a board's build (boardScreen): the page's own radar has none
+    this.themes = THEMES;                              // its colours by name, in their places: a board's own (fromBoard)
     this.onChange = null;                              // a touch changed something: (settings changed, plane picked)
     this.twinSrc = null;                               // another version's radar (twinFor), null: the page's own
     this.twinOf = '';                                  // the version it is, '' not known
@@ -249,8 +273,9 @@ class Screen {
         this.twinOf = twinsKept?.current ?? '';
       }
     }
-    if (!m) {
-      m = await window[this.factory]();
+    if (!m) {                                          // the page's own: the demo's is there, a board's is fetched
+      const own = window[this.factory] ?? (await twinFactory(`radar/${this.factory.toLowerCase()}.js`, this.factory));
+      m = await own();
     }
     let started = performance.now();
     this.now = () => Math.round(performance.now() - started) + 1;
@@ -293,8 +318,8 @@ class Screen {
 
   /* one setting by its console word. false: no such thing */
   set(name, value) {
-    if (name === 'theme' && THEMES.includes(value)) {
-      this.apply({ theme: THEMES.indexOf(value) });
+    if (name === 'theme' && this.themes.includes(value)) {
+      this.apply({ theme: this.themes.indexOf(value) });
     } else if (name === 'look' && LOOKS.includes(value)) {
       this.apply({ look: LOOKS.indexOf(value) });
     } else if (name === 'range' && Number(value) >= 2 && Number(value) <= 250) {
@@ -343,6 +368,7 @@ class Screen {
   /* what a board says of itself: how this screen shows it from now on */
   fromBoard(c) {
     this.home = { lat: c.lat, lon: c.lon, place: c.place, country: c.country };
+    this.themes = themesOf(this.build, c.version);
     this.m._twin_board(1);
     if (c.names !== undefined) {                       // the map's names as it draws them: before apply, which notes what was told
       this.m._twin_names?.(c.names);
@@ -370,6 +396,40 @@ class Screen {
       this.m._free(place);
       this.m._free(country);
     }
+  }
+
+  /* the desk's picture the board has, as the site sent it (mapLink.onDeskSend) or keeps it since (desk-kept.js), under
+   * this twin's desk too, with the camera that drew it so the planes stand on it. null: the desk's own map again. a
+   * twin from before 0.19 has no such desk: nothing */
+  desk(p) {
+    const m = this.m;
+    if (!m?._twin_desk_picture) {
+      return;
+    }
+    if (!p) {
+      m._twin_desk_picture(0, 0, 0, 0, 0, 0);
+      return;
+    }
+    const pic = unpackFrame(p.frame, p.w, p.h);
+    if (!pic) {
+      console.warn('the desk picture kept here does not unpack');
+      return;
+    }
+    const at = m._malloc(pic.length);
+    m.HEAPU8.set(pic, at);
+    const shown = m._twin_desk_picture(at, p.w, p.h, p.lat ?? 0, p.lon ?? 0, p.day ? 1 : 0);
+    m._free(at);
+    if (!shown || !p.m || !p.grid) {
+      return;
+    }
+    const g = p.grid;
+    const cam = m._malloc(16 * 4);
+    const y = m._malloc(g.n * g.n * 2);
+    new Float32Array(m.HEAPU8.buffer, cam, 16).set(p.m);
+    new Int16Array(m.HEAPU8.buffer, y, g.n * g.n).set(g.y);
+    m._twin_desk_camera(cam, p.perKm ?? 1, g.n, g.x0, g.z0, g.step, y);
+    m._free(cam);
+    m._free(y);
   }
 
   /* the app a tap here opened on the desk (TWIN_APP): its word for OWLOS APP */
@@ -494,8 +554,12 @@ class Screen {
       return;
     }
     if (what & 1) {
-      const now = this.cfg();
-      for (const [key, word] of [['theme', THEMES], ['look', LOOKS], ['names', NAMES]]) {
+      let now = this.cfg();
+      if (now.theme >= this.themes.length) {          // a colour the twin draws and its board has not (the twin's owl and SET
+        this.apply({ theme: this.told?.theme ?? 0 });  // have five, a tube board three): the board's again, and nothing said
+        now = this.cfg();
+      }
+      for (const [key, word] of [['theme', this.themes], ['look', LOOKS], ['names', NAMES]]) {
         if (this.told && now[key] !== this.told[key]) {
           say(`set ${key}=${word[now[key]]}`, 'cmd');
         }
@@ -546,8 +610,10 @@ class Screen {
   }
 }
 
-/* a twin of another version: its script once, its factory taken as it runs. the script declares the same name as
- * the page's own (Twin1), so the page's own is put back under it: the demo and the boards on the newest keep it */
+/* a twin's script, fetched once, its factory taken as it runs: another version's, or the page's own for a board (only
+ * the demo's is in index.html). the browser runs a script and fires its load at once, nothing between. another
+ * version's declares the same name as the page's own (Twin1), so what was under the name is put back: the demo and
+ * the boards on the newest keep theirs */
 const twinScripts = new Map();                         // src: the promise of its factory
 function twinFactory(src, name) {
   if (!twinScripts.has(src)) {
@@ -573,7 +639,8 @@ function twinFactory(src, name) {
 /* a board's screen: the radar of the version it runs (twinFor) */
 function boardScreen(build, version) {
   const t = twinFor(build, version);
-  const s = new Screen(BOARDS[build].twin);
+  const s = new Screen(t.name);
+  s.build = build;
   s.twinSrc = t.src;
   s.twinOf = t.version;
   return s;
@@ -609,6 +676,71 @@ mapLink.onPick = (hex) => {
   u.sel = hex;
   u.link.send(`OWLOS PICK ${hex ?? '0'}`).catch((e) => console.warn(e));
   u.screen.m?._twin_pick(hex ? parseInt(hex, 16) : 0);
+};
+/* a picture the board took: under its twin's desk too, and kept here for after a reload (desk-kept.js), with the home
+ * it was made for, the board's now, as the board keeps it */
+function deskShown(u, p) {
+  const g = p.grid;
+  const kept = {
+    frame: p.frame.slice(), w: p.w, h: p.h, day: !!p.day, m: Array.from(p.m), perKm: p.perKm,
+    grid: { n: g.n, x0: g.x0, z0: g.z0, step: g.step, y: Int16Array.from(g.y) },
+    lat: u.screen.home?.lat ?? 0, lon: u.screen.home?.lon ?? 0,
+  };
+  u.screen.desk(kept);
+  keepDesk(u.mac, kept).catch((e) => console.warn(e));
+}
+
+/* the board's desk picture under its twin's desk as the board comes on its cable: the one this browser sent it, if the
+ * board says one is kept. one sent from another browser is not here: the desk's own map then. none kept on the board:
+ * none here either */
+async function deskToTwin(u, link, d) {
+  if (!d) {
+    return;                                            // no big desk, or a board before 0.19
+  }
+  if (!d.kept) {
+    u.screen.desk(null);
+    await forgetDesk(u.mac);
+    return;
+  }
+  const p = await keptDesk(u.mac);
+  if (u.link === link) {
+    u.screen.desk(p ?? null);
+  }
+}
+
+/* the map's 3D MAP TO BOARD: its picture to the board it shows, on that board's cable (link.js deskPicture), each step told
+ * back to the map; one at a time. TAKE IT OFF: the board's own map again */
+mapLink.onDeskSend = async (p) => {
+  const u = skyUnit;
+  if (!u?.link || !u.deskpic || u.deskBusy) {
+    mapLink.deskState({ state: 'failed', why: u?.deskBusy ? 'one is on its way already' : 'the board is not on its cable' });
+    return;
+  }
+  u.deskBusy = true;
+  const t0 = performance.now();
+  say(`${u.name}: the 3D map, ${Math.round(p.frame.length / 1024)} KB`, 'dim');
+  try {
+    const r = await u.link.deskPicture(p, (got, of) => mapLink.deskState({ state: 'sending', got, of }));
+    u.deskpic.kept = r.kept;
+    deskShown(u, p);
+    mapLink.deskState({ state: 'done', kept: r.kept, why: r.why });
+    say(`${u.name} has it, in ${Math.round((performance.now() - t0) / 1000)} s${r.kept ? '' : `, not kept: ${r.why}`}`, 'dim');
+  } catch (e) {
+    mapLink.deskState({ state: 'failed', why: e.message });
+    say(`${u.name}: the 3D map did not go, ${e.message}`, 'dim');
+  }
+  u.deskBusy = false;
+};
+mapLink.onDeskOff = async () => {
+  const u = skyUnit;
+  if (u?.link && await u.link.deskOff().catch(() => false)) {
+    if (u.deskpic) {
+      u.deskpic.kept = false;
+    }
+    u.screen.desk(null);                               // its twin's desk too: its own map, and none kept here
+    forgetDesk(u.mac).catch((e) => console.warn(e));
+    mapLink.deskState({ state: 'off' });
+  }
 };
 const app = {
   units: [],             // your boards
@@ -712,6 +844,7 @@ function pickSky() {
   }
   skyUnit = u;
   mapLink.board(u ? u.cfg : null);                     // the map on top goes to its home, or back to the made-up ones
+  mapLink.deskpic(u?.deskpic ?? null);                 // its desk: the map's 3D MAP TO BOARD for it
   if (u) {
     planesFrom(u);                                     // what it said last: a board answers only every 15 s
     mapLink.ships(u.sea ?? []);                         // none said yet: none, not the board before's
@@ -1057,7 +1190,7 @@ const FILES = {
       return u.online ? ['(starting, ask again)'] : ['(not connected)'];
     }
     const c = u.screen.cfg();
-    return [`theme=${THEMES[c.theme]}`, `look=${LOOKS[c.look]}`, `range=${Math.round(c.range)}`, `flip=${u.cfg?.flip ? 'on' : 'off'}`,
+    return [`theme=${u.screen.themes[c.theme]}`, `look=${LOOKS[c.look]}`, `range=${Math.round(c.range)}`, `flip=${u.cfg?.flip ? 'on' : 'off'}`,
       ...(u.cfg?.backlight !== undefined ? [`backlight=${BACKLIGHTS[u.cfg.backlight]}`] : []),
       ...(u.cfg?.night !== undefined ? [`night=${u.cfg.night ? BACKLIGHTS[u.cfg.night] : 'off'}`] : []),
       ...(u.cfg?.alerts !== undefined ? [`alerts=${maskWords(u.cfg.alerts, ALERTS)}`] : []),
@@ -1089,7 +1222,7 @@ const boardApi = {
   showAll: () => showAll(),
   showLive: (u) => showLive(u),
   files: FILES,
-  settings: [...THEMES.map((v) => `theme=${v}`), ...LOOKS.map((v) => `look=${v}`), ...RANGES.map((v) => `range=${v}`), ...Object.keys(SWITCHES).flatMap((k) => [`${k}=on`, `${k}=off`]), 'flip=on', 'flip=off',
+  settings: [...THEMES.map((v) => `theme=${v}`), ...THEMES_TUBE.filter((v) => !THEMES.includes(v)).map((v) => `theme=${v}`), ...LOOKS.map((v) => `look=${v}`), ...RANGES.map((v) => `range=${v}`), ...Object.keys(SWITCHES).flatMap((k) => [`${k}=on`, `${k}=off`]), 'flip=on', 'flip=off',
     ...SWEEPS.map((v) => `sweep=${v}`), ...FRAMES.map((v) => `frames=${v}`), ...BACKLIGHTS.map((p) => `backlight=${p}`), 'night=off', ...BACKLIGHTS.slice(1).map((p) => `night=${p}`),
     'alerts=all', 'alerts=none', ...ALERTS.map((a) => `alerts=${a}`), ...NAMES.map((v) => `names=${v}`),
     ...Object.entries(UNITS).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`)), ...WX_PAGES.map((p) => `wxpage=${p}`),
@@ -1321,7 +1454,8 @@ async function attach(link, port, who) {
     u = addUnit({ mac: who.mac, name: BOARDS[who.build].name, build: who.build });
     remember();
   }
-  if (twinFor(u.build, who.version).src !== u.screen.twinSrc) {
+  const twin = twinFor(u.build, who.version);
+  if (twin.src !== u.screen.twinSrc || twin.name !== u.screen.factory) {
     newScreen(u, who.version);                         // it runs another version than the radar it had here: that one's
   }
   await u.ready;
@@ -1461,6 +1595,15 @@ async function attach(link, port, who) {
   link.keep = setInterval(() => {
     link.send('OWLOS SKY ON').catch((e) => console.warn(e));
   }, 30000);
+  link.deskSize().then(async (d) => {                  // the big face's desk, or none: not waited for, the others say nothing
+    if (u.link === link) {
+      u.deskpic = d;
+      if (u === skyUnit) {
+        mapLink.deskpic(d);
+      }
+      await deskToTwin(u, link, d);
+    }
+  }).catch((e) => console.warn(e));
   tellHelp(u, false);
   askHelp();
   return u;
@@ -1893,6 +2036,7 @@ function unitFacts(u) {
 /* the boards sold with more than one screen: the board can't tell which it has. the page switches it
  * at once, BOOT in the first 8 seconds does the same on the board itself. the order is board.h's */
 const SCREENS = {
+  negative: { names: ['NORMAL', 'INVERTED'], words: 'Colours like a negative? This board is sold with two screens, try the other:' },
   three: { names: ['V1', 'V2', 'V3'], words: 'Picture mirrored, upside down, like a negative or in wrong colours? This board is sold with three screens, try the others:' },
   two: { names: ['RGB', 'BGR'], words: 'Red and blue swapped? Try the other colour order:' },
 };
@@ -2084,7 +2228,7 @@ function secView(u, el) {
     c.look === LOOKS.indexOf('weather') ? srow('WEATHER PAGE', 'the dial, or a graph', WX_PAGES.map((p, i) => sChip(p.toUpperCase(), `wxpage=${p}`, s.wxPage() === i)).join(''), true) : '',
     g.wx_for !== undefined ? srow('WEATHER FOR', 'comes by itself, then the look', TURNS.wx_for.map((m) => sChip(m ? `${m}` : 'OFF', `wx_for=${m || 'off'}`, g.wx_for === m)).join(''), true) : '',
     g.look_for !== undefined ? srow('LOOK FOR', 'then the weather again', TURNS.look_for.map((m) => sChip(`${m}`, `look_for=${m}`, g.look_for === m)).join(''), true) : '',
-    srow('COLOURS', 'five colour themes', THEMES.map((t, i) => sChip(t.toUpperCase(), `theme=${t}`, c.theme === i)).join(''), true),
+    srow('COLOURS', s.themes === THEMES ? 'five colour themes' : 'one for the whole board', s.themes.map((t, i) => sChip(t.toUpperCase(), `theme=${t}`, c.theme === i)).join(''), true),
     `<label class="srow wide"><div class="sname"><b>RANGE <span class="rangeword">${Math.round(c.range)}</span> KM</b><small>or drag inside the scope</small></div><input type="range" class="range" min="0" max="${RANGES.length - 1}" value="${range}"></label>`,
     srow('MAP UP', 'or drag the scope\'s rim', upStep(c.up ?? 0)),
     srow('MAP', 'OpenStreetMap under the scope', sToggle('map', !!c.map)),
@@ -2170,7 +2314,7 @@ function secRadar(u, el) {
     srow('DATA BLOCK', 'labels: climbing and speed', sw('block')),
     srow('AUTOPILOT', 'labels: the height it is set to', sw('autopilot')),
     srow('VECTORS', 'a line ahead of each plane', sw('vectors')),
-    !paper && s.opts.sweep !== undefined ? srow('SWEEP', 'the beam: full, dim or off', SWEEPS.map((w, i) => sChip(w.toUpperCase(), `sweep=${w}`, s.opts.sweep === i)).join('')) : '',
+    !paper && s.opts.sweep !== undefined ? srow('SWEEP', bigFace(u) ? 'the beam: off, soft, medium or classic' : 'the beam: full, dim or off', sweepChips(u, s)) : '',
     srow('BEAM STEPS', 'planes move as the beam passes', sw('beam_step')),
     srow('CLOCK', 'the time in UTC', sw('clock')),
     srow('LOST PLANES', 'dim when no fresh position', sw('lost')),
@@ -2377,6 +2521,7 @@ function secBoard(u, el, w, tab) {
         await u.link.close();
       }
       app.units = app.units.filter((v) => v !== u);
+      forgetDesk(u.mac).catch((e) => console.warn(e));   // and the desk picture this browser kept for it
       remember();
       desk.remove(u.mac);
       desk.remove(portId(u));
@@ -2800,9 +2945,10 @@ async function showAll() {
   const old = olds.length;
   const targets = [...new Set(olds.map(follows))];     // the stable, a beta, or both on one cable
   const to = targets.length === 1 ? ` TO ${targets[0]}` : '';
+  const colours = here().length ? [...new Set(here().flatMap((u) => u.screen.themes))] : THEMES;   // each board's own: a tube board has three
   const w = desk.get('all') ?? desk.make('all', 'On every board', { onClose: () => renderBar() });
   w.body.innerHTML = `<div class="pane common"><div class="field"><span>Look</span><div class="chips">${LOOKS.map((l) => `<button class="chip" data-every="look=${l}">${l.toUpperCase()}</button>`).join('')}</div></div>
-    <div class="field"><span>Colours</span><div class="chips">${THEMES.map((t) => `<button class="chip" data-every="theme=${t}">${t.toUpperCase()}</button>`).join('')}</div></div>
+    <div class="field"><span>Colours</span><div class="chips">${colours.map((t) => `<button class="chip" data-every="theme=${t}">${t.toUpperCase()}</button>`).join('')}</div></div>
     ${old ? `<button class="btn quiet updateall">UPDATE ${old === 1 ? 'THE OLD ONE' : `ALL ${old}`}${to}</button>` : ''}</div>`;
   w.body.querySelectorAll('[data-every]').forEach((el) => {
     el.addEventListener('click', () => term.run(`set ${el.dataset.every} --all`));

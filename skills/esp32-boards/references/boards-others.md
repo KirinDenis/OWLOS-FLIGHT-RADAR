@@ -71,7 +71,7 @@ except the 2.8" CYD, which has its own pins.
   40 MHz. Cheap and common. Some batches ignore the window commands: whole frames from PSRAM. The JSON for the N model
   names no touch. FusionEdge runs it: [jc3248w535](boards/jc3248w535.md).
 - Guition JC4827W543C: 4.3" S3, PSRAM `qio_opi`, NV3041A on QSPI with the same pins, 32 MHz, BL 1. GT911 at 0x5D on SDA 8, SCL 4,
-  RST 38, INT 3. SD 10, 11, 12, 13. The README says module N4R8. One of the boards a "4.3" Guition" ask could mean.
+  RST 38, INT 3. SD 10, 11, 12, 13. The README says module N4R8. Built, for the C and the R: [jc4827w543](boards/jc4827w543.md). One of the boards a "4.3" Guition" ask could mean.
 - ESP32-1732S019C and N: S3, 1.9" ST7789 170x320, GT911 or none (README table).
 
 ## RGB parallel from PSRAM

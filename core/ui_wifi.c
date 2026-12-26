@@ -22,10 +22,13 @@ void wifi_open(ui_t *u, ui_cmd_t *cmd)
     cmd->scan = 1;
 }
 
+/* the header's arrow and name look like the way back (page_header), and a finger goes there: they are BACK, CANCEL.
+ * they took no touch, the key at the foot only */
 int wifi_hit(const ui_t *u, int x, int y)
 {
     int b = bar_hit(x, y, 2);
     if (b >= 0) return HIT_BAR + b;
+    if (y < HEAD_H) return HIT_BAR + 1;                // BACK
     if (y < LIST_Y0 || y > BAR_Y - 3) return HIT_NONE;
     int k = (y - LIST_Y0 + u->wifi_scroll) / NET_H;
     return k >= 0 && k < u->net.n_aps ? HIT_NET + k : HIT_NONE;
@@ -113,6 +116,7 @@ void home_open(ui_t *u)
     memset(u->home_text, 0, sizeof u->home_text);
     u->view = VIEW_KEYS;
     u->kb_mode = KB_HOME;
+    u->kb_back = 0;                                    // to SET; the tube's SET says otherwise after this
     u->kb_page = 0;
     u->kb_typed = 0;
 }
@@ -134,6 +138,7 @@ void watch_open(ui_t *u)
     watch_text(&u->watch, u->watch_text, sizeof u->watch_text);
     u->view = VIEW_KEYS;
     u->kb_mode = KB_WATCH;
+    u->kb_back = 0;
     u->kb_page = 0;
     u->kb_typed = 0;
 }
@@ -180,6 +185,7 @@ int keys_hit(const ui_t *u, int x, int y)
 {
     int b = bar_hit(x, y, u->kb_mode == KB_PASS || u->kb_mode == KB_SHIPS ? 3 : 2);
     if (b >= 0) return HIT_BAR + b;
+    if (y < HEAD_H) return HIT_BAR + (u->kb_mode == KB_PASS || u->kb_mode == KB_SHIPS ? 1 : 0);   // CANCEL, as wifi_hit's header
     if (y < KB_Y0 || y >= KB_Y0 + 4 * KB_RH) return HIT_NONE;
     int col = x / KB_CW, row = (y - KB_Y0) / KB_RH;
     if (col < 0 || col > 9 || row < 0 || row > 3) return HIT_NONE;
@@ -295,30 +301,37 @@ void keys_draw(ui_t *u, canvas_t *cv)
     bar(u, cv, L, 3, u->wifi_pass[0] ? 2 : -1);
 }
 
+// the keyboard put away: back to SET, or to the window whose own SET opened it (the tube's)
+static void kb_done(ui_t *u)
+{
+    u->view = u->kb_back ? VIEW_MAIN : VIEW_SETUP;
+    u->kb_back = 0;
+}
+
 // the keys under the keyboard for the home, SHIPS' point and the watch list. 1: it was one of them
 static int text_bar(ui_t *u, int hit, ui_cmd_t *cmd)
 {
     if (u->kb_mode == KB_SHIPS) {                      // HOME, CANCEL, FIND
-        if (hit == HIT_BAR + 1) { u->view = VIEW_SETUP; return 1; }
+        if (hit == HIT_BAR + 1) { kb_done(u); return 1; }
         if (hit == HIT_BAR + 0) u->home_text[0] = 0;   // "": round home again
         else if (hit != HIT_BAR + 2) return 0;
         else if (!u->home_text[0]) { toast(u, "TYPE A PORT, OR LAT LON"); return 1; }
         cmd->ships = 1;
-        u->view = VIEW_SETUP;
+        kb_done(u);
         toast(u, u->home_text[0] ? "LOOKING FOR IT" : "SHIPS ROUND HOME");
         return 1;
     }
-    if (hit == HIT_BAR + 0) { u->view = VIEW_SETUP; return 1; }
+    if (hit == HIT_BAR + 0) { kb_done(u); return 1; }
     if (hit != HIT_BAR + 1) return 0;
     if (u->kb_mode == KB_WATCH) {                      // empty is fine: nothing watched
         cmd->watch = 1;
-        u->view = VIEW_SETUP;
+        kb_done(u);
         toast(u, u->watch_text[0] ? "WATCH LIST SAVED" : "NOTHING WATCHED");
         return 1;
     }
     if (!u->home_text[0]) { toast(u, "TYPE A TOWN, OR LAT LON"); return 1; }
     cmd->home = 1;                                     // the firmware says what it found
-    u->view = VIEW_SETUP;
+    kb_done(u);
     toast(u, "LOOKING FOR IT");
     return 1;
 }

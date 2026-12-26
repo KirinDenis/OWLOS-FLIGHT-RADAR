@@ -6,6 +6,18 @@
 static inline int imin(int a, int b) { return a < b ? a : b; }
 static inline int imax(int a, int b) { return a > b ? a : b; }
 
+/* the layout's pixels onto the glass (gfx.h GFX_Z, GFX_PX, GFX_PL), or none of that on a canvas of the big face's
+ * pages, which draw in the glass's own (canvas_t.glass) */
+#if GFX_SCALED
+#define CZ(cv, v)  ((cv)->glass ? (int)(v) : GFX_Z(v))
+#define CPX(cv, v) ((cv)->glass ? (float)(v) : GFX_PX(v))
+#define CPL(cv, v) ((cv)->glass ? (float)(v) : GFX_PL(v))
+#else
+#define CZ(cv, v)  (v)
+#define CPX(cv, v) (v)
+#define CPL(cv, v) (v)
+#endif
+
 // clip row range to the strip, returns 0 if nothing left
 static int clip_rows(const canvas_t *cv, int *ya, int *yb)
 {
@@ -22,12 +34,29 @@ static inline void plot(uint32_t *row, int x, uint32_t c, int a)
 
 CORE_HOT void gfx_fill(canvas_t *cv, int x, int y, int w, int h, uint32_t c, int a)
 {
-    int x0 = imax(GFX_Z(x), 0), x1 = imin(GFX_Z(x + w), GFX_PW) - 1;
-    int ya = GFX_Z(y), yb = GFX_Z(y + h) - 1;
+    int x0 = imax(CZ(cv, x), 0), x1 = imin(CZ(cv, x + w), GFX_PW) - 1;
+    int ya = CZ(cv, y), yb = CZ(cv, y + h) - 1;
     if (x0 > x1 || !clip_rows(cv, &ya, &yb)) return;
+    if (a >= 256 || a <= 0) {
+        for (int yy = ya; yy <= yb; yy++) {
+            uint32_t *row = gfx_row(cv, yy);
+            for (int xx = x0; xx <= x1; xx++) plot(row, xx, c, a);
+        }
+        return;
+    }
+    /* see-through: mixed once for each run of the same pixel under it, not once a pixel. a box over a plain ground, a
+     * label's card on the moving layer's empty band, is one mix (as plot's, the same pixels) */
+    uint32_t under = 0, mixed = gfx_mix(0, c, (uint32_t)a);
     for (int yy = ya; yy <= yb; yy++) {
         uint32_t *row = gfx_row(cv, yy);
-        for (int xx = x0; xx <= x1; xx++) plot(row, xx, c, a);
+        for (int xx = x0; xx <= x1; xx++) {
+            const uint32_t d = row[xx];
+            if (d != under) {
+                under = d;
+                mixed = gfx_mix(d, c, (uint32_t)a);
+            }
+            row[xx] = mixed;
+        }
     }
 }
 
@@ -62,6 +91,7 @@ static inline int cover(int g, int e0, int e1)
 CORE_HOT void gfx_hline(canvas_t *cv, int x0, int x1, int y, uint32_t c, int a)
 {
     if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
+    if (cv->glass) { hspan(cv, x0, x1, y, c, a); return; }   // the big face's: a glass pixel a pixel
     const int f0 = x0 * GFX_SCALE_NUM, f1 = (x1 + 1) * GFX_SCALE_NUM;           // along
     const int xs = f0 >> GFX_SCALE_SHIFT, xe = (f1 - 1) >> GFX_SCALE_SHIFT;
     const int e0 = y * GFX_SCALE_NUM, e1 = e0 + GFX_SCALE_NUM;                 // across
@@ -77,6 +107,7 @@ CORE_HOT void gfx_hline(canvas_t *cv, int x0, int x1, int y, uint32_t c, int a)
 CORE_HOT void gfx_vline(canvas_t *cv, int x, int y0, int y1, uint32_t c, int a)
 {
     if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
+    if (cv->glass) { vspan(cv, x, y0, y1, c, a); return; }
     const int f0 = y0 * GFX_SCALE_NUM, f1 = (y1 + 1) * GFX_SCALE_NUM;           // along
     const int ys = f0 >> GFX_SCALE_SHIFT, ye = (f1 - 1) >> GFX_SCALE_SHIFT;
     const int e0 = x * GFX_SCALE_NUM, e1 = e0 + GFX_SCALE_NUM;                 // across
@@ -92,7 +123,8 @@ CORE_HOT void gfx_vline(canvas_t *cv, int x, int y0, int y1, uint32_t c, int a)
 CORE_HOT void gfx_hline(canvas_t *cv, int x0, int x1, int y, uint32_t c, int a)
 {
     if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
-    const int xa = GFX_Z(x0), xb = GFX_Z(x1 + 1) - 1, r = GFX_Z(y);
+    if (cv->glass) { hspan(cv, x0, x1, y, c, a); return; }   // the big face's: a glass pixel a pixel
+    const int xa = CZ(cv, x0), xb = CZ(cv, x1 + 1) - 1, r = CZ(cv, y);
     hspan(cv, xa, xb, r, c, y & 1 ? a / 2 : a);
     hspan(cv, xa, xb, r + 1, c, y & 1 ? a : a / 2);
 }
@@ -100,7 +132,8 @@ CORE_HOT void gfx_hline(canvas_t *cv, int x0, int x1, int y, uint32_t c, int a)
 CORE_HOT void gfx_vline(canvas_t *cv, int x, int y0, int y1, uint32_t c, int a)
 {
     if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
-    const int ya = GFX_Z(y0), yb = GFX_Z(y1 + 1) - 1, r = GFX_Z(x);
+    if (cv->glass) { vspan(cv, x, y0, y1, c, a); return; }
+    const int ya = CZ(cv, y0), yb = CZ(cv, y1 + 1) - 1, r = CZ(cv, x);
     vspan(cv, r, ya, yb, c, x & 1 ? a / 2 : a);
     vspan(cv, r + 1, ya, yb, c, x & 1 ? a : a / 2);
 }
@@ -127,8 +160,8 @@ CORE_HOT void gfx_vline(canvas_t *cv, int x, int y0, int y1, uint32_t c, int a)
 // diagonal stripes, the "caution tape" bars like on the reference HUDs
 CORE_HOT void gfx_hatch(canvas_t *cv, int x, int y, int w, int h, uint32_t c, int a)
 {
-    int x0 = imax(GFX_Z(x), 0), x1 = imin(GFX_Z(x + w), GFX_PW) - 1;
-    int ya = GFX_Z(y), yb = GFX_Z(y + h) - 1;
+    int x0 = imax(CZ(cv, x), 0), x1 = imin(CZ(cv, x + w), GFX_PW) - 1;
+    int ya = CZ(cv, y), yb = CZ(cv, y + h) - 1;
     if (x0 > x1 || !clip_rows(cv, &ya, &yb)) return;
     for (int yy = ya; yy <= yb; yy++) {
         uint32_t *row = gfx_row(cv, yy);
@@ -210,7 +243,7 @@ static inline void span_at(const span_t *s, int y, int *xa, int *xb)
  * bounding box */
 CORE_HOT void gfx_line(canvas_t *cv, float x0, float y0, float x1, float y1, float w, uint32_t c, int a)
 {
-    x0 = GFX_PX(x0); y0 = GFX_PX(y0); x1 = GFX_PX(x1); y1 = GFX_PX(y1); w = GFX_PL(w);
+    x0 = CPX(cv, x0); y0 = CPX(cv, y0); x1 = CPX(cv, x1); y1 = CPX(cv, y1); w = CPL(cv, w);
     float hw = w * 0.5f;
     if (w < 1.0f) { a = (int)(a * w); hw = 0.5f; }   // thinner than 1px: draw 1px but fainter
     if (a <= 0) return;
@@ -221,10 +254,12 @@ CORE_HOT void gfx_line(canvas_t *cv, float x0, float y0, float x1, float y1, flo
     float dx = x1 - x0, dy = y1 - y0;
     float ady = fabsf(dy), len = gfx_sqrt(dx * dx + dy * dy);
     float ux = len > 1e-3f ? dx / len : 1.0f, uy = len > 1e-3f ? dy / len : 0.0f;
-    // along(x,y) = (x-x0)*ux + (y-y0)*uy, across = (x-x0)*-uy + (y-y0)*ux
+    // along(x,y) = (x-x0)*ux + (y-y0)*uy, across = (x-x0)*-uy + (y-y0)*ux. the offsets from the same whole number ways
+    // as the steps, so both are naught at the start: from the floats' ways they were off by the rounding times x and y,
+    // a pixel or two far out on the glass (x 600 on the 7"), and a curve of short pieces there came out rough
     const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);
-    const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
-    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
+    const int32_t a_0 = (int32_t)lroundf(-(x0 * (float)a_x + y0 * (float)a_y));
+    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf(-(x0 * (float)p_x + y0 * (float)p_y));
     const int32_t L = (int32_t)lroundf(len * FX), edge = (int32_t)lroundf((hw + 0.5f) * FX);
     span_t sp;
     span_of(&sp, x0, y0, dx, dy, len, reach, minx, maxx);   // steep: only round where it crosses a row
@@ -254,7 +289,7 @@ CORE_HOT void gfx_line(canvas_t *cv, float x0, float y0, float x1, float y1, flo
  * the next piece takes over there. no roots at all */
 CORE_HOT void gfx_seg(canvas_t *cv, float x0, float y0, float x1, float y1, float w, uint32_t c, int a)
 {
-    x0 = GFX_PX(x0); y0 = GFX_PX(y0); x1 = GFX_PX(x1); y1 = GFX_PX(y1); w = GFX_PL(w);
+    x0 = CPX(cv, x0); y0 = CPX(cv, y0); x1 = CPX(cv, x1); y1 = CPX(cv, y1); w = CPL(cv, w);
     float hw = w * 0.5f;
     if (w < 1.0f) { a = (int)(a * w); hw = 0.5f; }   // thinner than 1px: draw 1px but fainter
     if (a <= 0) return;
@@ -266,9 +301,9 @@ CORE_HOT void gfx_seg(canvas_t *cv, float x0, float y0, float x1, float y1, floa
     if (len < 1e-3f) return;
     float minx = fminf(x0, x1) - reach, maxx = fmaxf(x0, x1) + reach;
     float ux = dx / len, uy = dy / len;
-    const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);
-    const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
-    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
+    const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);   // the offsets as gfx_line's
+    const int32_t a_0 = (int32_t)lroundf(-(x0 * (float)a_x + y0 * (float)a_y));
+    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf(-(x0 * (float)p_x + y0 * (float)p_y));
     const int32_t L = (int32_t)lroundf(len * FX), edge = (int32_t)lroundf((hw + 0.5f) * FX);
     span_t sp;
     span_of(&sp, x0, y0, dx, dy, len, reach, minx, maxx);
@@ -326,7 +361,7 @@ CORE_HOT void gfx_seg_halo(canvas_t *cv, float x0, float y0, float x1, float y1,
 {
     const int n = part == 1 ? H->nc : part == 2 ? H->nh : H->n;
     if (n <= 0) return;
-    x0 = GFX_PX(x0); y0 = GFX_PX(y0); x1 = GFX_PX(x1); y1 = GFX_PX(y1);
+    x0 = CPX(cv, x0); y0 = CPX(cv, y0); x1 = CPX(cv, x1); y1 = CPX(cv, y1);
     const int32_t edge = (int32_t)n << 4;              // where the halo ends, 1/256 px
     const float reach = (float)n / 16.0f + 0.5f;
     const float dx = x1 - x0, dy = y1 - y0, ady = fabsf(dy), len = gfx_sqrt(dx * dx + dy * dy);
@@ -348,13 +383,13 @@ CORE_HOT void gfx_seg_halo(canvas_t *cv, float x0, float y0, float x1, float y1,
     int ya = (int)floorf(fminf(y0, y1) - reach - more), yb = (int)ceilf(fmaxf(y0, y1) + reach + more);
     if (!clip_rows(cv, &ya, &yb)) return;
     const float minx = fminf(x0, x1) - reach - more, maxx = fmaxf(x0, x1) + reach + more;
-    const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);
-    const int32_t a_0 = (int32_t)lroundf(-(x0 * ux + y0 * uy) * FX);
-    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf((x0 * uy - y0 * ux) * FX);
+    const int32_t a_x = (int32_t)lroundf(ux * FX), a_y = (int32_t)lroundf(uy * FX);   // the offsets as gfx_line's
+    const int32_t a_0 = (int32_t)lroundf(-(x0 * (float)a_x + y0 * (float)a_y));
+    const int32_t p_x = -a_y, p_y = a_x, p_0 = (int32_t)lroundf(-(x0 * (float)p_x + y0 * (float)p_y));
     const int32_t L = (int32_t)lroundf(len * FX);
     // past the start's cut, and short of the end's: how far a pixel is along each cut's vector, from its end
-    const int32_t s_x = (int32_t)lroundf(c0x * FX), s_y = (int32_t)lroundf(c0y * FX), s_0 = (int32_t)lroundf(-(x0 * c0x + y0 * c0y) * FX);
-    const int32_t e_x = (int32_t)lroundf(c1x * FX), e_y = (int32_t)lroundf(c1y * FX), e_0 = (int32_t)lroundf(-(x1 * c1x + y1 * c1y) * FX);
+    const int32_t s_x = (int32_t)lroundf(c0x * FX), s_y = (int32_t)lroundf(c0y * FX), s_0 = (int32_t)lroundf(-(x0 * (float)s_x + y0 * (float)s_y));
+    const int32_t e_x = (int32_t)lroundf(c1x * FX), e_y = (int32_t)lroundf(c1y * FX), e_0 = (int32_t)lroundf(-(x1 * (float)e_x + y1 * (float)e_y));
     const uint8_t *hc = part & 1 ? H->c : NULL, *hh = part & 2 ? H->h : NULL;
     span_t sp;
     span_of(&sp, x0, y0, dx, dy, len, reach + more, minx, maxx);   // steep: only round where it crosses a row
@@ -388,7 +423,7 @@ CORE_HOT void gfx_seg_halo(canvas_t *cv, float x0, float y0, float x1, float y1,
 CORE_HOT void gfx_ring_halo(canvas_t *cv, float cx, float cy, float r, const gfx_halo_t *H, uint32_t c, uint32_t hot)
 {
     if (H->n <= 0) return;
-    cx = GFX_PX(cx); cy = GFX_PX(cy); r = GFX_PL(r);
+    cx = CPX(cv, cx); cy = CPX(cv, cy); r = CPL(cv, r);
     const float out = (float)H->n / 16.0f, ro = r + out + 1.0f, ri = r - out - 1.0f;
     int ya = (int)floorf(cy - ro), yb = (int)ceilf(cy + ro);
     if (!clip_rows(cv, &ya, &yb)) return;
@@ -448,7 +483,7 @@ CORE_HOT void gfx_ring_halo(canvas_t *cv, float cx, float cy, float r, const gfx
 // a soft dot at a sub-pixel spot, shared out over the 2x2 pixels round it: a trail's point
 CORE_HOT void gfx_dot(canvas_t *cv, float x, float y, uint32_t c, int a)
 {
-    x = GFX_PX(x); y = GFX_PX(y);
+    x = CPX(cv, x); y = CPX(cv, y);
     int fx = (int)lroundf(x * 16.0f) - 8, fy = (int)lroundf(y * 16.0f) - 8;   // the dot's centre is a pixel's centre
     int ix = fx >> 4, iy = fy >> 4, wx = fx & 15, wy = fy & 15;
     for (int j = 0; j < 2; j++) {
@@ -466,7 +501,7 @@ CORE_HOT void gfx_dot(canvas_t *cv, float x, float y, uint32_t c, int a)
 
 CORE_HOT void gfx_ring(canvas_t *cv, float cx, float cy, float r, float w, uint32_t c, int a)
 {
-    cx = GFX_PX(cx); cy = GFX_PX(cy); r = GFX_PL(r); w = GFX_PL(w);
+    cx = CPX(cv, cx); cy = CPX(cv, cy); r = CPL(cv, r); w = CPL(cv, w);
     float hw = w * 0.5f;
     if (w < 1.0f) { a = (int)(a * w); hw = 0.5f; }
     float ro = r + hw + 1.0f, ri = r - hw - 1.0f;
@@ -526,7 +561,7 @@ CORE_HOT void gfx_ring(canvas_t *cv, float cx, float cy, float r, float w, uint3
 
 CORE_HOT void gfx_disc(canvas_t *cv, float cx, float cy, float r, uint32_t c, int a)
 {
-    cx = GFX_PX(cx); cy = GFX_PX(cy); r = GFX_PL(r);
+    cx = CPX(cv, cx); cy = CPX(cv, cy); r = CPL(cv, r);
     float ro = r + 1.0f;
     int ya = (int)floorf(cy - ro), yb = (int)ceilf(cy + ro);
     if (!clip_rows(cv, &ya, &yb)) return;
@@ -569,7 +604,7 @@ CORE_HOT void gfx_disc(canvas_t *cv, float cx, float cy, float r, uint32_t c, in
 // soft additive glow, (1 - d^2/r^2)^2 so no sqrt needed. in 1/16 px, whole numbers
 CORE_HOT void gfx_glow(canvas_t *cv, float cx, float cy, float r, uint32_t c, int a)
 {
-    cx = GFX_PX(cx); cy = GFX_PX(cy); r = GFX_PL(r);
+    cx = CPX(cv, cx); cy = CPX(cv, cy); r = CPL(cv, r);
     if (a <= 0 || r <= 0.5f) return;
     int ya = (int)floorf(cy - r), yb = (int)ceilf(cy + r);
     if (!clip_rows(cv, &ya, &yb)) return;
@@ -616,7 +651,7 @@ CORE_HOT static void convex(canvas_t *cv, const float *xy, int n, uint32_t c, in
 {
 #if GFX_SCALED
     float glass[24];
-    for (int i = 0; i < 2 * n; i++) glass[i] = GFX_PX(xy[i]);
+    for (int i = 0; i < 2 * n; i++) glass[i] = CPX(cv, xy[i]);
     xy = glass;
 #endif
     float area = 0;
@@ -626,49 +661,56 @@ CORE_HOT static void convex(canvas_t *cv, const float *xy, int n, uint32_t c, in
     }
     if (fabsf(area) < 1e-3f) return;
     float sgn = area > 0 ? 1.0f : -1.0f, minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
-    int32_t ex[12], ey[12], e0[12];                    // inside when ex*x + ey*y + e0 >= 0
+    for (int i = 0; i < n; i++) {
+        minx = fminf(minx, xy[2 * i]); maxx = fmaxf(maxx, xy[2 * i]);
+        miny = fminf(miny, xy[2 * i + 1]); maxy = fmaxf(maxy, xy[2 * i + 1]);
+    }
+    /* the edges are counted from the shape's own corner (ox, oy), not the screen's: a slope rounded to 1/FX is off by
+     * up to half of that a pixel, and so many pixels from where it is counted. from the screen's corner that was a pixel
+     * and a half at the 7"'s right edge, a gear's tooth come off its body there with the ground in the gap */
+    const int ox = (int)floorf(minx), oy = (int)floorf(miny);
+    int32_t ex[12], ey[12], e0[12];                    // inside when ex*(x - ox) + ey*(y - oy) + e0 >= 0
     for (int i = 0; i < n; i++) {
         int j = (i + 1) % n;
-        float x0 = xy[2 * i], y0 = xy[2 * i + 1], x1 = xy[2 * j], y1 = xy[2 * j + 1];
+        float x0 = xy[2 * i] - (float)ox, y0 = xy[2 * i + 1] - (float)oy, x1 = xy[2 * j] - (float)ox, y1 = xy[2 * j + 1] - (float)oy;
         float vx = x1 - x0, vy = y1 - y0, l = gfx_sqrt(vx * vx + vy * vy);
         if (l < 1e-4f) l = 1e-4f;
         float nx = -vy / l * sgn, ny = vx / l * sgn;
         ex[i] = (int32_t)lroundf(nx * FX);
         ey[i] = (int32_t)lroundf(ny * FX);
         e0[i] = (int32_t)lroundf(-(nx * x0 + ny * y0) * FX);
-        minx = fminf(minx, x0); maxx = fmaxf(maxx, x0);
-        miny = fminf(miny, y0); maxy = fmaxf(maxy, y0);
     }
     int ya = (int)floorf(miny) - 1, yb = (int)ceilf(maxy) + 1;
     if (!clip_rows(cv, &ya, &yb)) return;
     int xa = imax((int)floorf(minx) - 1, 0), xb = imin((int)ceilf(maxx) + 1, GFX_PW - 1);
     for (int y = ya; y <= yb; y++) {
         uint32_t *row = gfx_row(cv, y);
+        const int32_t ry = y - oy;
         /* where on this row every edge leaves some coverage: edge i needs ex*x + c > -FX/2. a turned
-         * thin part fills a few pixels of its box a row, the rest is not walked. the division
-         * rounds towards zero, which only widens the span */
+         * thin part fills a few pixels of its box a row, the rest is not walked. each division rounds
+         * the way that widens the span (near the shape's corner its quotients go either side of 0) */
         int sa = xa, sb = xb;
         for (int i = 0; i < n && sa <= sb; i++) {
-            int32_t need = -FX / 2 + 1 - (ey[i] * y + e0[i]);
-            if (ex[i] > 0) sa = imax(sa, need / ex[i]);
-            else if (ex[i] < 0) sb = imin(sb, need / ex[i]);
+            int32_t need = -FX / 2 + 1 - (ey[i] * ry + e0[i]);
+            if (ex[i] > 0) sa = imax(sa, ox + div_floor(need, ex[i]));
+            else if (ex[i] < 0) sb = imin(sb, ox + div_ceil(need, ex[i]));
             else if (need > 0) sb = sa - 1;
         }
         if (sa > sb) continue;
         int ia = sa, ib = sb;                          // the inside: every edge FX / 2 off or more
         for (int i = 0; i < n && ia <= ib; i++) {
-            const int32_t need = FX / 2 - (ey[i] * y + e0[i]);
-            if (ex[i] > 0) ia = imax(ia, div_ceil(need, ex[i]));
-            else if (ex[i] < 0) ib = imin(ib, div_floor(need, ex[i]));
+            const int32_t need = FX / 2 - (ey[i] * ry + e0[i]);
+            if (ex[i] > 0) ia = imax(ia, ox + div_ceil(need, ex[i]));
+            else if (ex[i] < 0) ib = imin(ib, ox + div_floor(need, ex[i]));
             else if (need > 0) ib = ia - 1;
         }
         int32_t e[12];
-        for (int i = 0; i < n; i++) e[i] = ex[i] * sa + ey[i] * y + e0[i];
+        for (int i = 0; i < n; i++) e[i] = ex[i] * (sa - ox) + ey[i] * ry + e0[i];
         int x = sa;
         for (; x <= sb && x < ia; x++) convex_px(row, x, e, ex, n, c, a);
         if (x <= ib) {
             for (; x <= ib; x++) plot(row, x, c, a);
-            for (int i = 0; i < n; i++) e[i] = ex[i] * x + ey[i] * y + e0[i];
+            for (int i = 0; i < n; i++) e[i] = ex[i] * (x - ox) + ey[i] * ry + e0[i];
         }
         for (; x <= sb; x++) convex_px(row, x, e, ex, n, c, a);
     }

@@ -132,6 +132,22 @@ the bus (R): a cure starts in `tank_draw.c`, not in the SPI clock.
 The model's floats are cheap on the CYD's ESP32; on the C3 they are done in software, so the model and the look are the
 parts to watch there (R). Read the 5 s log the example prints before curing anything (frame-and-speed.md).
 
+## Four classic demos, drawn in light
+
+[decomposition/tube-look](../../../decomposition/tube-look/README.md), folder `demos/`, has four more, one file each,
+with the same split: the world moves in fixed ticks with its own seeded random numbers, the drawing only reads it
+(P: built for the 2.8" CYD, run and checked on the PC and in the browser):
+
+- `vector.c`: a tesseract turned in two planes at once and seen in perspective twice. Its edges go into a phosphor
+  (`core/glow.c`) that fades by time, so the motion leaves a trail; the near edges are brighter. A finger turns it.
+- `stars.c`: each star drawn as the streak from where it was a tick ago. A finger steers where they come from.
+- `plasma.c`: four waves from a table of 256 sines in whole numbers, worked out again every frame from the time alone,
+  and drawn as the lines of their levels. A finger moves the point the last wave rings out from.
+- `fire.c`: the old demos' fire, each pixel the mean of those under it, a hair cooler, over a floor that burns in
+  drifting patches. A finger throws sparks.
+
+Each has one knob, `-` and `+` beside it: SPIN, SPEED, FLOW, HEAT.
+
 ## Not done yet
 
 - The sound of the tank: planned as its own example.

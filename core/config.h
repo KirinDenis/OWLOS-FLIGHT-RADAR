@@ -29,6 +29,7 @@
 #define DISPLAY_WT32S3_320x240   24   // Wireless-Tag WT32S3-28S PRO 2.8": ESP32-S3, ST7789 on an 8-bit parallel bus, FT6336U touch
 #define DISPLAY_HW656_320x170    25   // an ESP32 board with a 1.9" ST7789 170x320 and no touch, HW-656 on its back
 #define DISPLAY_WAVE128_240x240  26   // Waveshare ESP32-S3-Touch-LCD-1.28: ESP32-S3, GC9A01, CST816 touch, the 2424S012C's chips on other pins
+#define DISPLAY_JC4827W543_480x272 27 // Guition JC4827W543 4.3": ESP32-S3, NV3041A on QSPI, GT911 (C) or XPT2046 (R) touch
 
 #ifndef RADAR_DISPLAY
 #define RADAR_DISPLAY DISPLAY_ILI9341_320x240
@@ -112,13 +113,15 @@
 #define GFX_SCALE_NUM 5              // 5/2
 #define GFX_SCALE_SHIFT 1
 #define RADAR_RGB_BUS 1
-#elif RADAR_DISPLAY == DISPLAY_4827S043_480x272
+#elif RADAR_DISPLAY == DISPLAY_4827S043_480x272 || RADAR_DISPLAY == DISPLAY_JC4827W543_480x272
 /* the 4.3" 480x272: a layout of its own, one pixel one pixel. the 2.8"'s choices where they go by the
  * height (the pages, the keyboard, the gear), as everything under 320 rows takes. its panel, 219 wide,
  * takes the wide panels' letters (PANEL_WIDE), in rows a little shorter */
 #define GFX_W 480
 #define GFX_H 272
-#define RADAR_RGB_BUS 1
+#if RADAR_DISPLAY == DISPLAY_4827S043_480x272
+#define RADAR_RGB_BUS 1              // the JC4827W543's panel is on QSPI, its bytes go the SPI screens' way round
+#endif
 #else
 #error "unknown RADAR_DISPLAY, see config.h"
 #endif
@@ -154,6 +157,18 @@
 #else
 #define RADAR_OVERLAY_COLS 0
 #endif
+/* the big face (0.19): the S3 boards with an RGB panel of 800x480 and more draw their own pages in the glass's own
+ * pixels, laid out in 800ths of the 7"'s width and scaled for the 7B (ui_bigdesk.c), not the 3.5"'s layout put on the
+ * glass half as big again. a page not made for it yet keeps the scaled layout meanwhile. the 4.3" 480x272 and the P4
+ * boards stay as they are */
+#define RADAR_BIG (RADAR_DISPLAY == DISPLAY_CROWADV50_800x480 || RADAR_DISPLAY == DISPLAY_JC8048W550_800x480 || \
+                   RADAR_DISPLAY == DISPLAY_CROW70_800x480 || RADAR_DISPLAY == DISPLAY_CROW50_800x480 || \
+                   RADAR_DISPLAY == DISPLAY_WAVE7_800x480 || RADAR_DISPLAY == DISPLAY_WAVE7B_1024x600)
+
+/* its radar as a tube draws one, every pixel of the scope lit anew each frame (firmware/main/tube.c), with its side of
+ * pages and instruments (tube_side.c, tube_pages.c, tube_six.c): the Waveshare 7" so far, which has the third frame and
+ * the time for it. the others have ui_bigradar.c's */
+#define RADAR_TUBE (RADAR_DISPLAY == DISPLAY_WAVE7_800x480)
 
 #ifndef RADAR_ROUND
 #define RADAR_ROUND 0
@@ -175,7 +190,8 @@
                          RADAR_DISPLAY == DISPLAY_ZLX2_320x240 || RADAR_DISPLAY == DISPLAY_2432S032_320x240 || \
                          RADAR_DISPLAY == DISPLAY_FNK0104N_480x320 || \
                          RADAR_DISPLAY == DISPLAY_ILI9488S3_480x320 || RADAR_DISPLAY == DISPLAY_WT32S3_320x240 || \
-                         RADAR_DISPLAY == DISPLAY_4827S043_480x272 || GFX_SCALED)
+                         RADAR_DISPLAY == DISPLAY_4827S043_480x272 || RADAR_DISPLAY == DISPLAY_JC4827W543_480x272 || \
+                         GFX_SCALED)
 
 /* the RPi LCD and the 1.9" HW-656 have no touch: BOOT does what it can there, the site sends the rest */
 #define RADAR_HAS_TOUCH RADAR_TOUCH_CAL
@@ -255,6 +271,8 @@
 #define RADAR_BOARD "5\" M5STACK TAB5, ESP32-P4"
 #elif RADAR_DISPLAY == DISPLAY_4827S043_480x272
 #define RADAR_BOARD "4.3\" ESP32-4827S043, S3"
+#elif RADAR_DISPLAY == DISPLAY_JC4827W543_480x272
+#define RADAR_BOARD "4.3\" Guition JC4827W543, S3"
 #elif RADAR_DISPLAY == DISPLAY_CROW70_800x480
 #define RADAR_BOARD "7\" CrowPanel 7.0, S3"
 #elif RADAR_DISPLAY == DISPLAY_WAVE7_800x480

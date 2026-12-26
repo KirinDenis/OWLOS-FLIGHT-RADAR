@@ -14,6 +14,7 @@
 #include "button.h"
 #include "keys.h"
 #include "console.h"
+#include "deskpic.h"
 #include "demo.h"
 #include "display.h"
 #include "font.h"
@@ -35,6 +36,7 @@ volatile uint32_t g_busy;                              // TEMP (busy.h): here, a
 #include "wx_parse.h"
 #if RADAR_OVERLAY
 #include "ovl.h"
+#include "tube.h"
 #endif
 #ifdef PIN_AMP_EN
 #include "driver/gpio.h"
@@ -46,6 +48,7 @@ volatile uint32_t g_busy;                              // TEMP (busy.h): here, a
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_ota_ops.h"           // esp_ota_get_running_partition, asked once before the PSRAM stacks
 #include "esp_memory_utils.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -93,6 +96,9 @@ static volatile int      s_sea_at_new;     // the site or the fetch task changed
 #if UI_DESK
 static uint8_t           s_map_light;      // the desk's MAP light or dark: store_load_map_light. the screen task's
 static int16_t           s_dome_up;        // SKY's dome turned this far: store_load_dome_up. the screen task's
+#if RADAR_BIG
+static uint8_t           s_desk_bare;      // the big desk's HIDE PANELS: store_load_desk_bare. the screen task's
+#endif
 static int               s_start;          // the app it starts in (core/ui.h ui_start_now): store_load_start. the screen task's
 #define START_SETTLE_MS 3000               /* kept once it has stayed this long: an app passed through is not written */
 #endif
@@ -176,6 +182,15 @@ static void lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_lock); }
 #endif
 
+/* home as the settings have it now (deskpic.h): the desk's picture is kept for it */
+void main_home(float *lat, float *lon)
+{
+    lock();
+    *lat = s_cfg.lat;
+    *lon = s_cfg.lon;
+    unlock();
+}
+
 /* --- asking the server --- */
 
 /* the open networks: no key, a request a second at most. latitude, longitude, radius in NM.
@@ -192,7 +207,20 @@ static float vague(float deg) { return roundf(deg * 100.0f) / 100.0f; }
 
 // a bit more than the scope, so planes on their way in show on the rim first. the flat square
 // reaches further, into its corners
-static float ask_km(const fr_cfg_t *c) { return range_km(c) * (!RADAR_ROUND && c->look != LOOK_RADAR ? 2.4f : 1.6f); }
+/* the box the planes are asked for in: 1.6 of the range round the scope; the flat map's 2.4 for its darts at its edges. the
+ * tube's MAP has no darts: to its corners, its left's (1.57 of its lens) or all of the glass's with the side away (2.08);
+ * its lens 1.6, or to the glass's corners with the side away (2.12) */
+static float ask_km(const fr_cfg_t *c)
+{
+    const int map = RADAR_TUBE && (c->look == LOOK_MAP || c->look == LOOK_CLASSIC), flat = !RADAR_ROUND && c->look != LOOK_RADAR && !map;
+#if RADAR_TUBE
+    if (map) return range_km(c) * tube_map_far();
+    if (c->look == LOOK_RADAR) {
+        return range_km(c) * tube_lens_far();
+    }
+#endif
+    return range_km(c) * (flat ? 2.4f : 1.6f);
+}
 
 static void free_url(const fr_cfg_t *c, int server, char *url, int cap)
 {
@@ -233,6 +261,7 @@ static void *iram_first(size_t bytes)
 #endif
 }
 
+#if !RADAR_TUBE                                        // the 7" has one map for all of its pages (tube.c tube_map)
 static CORE_BIG map_t      s_map;
 static CORE_BIG map_plan_t s_plan;
 static int        s_map_read;          // tiles that went into s_map
@@ -253,14 +282,23 @@ _Static_assert(MAP_TILES_MAX <= 64, "a bit a tile in s_map_done");
 #define MAP_OFF_MS 600u
 static volatile uint32_t s_map_off;                    // since when no map is shown, 0: one is. the screen task's
 static uint8_t           s_map_making;                 // the fetch task is at the picture: not let go. under s_lock
+#if RADAR_BIG
+static volatile uint8_t  s_desk_map;                   // the big face's desk is up: the map is its own (bigdesk_ground)
+#endif
 #endif
 
 static void map_service(const fr_cfg_t *c)
 {
     if (!c->map) return;
-    const float kpx = ui_ground_kpx(c);
+    float kpx = ui_ground_kpx(c);
     int w, h, disc;
     ui_ground_size(c, &w, &h, &disc);                       // the look sets its size: the whole screen or the disc
+#if RADAR_BIG
+    if (s_desk_map) {                                       // the big face's desk: home under all of the glass, zoom 12
+        bigdesk_ground(c, &kpx, &w, &h);
+        disc = 0;
+    }
+#endif
     int same = s_map.ready && s_map.lat == c->lat && s_map.lon == c->lon && s_map.kpx == kpx && s_map.w == w && s_map.h == h;
     /* a map not whole, or not made, tried while another look was up: asked again at once when the look changes,
      * not 15 s on. WEATHER keeps the radar's map ready, and on the 2.8" since 0.17's weather page its tables hold the
@@ -337,6 +375,7 @@ static void map_service(const fr_cfg_t *c)
              s_plan.z, read, s_plan.ntiles, (int)((esp_timer_get_time() - t0) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
              (unsigned)low_fetch, (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
 }
+#endif
 
 /* --- home's town and country, when the site sent none: OpenStreetMap's Nominatim, asked once a
  * home with the same rounded point the plane servers get --- */
@@ -381,6 +420,18 @@ static int home_refused(void)
     return r;
 }
 
+/* Nominatim takes a request a second (operations.osmfoundation.org/policies/nominatim): each one waits for the second
+ * since the one before it began. a home found by search was asked about in reverse at once after (geocode) */
+static void osm_gap(void)
+{
+    static uint32_t at;
+    const uint32_t gone = now_ms() - at;
+    if (at && gone < 1100u) {
+        vTaskDelay(pdMS_TO_TICKS(1100u - gone));
+    }
+    at = now_ms() | 1u;
+}
+
 /* asked once a home, after power on too, with the same rounded point the plane servers get. a home
  * Nominatim did not answer about is asked again five minutes on */
 static void geocode(void)
@@ -404,6 +455,7 @@ static void geocode(void)
     text_t t = { s_osm, 0, sizeof s_osm };
     s_osm[0] = 0;
     int status = 0;
+    osm_gap();
     net_get(s_osm_url, NULL, to_text, &t, &status);
     char place[sizeof c.place] = "", country[sizeof c.country] = "", code[sizeof s_home_cc] = "";
     for (int i = 0; i < (int)(sizeof PLACE_KIND / sizeof PLACE_KIND[0]) && !place[0]; i++) json_str(buf, PLACE_KIND[i], place, sizeof place);
@@ -508,6 +560,7 @@ static int search(const char *q)
     text_t t = { s_osm, 0, sizeof s_osm };
     s_osm[0] = 0;
     int status = 0;
+    osm_gap();
     net_get(s_osm_url, NULL, to_text, &t, &status);
     return status;
 }
@@ -534,7 +587,6 @@ static int find_place(const char *ask, const char *here, const char *what, float
         snprintf(q, sizeof q, "%s, %s", ask, here);
         status = search(q);
         json_str(buf, "lat", slat, sizeof slat);
-        if (!slat[0]) vTaskDelay(pdMS_TO_TICKS(1100));    // Nominatim takes a request a second
     }
     if (!slat[0]) {
         status = search(ask);
@@ -758,6 +810,53 @@ static void wx_service(const fr_cfg_t *c)
 }
 
 #if DESK_SQUARE
+#if RADAR_TUBE
+/* SHIPS at a point of its own on the tube: the forecast there, for its WEATHER page and nothing else. asked while they are on
+ * the screen, as home's: every half an hour, and at once for another point */
+static EXT_RAM_BSS_ATTR weather_t s_sea_wx[2];
+static int   s_sea_wx_cur = -1;                        // the one the screen reads, -1: none of this point. under s_lock
+static void sea_wx_service(float at_lat, float at_lon)
+{
+    static uint32_t asked;
+    static int heard;
+    static float for_lat = 999, for_lon = 999;
+    const float lat = roundf(at_lat * 10.0f) / 10.0f, lon = roundf(at_lon * 10.0f) / 10.0f;
+    const uint32_t now = now_ms();
+    const int other = lat != for_lat || lon != for_lon;
+    if (!other && asked && now - asked < (heard ? WX_EVERY_MS : WX_RETRY_MS)) {
+        return;
+    }
+    if (other) {                                       // the last point's is not shown here
+        lock();
+        s_sea_wx_cur = -1;
+        unlock();
+    }
+    for_lat = lat;
+    for_lon = lon;
+    asked = now ? now : 1;
+    heard = 0;
+    char *buf = malloc(WX_BUF);
+    if (!buf) {
+        return;
+    }
+    static char url[512];
+    text_t t = { buf, 0, WX_BUF };
+    int status = 0;
+    buf[0] = 0;
+    wx_url_forecast(url, sizeof url, lat, lon);
+    net_get(url, NULL, to_text, &t, &status);
+    weather_t *w = &s_sea_wx[s_sea_wx_cur == 0 ? 1 : 0];
+    if (status == 200 && t.n < WX_BUF - 1 && wx_parse_forecast(buf, w)) {
+        lock();
+        s_sea_wx_cur = w == &s_sea_wx[0] ? 0 : 1;
+        unlock();
+        heard = 1;
+    }
+    ESP_LOGI(TAG, "weather where SHIPS looks: HTTP %d, %d bytes, %s", status, t.n, heard ? "read" : "not read");
+    free(buf);
+}
+#endif
+
 /* --- the desk's SHIPS (core/ui_sea.c): Open Waters AIS round home, every SEA_EVERY_MS while they are on the
  * screen and only then, as the map's tiles (the desk says ON DEMAND). their two tables, 4.5 KB, are made at the
  * first question and let go SEA_KEEP_MS after the ships left the screen, by the screen task, never while one is
@@ -808,6 +907,7 @@ static int page_there(void);
  * point they were asked round (SHIPS' own point is in the CFG line: ships_lat) */
 static void sea_out(void)
 {
+    enum { TELL = 24 };                                // the nearest so many: a line each, half a kilobyte, at 115200 baud
     static vessel_t v;                                 // only the fetch task: off its stack
     static char line[640];
     if (!page_there()) return;
@@ -823,8 +923,11 @@ static void sea_out(void)
         lock();
         const int here = s_sea && s_sea_cur >= 0 && i < s_sea[s_sea_cur].n;
         if (here) v = s_sea[s_sea_cur].v[i];
+        int nearer = 0;
+        for (int k = 0; here && n > TELL && k < s_sea[s_sea_cur].n; k++) nearer += s_sea[s_sea_cur].v[k].dist < v.dist;
         unlock();
         if (!here) break;
+        if (nearer >= TELL) continue;
         if (sea_feature_json(line, sizeof line, &v, now, utc) > 0) printf("OWLOS SHIP %s\n", line);
     }
     printf("OWLOS SEA END %d\n", n);
@@ -851,9 +954,28 @@ static void sea_service(const fr_cfg_t *c, int demo)
     const float lat = vague(away ? at.lat : c->lat), lon = vague(away ? at.lon : c->lon);
     float km_e, km_n;
     sea_reach(c, &km_e, &km_n);
+    float lens = 0;
+    int less = 0;
+#if RADAR_TUBE
+    static int heavy;                                  // the last answer's bytes
+    if (c->look == LOOK_RADAR) {                       // the lens and a rim round it: a port's answer is long as it is
+        lens = tube_lens_km(c, lat);
+        km_e = km_n = lens * 1.15f + 1.5f;
+        less = km_e < for_e * 0.6f;                    // a closer range: its table is thinned to it (sea.c keep)
+    } else if (c->look == LOOK_MAP || c->look == LOOK_CLASSIC) {   // MAP: its left, as the glass is turned
+        lens = tube_lens_km(c, lat);
+        tube_map_km(c, lat, &km_e, &km_n);
+        less = km_e < for_e * 0.6f;
+    }
+#endif
     // at once when they come on the screen, or home moved, or the scope reaches past what was asked
-    const int news = !was_on || (shown && !was_shown) || lat != for_lat || lon != for_lon || km_e > for_e || km_n > for_n;
-    const uint32_t every = demo ? SEA_DEMO_MS : !shown && s_sea_none ? SEA_QUIET_MS : SEA_EVERY_MS;
+    const int news = !was_on || (shown && !was_shown) || lat != for_lat || lon != for_lon || km_e > for_e || km_n > for_n || less;
+#if RADAR_TUBE
+    const uint32_t each = heavy > 200 * 1024 ? 3 * SEA_EVERY_MS : SEA_EVERY_MS;    // SEA_GHOST_MS is four of them
+#else
+    const uint32_t each = SEA_EVERY_MS;
+#endif
+    const uint32_t every = demo ? SEA_DEMO_MS : !shown && s_sea_none ? SEA_QUIET_MS : each;
     if (asked && now - asked < (news ? SEA_SOON_MS : every)) return;
     static uint8_t tight;
     const unsigned room = (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT);
@@ -885,6 +1007,7 @@ static void sea_service(const fr_cfg_t *c, int demo)
     }
     const uint32_t t0 = now_ms();
     int status = 0, len = 0, n = -1;
+    s->lens_km = lens;
     if (demo) {                                        // no WiFi: made up round home, as the planes are
         char *buf = malloc(SEA_DEMO_BYTES);
         if (buf) {
@@ -900,6 +1023,9 @@ static void sea_service(const fr_cfg_t *c, int demo)
         sea_read_begin(rd, s, lat, lon, now, net_utc());
         len = net_get(url, NULL, to_sea, rd, &status);
     }
+#if RADAR_TUBE
+    heavy = len;
+#endif
     lock();
     if (status == 200 && len > 0 && (n = sea_read_end(rd)) >= 0) {
         s->demo = (uint8_t)demo;
@@ -1140,7 +1266,8 @@ static void sky_out(void)
 #if RADAR_OVERLAY
 /* --- a sky to test with (chipguyhere, Waveshare 7/7B builds): the same planes on every run, so builds
  * can be compared. OWLOS SKYSAVE keeps the sky as it is now (NVS); OWLOS SKYPLAY 1 shows that one, still,
- * from now on and after restarts, instead of asking the network; OWLOS SKYPLAY 0 goes back to it */
+ * from now on and after restarts, instead of asking the network; OWLOS SKYPLAY 0 goes back to it; OWLOS SKYFORGET
+ * lets the kept one go (skyplay_forget) */
 #include "nvs.h"
 static CORE_BIG sky_t s_sky_saved;
 static volatile int   s_skyplay, s_skysave;
@@ -1178,6 +1305,28 @@ static void skyplay_store(int save, int on)
     }
     nvs_commit(h);
     nvs_close(h);
+}
+
+/* the kept sky let go, and the network's sky again. its 8 KB are a third of the NVS's room: kept, they leave no room
+ * for a new one (SKYSAVE's ESP_ERR_NVS_NOT_ENOUGH_SPACE), and that failed write kept the other settings out of the
+ * flash till a restart (the 7", 2026-12-24). by the console's task: the NVS has its own lock */
+static void skyplay_forget(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("skyplay", NVS_READWRITE, &h) != ESP_OK) {
+        ESP_LOGW(TAG, "test sky: the NVS did not open");
+        return;
+    }
+    size_t sz = 0;
+    const int had = nvs_get_blob(h, "sky", NULL, &sz) == ESP_OK;
+    esp_err_t e = nvs_erase_all(h);
+    e = e == ESP_OK ? nvs_commit(h) : e;
+    nvs_close(h);
+    s_skyplay = 0;
+    nvs_stats_t st = { 0 };
+    nvs_get_stats(NULL, &st);
+    ESP_LOGW(TAG, "test sky forgotten: %s (%u bytes), %s; the NVS's entries: %u used, %u free", had ? "one was kept" : "none was kept",
+             (unsigned)sz, esp_err_to_name(e), (unsigned)st.used_entries, (unsigned)st.free_entries);
 }
 
 // the kept sky put in place, its planes held still where they were
@@ -1258,6 +1407,9 @@ static void fetch_task(void *arg)
         s_fp = FP_GEOCODE;
         geocode();                                     // home's country before anything is asked round it
         const int refused = home_refused();
+#if RADAR_TUBE
+        tube_tiles(8, refused);                        // the map's middle before the planes, the rest after them
+#else
         if (refused) {
             s_map.ready = 0;                           // no map of it either, the one shown goes
         } else {
@@ -1290,6 +1442,7 @@ static void fetch_task(void *arg)
             busy_off(BUSY_MAP);
             s_fp = FP_OTHER;
         }
+#endif
         uint32_t every = FREE_EVERY_MS;
         const int up = net_up();
         if (up) net_time_start();                          // asked once the WiFi is up, drawn clock or not
@@ -1303,7 +1456,14 @@ static void fetch_task(void *arg)
         }
         /* no WiFi: none set, or the one set is not there. the demo sky flies then and the screen
          * says so in big letters; the real one comes back with the WiFi. the two never mix */
+#if RADAR_BIG
+        /* the big face: the demo only while no WiFi is set. one set and gone is said as it is, the planes heard last
+         * going as they go when nothing more is heard of them: made-up planes over a real home only confused (the 7") */
+        const int demo = !configured;
+        (void)trying;
+#else
         const int demo = !configured || (!up && !trying);
+#endif
         if (demo != s_demo_on) {
             lock();
             s_sky.n = 0;
@@ -1335,6 +1495,9 @@ static void fetch_task(void *arg)
 #endif
         } else if (!up) {
             lock();
+#if RADAR_BIG
+            sky_forget(&s_sky, now_ms());                 // no demo here: the last heard go when their time is up
+#endif
             s_sky.status = SKY_CONNECTING;
             snprintf(s_sky.note, sizeof s_sky.note, "CONNECTING");
             unlock();
@@ -1414,7 +1577,9 @@ static void fetch_task(void *arg)
                      fr24 ? "FR24" : FREE_NAME[server], status, len, ms, rd.total, n, planes,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
             if (fr24) every = FR24_EVERY_MS;
-            if (status == 429) every *= 3;            // too many requests: slow down
+            static int slow;                           // 429s in a row: each waits twice as long as the one before
+            slow = status == 429 ? (slow < 4 ? slow + 1 : 4) : 0;
+            if (slow) every *= 3u << (slow - 1);       // too many requests: 3, 6, 12, then 24 times as long
             s_fp = FP_WATCH;
             if (status != 429) watch_lookup(&rd, server);   // on the free networks, FR24 or not
             s_fp = FP_UPDATE;
@@ -1423,7 +1588,9 @@ static void fetch_task(void *arg)
             alive_report();
             s_fp = FP_OTHER;
             wx_service(&c);
-#if DESK_SQUARE
+#if RADAR_TUBE
+            sea_service(&c, 0);                        // the ships, once they were opened
+#elif DESK_SQUARE
             /* an app opened while the planes were asked: its map comes first, in the round its wake starts at once, the
              * ships after it. they took up to 4 s more of an empty ground */
             lock();
@@ -1431,10 +1598,24 @@ static void fetch_task(void *arg)
             unlock();
             if (!map_waits) sea_service(&c, 0);        // the ships, once they were opened
 #endif
+#if DESK_SQUARE
+#if RADAR_TUBE
+            lock();
+            const sea_at_t point = s_sea_at;
+            unlock();
+            if (s_sea_shown && point.own) {
+                sea_wx_service(point.lat, point.lon);
+            }
+#endif
+#endif
         }
         lock();                                        // the LED's no data: the WiFi set is not there, or no answer
         light_hold(&s_light, LIGHT_NODATA, configured && (demo || s_sky.status >= SKY_HTTP), now_ms());
         unlock();
+#if RADAR_TUBE
+        s_fp = FP_MAP;
+        tube_tiles(99, refused);
+#endif
         s_fp = FP_IDLE;
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(every)); // a new setting cuts the wait short
     }
@@ -1509,7 +1690,7 @@ static void say_cfg(void)
     cfg_line(line, CFG_LINE, "OWLOS CFG {\"ssid\":\"%s\",\"nets\":[%s],\"lat\":%.5f,\"lon\":%.5f,\"place\":\"%s\",\"country\":\"%s\",\"src\":\"%s\",\"key\":%s,"
            "\"up\":%d,\"flip\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"watch\":\"%s\","
            "\"vectors\":%d,\"beam_step\":%d,\"clock\":%d,\"block\":%d,\"autopilot\":%d,\"lost\":%d,\"conflict\":%d,\"type\":%d,\"cards\":%d,"
-           "\"sweep\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
+           "\"sweep\":%d,\"beam_speed\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
            "\"led\":%d,\"led_level\":%d,\"led_hold\":%d,\"led_near\":%d,\"led_red\":%d,\"version\":\"%s\",\"newest\":\"%s\","
            "\"uptime\":%u,\"ran\":%u,\"reset\":\"%s\",\"screen\":%d,"
            "\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,\"labels\":%d,\"help\":%d,\"bare\":%d,\"alerts\":%d,\"names\":%d%s%s%s}\n",
@@ -1517,7 +1698,7 @@ static void say_cfg(void)
            json_esc(s_cfg.place, place, sizeof place), json_esc(s_cfg.country, country, sizeof country),
            s_cfg.source == SRC_FR24 ? "fr24" : "free", s_sec.key[0] ? "true" : "false", s_cfg.up, s_cfg.flip,
            s_cfg.theme, s_cfg.look, s_cfg.map, s_cfg.ground, watch, s_opt.vectors, s_opt.beam_step, s_opt.clock,
-           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
+           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.beam_speed, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
            (unsigned)net_utc(), led, s_light_cfg.level, s_light_cfg.hold,
            light_near_units(&s_light_cfg), light_red_gpio(&s_light_cfg), FLIGHT_VERSION, s_newest,
            (unsigned)(esp_timer_get_time() / 1000000), (unsigned)s_ran_s, s_reset, s_screen,   // uptime past 49.7 days too
@@ -1608,6 +1789,8 @@ static const char *board_name(void)
     return "hw656";
 #elif RADAR_DISPLAY == DISPLAY_WAVE128_240x240
     return "wave128";
+#elif RADAR_DISPLAY == DISPLAY_JC4827W543_480x272
+    return "jc4827w543";
 #else
     return "other";
 #endif
@@ -1674,6 +1857,7 @@ static int set_opt(const char *j, scope_opt_t *o)
     if (json_num(j, "fl_lo", &v) && v >= 0 && v <= SCOPE_FL_MAX) { o->fl_lo = (int16_t)v; opted = 1; }
     if (json_num(j, "fl_hi", &v) && v >= 0 && v <= SCOPE_FL_MAX) { o->fl_hi = (int16_t)v; opted = 1; }
     if (json_num(j, "sweep", &v) && v >= 0 && v < SWEEPS) { o->sweep = (uint8_t)v; opted = 1; }   // 0 FULL, 1 DIM, 2 OFF (issue #14)
+    if (json_num(j, "beam_speed", &v) && v >= 0 && v < BEAM_SPEEDS) { o->beam_speed = (uint8_t)v; opted = 1; }   // 0 FAST, 1 MEDIUM, 2 SLOW
     return opted;
 }
 
@@ -1707,6 +1891,77 @@ static void wipe(void *p, size_t n)
 typedef struct { secrets_t sec; nets_t nets; } set_mem_t;
 static void on_set(const char *j, secrets_t *sec, nets_t *nets);
 
+#if DISP_S3_LAYER
+/* OWLOS SHOT [x y w h]: the picture the panel shows, its background's frame (what moves, ovl.c's, is not in it), as
+ * the glass has it: a test sees the board's own pixels, not the PC preview's. said as "OWLOS SHOT x y w h", then a
+ * line a row, "OWLOS ROW y " and its RGB565 pixels (low byte first) in base64, then "OWLOS SHOT END n", n rows. the
+ * part is copied out of the frame first, so a frame put up meanwhile does not mix in; with no room for the copy it is
+ * read from the frame as it goes. the whole 7" is about 1 MB of letters, 90 s at 115200: a part comes sooner */
+static void shot_take(const uint16_t *fb, int flipped, int x, int y, int w, uint16_t *to)
+{
+    if (!flipped) {
+        memcpy(to, fb + (size_t)y * GFX_PW + x, (size_t)w * sizeof(uint16_t));
+        return;
+    }
+    const uint16_t *from = fb + (size_t)(GFX_PH - 1 - y) * GFX_PW;   // turned: the last row first, each back to front
+    for (int i = 0; i < w; i++) to[i] = from[GFX_PW - 1 - (x + i)];
+}
+
+static void shot_b64(const uint8_t *s, int n, char *o)
+{
+    static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    int k = 0;
+    for (int i = 0; i < n; i += 3) {
+        const uint32_t v = (uint32_t)s[i] << 16 | (i + 1 < n ? (uint32_t)s[i + 1] << 8 : 0u) | (i + 2 < n ? (uint32_t)s[i + 2] : 0u);
+        o[k++] = A[v >> 18 & 63];
+        o[k++] = A[v >> 12 & 63];
+        o[k++] = i + 1 < n ? A[v >> 6 & 63] : '=';
+        o[k++] = i + 2 < n ? A[v & 63] : '=';
+    }
+    o[k] = 0;
+}
+
+#define SHOT_LEAVES (256u * 1024u)
+static void shot(const char *arg)
+{
+    int x = 0, y = 0, w = GFX_PW, h = GFX_PH, flipped = 0;
+    if (sscanf(arg, "%d %d %d %d", &x, &y, &w, &h) != 4) {
+        x = y = 0;
+        w = GFX_PW;
+        h = GFX_PH;
+    }
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x >= GFX_PW || y >= GFX_PH) w = h = 0;
+    if (w > GFX_PW - x) w = GFX_PW - x;
+    if (h > GFX_PH - y) h = GFX_PH - y;
+    const uint16_t *fb = disp_shown(&flipped);
+    uint16_t *row = w > 0 ? heap_caps_malloc((size_t)w * sizeof(uint16_t), MALLOC_CAP_8BIT) : NULL;
+    char *text = w > 0 ? heap_caps_malloc((size_t)(w * 2 + 2) / 3 * 4 + 1, MALLOC_CAP_8BIT) : NULL;
+    if (!fb || h <= 0 || !row || !text) {
+        printf("OWLOS SHOT NONE\n");
+        free(row);
+        free(text);
+        return;
+    }
+    // a copy at once, so what moves is not cut; a whole big glass is 768 KB: only while that leaves the net its own
+    const size_t size = (size_t)w * h * sizeof(uint16_t);
+    uint16_t *copy = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > size + SHOT_LEAVES ? heap_caps_malloc(size, MALLOC_CAP_SPIRAM) : NULL;
+    if (copy) for (int r = 0; r < h; r++) shot_take(fb, flipped, x, y + r, w, copy + (size_t)r * w);
+    printf("OWLOS SHOT %d %d %d %d\n", x, y, w, h);
+    for (int r = 0; r < h; r++) {
+        if (copy) memcpy(row, copy + (size_t)r * w, (size_t)w * sizeof(uint16_t));
+        else shot_take(fb, flipped, x, y + r, w, row);
+        shot_b64((const uint8_t *)row, w * 2, text);
+        printf("OWLOS ROW %d %s\n", y + r, text);
+    }
+    printf("OWLOS SHOT END %d\n", h);
+    free(copy);
+    free(row);
+    free(text);
+}
+#endif
+
 static void on_line(const char *line)
 {
     if (!strncmp(line, "OWLOS HELLO", 11)) { say_ready(); return; }
@@ -1738,6 +1993,10 @@ static void on_line(const char *line)
     }
 #endif
     if (!strcmp(line, "OWLOS SKIP")) { s_skip_align = 1; return; }
+    if (deskpic_line(line)) return;                    // the desk's picture (deskpic.c), the big face's only
+#if DISP_S3_LAYER
+    if (!strncmp(line, "OWLOS SHOT", 10)) { shot(line + 10); return; }
+#endif
 #if RADAR_OVERLAY
     // the test sky (see skyplay_load): bit 0 keep the sky now, bits 1.. 1 off / 2 on, 0 leave
 #if DISP_JC8012
@@ -1752,6 +2011,7 @@ static void on_line(const char *line)
     if (!strcmp(line, "OWLOS SKYSAVE")) { s_skysave = 1; if (s_fetch) xTaskNotifyGive(s_fetch); return; }
     if (!strcmp(line, "OWLOS SKYPLAY 1")) { s_skysave = 2 << 1; if (s_fetch) xTaskNotifyGive(s_fetch); return; }
     if (!strcmp(line, "OWLOS SKYPLAY 0")) { s_skysave = 1 << 1; if (s_fetch) xTaskNotifyGive(s_fetch); return; }
+    if (!strcmp(line, "OWLOS SKYFORGET")) { skyplay_forget(); return; }
 #endif
     if (!strcmp(line, "OWLOS SKY ON")) {               // the page's radar, see sky_out
         s_align_told = -1;
@@ -2273,7 +2533,7 @@ static void helper_set(int on)
         s_help_done = xSemaphoreCreateBinary();
     }
     if (!DISP_HELPER_HALF) {
-        s_help_cv = (canvas_t){ heap_caps_malloc(px, MALLOC_CAP_INTERNAL), 0, DISP_STRIP, 1, 0, 0 };
+        s_help_cv = (canvas_t){ heap_caps_malloc(px, MALLOC_CAP_INTERNAL), 0, DISP_STRIP, 1, 0, 0, 0 };
         if (!s_help_cv.px) {
             failed = now_ms() | 1u;
             return;
@@ -2324,7 +2584,7 @@ static void pick_screen(int screen, uint32_t now, const char *by)
  * turns with it, so it needs no new crosses */
 static void screen_flip(int on)
 {
-#if DISP_LCD_SPI || DISP_LCD_RGB || DISP_LCD_DSI || DISP_ILI9486 || DISP_ST77922 || DISP_S3_LAYER || DISP_JC8012
+#if DISP_LCD_SPI || DISP_LCD_RGB || DISP_LCD_DSI || DISP_ILI9486 || DISP_ST77922 || DISP_NV3041A || DISP_S3_LAYER || DISP_JC8012
     disp_flip(on);
 #endif
 #if RADAR_TOUCH_CAL
@@ -2372,7 +2632,7 @@ void disp_bg_stop_fn(int (*fn)(void));                 // lcd_jc8012.c
 static void bg_task(void *arg)
 {
     (void)arg;
-    canvas_t cv = { s_bg_px, 0, DISP_STRIP, 0, UI_LAYER_BG, 0 };
+    canvas_t cv = { s_bg_px, 0, DISP_STRIP, 0, UI_LAYER_BG, 0, 0 };
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         const int64_t t0 = esp_timer_get_time();
@@ -2424,13 +2684,16 @@ static void early_task(void *arg)
 #endif
     disp_flip(s_cfg.flip);
     disp_init();
-    s_top = (canvas_t){ heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_INTERNAL), 0, TOP_ROWS, 0, UI_LAYER_TOP, 0 };
+    s_top = (canvas_t){ heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_INTERNAL), 0, TOP_ROWS, 0, UI_LAYER_TOP, 0, 0 };
     if (!s_top.px)                                     // (chipguyhere) the JC8012: its RAM may have no 80 KB in one piece; slower, but there
         s_top.px = heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_SPIRAM);
     s_bg_px = heap_caps_malloc(GFX_PW * DISP_STRIP * sizeof(uint32_t), MALLOC_CAP_INTERNAL);
     if (!s_bg_px)                                      // the JC8012 (chipguyhere): its fill's buffers leave no 40 KB in one piece;
         s_bg_px = heap_caps_malloc(GFX_PW * DISP_STRIP * sizeof(uint32_t), MALLOC_CAP_SPIRAM);   // the background has no deadline
     s_ui_bg = heap_caps_malloc(sizeof(ui_t), MALLOC_CAP_SPIRAM);
+#if RADAR_TUBE
+    tube_begin(s_top.px, GFX_PW * TOP_ROWS * sizeof(uint32_t), s_bg_px, GFX_PW * DISP_STRIP * sizeof(uint32_t));   // both its own while it is up
+#endif
     xSemaphoreGive(s_early_done);
     vTaskDelete(NULL);
 }
@@ -2458,6 +2721,11 @@ static void screen_early(void)
  * to the touch, the network and the pages */
 #ifndef OVL_LAYER_MS
 #define OVL_LAYER_MS 100
+#endif
+/* the big desk's planes fly over a picture, the near ones several pixels a second: there their layer is made again
+ * at most this often. at OVL_LAYER_MS the 7"'s came under 6 times a second, and the planes went in steps (2026-12-23) */
+#ifndef OVL_DESK_LAYER_MS
+#define OVL_DESK_LAYER_MS 50
 #endif
 static uint32_t s_layer_at;
 static uint32_t s_page_at, s_page_ms;                  // when the last page drawn here was done, and how long it took
@@ -2605,7 +2873,7 @@ static void sc_render_step(void)
     sc_strip(s_sc_work);
     s_sc_work->now = now;
     ui_scrolled(s_sc_work, s_sc_step);
-    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };
+    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };
     for (int y = gy0 / TOP_ROWS * TOP_ROWS; y < gy1; y += TOP_ROWS) {
         sub.y0 = y;
         sub.h = y + TOP_ROWS <= GFX_PH ? TOP_ROWS : GFX_PH - y;
@@ -2733,13 +3001,13 @@ static void sc_ring(int on)
     s_sc_work->now = now;
     if (on) { s_sc_work->t_down = s_sc_work->t_moved = 1; s_sc_work->t_x = s_ring_x; s_sc_work->t_y = s_ring_y; }
     ui_scrolled(s_sc_work, s_ring_s);
-    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };
+    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };
     for (int y = a / TOP_ROWS * TOP_ROWS; y < b; y += TOP_ROWS) {
         sub.y0 = y;
         sub.h = y + TOP_ROWS <= GFX_PH ? TOP_ROWS : GFX_PH - y;
         ui_strip(s_sc_work, &sub);
         const int r0 = y > a ? y : a, r1 = y + sub.h < b ? y + sub.h : b;
-        const canvas_t part = { sub.px + (size_t)(r0 - y) * GFX_PW, r0, r1 - r0, 0, UI_LAYER_BG, 0 };
+        const canvas_t part = { sub.px + (size_t)(r0 - y) * GFX_PW, r0, r1 - r0, 0, UI_LAYER_BG, 0, 0 };
         disp_scroll_put(&part, GFX_Z(s_ring_s));
     }
     memset(s_top.px, 0, GFX_PW * TOP_ROWS * sizeof(uint32_t));
@@ -2750,7 +3018,7 @@ static int s_replay, s_replay_view;                    // (chipguyhere) staged b
 static void stage_turn(int nst)
 {
     for (int i = 0; i < nst; i++) {
-        const canvas_t st = { s_stage + (size_t)i * GFX_PW * TOP_ROWS, s_stage_y[i], s_stage_h[i], 0, UI_LAYER_BG, 0 };
+        const canvas_t st = { s_stage + (size_t)i * GFX_PW * TOP_ROWS, s_stage_y[i], s_stage_h[i], 0, UI_LAYER_BG, 0, 0 };
         disp_page_rect(&st, s_stage_x0[i], s_stage_x1[i], 0);
     }
     if (nst) disp_page_flush();
@@ -2779,7 +3047,7 @@ static int rects_to_glass(const ui_rect_t *rc, int nrc)
     if (!s_stage) s_stage = heap_caps_malloc((size_t)STAGE_BANDS * GFX_PW * TOP_ROWS * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
     if (!s_stage) return 0;
     int nst = 0;
-    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };
+    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };
     for (int i = 0; i < nrc && nst >= 0; i++) {
         int gx0 = GFX_Z(rc[i].x0) - 2, gx1 = GFX_Z(rc[i].x1) + 3, gy0 = GFX_Z(rc[i].y0) - 2, gy1 = GFX_Z(rc[i].y1) + 3;
         if (gx0 < 0) gx0 = 0;
@@ -2853,7 +3121,7 @@ static void page_draw(uint32_t now, int poked)
     s_replay = 0;                                      // (chipguyhere) drawn whole: no change to replay
     if (fresh) disp_bg_begin();
     else disp_page_begin();
-    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };   // the moving layer's band: internal RAM, idle on a page
+    canvas_t sub = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };   // the moving layer's band: internal RAM, idle on a page
     /* the changed bands are kept in the PSRAM till all are drawn, then turned one after another: turned as
      * each was drawn, a key reached the glass in pieces over the ~100 ms of drawing */
     if (!s_stage) s_stage = heap_caps_malloc((size_t)STAGE_BANDS * GFX_PW * TOP_ROWS * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
@@ -2882,7 +3150,7 @@ static void page_draw(uint32_t now, int poked)
     {
         const int64_t ts = esp_timer_get_time();
         for (int i = 0; i < staged; i++) {
-            const canvas_t st = { s_stage + (size_t)i * GFX_PW * TOP_ROWS, s_stage_y[i], s_stage_h[i], 0, UI_LAYER_BG, 0 };
+            const canvas_t st = { s_stage + (size_t)i * GFX_PW * TOP_ROWS, s_stage_y[i], s_stage_h[i], 0, UI_LAYER_BG, 0, 0 };
             disp_page_turn(&st);
         }
         s_send_us += (uint32_t)(esp_timer_get_time() - ts);
@@ -3024,7 +3292,12 @@ static void builder_task(void *arg)
         ui_top_t ti;
         ui_top_info(s_ui_top, &ti);
         if (s_build_view_up != VIEW_MAIN) ti.any = ti.beam = 0;   // (see frame_layered)
-        ovl_beam_t b = { ti.beam, ti.cx, ti.cy, ti.r, ti.prim, ti.focus, ti.turn_ms, ti.holes };
+        ovl_beam_t b = { .on = ti.beam, .cx = ti.cx, .cy = ti.cy, .r = ti.r, .prim = ti.prim, .focus = ti.focus,
+                         .turn_ms = ti.turn_ms, .holes = ti.holes };
+        b.bright = ti.bright;
+        b.fade = ti.fade;
+        b.glass = ti.glass;
+        b.floor = ti.floor;
         for (int k = 0; k < ti.holes; k++) {
             b.hx0[k] = (int16_t)ti.hx0[k]; b.hy0[k] = (int16_t)ti.hy0[k];
             b.hx1[k] = (int16_t)ti.hx1[k]; b.hy1[k] = (int16_t)ti.hy1[k];
@@ -3082,7 +3355,7 @@ static void builder_start(void)
     if (tried) return;
     tried = 1;
     s_ui_top = heap_caps_malloc(sizeof(ui_t), MALLOC_CAP_SPIRAM);
-    s_top_b = (canvas_t){ heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_SPIRAM), 0, TOP_ROWS, 0, UI_LAYER_TOP, 0 };
+    s_top_b = (canvas_t){ heap_caps_calloc(GFX_PW * TOP_ROWS, sizeof(uint32_t), MALLOC_CAP_SPIRAM), 0, TOP_ROWS, 0, UI_LAYER_TOP, 0, 0 };
     if (!s_ui_top || !s_top_b.px ||
         xTaskCreatePinnedToCoreWithCaps(builder_task, "layer", 8192, NULL, 3, &s_builder, 1, MALLOC_CAP_SPIRAM) != pdPASS) {
         s_builder = NULL;
@@ -3105,12 +3378,15 @@ static void builder_log(void)
 }
 #endif
 
+/* the pages with a moving layer: the radar, and the big face's desk (its planes on the map, its radar's sweep) */
+static int layered(int view) { return view == VIEW_MAIN || (RADAR_BIG && view == VIEW_DESK); }
+
 static void frame_layered(uint32_t now)
 {
     const uint32_t period = disp_frame_us();
     const int64_t start = esp_timer_get_time();
     if (!s_bg_busy && disp_bg_ready()) s_view_up = s_bg_view;   // the last background drawn is the one up
-    const int direct = s_ui.view != VIEW_MAIN;         // a page with nothing moving on it: drawn here, see below
+    const int direct = !layered(s_ui.view);            // a page with nothing moving on it: drawn here, see below
 #if DISP_JC8012
     PS_MARK(PS_INPUT);                                 // the loop's top: touch, commands, the sky copied
     builder_start();
@@ -3124,7 +3400,8 @@ static void frame_layered(uint32_t now)
     /* a finger turning the compass: the layer is the ring alone (ui_top_info), made every pass so the
      * ring follows the finger at the panel's pace. the planes and the map catch up when it lets go */
     const int turning = !direct && s_ui.t_down && s_ui.t_turn == 1 && s_ui.t_moved;
-    const int build = direct || turning || now - s_layer_at >= OVL_LAYER_MS;
+    const uint32_t layer_ms = RADAR_BIG && s_ui.view == VIEW_DESK ? OVL_DESK_LAYER_MS : OVL_LAYER_MS;
+    const int build = direct || turning || now - s_layer_at >= layer_ms;
     /* a page drawn here leaves the core free after it for half as long as it took, and at least 50 ms:
      * drawn back to back, the menus kept the core so busy its idle task never ran, and the watchdog
      * restarted the board */
@@ -3142,7 +3419,10 @@ static void frame_layered(uint32_t now)
     const int draw_here = direct && !scrolling && !s_bg_busy && disp_bg_ready() && (poked || now - s_page_at >= rest);
     PS_MARK(PS_LIST);                                  // sc_tick: a list drawn beforehand, a piece a pass
 #else
-    const int draw_here = direct && !s_bg_busy && disp_bg_ready() && (poked || now - s_page_at >= rest);
+    int draw_here = direct && !s_bg_busy && disp_bg_ready() && (poked || now - s_page_at >= rest);
+#endif
+#if RADAR_TUBE
+    if (tube_waits(&s_ui)) draw_here = 0;              // WIFI SCAN: the tube's in a moment, not this page before it
 #endif
     if (!build && !bg_go && !draw_here) {
         touch_sample(0);
@@ -3158,14 +3438,20 @@ static void frame_layered(uint32_t now)
     const int kick = build;
 #endif
     if (kick && !direct && !turning) {                // the ring alone is quick: not counted
-        const int64_t t = esp_timer_get_time();
-        if (s_prev_build) s_gap_ms = (s_gap_ms * 3u + (uint32_t)((t - s_prev_build) / 1000)) / 4u;
+        /* a gap this long is none between two layers, a page or the tube's radar was up: after 2 minutes of it the
+         * clock below ran 15 s ahead, and the weather opened then stood still until the time caught up (2026-12-21) */
+        const int64_t t = esp_timer_get_time(), gap = (t - s_prev_build) / 1000;
+        if (s_prev_build && gap < 3000) s_gap_ms = (s_gap_ms * 3u + (uint32_t)gap) / 4u;
         s_prev_build = t;
     }
     const uint32_t lead = kick && !direct ? s_lay_build_ms + s_gap_ms / 2u : 0u;
     ui_frame(&s_ui, now + period / 1000u + lead);
     PS_MARK(PS_UIFRAME);
+#if RADAR_TUBE
+    if (bg_go && !tube_waits(&s_ui)) {
+#else
     if (bg_go) {                                       // the background is free for another frame: this state
+#endif
         memcpy(s_ui_bg, &s_ui, sizeof(ui_t));
 #if DISP_JC8012
         s_bg_kick++;                                   // before busy: a cancel names this frame
@@ -3190,8 +3476,13 @@ static void frame_layered(uint32_t now)
     ui_top_info(&s_ui, &ti);
     /* the moving layer only over the radar page that is up: leaving a menu, the sweep waited for the
      * radar's background to replace the menu's, instead of turning over the menu meanwhile */
-    if (s_view_up != VIEW_MAIN) ti.any = ti.beam = 0;
-    ovl_beam_t b = { ti.beam, ti.cx, ti.cy, ti.r, ti.prim, ti.focus, ti.turn_ms, ti.holes };
+    if (s_view_up != s_ui.view || !layered(s_view_up)) ti.any = ti.beam = 0;
+    ovl_beam_t b = { .on = ti.beam, .cx = ti.cx, .cy = ti.cy, .r = ti.r, .prim = ti.prim, .focus = ti.focus,
+                     .turn_ms = ti.turn_ms, .holes = ti.holes };
+    b.bright = ti.bright;
+    b.fade = ti.fade;
+    b.glass = ti.glass;
+    b.floor = ti.floor;
     for (int k = 0; k < ti.holes; k++) {
         b.hx0[k] = (int16_t)ti.hx0[k]; b.hy0[k] = (int16_t)ti.hy0[k];
         b.hx1[k] = (int16_t)ti.hx1[k]; b.hy1[k] = (int16_t)ti.hy1[k];
@@ -3244,7 +3535,7 @@ drawn:
         s_bg_busy = 1;                                 // the background task keeps off meanwhile
         s_page_down = s_ui.t_down;
         const int64_t t0 = esp_timer_get_time();
-        canvas_t cv = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0 };
+        canvas_t cv = { s_top.px, 0, TOP_ROWS, 0, UI_LAYER_BG, 0, 0 };
         const int rows = TOP_ROWS;
         disp_bg_begin();
         for (int y = 0; y < GFX_PH; y += rows) {
@@ -3269,7 +3560,9 @@ drawn:
 }
 #endif
 
-#if (DISP_JC8012 || DISP_S3_LAYER) && CONFIG_FREERTOS_USE_TRACE_FACILITY
+/* not on the S3 boards with an RGB panel (DISP_S3_LAYER): walking the heap and the tasks holds off the panel's bounce
+ * interrupt, and the picture jumped once a minute (the 7", 2026-12-19) */
+#if DISP_JC8012 && CONFIG_FREERTOS_USE_TRACE_FACILITY
 /* (chipguyhere) where the internal RAM is, once a minute: each region of it (free, in one piece,
  * at the least) and each task's stack (bytes never used, and whether it is in the PSRAM) */
 static void mem_report(void)
@@ -3372,6 +3665,7 @@ static void follow(uint32_t now)
 #if RADAR_OVERLAY
     if (s_skyplay) on = 0;
 #endif
+    if (UI_TUBE(&s_ui)) on = 0;                        // the tube stays round home
     if (on == s_ui.fol_on && (!on || (lat == s_ui.fol_lat && lon == s_ui.fol_lon))) return;
     if (on && s_ui.fol_on && s_ui.sel == moved_for && now - moved_at < FOLLOW_EVERY_MS) return;   // on again soon
     moved_at = now;
@@ -3390,6 +3684,26 @@ static void follow(uint32_t now)
     if (on) ESP_LOGI(TAG, "following %06x: the sky's middle moved on ahead of it", (unsigned)s_ui.sel);
     else ESP_LOGI(TAG, "the sky round home again");
     xTaskNotifyGive(s_fetch);                          // the planes round the new middle now, not in five seconds
+}
+
+/* the ui task's passes, counted as each begins (main_drawn) */
+static volatile uint32_t s_passes;
+
+/* deskpic.h: from another task, back once every frame begun before it is drawn: the pass under way over, and the
+ * background's frame copied in it, which the other core may draw for a while after (RADAR_OVERLAY). a second at most
+ * for each, the ui task held up somewhere: then as it is */
+void main_drawn(void)
+{
+    const uint32_t p = s_passes;
+    for (int k = 0; k < 100 && s_passes == p; k++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+#if RADAR_OVERLAY
+    const uint32_t g = s_bg_gen;
+    for (int k = 0; k < 100 && s_bg_busy && s_bg_gen == g; k++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+#endif
 }
 
 static void ui_task(void *arg)
@@ -3412,7 +3726,7 @@ static void ui_task(void *arg)
     ovl_waiter(xTaskGetCurrentTaskHandle());
     ovl_planner_start(disp_frame_us, 0, 6);            // the next frame's busiest chunks, beside and above this task
 #else
-#if DISP_LCD_SPI || DISP_LCD_RGB || DISP_LCD_DSI || DISP_ILI9486 || DISP_ST77922
+#if DISP_LCD_SPI || DISP_LCD_RGB || DISP_LCD_DSI || DISP_ILI9486 || DISP_ST77922 || DISP_NV3041A
     disp_flip(c.flip);
 #endif
     disp_init();
@@ -3440,6 +3754,9 @@ static void ui_task(void *arg)
 #if UI_DESK
     s_ui.dome_up = s_dome_up;                          // which way SKY's dome is turned
     s_ui.map_light = s_map_light;                      // and the map light or dark
+#if RADAR_BIG
+    s_ui.big.bare = s_desk_bare;                       // the big desk's windows put away, as they were left
+#endif
 #endif
 #if DESK_SQUARE
     s_ui.map_ships = s_map_ships;                      // the planes or the ships on it
@@ -3455,7 +3772,11 @@ static void ui_task(void *arg)
     disp_bl_pwm(s_ui.bl_pwm);                          // before the light comes up: it dims on GPIO 6 from the first frame
 #endif
     led_init(light_red_gpio(&s_ui.light));
+#if RADAR_TUBE
+    s_ui.map = tube_map();                             // the board's one map
+#else
     s_ui.map = &s_map;                                 // the fetch task makes it, the scope draws it
+#endif
     ui_clock_us = now_us;                              // the layers get timed, the 10 s log says where it goes
     ui_version = FLIGHT_VERSION;                       // ABOUT says it, the note compares the site's with it
     ui_beta = FLIGHT_BETA;                             // and BETA after it
@@ -3504,6 +3825,7 @@ static void ui_task(void *arg)
     int64_t  pass_at = 0;
 #endif
     for (;;) {
+        s_passes++;
         uint32_t now = now_ms();
 #if RADAR_OVERLAY
         {
@@ -3604,6 +3926,9 @@ static void ui_task(void *arg)
         }
         for (int i = 0; i < s_nts; i++) {
             const tsample_t *s = &s_ts[i];
+#if RADAR_TUBE
+            if (tube_touch(&s_ui, &cmd, s->down, (int)GFX_PX(s->x), (int)GFX_PX(s->y), s->t)) continue;
+#endif
             ui_touch(&s_ui, s->down, s->x, s->y, s->rx, s->ry, s->t, &cmd);
 #if DISP_JC8012
             static int s_was_down;
@@ -3699,7 +4024,16 @@ static void ui_task(void *arg)
         /* before the fetch task is woken: SHIPS on the screen, or RADAR and MAP with SHIPS round home, the ships
          * under the planes. where home has none, their tables go between the seldom questions */
         s_sea_shown = s_ui.sea_on && s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER;
-        s_sea_on = s_sea_shown || (s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER && !s_ui.sea_at.own);
+#if RADAR_TUBE
+        const int under = !UI_TUBE(&s_ui) || tube_behind();    // the tube's SET: none behind the planes
+#else
+        const int under = 1;
+#endif
+        s_sea_on = s_sea_shown || (s_ui.view == VIEW_MAIN && s_ui.cfg.look != LOOK_WEATHER && !s_ui.sea_at.own && under);
+#if RADAR_BIG
+        // the desk with its picture: the ships round home stand on the picture's sea, as the planes fly over it
+        s_sea_on = s_sea_on || (s_ui.view == VIEW_DESK && s_ui.big.pic && !s_ui.sea_at.own);
+#endif
         if (s_sea_shown || (s_sea_on && !s_sea_none)) s_sea_seen = now;
         {   // SHIPS opened at a point of its own, or left: the map goes there, or back home, at once and not a round on
             static uint8_t was_away;
@@ -3710,11 +4044,22 @@ static void ui_task(void *arg)
             }
         }
 #endif
-#if UI_DESK
+#if RADAR_TUBE
+        if (tube_map_asks()) {
+            xTaskNotifyGive(s_fetch);
+        }
+#elif UI_DESK
         {   /* a map on the screen or not: the fetch task lets it go or makes it. before that task is woken, as the ships:
              * told after the frame, it found no map wanted, asked for the planes and the ships first, and the map of
              * an app just opened came up to 11 s on (2026-12-10) */
-            const int none = s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR ||
+#if RADAR_BIG
+            const uint8_t desk_map = s_ui.view == VIEW_DESK;   // the big face's desk has a map of its own: made at once
+            if (desk_map != s_desk_map) {
+                s_desk_map = desk_map;
+                xTaskNotifyGive(s_fetch);
+            }
+#endif
+            const int none = (!RADAR_BIG && s_ui.view == VIEW_DESK) || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR ||
                              (s_ui.view == VIEW_MAIN && s_ui.cfg.look == LOOK_WEATHER);
             if (none && !s_map_off) s_map_off = now ? now : 1u;
             else if (!none && s_map_off) {
@@ -3917,6 +4262,12 @@ static void ui_task(void *arg)
             store_save_dome_up(s_ui.dome_up);
             ESP_LOGI(TAG, "sky: the dome turned, %d at its top", s_ui.dome_up);
         }
+#if RADAR_BIG
+        if (cmd.desk_bare) {                           // the big desk's panels put away or back (the owl's card)
+            store_save_desk_bare(s_ui.big.bare);
+            ESP_LOGI(TAG, "desk: the panels %s", s_ui.big.bare ? "put away" : "back");
+        }
+#endif
 #endif
 #if UI_DESK
         {   // where it is, kept once it has stayed there START_SETTLE_MS: it starts there again
@@ -4003,6 +4354,9 @@ static void ui_task(void *arg)
         light_expire(&s_light, now);                   // what is over is forgotten: the clock's wrap can't relight it
         light_colour(&s_light, &s_ui.light, now, rgb);
         ui_alarm(&s_ui, light_shown(&s_light, &s_ui.light, now));   // and on the screen: the look's button, the round's rim
+#if RADAR_TUBE
+        s_ui.alarm_lit = (uint8_t)(light_lit(&s_light, &s_ui.light, now) + 1);   // the side's lamp: steady, no blink
+#endif
         int red = light_red_gpio(&s_ui.light);
         unlock();
         led_red(red);                                  // SET's RED ON row or the site moved it
@@ -4044,6 +4398,9 @@ static void ui_task(void *arg)
             sea_gone = 1;
         }
         s_ui.sea = s_sea && s_sea_cur >= 0 ? &s_sea[s_sea_cur] : NULL;   // the desk's SHIPS, the table not being filled
+#if RADAR_TUBE
+        s_ui.sea_wx = s_sea_wx_cur >= 0 ? &s_sea_wx[s_sea_wx_cur] : NULL;     // and the weather there
+#endif
 #endif
         unlock();
 #if DESK_SQUARE
@@ -4084,7 +4441,11 @@ static void ui_task(void *arg)
 #if DESK_SQUARE
         air_step(now);                                 // WIFI SCAN's heard frames put together, before the frame shows them
 #endif
-#if RADAR_OVERLAY
+#if RADAR_TUBE
+        const int tube = tube_frame(&s_ui, now, s_bg_busy);
+        if (tube < 0) s_bg_view = -1;                  // on the glass is none of the pages
+        if (tube <= 0) frame_layered(now);
+#elif RADAR_OVERLAY
         frame_layered(now);
 #else
         ui_frame(&s_ui, now);
@@ -4101,7 +4462,7 @@ static void ui_task(void *arg)
         uint32_t waited = 0;                           // this frame's, for where the halves' strips are cut
 #endif
         for (int sy0 = 0; !hold && sy0 < GFX_PH; sy0 += step) {
-            canvas_t cv = { work, sy0, sy0 + DISP_STRIP <= GFX_PH ? DISP_STRIP : GFX_PH - sy0, 0, 0, 0 };
+            canvas_t cv = { work, sy0, sy0 + DISP_STRIP <= GFX_PH ? DISP_STRIP : GFX_PH - sy0, 0, 0, 0, 0 };
 #if DISP_HELPER
             const int y1 = sy0 + DISP_STRIP, under = pair && y1 < GFX_PH;
             const int half = DISP_HELPER_HALF && s_helper && cv.h > 1;
@@ -4111,10 +4472,10 @@ static void ui_task(void *arg)
                 s_help_cv.h = y1 + DISP_STRIP <= GFX_PH ? DISP_STRIP : GFX_PH - y1;
                 xSemaphoreGive(s_help_go);
             } else if (half) {                         // the lower half of this one, into this canvas
-                s_help_cv = (canvas_t){ work + top * GFX_PW, sy0 + top, cv.h - top, 1, 0, 0 };
+                s_help_cv = (canvas_t){ work + top * GFX_PW, sy0 + top, cv.h - top, 1, 0, 0, 0 };
                 xSemaphoreGive(s_help_go);
             }
-            canvas_t mine = { work, sy0, top, 0, 0, 0 };  // this core's: the strip, or its upper half
+            canvas_t mine = { work, sy0, top, 0, 0, 0, 0 };  // this core's: the strip, or its upper half
             ui_strip(&s_ui, &mine);
             if (under || half) {
                 uint32_t tw = now_us();
@@ -4235,7 +4596,7 @@ static void ui_task(void *arg)
             ESP_LOGI(TAG, "RAM %u free, %u in one piece, %u at the least", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
 #endif
-#if (DISP_JC8012 || DISP_S3_LAYER) && CONFIG_FREERTOS_USE_TRACE_FACILITY
+#if DISP_JC8012 && CONFIG_FREERTOS_USE_TRACE_FACILITY
             static uint8_t s_mem_n;
             if (s_mem_n++ % 6 == 0) mem_report();
 #endif
@@ -4253,6 +4614,9 @@ static void ui_task(void *arg)
                 ESP_LOGI(TAG, "the second core draws: waited for it %u ms a frame, its stack %u bytes free",
                          (unsigned)(s_help_wait_us / 1000u / f), (unsigned)uxTaskGetStackHighWaterMark(s_helper));
             s_help_wait_us = 0;
+#endif
+#if RADAR_TUBE
+            tube_log();
 #endif
 #if RADAR_OVERLAY
             ESP_LOGI(TAG, "moving layer: %u ms a frame to make; background: %u frames, %u ms each",
@@ -4283,7 +4647,7 @@ static void ui_task(void *arg)
                 s_sc_renders = s_sc_render_us = s_sc_drags = s_sc_starts = s_sc_unready = 0;
             }
 #endif
-            {
+            if (!UI_TUBE(&s_ui)) {
                 ovl_stats_t os;
                 ovl_stats(&os, 1);
                 ESP_LOGI(TAG, "moving layer: %u panel frames, %u made, %u never shown, %u too full, %u words at most",
@@ -4330,6 +4694,12 @@ static void ui_task(void *arg)
          * every second or third panel frame; the sweep keeps every one, the fill draws it from the clock */
         PS_MARK(PS_REST);                              // after the drawing: the LED, the log, the stats
         busy_off(BUSY_UI);
+#if RADAR_TUBE
+        if (tube > 0) {                                // a picture of the tube has waited for its panel frame already
+            busy_on(BUSY_UI);
+            continue;
+        }
+#endif
         ulTaskNotifyTake(pdTRUE, 0);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
         busy_on(BUSY_UI);
@@ -4392,6 +4762,9 @@ void app_main(void)
 #endif
 #if UI_DESK
     s_dome_up = (int16_t)store_load_dome_up();
+#if RADAR_BIG
+    s_desk_bare = (uint8_t)store_load_desk_bare();
+#endif
     s_start = store_load_start();
     const int light = store_load_map_light();          // never kept: CLASSIC left up was the light map
     s_map_light = (uint8_t)(light < 0 ? s_cfg.look == LOOK_CLASSIC : light);
@@ -4405,6 +4778,7 @@ void app_main(void)
     sky_init(&s_sky, s_cfg.lat, s_cfg.lon);
     demo_init(&s_demo, range_km(&s_cfg), esp_random());
     tiles_init();
+    deskpic_init();                                    // the big face's kept desk picture, for home as it is
     map_mem = iram_first;
     map_scratch = s_fetch_buf.map;                     // the fetch task's own buffer while it reads a tile
 #if DISP_LCD_DSI
@@ -4418,6 +4792,11 @@ void app_main(void)
      * gets the screen's priority, the two take turns a tick each. under the screen it had less
      * than a millisecond a frame, a map took it over ten seconds and IDLE starved into the watchdog */
 #if DISP_JC8012 || DISP_S3_LAYER
+    /* a flash write asks once which partition runs, and that first asking freezes the cache: from a
+     * stack in the PSRAM it is an assert (esp_cache_utils.c), the 7" restarting at its first new map
+     * tile. asked here, on app_main's own stack, the answer is kept, and the fetch task's tile writes
+     * and the console's settings never ask again */
+    (void)esp_ota_get_running_partition();
     /* (chipguyhere) its stack in the PSRAM: 12 KB the internal RAM has not got to spare. with XIP
      * from PSRAM a flash write leaves the cache on, so a stack there is safe (spi_flash_os_func_app.c) */
     if (xTaskCreatePinnedToCoreWithCaps(fetch_task, "fetch", 12288, NULL, 4, &s_fetch, 0, MALLOC_CAP_SPIRAM) != pdPASS)

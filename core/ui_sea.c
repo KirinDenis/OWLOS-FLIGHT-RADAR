@@ -103,7 +103,7 @@ void sea_status(const ui_t *u, char *buf, int sz, int *bad)
 
 /* the table, if it was asked round the scope's middle (to the 0.01 degree the firmware rounds it to): a new home or
  * a new point, and the last answer is not drawn round it till the next one comes */
-static const sea_t *sea_here(const ui_t *u)
+const sea_t *sea_here(const ui_t *u)
 {
     const sea_t *s = u->sea;
     if (!s || fabsf(s->home_lat - mid_lat(u)) > 0.006f || fabsf(s->home_lon - mid_lon(u)) > 0.006f) return NULL;
@@ -154,7 +154,7 @@ void sea_frame(ui_t *u)
     /* labels, the planes' way (scope_frame): the picked one first, then the nearest ships, each tries six places
      * round it and takes the first that covers nothing. a buoy only when picked: they mark the fairway, the ships
      * are what is watched. in the planes' scratch: they are not placed in this mode */
-    _Static_assert(SEA_MAX <= SKY_MAX, "the ships' labels in the planes' scratch");
+    _Static_assert(SEA_MAX * 2 + SCOPE_BOXES <= SCOPE_USED, "the ships' labels in the planes' scratch");
     box_t *const used = scope_used;
     int nu = scope_boxes(u, used), sel = -1;
     for (int k = 0; k < u->sea_n; k++) {
@@ -424,7 +424,7 @@ void sea_step(ui_t *u)
 /* the table under the planes: round home, and only while SHIPS looks there too. one older than SEA_GHOST_MS is not
  * drawn: where the board has no room to ask under the planes (the 2.8"'s MAP), the ships would stand where they were */
 #define SEA_GHOST_MS (4u * SEA_EVERY_MS)
-static const sea_t *sea_under(const ui_t *u)
+const sea_t *sea_under(const ui_t *u)
 {
     const sea_t *s = u->sea_at.own ? NULL : sea_here(u);
     return s && s->updated && u->now - s->updated <= SEA_GHOST_MS ? s : NULL;

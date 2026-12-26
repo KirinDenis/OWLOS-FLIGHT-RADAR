@@ -11,8 +11,9 @@
 //   ?place=ny|trencin   where it opens with no board
 import * as THREE from 'three';
 import { Post } from './post.js';
-import { Orbit } from './camera.js';
+import { Orbit, HOME_VIEW } from './camera.js';
 import { loadPlace, zoomFor } from './map.js';
+import { packFrame } from './deskpic.js';
 import { Sky, KINDS, UNIT_SETS, UNIT_NAMES, esc } from './things.js';
 import { Heavens } from './heavens.js';
 import { emergencyOf, EMERG, CLOSE } from './alerts.js';
@@ -277,6 +278,9 @@ function resize() {
   post.resize();
   size.w = w;
   size.h = h;
+  if (finding) {
+    placeFinder();
+  }
 }
 const size = { w: 1, h: 1 };
 new ResizeObserver(resize).observe(hero);
@@ -288,6 +292,7 @@ const status = $('status');
 async function go(p, again = false) {
   const my = ++token;
   atKey = p.key;
+  showWall();                                           // 3D MAP TO BOARD's viewfinder only on the board's home
   dropLeaving();
   for (const b of document.querySelectorAll('.places button')) {
     b.classList.toggle('on', b.dataset.place === p.key);
@@ -587,7 +592,11 @@ function frame(now) {
     dayNightNow(sl);
   }
   const cpu = performance.now() - t0;
+  if (finding) {
+    wallSend.disabled = !shootable();
+  }
   if (inView) {                                         // out of sight with its windows seen on the page: not drawn
+    const was = finding ? bare() : null;               // the viewfinder: the map alone, as its picture will be
     gpu.begin();
     if (L.post) {
       post.render(scene, camera);
@@ -596,6 +605,9 @@ function frame(now) {
       renderer.render(scene, camera);
     }
     gpu.end();
+    if (was) {
+      clothe(was);
+    }
     for (const ms of gpu.read()) {
       judge(ms, now);
     }
@@ -811,6 +823,9 @@ function showGauges(on) {
   cardWin?.root.classList.toggle('gauged', shown);       // on the page its window as wide for them
 }
 orbit.onTap = (x, y) => {
+  if (finding) {
+    return;                                             // the viewfinder: the things are off, nothing to pick
+  }
   const hit = sky.pick(x, y) ?? heavens.pick(x, y);
   if (!hit && orbit.follow) {
     showCard(null);                                     // following one, a click on the map: home again, its middle
@@ -839,6 +854,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
+    if (finding) {
+      closeFinder();
+      return;
+    }
     showHelp(false);
     if (hero.classList.contains('full')) {
       goFull(false);                                    // out of the whole window first, as Esc in the page does: the card stays
@@ -1550,11 +1569,290 @@ function smoothstep(a, b, x) {
   return u * u * (3 - 2 * u);
 }
 
+// ------------------------------------------------------------------ the board's wallpaper
+// A board with the big face (firmware/main/deskpic.c) takes this map as the picture under its desk. 3D MAP TO BOARD opens a
+// viewfinder the board's shape over the map, its windows drawn where they will lie on it, frosted as its glass frosts
+// what is under it; the visitor turns it, by day or by night (the board keeps a day's own colours, its glass darker over
+// them), home held in the middle, where the board marks it. Its tilt and its distance are the board's own (DESK_VIEW).
+// What moves is off it: the planes, the ships, their lines, the rings, the clouds, the sun, the moon, the stars would
+// stand still in a picture, and the board draws its own planes on it, where the camera that drew it puts them. SEND
+// draws it at the board's size, packs it (deskpic.js) and gives it to the page, which sends it on the cable (site/link.js
+// deskPicture). The board keeps it for its next start; another home than this one, and its own map is back.
+let deskpic = null;                                     // the board's desk: { w, h, room, kept, grid }; null: none
+let finding = false, sending = false, shotBox = null, noteTimer = 0;
+const wallBtn = $('wall'), finderEl = $('finder'), frameEl = $('finderframe'), wallSend = $('wallsend'), wallOff = $('walloff');
+const wallNote = $('wallnote'), wallLook = $('walllook');
+const DESK_VIEW = { pitch: 20 * Math.PI / 180, dist: HOME_VIEW.dist };   // the picture's camera, always: 20 degrees up, as far off as HOME
+let finderWas = null;                                   // the visitor's day or night, theirs again when the viewfinder shuts
+
+// the board's desk as core/ui_bigdesk.c lays it out (lay), in its pixels: the four windows, their corners round, the
+// owl up in the top line, home where it stood (a dot in a ring), and the two buttons. its unit is the 7"'s pixel: 1.25
+// of them on the 7B's 1024 x 600
+function deskLayout(w, h) {
+  const u = (n) => n * h / 480;
+  const ww = u(224), wh = u(206), top = u(44), low = u(258), x1 = w - u(8) - ww;
+  const chips = [u(56), u(106)], gap = u(10), x0 = w / 2 - (chips[0] + chips[1] + gap) / 2;
+  return {
+    wins: [
+      { name: 'RADAR', x: u(8), y: top },
+      { name: 'WEATHER', x: x1, y: top },
+      { name: 'SKY', x: u(8), y: low },
+      { name: 'SHIPS', x: x1, y: low },
+    ].map((k) => ({ ...k, w: ww, h: wh })),
+    owl: { x: w / 2, y: u(56), r: u(34) },             // G.ox, G.oy, G.orr
+    home: { x: w / 2, y: (u(40) + h - u(46)) / 2, r: u(8) },   // G.hx, G.hy: where the camera looks
+    chips: [{ name: 'MAP', x: x0, w: chips[0] }, { name: 'WIFI SCAN', x: x0 + chips[0] + gap, w: chips[1] }].map((c) => ({ ...c, y: h - u(56), h: u(30) })),
+    round: u(18),                                       // its windows' corners (WIN_R), its buttons' (KEY_R)
+    key: u(7),
+  };
+}
+// its ghosts in the frame, in hundredths of it: they go with it whatever its size
+function buildFinder() {
+  const { w, h } = deskpic, L = deskLayout(w, h);
+  const at = (b) => `left: ${(b.x / w * 100).toFixed(3)}%; top: ${(b.y / h * 100).toFixed(3)}%; width: ${(b.w / w * 100).toFixed(3)}%; height: ${(b.h / h * 100).toFixed(3)}%`;
+  frameEl.innerHTML = L.wins.map((k) => `<div class="ghost" style="${at(k)}"><span>${k.name}</span></div>`).join('') +
+    `<div class="ghost owl" style="${at({ x: L.owl.x - L.owl.r, y: L.owl.y - L.owl.r, w: 2 * L.owl.r, h: 2 * L.owl.r })}"></div>` +
+    `<div class="ghost home" style="${at({ x: L.home.x - L.home.r, y: L.home.y - L.home.r, w: 2 * L.home.r, h: 2 * L.home.r })}"></div>` +
+    L.chips.map((c) => `<div class="ghost chip" style="${at(c)}"><span>${c.name}</span></div>`).join('');
+  frameEl.dataset.size = `${w}x${h}`;
+}
+// the frame: the board's shape, as big as the map has room for under its top line and over the finder's bar, with
+// home (the middle of the map's picture, where the camera looks) where the board marks it
+function placeFinder() {
+  if (!deskpic) {
+    return;
+  }
+  const { w, h } = deskpic, W = size.w, H = size.h, L = deskLayout(w, h), oy = L.home.y / h;
+  const fh = Math.max(60, Math.min((W - 24) * h / w, (H / 2 - 52) / oy, (H / 2 - 64) / (1 - oy)));
+  const fw = fh * w / h;
+  shotBox = { x: W / 2 - fw / 2, y: H / 2 - fh * oy, w: fw, h: fh };
+  Object.assign(frameEl.style, { left: `${shotBox.x}px`, top: `${shotBox.y}px`, width: `${fw}px`, height: `${fh}px` });
+  frameEl.style.setProperty('--round', `${(L.round * fw / w).toFixed(1)}px`);
+  frameEl.style.setProperty('--key', `${(L.key * fw / w).toFixed(1)}px`);
+}
+// 3D MAP TO BOARD: with a board that has the desk, wherever the map is; away from home it takes the map home first
+// (its click, below). the viewfinder is open on its home's map only
+function showWall() {
+  const can = !!deskpic && !!board;
+  wallBtn.hidden = !can;
+  wallBtn.disabled = sending;
+  if (finding && (!can || atKey !== 'home')) {
+    closeFinder();
+  }
+}
+// the picture's look, DAY or NIGHT, and the map's with it while the viewfinder is open: not kept, the visitor's own
+// comes back when it shuts
+function setWallLook(mode) {
+  setDayNight(mode, false);
+  for (const b of wallLook.querySelectorAll('button')) {
+    b.classList.toggle('on', b.dataset.look === mode);
+    b.setAttribute('aria-pressed', String(b.dataset.look === mode));
+  }
+}
+function openFinder() {
+  if (!deskpic || finding) {
+    return;
+  }
+  if (frameEl.dataset.size !== `${deskpic.w}x${deskpic.h}`) {
+    buildFinder();
+  }
+  finding = true;
+  showCard(null, true);
+  showHelp(false);
+  orbit.letGo();
+  orbit.panLock = true;                                 // home to the middle, as HOME takes it, and kept there
+  orbit.fixed = DESK_VIEW;                              // the tilt and the distance the board's: only the turn the visitor's
+  finderWas = dnMode;
+  setWallLook(look > 0.5 ? 'day' : 'night');            // as the map is now: what is seen is what goes
+  document.body.classList.add('finding');
+  lentAside(true);
+  finderEl.hidden = false;
+  wallOff.hidden = !deskpic.kept;
+  placeFinder();
+  wake();
+}
+function closeFinder() {
+  finding = false;
+  orbit.panLock = false;
+  orbit.fixed = null;
+  if (finderWas) {
+    setDayNight(finderWas, false);                      // the visitor's own again
+    finderWas = null;
+  }
+  document.body.classList.remove('finding');
+  lentAside(false);
+  finderEl.hidden = true;
+  wake();
+}
+// the map's windows on the site's page (lendWins) are over the map there: out of sight while the viewfinder is open
+function lentAside(on) {
+  for (const w of [cardWin, wxPage]) {
+    if (w) {
+      w.root.style.visibility = on ? 'hidden' : '';
+    }
+  }
+}
+// the map alone, for the viewfinder and its picture: all but the ground off, its range rings and its wire too. what was
+// on goes on again after (clothe)
+function bare() {
+  const ground = new Set([place?.mesh, oldMap?.mesh, leaving?.mesh]), was = [];
+  for (const o of scene.children) {
+    if (!ground.has(o)) {
+      was.push([o, o.visible]);
+      o.visible = false;
+    }
+  }
+  for (const m of [place, oldMap, leaving]) {
+    if (m) {
+      m.mat.uniforms.rings.value = 0;
+      m.mat.uniforms.grid.value = 0;
+    }
+  }
+  return was;
+}
+function clothe(was) {
+  for (const [o, v] of was) {
+    o.visible = v;
+  }
+  for (const m of [place, oldMap, leaving]) {
+    if (m) {
+      m.mat.uniforms.rings.value = 1;
+      m.mat.uniforms.grid.value = LEVELS[level].grid;
+    }
+  }
+}
+// ready to be taken: the map up and at home, the camera there at the board's tilt and distance, the day or the night come
+const shootable = () => !!place && state === 'live' && !moving && place.cx === 0 && place.cz === 0 &&
+  Math.hypot(orbit.now.tx, orbit.now.tz) < 0.01 && Math.abs(look - (dnMode === 'day' ? 1 : 0)) < 0.004 &&
+  Math.abs(orbit.now.pitch - DESK_VIEW.pitch) < 1e-3 && Math.abs(orbit.now.dist - DESK_VIEW.dist) < 1e-3;
+// the picture as the board's glass will have it: drawn at its size with all the steps' glow, by the camera as it is
+// with its view cut to the frame; then the map's own size again, drawn at once (no frame of nothing between)
+function shoot() {
+  const { w, h } = deskpic, b = shotBox;
+  const cam = camera.clone();
+  cam.setViewOffset(size.w, size.h, b.x, b.y, b.w, b.h);
+  cam.updateProjectionMatrix();
+  const was = bare(), best = LEVELS[LEVELS.length - 1], keep = [post.glow, post.scales];
+  post.glow = best.glow;
+  post.scales = best.scales;
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h, false);
+  post.resize();
+  post.render(scene, cam);
+  const gl = renderer.getContext(), raw = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+  [post.glow, post.scales] = keep;
+  resize();
+  if (LEVELS[level].post) {
+    post.render(scene, camera);
+  } else {
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+  }
+  clothe(was);
+  const rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    rgba.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);   // GL's rows go from the bottom
+  }
+  cam.updateMatrixWorld();
+  return { rgba, m: cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse).elements.slice() };
+}
+// the ground under the picture, for the board to stand its planes on: 33 x 33 heights over the map, in thousandths of
+// the scene's units (core/ui.h bigcam_t)
+// the ground under the picture, for the board to put its planes over it and hide the ships a hill hides: as fine as
+// the board takes it, some 1 km a step at zoom 11 (97 a side)
+function groundGrid() {
+  const n = Math.max(2, Math.min(97, deskpic.grid || 33)), e = place.edge, step = 2 * e / (n - 1), y = new Int16Array(n * n);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      y[j * n + i] = Math.max(-32768, Math.min(32767, Math.round(place.ground(-e + i * step, -e + j * step) * 1000)));
+    }
+  }
+  return { n, x0: -e, z0: -e, step, y: Array.from(y) };
+}
+function send() {
+  if (!deskpic || sending || !shootable()) {
+    return;
+  }
+  const { w, h } = deskpic, shot = shoot();
+  frameEl.classList.remove('flash');
+  void frameEl.offsetWidth;                             // the shutter's light again, if it was just used
+  frameEl.classList.add('flash');
+  let pack = packFrame(shot.rgba, w, h);
+  for (const most of [160, 96, 64]) {                   // too big to be kept: fewer colours pack smaller
+    if (!deskpic.room || pack.bytes.length <= deskpic.room) {
+      break;
+    }
+    pack = packFrame(shot.rgba, w, h, most);
+  }
+  sending = true;
+  showWall();
+  note('TO THE BOARD: 0%');
+  tell({ type: 'deskpic-send', p: { frame: pack.bytes, w, h, day: dnMode === 'day', m: shot.m, perKm: place.perKm, grid: groundGrid() } });
+  setTimeout(closeFinder, 380);                         // the shutter seen, then the map as it was
+}
+function note(text, kind = '') {
+  clearTimeout(noteTimer);
+  wallNote.textContent = text;
+  wallNote.className = kind;
+  wallNote.hidden = false;
+  if (kind) {
+    noteTimer = setTimeout(() => {
+      wallNote.hidden = true;
+    }, kind === 'err' ? 9000 : 5000);
+  }
+}
+// what the page says of it: the board's desk, and how a picture is going
+function deskState(m) {
+  if (m.state === 'sending') {
+    note(`TO THE BOARD: ${Math.floor(m.got / Math.max(1, m.of) * 100)}%`);
+  } else if (m.state === 'done') {
+    sending = false;
+    if (deskpic) {
+      deskpic.kept = !!m.kept;
+    }
+    note(m.kept ? 'ON THE BOARD' : `ON THE BOARD, BUT NOT KEPT FOR ITS NEXT START: ${String(m.why ?? '').toUpperCase()}`, 'good');
+  } else if (m.state === 'failed') {
+    sending = false;
+    note(`IT DID NOT GO: ${String(m.why ?? '').toUpperCase()}`, 'err');
+  } else if (m.state === 'off') {
+    if (deskpic) {
+      deskpic.kept = false;
+    }
+    note('THE BOARD\'S OWN MAP AGAIN', 'good');
+  }
+  showWall();
+}
+// away from home: home first, as its HOME takes the map there, then the viewfinder; not if another place was asked
+// for meanwhile, the map did not come or the board went
+wallBtn.addEventListener('click', async () => {
+  if (board && atKey !== 'home') {
+    await go(homePlace());
+    if (atKey !== 'home' || !place || !board) {
+      return;
+    }
+  }
+  openFinder();
+});
+wallSend.addEventListener('click', send);
+wallOff.addEventListener('click', () => {
+  tell({ type: 'deskpic-off' });
+  closeFinder();
+});
+$('wallshut').addEventListener('click', closeFinder);
+wallLook.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b && finding) {
+    setWallLook(b.dataset.look);
+  }
+});
+
 // ------------------------------------------------------------------ the site round it
 // In the site's frame the map hears the page (site/map-link.js) by messages from the same origin only: board, the home
 // of the board on show (null: none); planes and ships, its lines as the site has them; sel, the plane picked on the
-// board; full, the whole window from the site's side (Esc there); cmd, a console command, answered with its lines. It
-// says ready once it listens, full when its own button or Esc changes it. Its windows are no message: they go to the
+// board; full, the whole window from the site's side (Esc there); cmd, a console command, answered with its lines;
+// deskpic, the board's desk, and deskpic-state, how its wallpaper went. It says ready once it listens, full when its
+// own button or Esc changes it, deskpic-send and deskpic-off for the wallpaper. Its windows are no message: they go to the
 // page's own desk, a page of the same origin (lendWins)
 let board = null;                                       // { lat, lon }: the board's home
 let started = false;
@@ -1587,6 +1885,12 @@ window.addEventListener('message', (e) => {
     }
   } else if (m.type === 'full') {
     setFull(!!m.on);
+  } else if (m.type === 'deskpic') {                   // the board on show has the big face's desk, or not
+    const d = m.desk;
+    deskpic = d && d.w > 0 && d.h > 0 ? { w: d.w | 0, h: d.h | 0, room: Number(d.room) || 0, kept: !!d.kept, grid: Number(d.grid) || 33 } : null;
+    showWall();
+  } else if (m.type === 'deskpic-state') {
+    deskState(m);
   } else if (m.type === 'cmd') {
     command(Array.isArray(m.args) ? m.args.map(String) : []).then(
       (r) => tell({ type: 'reply', id: m.id, ...r }),
@@ -1824,4 +2128,4 @@ if (inFrame) {
   go({ ...PLACES[first], key: first });
 }
 // for tests in a hidden tab (the frame stops there): hero.run(seconds) steps it by hand
-window.hero = { takeBoard, command, run(secs) { running = true; for (let i = 0; i < secs * 30; i++) { frame(last + 1000 / 30); } }, wxScene, dial, layers, setDayNight, setFull, setWxState, get look() { return look; }, get wx() { return wx; }, scene, camera, orbit, sky, heavens, renderer, post, go, showAlerts, showCard, PLACES, watch, LEVELS, get level() { return level; }, setLevel, get place() { return place; }, get state() { return state; } };
+window.hero = { takeBoard, command, wall: { open: openFinder, send, shootable }, run(secs) { running = true; for (let i = 0; i < secs * 30; i++) { frame(last + 1000 / 30); } }, wxScene, dial, layers, setDayNight, setFull, setWxState, get look() { return look; }, get wx() { return wx; }, scene, camera, orbit, sky, heavens, renderer, post, go, showAlerts, showCard, PLACES, watch, LEVELS, get level() { return level; }, setLevel, get place() { return place; }, get state() { return state; } };

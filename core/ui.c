@@ -8,28 +8,44 @@ const theme_t UI_THEME[UI_THEMES] = {
     /* name        bg0              bg1              glass             panel
                    prim               quiet              focus               dim
                    low                alarm              home */
+#if RADAR_TUBE
+    /* the 7": its radars' colours (firmware/main/tube.c DIG), one for the whole board, their ramps' stops as the radars'
+     * pages take them (tube_left.c left_look), the warnings' as before. each in the place of the one it follows, so a
+     * colour kept from before stays near: ARCTIC's blue is SCI-FI, PHOSPHOR's green EMERALD, AMBER itself */
+    { "SCI-FI",   RGB(0, 5, 18),   RGB(0, 15, 36),  RGB(0, 34, 70),   RGB(0, 20, 44),
+                  RGB(24, 240, 196), RGB(0, 128, 152),  RGB(224, 255, 246), RGB(103, 189, 171),
+                  RGB(255, 184, 72), RGB(255, 80, 88), RGB(255, 84, 64) },
+    { "EMERALD",  RGB(0, 8, 4),    RGB(2, 21, 12),  RGB(5, 46, 26),   RGB(3, 27, 15),
+                  RGB(46, 232, 126), RGB(20, 130, 72),  RGB(220, 255, 234), RGB(111, 186, 143),
+                  RGB(255, 200, 70), RGB(255, 90, 80), RGB(255, 84, 64) },
+#else
     { "ARCTIC",   RGB(3, 8, 18),   RGB(9, 22, 46),  RGB(16, 42, 82),  RGB(8, 26, 54),
                   RGB(92, 225, 255), RGB(46, 130, 178), RGB(234, 247, 255), RGB(120, 160, 196),
                   RGB(255, 184, 72), RGB(255, 80, 88), RGB(255, 84, 64) },
     { "PHOSPHOR", RGB(2, 9, 4),    RGB(6, 24, 10),  RGB(10, 46, 20),  RGB(6, 28, 12),
                   RGB(90, 255, 130), RGB(40, 150, 70),  RGB(225, 255, 230), RGB(130, 190, 145),
                   RGB(255, 200, 70), RGB(255, 90, 80), RGB(255, 84, 64) },
+#endif
     { "AMBER",    RGB(10, 5, 0),   RGB(26, 14, 2),  RGB(46, 26, 4),   RGB(28, 16, 2),
                   RGB(255, 180, 40), RGB(160, 100, 20), RGB(255, 244, 214), RGB(200, 160, 110),
                   RGB(110, 215, 255), RGB(255, 70, 150), RGB(130, 255, 60) },
+#if !RADAR_TUBE
     { "CRIMSON",  RGB(10, 1, 4),   RGB(26, 5, 10),  RGB(46, 10, 18),  RGB(28, 6, 12),
                   RGB(255, 80, 100), RGB(160, 40, 60),  RGB(255, 226, 230), RGB(205, 140, 150),
                   RGB(255, 205, 90), RGB(255, 255, 255), RGB(60, 235, 255) },
     { "SYNTH",    RGB(6, 2, 16),   RGB(20, 6, 38),  RGB(34, 12, 64),  RGB(20, 8, 40),
                   RGB(205, 125, 255), RGB(110, 60, 170), RGB(250, 238, 255), RGB(170, 145, 205),
                   RGB(255, 190, 80), RGB(255, 90, 130), RGB(130, 255, 60) },
+#endif
 };
 const theme_t *TH = &UI_THEME[0];
 uint8_t FRAMES_PLAIN;
 
-static const float NICE[] = { 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250 };
 static const float BOOT_RANGES[] = { 5, 10, 25, 50, 100, 200 };
+#if !RADAR_TUBE                                        // its ranges are the map's zooms
+static const float NICE[] = { 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250 };
 #define NNICE ((int)(sizeof NICE / sizeof NICE[0]))
+#endif
 const char *const SERVER_NAME[FREE_SERVERS] = { "ADSB.LOL", "ADSB.FI" };
 const char *const LOOK_NAME[LOOKS] = { "RADAR", "MAP", "CLASSIC", "WEATHER" };
 const char *ui_screen_name;
@@ -71,6 +87,7 @@ void scope_opt_defaults(scope_opt_t *o)
 {
     memset(o, 0, sizeof *o);
     o->version = SCOPE_OPT_VERSION;                    // beam_step off, as in the original: the planes move all the time
+    o->beam_speed = BEAM_MEDIUM;
 }
 
 static const float TO_KM[3] = { 1.0f, 1.852f, 1.609344f };
@@ -83,40 +100,108 @@ const char *unit_name(int dist_unit)
     return N[dist_unit >= 0 && dist_unit < 3 ? dist_unit : 0];
 }
 
+#if RADAR_TUBE
+float map_px_km(float lat, int z) { return (float)(40075.017 * cos((double)lat * 3.14159265358979 / 180.0) / (256.0 * (double)(1u << z))); }
+float map_lens_km(float lat, int z) { return (float)MAP_LENS * map_px_km(lat, z); }
+
+int map_zoom_fits(float lat, int z, float unit)
+{
+    const float r = map_lens_km(lat, z) / unit;
+    return z > 1 && z < 18 && r >= RANGE_MIN && r <= RANGE_MAX;
+}
+
+int map_zoom_near(float lat, float range, float unit)       // a map's zooms are twice each other
+{
+    int best = 10;
+    float by = 1e9f;
+    for (int z = 2; z < 18; z++) {
+        const float off = fabsf(logf(map_lens_km(lat, z) / unit / range));
+        if (map_zoom_fits(lat, z, unit) && off < by) {
+            by = off;
+            best = z;
+        }
+    }
+    return best;
+}
+
+static int zoom_of(const fr_cfg_t *c) { return map_zoom_near(c->lat, clampf(c->range, RANGE_MIN, RANGE_MAX), unit_km(c->dist_unit)); }
+
+// the old face's scope and the MAP app, each its own radius in pixels, at the one map's scale
+float range_km(const fr_cfg_t *c)
+{
+    return (float)(c->look == LOOK_RADAR || c->look == LOOK_WEATHER ? BIGR_R : G_PR) * map_px_km(c->lat, zoom_of(c));
+}
+float range_said(const fr_cfg_t *c) { return map_lens_km(c->lat, zoom_of(c)); }        // the lens's, wherever it is said
+
+void ui_ground_middle(const ui_t *u, float *lat, float *lon)
+{
+    *lat = u->view == VIEW_DESK ? u->cfg.lat : mid_lat(u);
+    *lon = u->view == VIEW_DESK ? u->cfg.lon : mid_lon(u);
+}
+#else
 float range_km(const fr_cfg_t *c)
 {
     return clampf(c->range, RANGE_MIN, RANGE_MAX) * TO_KM[c->dist_unit < 3 ? c->dist_unit : 0];
 }
+float range_said(const fr_cfg_t *c) { return range_km(c); }
+#endif
 
 // a texel a pixel: the square looks the whole screen, the radar the range ring's disc (and the round
 // glass that in every look)
 void ui_ground_size(const fr_cfg_t *c, int *w, int *h, int *disc)
 {
+#if RADAR_TUBE
+    (void)c;                                           // one map, the whole screen's
+    *w = GFX_PW;
+    *h = GFX_PH;
+    *disc = 0;
+#else
     int square = !RADAR_ROUND && c->look != LOOK_RADAR && c->look != LOOK_WEATHER;   // the weather keeps the radar's, ready for it
     /* a texel a pixel of the glass. a row is whole words of 8 texels (map.h), so the disc's square goes up
      * to the next 8, a few texels past the ring, home still in its middle: the 4.2" e-paper's ring is 2 x 118
      * across, and the 4 texels past 29 words went past the row's end and broke the heap (map.c map_alloc) */
-    const int d = (2 * G_PR + 7) & ~7;
+    const int d = (2 * (RADAR_BIG ? BIGR_R : G_PR) + 7) & ~7;   // the big face's scope its own (ui_bigradar.c)
     *w = square ? GFX_PW : d;
     *h = square ? GFX_PH : d;
     *disc = !square;
+#endif
 }
-float ui_ground_kpx(const fr_cfg_t *c) { return (float)G_PR / range_km(c); }
+#if RADAR_TUBE
+float ui_ground_kpx(const fr_cfg_t *c) { return 1.0f / map_px_km(c->lat, zoom_of(c)); }
 
-float range_snap(float v)
+static float zoom_range(const fr_cfg_t *c, int z)      // what the range is set to at a zoom
 {
+    const float r = map_lens_km(c->lat, z) / unit_km(c->dist_unit);
+    return r >= 10.0f ? roundf(r) : roundf(r * 10.0f) / 10.0f;
+}
+
+float range_snap(const fr_cfg_t *c, float v) { return zoom_range(c, map_zoom_near(c->lat, v, unit_km(c->dist_unit))); }
+
+float range_step(const fr_cfg_t *c, int dir)
+{
+    const int z = zoom_of(c) - (dir > 0 ? 1 : -1);
+    return map_zoom_fits(c->lat, z, unit_km(c->dist_unit)) ? zoom_range(c, z) : c->range;
+}
+#else
+float ui_ground_kpx(const fr_cfg_t *c) { return (float)(RADAR_BIG ? BIGR_R : G_PR) / range_km(c); }
+
+float range_snap(const fr_cfg_t *c, float v)
+{
+    (void)c;
     int best = 0;
     for (int i = 1; i < NNICE; i++)                  // nearest by ratio: 44 is nearer 40 than 50
         if (fabsf(logf(v / NICE[i])) < fabsf(logf(v / NICE[best]))) best = i;
     return NICE[best];
 }
 
-float range_step(float v, int dir)
+float range_step(const fr_cfg_t *c, int dir)
 {
+    const float v = c->range;
     if (dir > 0) { for (int i = 0; i < NNICE; i++) if (NICE[i] > v * 1.01f) return NICE[i]; return NICE[NNICE - 1]; }
     for (int i = NNICE - 1; i >= 0; i--) if (NICE[i] < v * 0.99f) return NICE[i];
     return NICE[0];
 }
+#endif
 
 /* --- helpers --- */
 
@@ -588,6 +673,12 @@ static int *list_scroll_of(ui_t *u, int *maxs)
         return &u->air_scroll;
     }
 #endif
+#if RADAR_BIG
+    if (u->view == VIEW_SETUP) {                       // the big face's SET: its rows between its tabs and its window (ui_pages.c)
+        *maxs = bigset_max(u);
+        return &u->setup_scroll;
+    }
+#endif
     if (!list && !wifi && u->view != VIEW_SETUP) return NULL;
     const int rows = list ? u->n_order : wifi ? wifi_rows(u) : setup_rows(u);
     const int rh = list ? LIST_ROW : wifi ? NET_H : ROW_H;
@@ -671,13 +762,18 @@ void ui_frame(ui_t *u, uint32_t now)
 #endif
     alerts_frame(u);
     if (!ui_until(u->menu_until, now)) u->menu_until = 0;
-    u->beam = wrap360((float)(now % BEAM_TURN_MS) * (360.0f / BEAM_TURN_MS));
+    const uint32_t turn = beam_turn_ms(u);
+    u->beam = wrap360((float)(now % turn) * (360.0f / (float)turn));
     if (u->sel && !sel_plane(u)) u->sel = 0;                // it flew away
 #if DESK_SQUARE
     if (u->sea_sel && !sea_picked(u)) u->sea_sel = 0;      // it sailed out of the nearest kept
 #endif
     grid_columns(u->view == VIEW_DESK ? GFX_Z(GFX_W / 2) : scope_glass_cx(u));   // the grid through the scope's middle, or the desk's
     scope_frame(u);
+#if BIG_OWN
+    if (big_radar(u)) bigradar_frame(u);
+    if (big_ships(u)) bigsea_frame(u);
+#endif
     {   /* a list grown shorter under its scroll (planes gone) back to its end: scrolled past every row the page stood
          * empty, with no NOTHING IN RANGE either, till a drag (the 2026-11-27 review) */
         int maxs, *sp = list_scroll_of(u, &maxs);
@@ -725,6 +821,8 @@ void touch_apply(const touch_cal_t *c, int rx, int ry, int *x, int *y)
 
 void ui_start_calibration(ui_t *u)
 {
+    u->cal_back = u->view == VIEW_SETUP ? VIEW_SETUP : VIEW_MAIN;   // from SET's ALIGN back to SET, not to the desk
+    u->cal_ask = 0;
     u->view = VIEW_CAL;
     u->cal_step = 0;
     u->cal_n = 0;
@@ -792,7 +890,7 @@ static void cal_touch(ui_t *u, int down, int rx, int ry, uint32_t now, ui_cmd_t 
     }
     u->cal = (touch_cal_t){ X[0], X[1], X[2], Y[0], Y[1], Y[2] };
     cmd->save_cal = 1;
-    u->view = VIEW_MAIN;
+    u->view = u->cal_back;
     toast(u, "TOUCH ALIGNED");
 }
 
@@ -801,6 +899,20 @@ static void cal_touch(ui_t *u, int down, int rx, int ry, uint32_t now, ui_cmd_t 
 static int hit_at(const ui_t *u, int x, int y)
 {
     if (desk_covering(u)) return HIT_NONE;             // the app is not on the screen yet: a double tap's second is no tap on it
+#if BIG_OWN
+    if (big_radar(u)) return bigradar_hit(u, x, y);   // its way home, its gear, its strips its own
+    if (big_ships(u)) return bigsea_hit(u, x, y);     // and SHIPS'
+#elif RADAR_BIG
+    if (big_radar(u) || big_ships(u)) return HIT_NONE;   // the tube's board: the tube has their taps (tube.c), none while it opens
+#endif
+#if RADAR_BIG
+    if (big_weather(u)) return bigwx_hit(u, x, y);    // the weather's likewise, and its dial's pages
+    if (big_sky(u)) return dome_hit(u, x, y);         // SKY's too, its column's
+#if DESK_SQUARE
+    if (big_air(u)) return air_page_hit(u, x, y);     // and WIFI SCAN's
+#endif
+    if (big_set(u)) return setup_hit(u, x, y);        // and SET's
+#endif
     if (desk_tab_hit(u, x, y)) return HIT_DESK_HOME;
     const int map_btn = desk_map_hit(u, x, y);
     if (map_btn != HIT_NONE) return map_btn;
@@ -873,7 +985,7 @@ static void watch_toggle(ui_t *u, const plane_t *p, ui_cmd_t *cmd)
 static void say_range(ui_t *u)
 {
     char b[24], d[16];
-    fmt_dist(u, range_km(&u->cfg), d, sizeof d);
+    fmt_dist(u, range_said(&u->cfg), d, sizeof d);
     snprintf(b, sizeof b, "RANGE %s", d);
     toast(u, b);
 }
@@ -1121,7 +1233,11 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
     if (u->view == VIEW_MAIN) {
         if (hit == HIT_WIFI) { wifi_open(u, cmd); return; }
         if (hit == HIT_NEWS) { about_open(u); return; }
-        if (hit == HIT_GEAR) { setup_open_radar(u); return; }
+        if (hit == HIT_GEAR) {
+            if (big_ships(u)) setup_open_ships(u);    // the big face's SHIPS: where it looks
+            else setup_open_radar(u);
+            return;
+        }
         if (hit == HIT_ALERT) {                        // a warning's chip: the weather, where the panel says it in full
             const int k = wx_alert_worst(&u->alert);
             if (u->cfg.look == LOOK_WEATHER) {         // there already (the round glass has no panel): what it is, again
@@ -1146,8 +1262,31 @@ static void act(ui_t *u, int hit, int longp, int x, int y, ui_cmd_t *cmd)
             return;
         }
         if (hit == HIT_WXPAGE) { next_wx_page(u); return; }
+#if BIG_OWN
+        if (big_radar(u) && hit == HIT_BIGR_BEAM) {    // the scope's corner: the beam's looks round, as SET's SWEEP has them
+            static const uint8_t NEXT[SWEEPS] = { SWEEP_MEDIUM, SWEEP_FULL, SWEEP_FULL, SWEEP_CLASSIC, SWEEP_OFF };
+            static const char *const NAME[SWEEPS] = { "SOFT", "SOFT", "OFF", "MEDIUM", "CLASSIC" };
+            u->opt.sweep = NEXT[u->opt.sweep < SWEEPS ? u->opt.sweep : 0];
+            cmd->opt = 1;
+            char b[24];
+            snprintf(b, sizeof b, "BEAM %s", NAME[u->opt.sweep]);
+            toast(u, b);
+            return;
+        }
+        if (big_radar(u) && (hit == HIT_BIGR_LESS || hit == HIT_BIGR_MORE)) {   // and the range's - and +, the drag's steps
+            const float v = range_step(&u->cfg, hit == HIT_BIGR_MORE ? 1 : -1);
+            if (v != u->cfg.range) {
+                u->cfg.range = v;
+                cmd->cfg = cmd->refetch = 1;
+            }
+            say_range(u);                              // at the end of the ranges too: it says where it is
+            return;
+        }
+        if (big_radar(u) && bigradar_act(u, hit, x, y)) return;   // a plane picked on its scope, its strips, its side view
+        if (big_ships(u) && bigsea_act(u, hit, x, y)) return;     // a ship likewise, its NEXT and X
+#endif
 #if DESK_SQUARE
-        if (SEA_ON(u) && sea_act(u, hit, x, y)) return;   // the desk's SHIPS: a ship picked, its NEXT and X
+        if (SEA_ON(u) && !big_ships(u) && sea_act(u, hit, x, y)) return;   // the desk's SHIPS: a ship picked, its NEXT and X
 #endif
         if (hit == HIT_SCOPE) {
 #if RADAR_ROUND
@@ -1236,6 +1375,7 @@ int ui_scroll_info(const ui_t *u, ui_scroll_t *s)
 {
     const int list = u->view == VIEW_LIST, wifi = u->view == VIEW_WIFI, setup = u->view == VIEW_SETUP;
     if (!list && !wifi && !setup) return 0;
+    if (RADAR_BIG && setup) return 0;                  // the big face's SET is drawn whole: its rows are not a band of the glass
     const int rows = list ? u->n_order : wifi ? wifi_rows(u) : setup_rows(u);
     const int rh = list ? LIST_ROW : wifi ? NET_H : ROW_H;
     const int y1 = list ? LIST_Y1 : BAR_Y - 3;
@@ -1298,8 +1438,8 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             if (u->view == VIEW_MAIN && u->t_hit == HIT_SCOPE) {
                 /* the scope under a finger: on the rim it turns the map, inside it zooms. one finger
                  * pinches against home: what was under the finger stays under it */
-                float dx = (float)(u->t_x0 - view_cx(u)), dy = (float)(SCY - u->t_y0), r = sqrtf(dx * dx + dy * dy);
-                u->t_turn = r >= PR - 4 && !square_look(u) ? 1 : r >= 10 ? 2 : 0;   // the flat map has no rim: north stays up
+                float dx = (float)u->t_x0 - touch_cx(u), dy = touch_cy(u) - (float)u->t_y0, r = sqrtf(dx * dx + dy * dy);
+                u->t_turn = r >= touch_pr(u) - 4 && !square_look(u) ? 1 : r >= 10 ? 2 : 0;   // the flat map has no rim: north stays up
                 /* a plane picked or let go meanwhile (it flew off, a watched one came, the site picked one)
                  * would bring the panel or take it, and the scope would jump under the finger: it waits */
                 if (u->t_turn) u->t_panel = (uint8_t)(1 + panel_shown(u));
@@ -1311,7 +1451,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
 #if UI_DESK
             if (u->view == VIEW_SKY && u->t_hit == HIT_SCOPE && dome_turns(u->t_x0, u->t_y0)) {
                 u->t_turn = 3;                         // SKY's dome: a finger anywhere on it but its middle turns it
-                u->t_a0 = atan2f((float)(u->t_x0 - SCX), (float)(SCY - u->t_y0)) / D2R;
+                u->t_a0 = atan2f((float)u->t_x0 - SKY_CX, SKY_CY - (float)u->t_y0) / D2R;
                 u->t_up0 = (float)u->dome_up;
             }
 #endif
@@ -1326,7 +1466,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             if (u->t_far >= 2) {
                 u->t_moved = 1;
                 if (u->t_turn) {
-                    float dx = (float)(x - (u->t_turn == 3 ? SCX : view_cx(u))), dy = (float)(SCY - y);
+                    float dx = (float)x - (u->t_turn == 3 ? SKY_CX : touch_cx(u)), dy = (u->t_turn == 3 ? SKY_CY : touch_cy(u)) - (float)y;
                     u->t_a0 = atan2f(dx, dy) / D2R;
                     u->t_r0 = fmaxf(sqrtf(dx * dx + dy * dy), 8.0f);
                 }
@@ -1337,7 +1477,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
         if (u->t_ns >= 3 && abs(x - u->t_x0) + abs(y - u->t_y0) > slop) u->t_moved = 1;
 #endif
         if (u->t_moved && u->t_turn) {
-            float dx = (float)(x - (u->t_turn == 3 ? SCX : view_cx(u))), dy = (float)(SCY - y);
+            float dx = (float)x - (u->t_turn == 3 ? SKY_CX : touch_cx(u)), dy = (u->t_turn == 3 ? SKY_CY : touch_cy(u)) - (float)y;
             if (u->t_turn == 1) {
                 float da = atan2f(dx, dy) / D2R - u->t_a0;   // the finger went round this far
                 u->cfg.up = (int16_t)((int)lroundf(wrap360(u->t_up0 - da)) % 360);
@@ -1375,9 +1515,10 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             u->t_long = 1;
             act(u, u->t_hit, 1, u->t_x0, u->t_y0, cmd);
         }
-        if (!u->t_moved && u->t_long == 1 && (u->t_hit == HIT_NONE || u->t_hit == HIT_WXPAGE) && now - u->t_since >= 4000u) {
+        if (!u->t_moved && u->t_long == 1 && (u->t_hit == HIT_NONE || u->t_hit == HIT_WXPAGE || u->t_hit == HIT_DESK_MAP) &&
+            now - u->t_since >= 4000u) {
             u->t_long = 2;
-            ui_start_calibration(u);                   // hold 4 s on nothing: align the touch again
+            ui_start_calibration(u);                   // hold 4 s on nothing (the big desk's map too): align the touch again
         }
     } else if (u->t_down) {
         u->t_down = 0;
@@ -1401,7 +1542,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
             cmd->dome_up = 1;
 #endif
         } else if (u->t_moved && u->t_turn == 2) {
-            u->cfg.range = range_snap(u->cfg.range);
+            u->cfg.range = range_snap(&u->cfg, u->cfg.range);
             say_range(u);
             cmd->cfg = cmd->refetch = 1;
 #if DESK_SQUARE
@@ -1433,7 +1574,7 @@ void ui_touch(ui_t *u, int down, int x, int y, int rx, int ry, uint32_t now, ui_
 // BOOT: short = next range, long = back to the scope. on the alignment page: skip it
 void ui_button(ui_t *u, int ev, ui_cmd_t *cmd)
 {
-    if (u->view == VIEW_CAL) { u->view = VIEW_MAIN; toast(u, "TOUCH SKIPPED"); return; }
+    if (u->view == VIEW_CAL) { u->view = u->cal_back; toast(u, "TOUCH SKIPPED"); return; }
     /* the weather has no range and no planes to step through: a press turns its pages, the one way to them
      * on a board without touch */
     if (ev == 1 && u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER) { next_wx_page(u); return; }
@@ -1596,7 +1737,13 @@ void ui_key(ui_t *u, int key, ui_cmd_t *cmd)
 /* --- draw one strip --- */
 
 #if RADAR_OVERLAY
-void ui_top_strip(ui_t *u, canvas_t *cv) { main_top(u, cv); }
+void ui_top_strip(ui_t *u, canvas_t *cv)
+{
+#if RADAR_BIG
+    if (u->view == VIEW_DESK) { bigdesk_top(u, cv); return; }   // the big face's desk: the planes on its map, the owl's eyes
+#endif
+    main_top(u, cv);
+}
 #endif
 
 /* how far the ground's grid goes: pages of text read better on a plain one. on the desk boards a panel's words too,
@@ -1624,8 +1771,8 @@ void ui_strip(ui_t *u, canvas_t *cv)
 #else
     const int desk = 0;
 #endif
-    if (desk || u->view != VIEW_MAIN || !square_look(u))   // the square map covers every pixel of it
-        draw_background(cv, desk ? GFX_PW : grid_to(u));
+    if ((desk && !RADAR_BIG) || (!desk && !big_radar(u) && !big_weather(u) && !big_sky(u) && !big_ships(u) && !big_air(u) && !big_set(u) && (u->view != VIEW_MAIN || !square_look(u))))   // the square map covers every
+        draw_background(cv, desk ? GFX_PW : grid_to(u));                                  // pixel of it, the big face's desk and radar their own
     ui_lap(u, cv, 0);
 #if UI_DESK
     if (desk) desk_draw(u, cv);
@@ -1651,11 +1798,15 @@ void ui_strip(ui_t *u, canvas_t *cv)
 #if RADAR_EPAPER
     if (u->view == VIEW_SKY) paper_keys(u, cv);       // the keys' strip beside it, as on the paper's own
 #endif
-    if (!desk) desk_tab(u, cv);                        // the way home, on an app's screen
-    if (!desk) desk_close(u, cv);                      // and the panel's close beside it, after a tap on the panel
-    if (!desk) desk_map_buttons(u, cv);                // and on the map its DARK and LIGHT, its planes and ships
+    if (!desk && !big_radar(u) && !big_weather(u) && !big_sky(u) && !big_ships(u) && !big_air(u) && !big_set(u)) {   // (the big face's pages have their own way home)
+        desk_tab(u, cv);                               // the way home, on an app's screen
+        desk_close(u, cv);                             // and the panel's close beside it, after a tap on the panel
+        desk_map_buttons(u, cv);                       // and on the map its DARK and LIGHT, its planes and ships
+    }
 #endif
-    if (ui_until(u->toast_until, u->now) && !desk_covering(u)) {   // an app opening says its name on its own screen
+    if (ui_until(u->toast_until, u->now) && !desk_covering(u) && !big_radar(u) && !big_set(u)) {   // an app opening says its name
+                                                       // on its own screen (the big face's SET says it on its top line)
+                                                       // (the big face's radar has its own, on its scope: ui_bigradar.c)
         int w = font_width(&FONT_MEDIUM, u->toast) + 20;
         int ty = u->view == VIEW_CAL ? GFX_H / 2 + 52 : GFX_H / 2 - 16;
         const int paper = u->view == VIEW_MAIN && u->cfg.look == LOOK_CLASSIC && !RADAR_EPAPER;   // over the light map: paper too

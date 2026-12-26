@@ -1,0 +1,17 @@
+# the CrowPanel Advance 5" (an S3 N16R8), read after sdkconfig.defaults.esp32s3. the panel reads its frame out of
+# the PSRAM all the time: 800 x 480 x 2 bytes, 750 KB, more than the S3's own RAM holds
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+# a board whose PSRAM does not answer still boots and says so in the log (lcd_rgb.c)
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# the PSRAM at its full speed, and the code in it too: ESP-IDF's RGB notes ask for that. then a write to the flash
+# (the NVS, when BOOT picks the other colour order) does not stop the picture
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+CONFIG_LCD_RGB_ISR_IRAM_SAFE=y
+# when a frame cannot keep up all the same, the picture finds its place again at the next VSYNC
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y

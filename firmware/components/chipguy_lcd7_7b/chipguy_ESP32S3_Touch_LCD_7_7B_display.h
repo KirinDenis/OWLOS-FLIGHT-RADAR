@@ -262,6 +262,9 @@ public:
     // for its flip.  setDrawBuffer(3) and setActiveFramebuffer(3) then work.
     bool allocateThirdFramebuffer();
     uint16_t* getFramebuffer3() { return _framebuffer3; }
+    // (OWLOS) the third buffer in memory of the caller's, 64-byte aligned, framebuffer size; nullptr takes it
+    // back.  Only while framebuffer 3 is neither shown nor queued, and none was allocated above.
+    void lendThirdFramebuffer(uint16_t* fb) { _framebuffer3 = fb; }
     // Framebuffer 1, 2 or 3 by index (nullptr if not allocated).
     uint16_t* framebufferByIndex(uint8_t index) {
         return index == 3 ? _framebuffer3 : index == 2 ? _framebuffer2 : _framebuffer;

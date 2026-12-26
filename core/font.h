@@ -32,6 +32,20 @@ extern const font_t FONT_HUGE;    // target signal strength, full screen
  * wide in the layout's pixels as ever. TINY is what the pixel font is written in there */
 extern const font_t FONT_TINY;
 #endif
+#if RADAR_BIG
+/* the big face's instruments (ui_bigsix.c): narrow bold figures read small, DejaVu Sans Condensed Bold, 9.6 and 8 px */
+extern const font_t FONT_FIG;
+extern const font_t FONT_FIG_S;
+/* its radar's plane labels (ui_bigradar.c): Cascadia Mono, 13.65 px, its figures each as wide */
+extern const font_t FONT_LABEL;
+#endif
+#if RADAR_TUBE
+/* the side of the radar as a tube (tube_side.c): Cascadia Mono too, 18.77, 30.72 and 49.49 px, 11, 18 and 29 a letter.
+ * the largest has figures and capitals alone */
+extern const font_t FONT_SIDE_S;
+extern const font_t FONT_SIDE_M;
+extern const font_t FONT_SIDE_L;
+#endif
 // e-paper dashboard: DejaVu Sans Bold, read from across the room like ViewOwl's plates
 extern const font_t FONT_PAPER_S;  // ~10 px, small labels
 extern const font_t FONT_PAPER_M;  // ~13 px, names
@@ -49,8 +63,13 @@ uint32_t utf8_next(const char **s);
 // x = pen, y = line top. returns advance in pixels
 int font_text(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c, int a);
 int font_width(const font_t *f, const char *utf8);
+int font_gwidth(const font_t *f, const char *utf8);   // the same in the glass's pixels (the big face's pages)
 // draws max maxw pixels, a cut string fades out on the right
 int font_text_clip(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c, int a, int maxw);
+/* words with a rim round them, in one pass: as if drawn eight times in rc at ra a pixel round where they go, then once
+ * over them in c at a. m: size bytes of room for the letters; off the glass's own pixels, or too big for m, the nine passes */
+int font_text_rim(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c, int a, uint32_t rc, int ra,
+                  uint8_t *m, int size);
 // turned a quarter clockwise, read downwards: x the right edge of its line, the pen from y down. back: its length
 int font_text_down(canvas_t *cv, const font_t *f, int x, int y, const char *utf8, uint32_t c);
 

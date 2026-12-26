@@ -31,11 +31,10 @@
 
 static uint32_t temp_colour(int t10)
 {
-    static const int16_t T[7] = { -150, -50, 0, 80, 160, 230, 300 };
-    static const uint32_t C[7] = { RGB(160, 140, 255), RGB(110, 168, 255), RGB(165, 212, 255), RGB(214, 236, 242),
-                                   RGB(246, 236, 196), RGB(255, 192, 88), RGB(255, 104, 84) };
+    static const int16_t T[WX_WARM_N] = WX_WARM_AT;
+    static const uint32_t C[WX_WARM_N] = WX_WARM_IN;
     if (t10 <= T[0]) return C[0];
-    for (int i = 1; i < 7; i++)
+    for (int i = 1; i < WX_WARM_N; i++)
         if (t10 < T[i]) return gfx_mix(C[i - 1], C[i], (uint32_t)((t10 - T[i - 1]) * 256 / (T[i] - T[i - 1])));
     return C[6];
 }
@@ -48,6 +47,11 @@ static uint32_t temp_colour(int t10)
 #define W_TMIN (SR * 30 / 100)
 #define W_CORE (SR * 25 / 100)
 #define W_MID  ((W_RIN + W_ROUT) / 2)
+#if RADAR_TUBE
+#define W_LENS16 (MAP_LENS * 16 - 8)    /* the tube's glass, out to the lens's rim: sixteenths of a glass pixel */
+#else
+#define W_LENS16 0
+#endif
 
 /* the pages: the hours before now a graph shows, so now stands at about 0.382 of its width */
 #define PG_PAST 14
@@ -253,12 +257,14 @@ static void fmt_dp(char *b, int sz, float d)
     if (W.pu == PRES_INHG) snprintf(b, (size_t)sz, "%+.2f INHG", (double)d);
     else snprintf(b, (size_t)sz, "%+d %s", (int)lroundf(d), PRES_NAME[W.pu]);
 }
+#if !RADAR_BIG                                         /* the panel's and the graphs', not the big face's */
 // rain or snow: 4.3 MM, 0.17 IN
 static void fmt_r(char *b, int sz, int mm10)
 {
     if (W.ru == RAIN_IN) snprintf(b, (size_t)sz, "%.2f IN", (double)mm10 / 254.0);
     else snprintf(b, (size_t)sz, "%d.%d MM", mm10 / 10, mm10 % 10);
 }
+#endif
 static void units_of(const ui_t *u)
 {
     W.tu = wx_unit(u, WXU_TEMP);
@@ -298,6 +304,8 @@ static uint32_t sky_colour(float el)
     if (el < 10.0f) return gfx_mix(RGB(255, 132, 56), RGB(40, 122, 222), (uint32_t)(el / 10.0f * 256.0f));
     return gfx_mix(RGB(40, 122, 222), RGB(70, 162, 246), (uint32_t)(clampf((el - 10.0f) / 40.0f, 0, 1) * 256.0f));
 }
+
+uint32_t wx_sky_colour(float el) { return sky_colour(el); }   /* the desk's dial has the page's sky (ui_bigdesk.c) */
 
 /* the tables: the sky's colour and the loop by the degree, once a minute and when the forecast
  * changes; the glass by radius and the arc tangent once they are taken. 0: no memory for them */
@@ -387,12 +395,13 @@ static inline int clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v
  * angle hang on |dx| alone within a row, so they are worked out once a row for both halves --- */
 static void dial_pass(ui_t *u, canvas_t *cv)
 {
-    (void)u;
     const wtab_t *T = W.t;
     const int cxg = W.gcx;
     const int k16 = (int)(GFX_PL(1.0f) * 16.0f + 0.5f);   // sixteenths of a glass pixel a layout pixel
-    const int rim16 = SR * k16, rin16 = W_RIN * k16, rout16 = W_ROUT * k16, core16 = W_CORE * k16;
-    const int edge16 = rim16 + 6 * k16, reach = (edge16 >> 4) + 1;
+    /* the tube's: the glass out to the lens's rim, the rim and the hours round it the lens's own (hour_scale), the sky's
+     * inner edge quiet */
+    const int tube = UI_TUBE(u), rim16 = tube ? W_LENS16 : SR * k16, rin16 = W_RIN * k16, rout16 = W_ROUT * k16;
+    const int core16 = W_CORE * k16, edge16 = tube ? rim16 + 8 : rim16 + 6 * k16, reach = (edge16 >> 4) + 1, edge_a = tube ? 70 : 150;
     const int loop_w = (23 * k16) / 20 + 8, rim_w = (13 * k16) / 20 + 8, rin_w = k16 / 2 + 8, glow16 = 5 * k16;
     const uint32_t prim = C_PRIM, bg0 = C_BG0, glassc = C_GLASS;
     uint16_t rad[G_RQ + 8], phi[G_RQ + 8];
@@ -446,11 +455,11 @@ static void dial_pass(ui_t *u, canvas_t *cv)
                     if (e) p = gfx_mix(p, lc, (uint32_t)(e * 240 / 16));
                 }
                 const int ri = clampi(rin_w - (r16 > rin16 ? r16 - rin16 : rin16 - r16), 0, 16);   // the sky's inner edge
-                if (ri) p = gfx_add(p, gfx_scale(prim, (uint32_t)(150 * ri / 16)));
+                if (ri) p = gfx_add(p, gfx_scale(prim, (uint32_t)(edge_a * ri / 16)));
             }
-            const int rr = clampi(rim_w - (r16 > rim16 ? r16 - rim16 : rim16 - r16), 0, 16);   // the rim, and its glow outside
+            const int rr = tube ? 0 : clampi(rim_w - (r16 > rim16 ? r16 - rim16 : rim16 - r16), 0, 16);   // the rim, and its glow outside
             if (rr) p = gfx_add(p, gfx_scale(prim, (uint32_t)(230 * rr / 16)));
-            if (r16 > rim16) {
+            if (r16 > rim16 && !tube) {
                 const int h = clampi(glow16 - (r16 - rim16), 0, glow16);
                 p = gfx_add(p, gfx_scale(prim, (uint32_t)(30 * h * h / (glow16 * glow16))));
             }
@@ -532,16 +541,23 @@ float moon_phase(uint32_t utc)   // 0 new, 0.5 full: from a new moon of 2000, by
     return (float)(p < 0 ? p + 1.0 : p);
 }
 
+// a clear night's moon. moon_pic takes the layout's pixels on the big face's canvas too, the rest here the glass's there
+static void night_moon(canvas_t *cv, float x, float y, float r, int a)
+{
+    const float k = cv->glass ? GFX_PL(1.0f) : 1.0f, d = (k - 1.0f) * 0.5f;
+    moon_pic(cv, (x - d) / k, (y - d) / k, r / k, 0.15f, a);
+}
+
 void wx_pic(canvas_t *cv, int kind, int night, float cx, float cy, float s, float t, int a)
 {
     const uint32_t cc = night ? RGB(160, 176, 200) : RGB(226, 234, 246);
     switch (kind) {
     case WX_CLEAR:
-        if (night) moon_pic(cv, cx, cy, s * 0.26f, 0.15f, a);
+        if (night) night_moon(cv, cx, cy, s * 0.26f, a);
         else sun_pic(cv, cx, cy, s * 0.2f, t, a);
         break;
     case WX_PARTLY:
-        if (night) moon_pic(cv, cx - s * 0.16f, cy - s * 0.14f, s * 0.19f, 0.15f, a);
+        if (night) night_moon(cv, cx - s * 0.16f, cy - s * 0.14f, s * 0.19f, a);
         else sun_pic(cv, cx - s * 0.15f, cy - s * 0.13f, s * 0.14f, t, a);
         cloud(cv, cx + s * 0.06f, cy + s * 0.1f, s * 0.72f, cc, a);
         break;
@@ -709,9 +725,8 @@ static void plan_air(const ui_t *u, const weather_t *w, wtab_t *T, float t)
     }
 }
 
-/* stars, the hours' ticks and numbers, sunrise and sunset, clouds, rain, now, and every three hours
- * the wind and the temperature: where each is this frame */
-static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
+/* what twinkles and falls on the ring: where each is this frame */
+static void plan_falls(const weather_t *w, wtab_t *T, float t)
 {
     // stars in the night's part of the ring: there, twinkling each at its own pace
     T->n_star = 0;
@@ -725,9 +740,36 @@ static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
         s->c = RGB(255, 255, 255);
         s->a = (uint8_t)(s->w > 0 ? 120.0f + 135.0f * tw : 110.0f + 145.0f * tw);
     }
-    // the hours: a tick each on the ring's inner edge, a longer one and its number every six
+    // the rain or the snow of the hours ahead, falling through the ring there, slanted by the wind
+    const float band = (float)(W_ROUT - W_RIN);
+    T->n_drop = T->n_snow = 0;
+    for (int i = 0; i < WX_HOURS; i++) {
+        const wx_hour_t *hr = &w->hour[i];
+        if (!hr->rain10) continue;
+        const float deg = wrap360(dial_deg(local_hours(w, w->at + (uint32_t)i * 3600u)) + 7.5f), mm = (float)hr->rain10 / 10.0f;
+        const int snow = hr->kind == WX_SNOW, drops = 3 + clampi((int)(mm * 4.0f), 0, 5);
+        for (int k = 0; k < drops; k++) {
+            const float ph = fmodf(t * (snow ? 0.3f : 1.3f) + rnd01((uint32_t)(i * 16 + k)), 1.0f);
+            float x, y;
+            at_deg(deg + ((float)k / (float)(drops - 1) - 0.5f) * 13.0f, W_MID, &x, &y);
+            y += (ph - 0.5f) * band * 1.3f;
+            x += (ph - 0.5f) * 5.0f * (w->wind_from > 180 ? 1.0f : -1.0f);
+            const float rr = gfx_sqrt((x - W.cx) * (x - W.cx) + (y - SCY) * (y - SCY));
+            if (rr < W_RIN + 2 || rr > W_ROUT - 2) continue;
+            const int fade = (int)(255.0f * clampf(sinf(ph * 3.14159265f) * 1.6f, 0, 1));
+            if (snow && T->n_snow < N_DROPS) T->snow[T->n_snow++] = (blob_t){ x + sinf(t * 2.0f + (float)k) * 1.5f, y, 1.3f, RGB(255, 255, 255), (uint8_t)fade };
+            else if (!snow && T->n_drop < N_DROPS) seg(&T->drop[T->n_drop++], x, y, x - 1.6f, y + 6.0f, 1.3f, RGB(140, 200, 255), fade);
+        }
+    }
+}
+
+/* the hours' ticks and numbers, sunrise and sunset, clouds, rain, now, and every three hours the wind and the
+ * temperature: where each is this frame */
+static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
+{
+    // the hours: a tick each on the ring's inner edge, a longer one and its number every six. the tube's stand outside its rim
     T->n_tick = T->n_lab = 0;
-    for (int h = 0; h < 24; h++) {
+    for (int h = 0; h < 24 && !UI_TUBE(u); h++) {
         const float deg = dial_deg((float)h), l = h % 6 ? 3.0f : 7.0f;
         float x0, y0, x1, y1;
         at_deg(deg, W_RIN - l, &x0, &y0);
@@ -749,9 +791,9 @@ static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
     }
     /* the hours ahead: clouds on the ring, a cluster of puffs an hour as big as the sky is covered, an overcast's
      * running into one fluffy band (the printed dial's, "the cool HUD with the clouds, from the black and white one"); heavy ones grey
-     * with rain. rain under the ring and falling through it */
+     * with rain. rain under the ring, and falling through it (plan_falls) */
     const float band = (float)(W_ROUT - W_RIN);
-    T->n_cloud = T->n_bar = T->n_drop = T->n_snow = 0;
+    T->n_cloud = T->n_bar = 0;
     for (int i = 0; i < WX_HOURS; i++) {
         const wx_hour_t *hr = &w->hour[i];
         const float deg = wrap360(dial_deg(local_hours(w, w->at + (uint32_t)i * 3600u)) + 7.5f);
@@ -770,19 +812,6 @@ static void plan_marks(const ui_t *u, const weather_t *w, wtab_t *T, float t)
             at_deg(deg, W_RIN - 7, &x0, &y0);
             at_deg(deg, W_RIN - 7 - len, &x1, &y1);
             seg(&T->bar[T->n_bar++], x0, y0, x1, y1, 2.6f, RAIN_C, 235);
-            const int snow = hr->kind == WX_SNOW, drops = 3 + clampi((int)(mm * 4.0f), 0, 5);
-            for (int k = 0; k < drops; k++) {        // falling through the ring at that hour, slanted by the wind
-                const float ph = fmodf(t * (snow ? 0.3f : 1.3f) + rnd01((uint32_t)(i * 16 + k)), 1.0f);
-                float x, y;
-                at_deg(deg + ((float)k / (float)(drops - 1) - 0.5f) * 13.0f, W_MID, &x, &y);
-                y += (ph - 0.5f) * band * 1.3f;
-                x += (ph - 0.5f) * 5.0f * (w->wind_from > 180 ? 1.0f : -1.0f);
-                const float rr = gfx_sqrt((x - W.cx) * (x - W.cx) + (y - SCY) * (y - SCY));
-                if (rr < W_RIN + 2 || rr > W_ROUT - 2) continue;
-                const int fade = (int)(255.0f * clampf(sinf(ph * 3.14159265f) * 1.6f, 0, 1));
-                if (snow && T->n_snow < N_DROPS) T->snow[T->n_snow++] = (blob_t){ x + sinf(t * 2.0f + (float)k) * 1.5f, y, 1.3f, RGB(255, 255, 255), (uint8_t)fade };
-                else if (!snow && T->n_drop < N_DROPS) seg(&T->drop[T->n_drop++], x, y, x - 1.6f, y + 6.0f, 1.3f, RGB(140, 200, 255), fade);
-            }
         }
     }
     // now: a hand from the middle out to the ring, as a clock's, and the sun or the moon on the ring at its tip
@@ -814,10 +843,13 @@ static int strip_has(const canvas_t *cv, float y0, float y1) { return gfx_touche
 static int seg_here(const canvas_t *cv, const seg_t *s) { return strip_has(cv, s->y0 < s->y1 ? s->y0 : s->y1, s->y0 < s->y1 ? s->y1 : s->y0); }
 static void seg_draw(canvas_t *cv, const seg_t *s) { if (seg_here(cv, s)) gfx_line(cv, s->x0, s->y0, s->x1, s->y1, s->w, s->c, s->a); }
 
-static void draw_marks(canvas_t *cv, const wtab_t *T)
+#if RADAR_BIG
+static void big_label(canvas_t *cv, float x, float y, const char *s);   /* the dial's hours on the big face (further down) */
+#endif
+static void draw_marks(canvas_t *cv, const wtab_t *T, int moving)     // moving: the wind, the stars, what falls, too
 {
-    for (int i = 0; i < T->n_air; i++) seg_draw(cv, &T->air[i]);   // the wind now, under all the rest
-    for (int i = 0; i < T->n_star; i++) {
+    for (int i = 0; i < T->n_air && moving; i++) seg_draw(cv, &T->air[i]);   // the wind now, under all the rest
+    for (int i = 0; i < T->n_star && moving; i++) {
         const blob_t *s = &T->star[i];
         if (!strip_has(cv, s->y - 1, s->y + 1)) continue;
         if (s->w > 0) gfx_disc(cv, s->x, s->y, s->w, s->c, s->a);
@@ -827,8 +859,12 @@ static void draw_marks(canvas_t *cv, const wtab_t *T)
     seg_draw(cv, &T->hand[0]);
     seg_draw(cv, &T->hand[1]);
     for (int i = 0; i < T->n_lab; i++)
+#if RADAR_BIG
+        big_label(cv, T->lab[i].x, T->lab[i].y, T->lab[i].s);
+#else
         if (strip_has(cv, T->lab[i].y - 3, T->lab[i].y + 3))
             micro_text(cv, (int)T->lab[i].x - micro_width(T->lab[i].s, 1) / 2, (int)T->lab[i].y - 3, T->lab[i].s, C_PRIM, 255, 1);
+#endif
     for (int pass = 0; pass < 2; pass++) {             // every cloud's edge first, then every fill: no seams in a band
         for (int i = 0; i < T->n_cloud; i++) {
             const blob_t *c = &T->cloud[i];
@@ -836,8 +872,8 @@ static void draw_marks(canvas_t *cv, const wtab_t *T)
         }
     }
     for (int i = 0; i < T->n_bar; i++) seg_draw(cv, &T->bar[i]);
-    for (int i = 0; i < T->n_drop; i++) seg_draw(cv, &T->drop[i]);
-    for (int i = 0; i < T->n_snow; i++)
+    for (int i = 0; i < T->n_drop && moving; i++) seg_draw(cv, &T->drop[i]);
+    for (int i = 0; i < T->n_snow && moving; i++)
         if (strip_has(cv, T->snow[i].y - 2, T->snow[i].y + 2)) gfx_disc(cv, T->snow[i].x, T->snow[i].y, T->snow[i].w, T->snow[i].c, T->snow[i].a);
     if (strip_has(cv, T->now_y - 18, T->now_y + 18)) {   // now: the sun, or the moon as it is tonight
         if (T->now_sun) sun_pic(cv, T->now_x, T->now_y, 6.5f, W.anim, 255);
@@ -858,20 +894,20 @@ static void draw_marks(canvas_t *cv, const wtab_t *T)
 
 /* now, in the middle where the hand starts: its picture, the temperature in big digits in its colour, the
  * degree a ring, and under them the home's clock */
-static void dial_core(ui_t *u, canvas_t *cv, const weather_t *w)
+static void dial_core(ui_t *u, canvas_t *cv, const weather_t *w, int pic)     // pic: its picture too
 {
     const int cx = W.cx;
     if (!strip_has(cv, (float)(SCY - W_CORE), (float)(SCY + W_CORE))) return;
     char s[8];
     const int night = W.t->el[(int)W.now_deg % 360] < -1;
-    wx_pic(cv, w->now_kind, night, (float)cx, (float)SCY - W_CORE * 0.68f, W_CORE * 0.5f, W.anim, 255);
+    if (pic) wx_pic(cv, w->now_kind, night, (float)cx, (float)SCY - W_CORE * 0.68f, W_CORE * 0.5f, W.anim, 255);
     snprintf(s, sizeof s, "%d", (int)lroundf(t_of(w->now_t10)));
     const font_t *f = W_CORE >= 34 ? &FONT_HUGE : &FONT_LARGE;
     const int tw = font_width(f, s), th = FONT_ASCENT(f);
-    const int x = cx - tw / 2 - 3, y = SCY - th / 2 - W_CORE / 12 + (WX_HUD ? W_CORE / 8 : 0);
+    const int x = cx - tw / 2 - 3, y = SCY - th / 2 - W_CORE / 12 + (WX_HUD || RADAR_BIG ? W_CORE / 8 : 0);
     font_text(cv, f, x, y - (FONT_LINE_H(f) - th) / 2, s, temp_colour(w->now_t10), 255);
     gfx_ring(cv, (float)(x + tw + 4), (float)y + 3.0f, f == &FONT_HUGE ? 3.2f : 2.4f, 1.6f, temp_colour(w->now_t10), 255);
-    if (WX_HUD) return;                                // the clock is the column's, at its top
+    if (WX_HUD || RADAR_BIG) return;                   // the clock is the column's, at its top
     clock_now(u, w, s, sizeof s);
     const font_t *cf = W_CORE >= 34 ? &FONT_MEDIUM : &FONT_SMALL;
     font_text(cv, cf, cx - font_width(cf, s) / 2, y + th + (W_CORE >= 34 ? 4 : 2), s, C_FOCUS, 235);
@@ -879,6 +915,7 @@ static void dial_core(ui_t *u, canvas_t *cv, const weather_t *w)
 
 /* --- the panel: what the dial shows, said --- */
 
+#if !RADAR_BIG                                         /* the big face has its own column (big_column) */
 /* a row of the panel: what, on the left, its value on the right. the 2.8"'s narrow panel says what
  * in the pixel font */
 static int prow(canvas_t *cv, int y, const char *key, const char *value, uint32_t c)
@@ -919,6 +956,7 @@ static int panel_frame(ui_t *u, canvas_t *cv)
 #endif
     return 20;
 }
+#endif
 
 /* where the panel's rows end: over the buttons, or at the foot of a short glass, which has none */
 #define WX_FOOT (GLASS_SHORT ? GFX_H - 6 : BTN_Y - 4)
@@ -964,7 +1002,7 @@ static void alert_detail(const weather_t *w, const wx_alert_t *a, int k, char *b
 
 /* the scope's corners, as the radar has them: where, and from where how fresh, on the left; the
  * look's button on the right (the three dots go over the panel, after it) */
-#if DESK_SQUARE
+#if DESK_SQUARE && !RADAR_BIG
 // where the dial's circle starts on the left for the rows y0 .. y1, less a gap: the corner's words end before it
 static int dial_left(int y0, int y1)
 {
@@ -978,6 +1016,7 @@ static int dial_left(int y0, int y1)
 }
 #endif
 
+#if !RADAR_BIG                                         /* the big face has its own corners and column (big_corners, big_column) */
 static void corners(ui_t *u, canvas_t *cv, const weather_t *w)
 {
     if (RADAR_ROUND || !gfx_touches(cv, 0, LOOK_Y + LOOK_H + 2 * FONT_LINE_H(&FONT_SMALL))) return;   // the round glass has no corners
@@ -1137,6 +1176,7 @@ static void panel(ui_t *u, canvas_t *cv, const weather_t *w)
     }
 #undef HERE
 }
+#endif
 
 /* --- without the panel: now's numbers either side of the dial, what each is in the pixel font over its
  * value, as an instrument's gauges. a warning SET leaves on stands in a box that breathes round its
@@ -1627,8 +1667,9 @@ void next_wx_page(ui_t *u) { step_wx_page(u, 1); }
 void step_wx_page(ui_t *u, int d)
 {
     if (!u->wx || !u->wx->at) return;                  // no forecast yet: the glass says why, there are no pages
-    u->wx_page = (uint8_t)((u->wx_page + WX_PAGES + (d < 0 ? -1 : 1)) % WX_PAGES);
-    toast(u, WX_PAGE_NAME[u->wx_page]);
+    if (RADAR_BIG) u->wx_page = u->wx_page == WXP_DIAL ? WXP_PRESSURE : WXP_DIAL;   // the big face: the dial, the graphs
+    else u->wx_page = (uint8_t)((u->wx_page + WX_PAGES + (d < 0 ? -1 : 1)) % WX_PAGES);
+    toast(u, RADAR_BIG && u->wx_page != WXP_DIAL ? "GRAPHS" : WX_PAGE_NAME[u->wx_page]);
 }
 
 #if RADAR_ROUND
@@ -1927,6 +1968,7 @@ static void plan_pages(const ui_t *u, const weather_t *w, wtab_t *T, float t)
     T->ny = curve_at(val, m, ok, PG_N, T->now_h + (float)PG_PAST, &nv) ? gy_of(&g, nv) : -1.0f;
 }
 
+#if !RADAR_BIG                                         /* the big face has its own graphs page (big_graphs) */
 /* the graph's line and the fill under it, a column of the glass at a time, in whole numbers: the line's height
  * there between the frame's points, as thick across as along wherever it leans, its glow, and under it the fill
  * fading to the foot (base). each pixel once, in whichever strip: no joins drawn twice. the past thinner and
@@ -2259,6 +2301,7 @@ static void page_dots(const ui_t *u, canvas_t *cv)
         else gfx_ring(cv, x, y, 2.3f, 1.0f, C_QUIET, 230);
     }
 }
+#endif
 
 /* what writes the dial's tables: taken, made again each minute and for each forecast, the frame's things
  * placed on it, or the page's. the strips after it only read them, so the second core may draw half of
@@ -2270,12 +2313,14 @@ static void plan_sheet(const weather_t *w, wtab_t *T, uint32_t utc);
 static void prepare(const ui_t *u)
 {
     const weather_t *w = u->wx;
-    W.cx = view_cx(u);
-    W.gcx = scope_glass_cx(u);
+    W.cx = UI_TUBE(u) ? 165 : view_cx(u);              // the tube's page: in the lens's place (tube_left.h)
+    W.gcx = UI_TUBE(u) ? 248 : scope_glass_cx(u);
     units_of(u);                                       // the frame's units, before anything is worked out in them
     W.room = w && w->at && make(u, w);
     if (!W.room) return;
-    const float t = (float)since_open(u) / 1000.0f;
+    /* the tube's picture is made once a second, only what falls and the wind's streaks are put over it at every one shown:
+     * the clouds and the sun's rays, which would step a pixel each second, stand still */
+    const float t = UI_TUBE(u) ? 0.0f : (float)since_open(u) / 1000.0f;
     W.anim = t;
 #if RADAR_EPAPER
     const int sheet = weather_sheet_up(u);             // the printed dial: the pages' sun and scales, then its own
@@ -2284,6 +2329,7 @@ static void prepare(const ui_t *u)
 #endif
     if (u->wx_page == WXP_DIAL && !sheet) {
         plan_air(u, w, W.t, t);
+        plan_falls(w, W.t, t);
         plan_marks(u, w, W.t, t);
     } else {
         plan_pages(u, w, W.t, t);
@@ -2294,6 +2340,544 @@ static void prepare(const ui_t *u)
     W.t->frame = u->now;
     W.t->planned = 1;
 }
+
+#if RADAR_BIG
+/* --- the big face's weather (0.19, config.h RADAR_BIG), the mock's (radar-big-mock, weather.js): the dial as it is,
+ * as high as the glass on the left, and in the square's corners where, whose forecast, which way the dial reads and
+ * how far it goes. on the right a column as the radar's, the site's weather window (site/map/js/wxhud.js): the clock,
+ * the WiFi and the warning's chip at its top, the sky in words, now's numbers in six cells, the warning in a box that
+ * breathes, the barometer and the wind's rose, the next days, when the forecast came. the column is drawn in the
+ * glass's own pixels (ui_big.h uu()), the dial in the layout's as before --- */
+#include "ui_big.h"
+
+static CORE_BIG struct {
+    int   ready;
+    box_t col, home, gear;                             /* the column right of the dial, the way home, the gear */
+} B;
+
+static void big_lay(void)
+{
+    if (B.ready) return;
+    const int cx = BH + uu(16);
+    B.col = (box_t){ cx, 0, BW - cx - uu(8), BH };
+    B.home = (box_t){ BW - uu(52), uu(4), uu(46), uu(38) };
+    B.gear = (box_t){ BW - uu(52), BH - uu(38), uu(46), uu(34) };
+    B.ready = 1;
+}
+
+static float bu(float n) { return n * BS; }           /* the mock's u() for what is not a whole pixel */
+
+/* the warning's chip beside the clock, as the radar's: the worst, and how many more where that fits */
+static int big_chip_box(const ui_t *u, box_t *b, char *t, int sz)
+{
+    const int k = wx_alert_worst(&u->alert);
+    if (k < 0) return 0;
+    int more = 0;
+    for (int i = 0; i < WXA_KINDS; i++) more += i != k && u->alert.level[i];
+    const int x = B.col.x + uu(2) + tw(&FONT_MEDIUM, u->big.clock, 0) + uu(8) + uu(34), room = B.home.x - uu(6) - x;
+    snprintf(t, (size_t)sz, "%s +%d", alert_word(&u->alert, k), more);
+    if (!more || tw(&FONT_SMALL, t, 0) + uu(30) > room) snprintf(t, (size_t)sz, "%s", alert_word(&u->alert, k));
+    *b = (box_t){ x, uu(9), imn(tw(&FONT_SMALL, t, 0) + uu(30), room), uu(22) };
+    return 1;
+}
+
+/* the square's corners, as the radar's: where and whose forecast at the top (its licence asks for the name), which way
+ * the dial reads; at the foot what a tap does and how far the dial goes */
+static void big_corners(const ui_t *u, canvas_t *cv, const weather_t *w)
+{
+    const int dial = u->wx_page == WXP_DIAL;
+    if (gfx_touches(cv, 0, uu(52))) {
+        if (u->cfg.place[0]) font_text_clip(cv, &FONT_MEDIUM, uu(8), uu(24) - FONT_MEDIUM.ascent, u->cfg.place, C_FOCUS, 255, uu(132));
+        if (w) txt(cv, &FONT_SMALL, "OPEN-METEO", (float)uu(8), (float)uu(46), C_QUIET, 255, T_LEFT, 0);
+        if (w && dial) txt(cv, &FONT_SMALL, "NOON UP", (float)(BH - uu(4)), (float)uu(22), C_QUIET, 255, T_RIGHT, 0);
+    }
+    if (!w || !gfx_touches(cv, BH - uu(54), BH)) return;
+    txt(cv, &FONT_SMALL, dial ? "TAP: GRAPHS" : "TAP: DIAL", (float)uu(8), (float)(BH - uu(10)), C_DIM, al(0.8f), T_LEFT, 0);
+    if (dial) {
+        txt(cv, &FONT_SMALL, "AHEAD", (float)(BH - uu(4)), (float)(BH - uu(34)), C_QUIET, 255, T_RIGHT, 0);
+        txt(cv, &FONT_MEDIUM, "24 H", (float)(BH - uu(4)), (float)(BH - uu(10)), C_FOCUS, 255, T_RIGHT, 0);
+    }
+}
+
+/* the column's blocks, top down: the warning's box only while there is a warning */
+typedef struct { box_t cells, warn, inst, days; int kind_y, warned; } bigcol_t;
+
+static void big_blocks(int warned, bigcol_t *c)
+{
+    const int x = B.col.x, w = B.col.w;
+    int y = uu(78);
+    c->kind_y = uu(68);
+    c->cells = (box_t){ x, y, w, uu(100) };
+    y += c->cells.h + uu(6);
+    c->warned = warned;
+    if (warned) {
+        c->warn = (box_t){ x, y, w, uu(44) };
+        y += c->warn.h + uu(6);
+    }
+    c->inst = (box_t){ x, y, w, uu(118) };
+    y += c->inst.h + uu(6);
+    c->days = (box_t){ x, y, w, BH - uu(44) - y };
+}
+
+/* now's numbers, three cells a row: what in the quiet colour, its value bright, the air on its agency's scale */
+static void big_cells(canvas_t *cv, const weather_t *w, const box_t *b)
+{
+    if (!gfx_touches(cv, b->y - 1, b->y + b->h + 1)) return;
+    big_panel(cv, b->x, b->y, b->w, b->h, uu(8), 0);
+    for (int c = 1; c < 3; c++) fill(cv, b->x + b->w * c / 3, b->y + uu(8), 1, b->h - uu(16), C_QUIET, al(0.3f));
+    fill(cv, b->x + uu(8), b->y + b->h / 2, b->w - uu(16), 1, C_QUIET, al(0.3f));
+    char k[6][12], v[6][16];
+    uint32_t c[6];
+    snprintf(k[0], sizeof k[0], "FEELS");
+    fmt_t(v[0], sizeof v[0], w->feels10);
+    c[0] = temp_colour(w->feels10);
+    snprintf(k[1], sizeof k[1], "HUMIDITY");
+    snprintf(v[1], sizeof v[1], "%d%%", w->humidity);
+    c[1] = C_FOCUS;
+    snprintf(k[2], sizeof k[2], "CLOUDS");
+    snprintf(v[2], sizeof v[2], "%d%%", w->hour[0].cloud);
+    c[2] = C_FOCUS;
+    int sn = 0, slv = 0;                               // the air's scale, or the UV's where no air is given
+    const uint32_t *sc = AQI_C;
+    if (w->aqi != WX_NONE) {
+        snprintf(k[3], sizeof k[3], "AIR");
+        snprintf(v[3], sizeof v[3], "%s", aqi_word(w->aqi));
+        c[3] = aqi_colour(w->aqi);
+        sn = 6;
+        slv = aqi_level(w->aqi);
+    } else {
+        snprintf(k[3], sizeof k[3], "UV");
+        snprintf(v[3], sizeof v[3], "%s", uv_word(w->uv10));
+        c[3] = w->uv10 >= 30 ? uv_colour(w->uv10) : C_FOCUS;
+        sn = 5;
+        slv = uv_level(w->uv10);
+        sc = UV_C;
+    }
+    int rain_at = -1;                                  // the rain to come, as the panel says it
+    for (int i = 0; i < WX_HOURS; i++) if (w->hour[i].rain10 >= 2) { rain_at = i; break; }
+    snprintf(k[4], sizeof k[4], "%s FROM", w->hour[rain_at >= 0 ? rain_at : 0].kind == WX_SNOW ? "SNOW" : "RAIN");
+    if (rain_at > 0) snprintf(v[4], sizeof v[4], "%02d:00", clock_hour(w, rain_at));
+    else snprintf(v[4], sizeof v[4], rain_at == 0 ? "NOW" : "NONE");
+    c[4] = rain_at >= 0 ? RAIN_C : C_DIM;
+    if (!sun_next(w, k[5], sizeof k[5], v[5], sizeof v[5])) {
+        snprintf(k[5], sizeof k[5], "SUN");
+        snprintf(v[5], sizeof v[5], "--:--");
+    }
+    c[5] = DAWN_C;
+    const int cw = b->w / 3;
+    for (int i = 0; i < 6; i++) {
+        const int x = b->x + (i % 3) * cw + uu(10), y = b->y + (i / 3) * (b->h / 2);
+        txt(cv, &FONT_SMALL, k[i], (float)x, (float)(y + uu(19)), C_QUIET, 255, T_LEFT, 0);
+        const font_t *f = tw(&FONT_MEDIUM, v[i], 0) <= cw - uu(14) ? &FONT_MEDIUM : &FONT_SMALL;   // VERY POOR: smaller
+        txt(cv, f, v[i], (float)x, (float)(y + uu(41)), c[i], 255, T_LEFT, 0);
+        if (i != 3) continue;
+        const float sw = (float)(cw - uu(22) - (sn - 1)) / (float)sn;   // its steps a pixel apart, the one now taller
+        for (int s = 0; s < sn; s++) {
+            const int sx = (int)lroundf((float)x + (float)s * (sw + 1.0f)), ww = (int)lroundf(sw);
+            if (s == slv) fill(cv, sx, y + uu(44), ww, uu(5), sc[s], 255);
+            else fill(cv, sx, y + uu(45), ww, uu(3), sc[s], al(0.32f));
+        }
+    }
+}
+
+/* the worst warning SET leaves on, in a box that breathes, never blinks: what, then how much and when */
+static void big_warn(const ui_t *u, canvas_t *cv, const weather_t *w, const box_t *b)
+{
+    const int k = wx_alert_worst(&u->alert);
+    if (k < 0 || !gfx_touches(cv, b->y - 1, b->y + b->h + 1)) return;
+    const float br = 0.5f + 0.5f * sinf((float)u->now / 1000.0f * 2.0f);
+    const uint32_t c = alert_colour(u->alert.level[k]);
+    big_frame(cv, b, uu(7), c, (int)(18.0f + 26.0f * br), (int)(140.0f + 115.0f * br));
+    char head[24], v[40];
+    alert_said(&u->alert, k, head, sizeof head);
+    alert_detail(w, &u->alert, k, v, sizeof v, 1);
+    txt(cv, &FONT_SMALL, head, (float)(b->x + uu(10)), (float)(b->y + uu(19)), c, 255, T_LEFT, 0);
+    txt(cv, &FONT_SMALL, v, (float)(b->x + uu(10)), (float)(b->y + uu(37)), c, 230, T_LEFT, 0);
+}
+
+/* the site's barometer: a half dial of 960 to 1060 hPa, a band outside it from a storm's dim to a fair day's bright, a
+ * tick every 10. the needle now, the thin hand a day ago, a mark outside where the next 12 hours take it; under the
+ * hub the value, and by how much and when. amber or red as the forecast's pressure would warn */
+#define BARO_LO   9600                                 /* tenths of hPa */
+#define BARO_SPAN 1000
+
+static float baro_a(int hpa10) { return 3.14159265f * (1.0f - clampf((float)(hpa10 - BARO_LO) / (float)BARO_SPAN, 0, 1)); }
+
+static void big_baro(canvas_t *cv, const weather_t *w, const box_t *ib)
+{
+    const float cx = (float)ib->x + (float)ib->w / 4.0f, cy = (float)(ib->y + uu(62)), r = (float)uu(44);
+    wx_alert_t all;
+    wx_alerts(w, WXA_ALL, &all);
+    const int lv = all.level[WXA_PRESSURE];
+    const uint32_t wc = lv ? alert_colour(lv) : C_FOCUS;
+    for (int i = 0; i < 20; i++)
+        gfx_arc(cv, cx, cy, r + bu(4.5f), 270.0f + (float)i * 9.0f, 270.0f + (float)(i + 1) * 9.0f, (float)uu(5),
+                mixc(mixc(C_BG1, C_QUIET, 0.5f), C_PRIM, (float)i / 19.0f), 255);
+    for (int k = 0; k <= 10; k++) {
+        const float a = 3.14159265f * (1.0f - (float)k / 10.0f), ca = cosf(a), sa = sinf(a), r0 = r - bu(k % 5 ? 3.0f : 6.0f);
+        gfx_line(cv, cx + ca * r0, cy - sa * r0, cx + ca * r, cy - sa * r, k % 5 ? 1.0f : lw(1.4f), C_DIM, 255);
+    }
+    char e[16];
+    fmt_p(e, sizeof e, p_of(BARO_LO, w->now_t10), 0);
+    txt(cv, &FONT_TINY, e, cx - r - (float)uu(2), cy + (float)uu(13), C_DIM, 255, T_CENTRE, 0);
+    fmt_p(e, sizeof e, p_of(BARO_LO + BARO_SPAN, w->now_t10), 0);
+    txt(cv, &FONT_TINY, e, cx + r + (float)uu(2), cy + (float)uu(13), C_DIM, 255, T_CENTRE, 0);
+    const int nxt = w->hour[12].hpa10 ? w->hour[12].hpa10 : w->now_hpa10;
+    const float ta = baro_a(nxt), rt = r + bu(4.5f), rb = r + bu(11.0f);
+    gfx_tri(cv, cx + cosf(ta) * rt, cy - sinf(ta) * rt, cx + cosf(ta + 0.09f) * rb, cy - sinf(ta + 0.09f) * rb,
+            cx + cosf(ta - 0.09f) * rb, cy - sinf(ta - 0.09f) * rb, wc, 255);
+    if (w->past_hpa10[0]) {                            // a day before the forecast's first hour
+        const float aa = baro_a(w->past_hpa10[0]), ra = r - bu(7.0f);
+        gfx_line(cv, cx, cy, cx + cosf(aa) * ra, cy - sinf(aa) * ra, lw(1.2f), C_DIM, 255);
+    }
+    const float na = baro_a(w->now_hpa10), rn = r - bu(4.0f), nx = cx + cosf(na) * rn, ny = cy - sinf(na) * rn;
+    gfx_line(cv, cx, cy, nx, ny, bu(5.0f), C_PRIM, al(0.2f));
+    gfx_line(cv, cx, cy, nx, ny, lw(1.8f), C_PRIM, 255);
+    gfx_disc(cv, cx, cy, bu(3.0f), C_PRIM, 255);
+    char v[16], un[12], s[24];
+    fmt_p(v, sizeof v, p_of(w->now_hpa10, w->now_t10), 0);
+    snprintf(un, sizeof un, " %s", PRES_NAME[W.pu]);
+    const int vw = tw(&FONT_MEDIUM, v, 0), uw = tw(&FONT_SMALL, un, 0);
+    const float x0 = cx - (float)(vw + uw) / 2.0f;
+    txt(cv, &FONT_MEDIUM, v, x0, cy + (float)uu(26), lv ? wc : C_FOCUS, 255, T_LEFT, 0);
+    txt(cv, &FONT_SMALL, un, x0 + (float)vw, cy + (float)uu(26), C_DIM, 255, T_LEFT, 0);
+    const int d10 = nxt - w->now_hpa10;
+    if (d10 >= 10 || d10 <= -10) {
+        if (W.pu == PRES_INHG) snprintf(s, sizeof s, "%+.2f BY %02d:00", (double)dp_of(d10, w), clock_hour(w, 12));
+        else snprintf(s, sizeof s, "%+d BY %02d:00", (int)lroundf(dp_of(d10, w)), clock_hour(w, 12));
+    } else {
+        snprintf(s, sizeof s, "STEADY");
+    }
+    txt(cv, &FONT_SMALL, s, cx, cy + (float)uu(46), lv ? wc : C_DIM, 255, T_CENTRE, 0);
+}
+
+/* the site's wind rose: a petal an eighth of the compass the next 24 hours blow from, as long as their share, amber
+ * where the gusts would warn; the needle the way it blows now; north a mark on the ring */
+static void big_rose(canvas_t *cv, const weather_t *w, const box_t *ib)
+{
+    const float cx = (float)ib->x + (float)ib->w * 0.75f, cy = (float)(ib->y + uu(50)), r = (float)uu(36);
+    int n[8] = { 0 }, gust[8] = { 0 }, most = 1;
+    for (int i = 0; i < WX_HOURS; i++) {
+        const int s = (int)lroundf((float)w->hour[i].wind_from2 * 2.0f / 45.0f) % 8;
+        n[s]++;
+        if (w->hour[i].gust_kmh > gust[s]) gust[s] = w->hour[i].gust_kmh;
+    }
+    for (int s = 0; s < 8; s++) if (n[s] > most) most = n[s];
+    for (int s = 0; s < 8; s++) {
+        if (!n[s]) continue;
+        const float a = (float)s * 45.0f * D2R, len = (r - bu(2.0f)) * (float)n[s] / (float)most;
+        const float q[8] = { cx, cy, cx + sinf(a - 0.3f) * len, cy - cosf(a - 0.3f) * len, cx + sinf(a) * len * 1.05f,
+                             cy - cosf(a) * len * 1.05f, cx + sinf(a + 0.3f) * len, cy - cosf(a + 0.3f) * len };
+        gfx_poly(cv, q, 4, gust[s] >= 75 ? C_LOW : C_QUIET, al(0.75f));
+    }
+    gfx_ring(cv, cx, cy, r, 1.0f, C_DIM, 255);
+    gfx_tri(cv, cx, cy - r - bu(1.0f), cx - bu(3.5f), cy - r + bu(5.5f), cx + bu(3.5f), cy - r + bu(5.5f), C_PRIM, 255);
+    txt(cv, &FONT_TINY, "N", cx, cy - r - (float)uu(5), C_DIM, 255, T_CENTRE, 0);
+    const float to = ((float)w->wind_from + 180.0f) * D2R, dx = sinf(to), dy = -cosf(to);
+    gfx_line(cv, cx - dx * (r - bu(5.0f)), cy - dy * (r - bu(5.0f)), cx + dx * (r - bu(6.0f)), cy + dy * (r - bu(6.0f)), lw(1.8f), C_PRIM, 255);
+    const float hx = cx + dx * (r - bu(2.0f)), hy = cy + dy * (r - bu(2.0f)), bx = cx + dx * (r - bu(8.0f)), by = cy + dy * (r - bu(8.0f));
+    gfx_tri(cv, hx, hy, bx - dy * bu(3.5f), by + dx * bu(3.5f), bx + dy * bu(3.5f), by - dx * bu(3.5f), C_PRIM, 255);
+    gfx_disc(cv, cx, cy, bu(2.4f), C_PRIM, 255);
+    char v[24], un[12];
+    if (w->gust_kmh >= w->wind_kmh + 9) snprintf(v, sizeof v, "%s %d-%d", compass8((float)w->wind_from), w_of(w->wind_kmh), w_of(w->gust_kmh));
+    else snprintf(v, sizeof v, "%s %d", compass8((float)w->wind_from), w_of(w->wind_kmh));
+    snprintf(un, sizeof un, " %s", WIND_NAME[W.wu]);
+    const int vw = tw(&FONT_MEDIUM, v, 0), uw = tw(&FONT_SMALL, un, 0);
+    const float x0 = cx - (float)(vw + uw) / 2.0f;
+    txt(cv, &FONT_MEDIUM, v, x0, cy + r + (float)uu(24), w->gust_kmh >= 75 ? C_LOW : C_FOCUS, 255, T_LEFT, 0);
+    txt(cv, &FONT_SMALL, un, x0 + (float)vw, cy + r + (float)uu(24), C_DIM, 255, T_LEFT, 0);
+}
+
+/* the next days: each its name, its sky, its warmest and coldest */
+static void big_days(canvas_t *cv, const weather_t *w, const box_t *b)
+{
+    if (b->h < uu(60) || !gfx_touches(cv, b->y - 1, b->y + b->h + 1)) return;
+    big_panel(cv, b->x, b->y, b->w, b->h, uu(8), 0);
+    const float dw = (float)b->w / (float)WX_DAYS;
+    const int top = b->y + imx(0, (b->h - uu(84)) / 2);
+    for (int i = 0; i < WX_DAYS; i++) {
+        const wx_day_t *d = &w->day[i];
+        const float x = (float)b->x + dw * ((float)i + 0.5f);
+        txt(cv, &FONT_SMALL, WDAY[d->wday % 7], x, (float)(top + uu(21)), C_DIM, 255, T_CENTRE, 0);
+        wx_pic(cv, d->kind, 0, x, (float)(top + uu(42)), (float)uu(34), 0, 255);
+        char hi[8], lo0[8], lo[12];
+        fmt_t(hi, sizeof hi, d->hi10);
+        fmt_t(lo0, sizeof lo0, d->lo10);
+        snprintf(lo, sizeof lo, " %s", lo0);
+        const int hw = tw(&FONT_MEDIUM, hi, 0), lww = tw(&FONT_SMALL, lo, 0);
+        const float x0 = x - (float)(hw + lww) / 2.0f;
+        txt(cv, &FONT_MEDIUM, hi, x0, (float)(top + uu(74)), temp_colour(d->hi10), 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, lo, x0 + (float)hw, (float)(top + uu(74)), C_DIM, 255, T_LEFT, 0);
+    }
+}
+
+/* the column: its top line as the radar's, then the weather now and next. w NULL: no forecast yet, the top line alone */
+static void big_column(const ui_t *u, canvas_t *cv, const weather_t *w)
+{
+    if (gfx_touches(cv, 0, uu(36))) {
+        const int cw = txt(cv, &FONT_MEDIUM, u->big.clock, (float)(B.col.x + uu(2)), (float)uu(29), C_FOCUS, 255, T_LEFT, 0);
+        big_bars(cv, B.col.x + uu(2) + cw + uu(8), uu(27), u->big.bars);
+        box_t b;
+        char t[24];
+        if (big_chip_box(u, &b, t, sizeof t))
+            big_chip(cv, &b, t, alert_colour(u->alert.level[wx_alert_worst(&u->alert)]), ui_pressing(u) && u->t_hit == HIT_ALERT);
+    }
+    big_home(cv, &B.home, ui_pressing(u) && u->t_hit == HIT_DESK_HOME);
+    big_gear(cv, &B.gear, ui_pressing(u) && u->t_hit == HIT_GEAR);
+    if (!w) return;
+    bigcol_t c;
+    big_blocks(wx_alert_worst(&u->alert) >= 0, &c);
+    if (gfx_touches(cv, c.kind_y - uu(22), c.kind_y + uu(6)))
+        txt(cv, &FONT_MEDIUM, KIND_NAME[w->now_kind < WX_KINDS ? w->now_kind : 0], (float)(B.col.x + uu(4)), (float)c.kind_y, C_FOCUS, 255, T_LEFT, 0);
+    big_cells(cv, w, &c.cells);
+    if (c.warned) big_warn(u, cv, w, &c.warn);
+    if (gfx_touches(cv, c.inst.y - uu(12), c.inst.y + c.inst.h + 1)) {
+        big_panel(cv, c.inst.x, c.inst.y, c.inst.w, c.inst.h, uu(8), 0);
+        fill(cv, c.inst.x + c.inst.w / 2, c.inst.y + uu(8), 1, c.inst.h - uu(16), C_QUIET, al(0.3f));
+        big_baro(cv, w, &c.inst);
+        big_rose(cv, w, &c.inst);
+    }
+    big_days(cv, w, &c.days);
+    if (gfx_touches(cv, BH - uu(30), BH - uu(8))) {   // when the forecast came, where the radar says how many planes it lists
+        const float h = local_hours(w, w->updated ? w->updated : w->at);
+        char s[8];
+        snprintf(s, sizeof s, "%02d:%02d", (int)h, (int)(fmodf(h, 1.0f) * 60.0f));
+        const int nw = txt(cv, &FONT_SMALL, "FORECAST ", (float)(B.col.x + uu(2)), (float)(BH - uu(14)), C_QUIET, 255, T_LEFT, 0);
+        txt(cv, &FONT_SMALL, s, (float)(B.col.x + uu(2) + nw), (float)(BH - uu(14)), C_FOCUS, 255, T_LEFT, 0);
+    }
+}
+
+/* the dial's hours in the mock's size: the layout's point, on the glass */
+static void big_label(canvas_t *cv, float x, float y, const char *s)
+{
+    canvas_t g = *cv;
+    g.glass = 1;
+    txt(&g, &FONT_SMALL, s, x * GFX_SCALE_F, y * GFX_SCALE_F + bu(5.5f), C_PRIM, 255, T_CENTRE, 0);
+}
+
+/* --- the graphs behind the dial, the mock's: the pressure and the temperature on one time axis, half a day back and
+ * the forecast's day on, the hours by the clock through both. in the square, as tall as the glass --- */
+
+#define G_BACK 12                                      /* hours back, from the hour now (hour[0]) */
+#define G_ON   (WX_HOURS - 1)                          /* hours on */
+#define G_N    (G_BACK + G_ON + 1)                     /* the hours shown */
+#define G_SUB  4                                       /* the line's steps an hour */
+
+typedef struct {
+    float x0, x1;                                      /* the time axis */
+    box_t p, t;                                        /* the two panels */
+} bigg_t;
+
+static float gr_x(const bigg_t *G, float tt) { return G->x0 + (tt + (float)G_BACK) / (float)(G_BACK + G_ON) * (G->x1 - G->x0); }
+
+/* a value through the hours as a smooth line (the pages' slopes: it never swings past the values it joins), sampled
+ * G_SUB times an hour into xs, ys. back: how many points */
+static int gr_line(const bigg_t *G, const float *v, const uint8_t *ok, float lo, float k, float base, float *xs, float *ys, uint8_t *in)
+{
+    float m[G_N];
+    slopes(v, ok, m, G_N);
+    int n = 0;
+    for (int i = 0; i < G_N; i++) {
+        for (int s = 0; s < (i < G_N - 1 ? G_SUB : 1); s++) {
+            const float t = (float)s / (float)G_SUB, t2 = t * t, t3 = t2 * t;
+            float y = v[i];
+            const int both = i < G_N - 1 && ok[i] && ok[i + 1];
+            if (s && both) y = (2 * t3 - 3 * t2 + 1) * v[i] + (t3 - 2 * t2 + t) * m[i] + (-2 * t3 + 3 * t2) * v[i + 1] + (t3 - t2) * m[i + 1];
+            xs[n] = gr_x(G, (float)(i - G_BACK) + t);
+            ys[n] = base - (y - lo) * k;
+            in[n] = (uint8_t)(s ? both : ok[i]);
+            n++;
+        }
+    }
+    return n;
+}
+
+static void gr_lay(bigg_t *G)
+{
+    G->x0 = (float)uu(62);
+    G->x1 = (float)(BH - uu(16));
+    G->p = (box_t){ uu(8), uu(58), BH - uu(12), uu(178) };
+    G->t = (box_t){ uu(8), uu(244), BH - uu(12), BH - uu(30) - uu(244) };
+}
+
+/* the rain to come falling into its bars: the k-th drop, 0 or 1, of the hour tt, as a line of the glass; back: how much
+ * of it is seen */
+static int gr_drop(const bigg_t *G, int tt, int k, float t, float *x0, float *y0, float *x1, float *y1)
+{
+    const float bw = (G->x1 - G->x0) / (float)(G_BACK + G_ON) - (float)uu(2);
+    const float ph = fmodf(t * 0.9f + rnd01((uint32_t)(tt * 5 + k)), 1.0f);
+    *x0 = gr_x(G, (float)tt) + (float)uu(1) + bw * (0.3f + 0.4f * (float)k);
+    *y0 = (float)(G->t.y + G->t.h - uu(24) - uu(44)) + ph * (float)uu(40);
+    *x1 = *x0 - bu(1.0f);
+    *y1 = *y0 + bu(4.0f);
+    return al(sinf(ph * 3.14159265f) * 0.8f);
+}
+
+static void big_graphs(const ui_t *u, canvas_t *cv, const weather_t *w, int moving)     // moving: the drops too
+{
+    bigg_t G;
+    gr_lay(&G);
+    if (!UI_TUBE(u)) {                                 // the tube boxes nothing but its keys: the graphs stand on its glass
+        big_panel(cv, G.p.x, G.p.y, G.p.w, G.p.h, uu(8), 0);
+        big_panel(cv, G.t.x, G.t.y, G.t.w, G.t.h, uu(8), 0);
+    }
+    const float now_f = clampf(((float)(int32_t)(u->net.utc - w->at)) / 3600.0f, 0, 2), nowx = gr_x(&G, now_f);   // now, hours on from hour[0]
+    const int nx = (int)lroundf(nowx);
+    // the hours: a faint line every three by the clock, midnight stronger and named by its day
+    for (int tt = -G_BACK; tt <= G_ON; tt++) {
+        const int clock = clock_hour(w, tt);
+        if (clock % 3) continue;
+        const int x = (int)lroundf(gr_x(&G, (float)tt)), mid = clock == 0;
+        fill(cv, x, G.p.y + uu(30), 1, G.p.h - uu(40), C_QUIET, al(mid ? 0.45f : 0.16f));
+        fill(cv, x, G.t.y + uu(30), 1, G.t.h - uu(52), C_QUIET, al(mid ? 0.45f : 0.16f));
+        char s[4];
+        snprintf(s, sizeof s, "%02d", clock);
+        txt(cv, &FONT_SMALL, s, (float)x, (float)(G.t.y + G.t.h - uu(7)), mid ? C_FOCUS : C_DIM, 255, T_CENTRE, 0);
+        if (mid) {
+            const int64_t days = ((int64_t)w->at + (int64_t)tt * 3600 + (int64_t)w->utc_min * 60) / 86400;
+            txt(cv, &FONT_TINY, WDAY[(days + 3) % 7], (float)(x + uu(4)), (float)(G.p.y + uu(44)), C_QUIET, 255, T_LEFT, 0);
+        }
+    }
+    float v[G_N], xs[G_N * G_SUB], ys[G_N * G_SUB];
+    uint8_t ok[G_N], in[G_N * G_SUB];
+    // the pressure: a grid of 2 (5 when it swings far), every other line named, the line known and to come
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < G_N; i++) {
+        ok[i] = (uint8_t)graph_disp(w, i - G_BACK, 0, &v[i]);
+        if (!ok[i]) continue;
+        lo = fminf(lo, v[i]);
+        hi = fmaxf(hi, v[i]);
+    }
+    const float unit = W.pu == PRES_INHG ? 0.05f : 1.0f, pnow = p_of(w->now_hpa10, w->now_t10);
+    if (lo > hi) lo = hi = pnow;
+    const float step = (hi - lo > 20.0f * unit ? 5.0f : 2.0f) * unit;
+    lo = floorf(lo / step) * step;
+    hi = fmaxf(lo + 4.0f * step, ceilf(hi / step) * step);
+    const float pt = (float)(G.p.y + uu(48)), pb = (float)(G.p.y + G.p.h - uu(16)), pk = (pb - pt) / (hi - lo);
+    if (gfx_touches(cv, G.p.y, G.p.y + G.p.h)) {
+        int j = 0;
+        for (float p = lo; p <= hi + step * 0.01f; p += step, j++) {
+            const int y = (int)lroundf(pb - (p - lo) * pk);
+            fill(cv, (int)G.x0, y, (int)(G.x1 - G.x0), 1, C_QUIET, al(j % 2 ? 0.18f : 0.34f));
+            if (j % 2) continue;
+            char s[12];
+            fmt_p(s, sizeof s, p, 0);
+            txt(cv, &FONT_SMALL, s, G.x0 - (float)uu(8), (float)(y + uu(5)), C_DIM, 255, T_RIGHT, 0);
+        }
+        const int lv = u->alert.level[WXA_PRESSURE];
+        const uint32_t wc = lv ? alert_colour(lv) : C_FOCUS;
+        const float pn = pressure_disp(w, 12) ? pressure_disp(w, 12) : pnow, d = pn - pnow;
+        const char *way = d <= -1.5f * unit ? " FALLING" : d >= 1.5f * unit ? " RISING" : " STEADY";
+        txt(cv, &FONT_SMALL, "PRESSURE", (float)(G.p.x + uu(12)), (float)(G.p.y + uu(22)), C_QUIET, 255, T_LEFT, 0);
+        const int ww = txt(cv, &FONT_SMALL, way, (float)(G.p.x + G.p.w - uu(12)), (float)(G.p.y + uu(22)), lv ? wc : C_DIM, 255, T_RIGHT, 0);
+        char s[32];
+        fmt_p(s, sizeof s, pnow, 1);
+        txt(cv, &FONT_SMALL, s, (float)(G.p.x + G.p.w - uu(12) - ww), (float)(G.p.y + uu(22)), lv ? wc : C_FOCUS, 255, T_RIGHT, 0);
+        const int n = gr_line(&G, v, ok, lo, pk, pb, xs, ys, in);
+        for (int i = 0; i + 1 < n; i++)
+            if (in[i] && in[i + 1]) gfx_line(cv, xs[i], ys[i], xs[i + 1], ys[i + 1], lw(2.0f), C_FOCUS, xs[i] < nowx ? al(0.45f) : al(0.95f));
+        fill(cv, nx, G.p.y + uu(30), 1, G.p.h - uu(40), C_FOCUS, al(0.55f));   // now
+        txt(cv, &FONT_TINY, "NOW", (float)(nx - uu(4)), (float)(G.p.y + G.p.h - uu(18)), C_FOCUS, 255, T_RIGHT, 0);
+        gfx_disc(cv, nowx, pb - (pnow - lo) * pk, bu(3.5f), C_FOCUS, 255);
+        if (lv) {                                      // where the warning is, and what it says
+            const int at = u->alert.hour[WXA_PRESSURE];
+            const float ax = gr_x(&G, (float)at), ay = pb - ((pressure_disp(w, at) ? pressure_disp(w, at) : pnow) - lo) * pk;
+            gfx_ring(cv, ax, ay, bu(5.0f), lw(1.5f), wc, 255);
+            alert_detail(w, &u->alert, WXA_PRESSURE, s, sizeof s, 1);
+            const int bw = tw(&FONT_SMALL, s, 0) + uu(14);
+            const box_t b = { imn(G.p.x + G.p.w - bw - uu(8), imx((int)G.x0, (int)(ax - (float)bw / 2.0f))), G.p.y + uu(30), bw, uu(22) };
+            big_frame(cv, &b, uu(5), C_BG0, al(0.85f), 0);
+            big_frame(cv, &b, uu(5), wc, 0, al(0.9f));
+            txt(cv, &FONT_SMALL, s, (float)(b.x + uu(7)), (float)(b.y + uu(16)), wc, 255, T_LEFT, 0);
+        }
+    }
+    // the temperature by the hour in the colours of how warm, faintly filled under; its pictures and numbers every three
+    // hours to come; under it the rain in bars as much as falls in the hour
+    float tlo = 1e9f, thi = -1e9f;
+    int t10s[G_N];
+    for (int i = 0; i < G_N; i++) {
+        int t10 = 0;
+        ok[i] = (uint8_t)graph_value(w, i - G_BACK, 1, &t10);
+        t10s[i] = t10;
+        v[i] = t_of(t10);
+        if (!ok[i]) continue;
+        tlo = fminf(tlo, v[i]);
+        thi = fmaxf(thi, v[i]);
+    }
+    if (tlo > thi) tlo = thi = t_of(w->now_t10);
+    if (thi - tlo < 6.0f) thi = tlo + 6.0f;
+    const int rain_base = G.t.y + G.t.h - uu(24);
+    const float tb = (float)(rain_base - uu(46)), ttop = (float)(G.t.y + uu(78)), tk = (tb - ttop) / (thi - tlo);
+    if (!gfx_touches(cv, G.t.y, G.t.y + G.t.h)) return;
+    txt(cv, &FONT_SMALL, "TEMPERATURE", (float)(G.t.x + uu(12)), (float)(G.t.y + uu(22)), C_QUIET, 255, T_LEFT, 0);
+    {
+        char s[8];
+        const int nw = txt(cv, &FONT_SMALL, " NOW", (float)(G.t.x + G.t.w - uu(12)), (float)(G.t.y + uu(22)), C_DIM, 255, T_RIGHT, 0);
+        fmt_t(s, sizeof s, w->now_t10);
+        txt(cv, &FONT_SMALL, s, (float)(G.t.x + G.t.w - uu(12) - nw), (float)(G.t.y + uu(22)), temp_colour(w->now_t10), 255, T_RIGHT, 0);
+    }
+    const int n = gr_line(&G, v, ok, tlo, tk, tb, xs, ys, in);
+    {                                                  // the fill: a column of the glass at a time, fainter down to the axis
+        int k = 0;
+        for (int x = (int)ceilf(xs[0]); x <= (int)xs[n - 1]; x++) {
+            while (k + 2 < n && xs[k + 1] < (float)x) k++;
+            if (!in[k] || !in[k + 1]) continue;
+            const float f = ((float)x - xs[k]) / fmaxf(xs[k + 1] - xs[k], 1e-3f), yc = ys[k] + (ys[k + 1] - ys[k]) * f;
+            const int y0 = imx((int)ceilf(yc), cv->y0), y1 = imn((int)tb, cv->y0 + cv->h - 1);
+            for (int y = y0; y <= y1; y++) {
+                uint32_t *row = cv->px + (y - cv->y0) * GFX_PW;
+                const uint32_t a = (uint32_t)(41.0f * (tb - (float)y) / (tb - ttop));   // .16 at the top
+                row[x] = blend(row[x], C_PRIM, a) | GFX_OPAQUE;
+            }
+        }
+    }
+    for (int i = 0; i + 1 < n; i++) {
+        if (!in[i] || !in[i + 1]) continue;
+        const int hi_ = (i + G_SUB / 2) / G_SUB;       // the hour it is nearest, for its colour
+        gfx_line(cv, xs[i], ys[i], xs[i + 1], ys[i + 1], lw(2.0f), temp_colour(t10s[imn(hi_, G_N - 1)]), xs[i] < nowx ? al(0.45f) : al(0.95f));
+    }
+    for (int tt = 0; tt <= G_ON; tt += 3) {           // the pictures and numbers: the hours to come
+        const int i = tt + G_BACK;
+        const float x = gr_x(&G, (float)tt), y = tb - (v[i] - tlo) * tk;
+        const float deg = dial_deg(local_hours(w, w->at + (uint32_t)tt * 3600u));
+        const int night = W.t->el[(int)deg % 360] < -1;
+        wx_pic(cv, w->hour[tt].kind, night, x, y - (float)uu(22), (float)uu(26), 0, 255);
+        char s[8];
+        fmt_t(s, sizeof s, w->hour[tt].t10);
+        txt(cv, &FONT_SMALL, s, x, y - (float)uu(40), temp_colour(w->hour[tt].t10), 255, T_CENTRE, 0);
+    }
+    fill(cv, (int)G.x0, rain_base, (int)(G.x1 - G.x0), 1, C_QUIET, al(0.35f));
+    txt(cv, &FONT_SMALL, "RAIN", G.x0 - (float)uu(8), (float)(rain_base - uu(2)), RAIN_C, al(0.8f), T_RIGHT, 0);
+    const float bw = (G.x1 - G.x0) / (float)(G_BACK + G_ON) - (float)uu(2);
+    for (int tt = -G_BACK; tt < G_ON; tt++) {
+        const int r10 = rain_at(w, tt);
+        if (!r10) continue;
+        const int h = imn(uu(36), r10 * uu(36) / 20);   // 2 mm in the hour fills it
+        fill(cv, (int)lroundf(gr_x(&G, (float)tt) + (float)uu(1)), rain_base - h, imx(1, (int)lroundf(bw)), h, RAIN_C, tt < 0 ? al(0.35f) : al(0.85f));
+        if (tt < 0) continue;
+        for (int k = 0; k < 2 && moving; k++) {
+            float dx0, dy0, dx1, dy1;
+            const int a = gr_drop(&G, tt, k, W.anim, &dx0, &dy0, &dx1, &dy1);
+            gfx_line(cv, dx0, dy0, dx1, dy1, lw(1.2f), RGB(140, 200, 255), a);
+        }
+    }
+    fill(cv, nx, G.t.y + uu(30), 1, G.t.h - uu(52), C_FOCUS, al(0.55f));   // now
+    gfx_disc(cv, nowx, tb - (t_of(w->now_t10) - tlo) * tk, bu(3.5f), temp_colour(w->now_t10), 255);
+}
+
+/* taps: the layout's pixels as the touch has them, on the glass's. the dial or a graph turns the page */
+int bigwx_hit(const ui_t *u, int x, int y)
+{
+    big_lay();
+    const int gx = (int)GFX_PX((float)x), gy = (int)GFX_PX((float)y);
+    box_t b;
+    char t[24];
+    if (big_in(&B.home, gx, gy, uu(6))) return HIT_DESK_HOME;
+    if (big_in(&B.gear, gx, gy, uu(6))) return HIT_GEAR;
+    if (big_chip_box(u, &b, t, sizeof t) && big_in(&b, gx, gy, uu(4))) return HIT_ALERT;
+    return gx < B.col.x - uu(8) ? HIT_WXPAGE : HIT_NONE;
+}
+#endif
 
 /* each frame, before its strips (ui_frame). a page comes up when the look is chosen, back from LIST or SET,
  * when the first forecast is in, or turned to. told by the frames, not by the time between them: the C3
@@ -2321,6 +2905,14 @@ void weather_frame(ui_t *u)
 #endif
 }
 
+static void why_none(const ui_t *u, canvas_t *cv, int cx, int ready)    // in the dial's place: why there is none
+{
+    const char *l1 = ready ? "NO MEMORY" : u->net.wifi ? "ASKING FOR" : "NO WIFI:";
+    const char *l2 = ready ? "FOR THE DIAL" : u->net.wifi ? "THE FORECAST" : "NO FORECAST";
+    font_text(cv, &FONT_SMALL, cx - font_width(&FONT_SMALL, l1) / 2, SCY - FONT_LINE_H(&FONT_SMALL), l1, C_DIM, 255);
+    font_text(cv, &FONT_SMALL, cx - font_width(&FONT_SMALL, l2) / 2, SCY + 1, l2, C_FOCUS, 255);
+}
+
 void weather_draw(ui_t *u, canvas_t *cv)
 {
     const weather_t *w = u->wx;
@@ -2334,41 +2926,61 @@ void weather_draw(ui_t *u, canvas_t *cv)
 #endif
     ui_lap(u, cv, 3);
     const int ready = w && w->at, room = ready && W.room, panel_in = PW > 0 && panel_shown(u);
+#if RADAR_BIG
+    canvas_t g = *cv;                                  // the big face's column and corners: the glass's own pixels
+    g.glass = 1;
+    big_lay();
+    big_ground(&g);
+#endif
     if (!room) {                                       // no forecast yet, or no memory for the dial: the glass, and why
         const int cx = view_cx(u);
         gfx_ring(cv, (float)cx, (float)SCY, (float)SR, 1.3f, C_PRIM, 230);
         gfx_ring(cv, (float)cx, (float)SCY, (float)W_RIN, 1.0f, C_QUIET, 200);
-        const char *l1 = ready ? "NO MEMORY" : u->net.wifi ? "ASKING FOR" : "NO WIFI:";
-        const char *l2 = ready ? "FOR THE DIAL" : u->net.wifi ? "THE FORECAST" : "NO FORECAST";
-        font_text(cv, &FONT_SMALL, cx - font_width(&FONT_SMALL, l1) / 2, SCY - FONT_LINE_H(&FONT_SMALL), l1, C_DIM, 255);
-        font_text(cv, &FONT_SMALL, cx - font_width(&FONT_SMALL, l2) / 2, SCY + 1, l2, C_FOCUS, 255);
+        why_none(u, cv, cx, ready);
+#if RADAR_BIG
+        (void)panel_in;
+        big_corners(u, &g, NULL);
+        big_column(u, &g, NULL);
+#else
         corners(u, cv, NULL);
         if (panel_in) panel_frame(u, cv);
+#endif
     } else {
         if (u->wx_page == WXP_DIAL) {
             dial_pass(u, cv);
             ui_lap(u, cv, 1);
-            draw_marks(cv, W.t);
+            draw_marks(cv, W.t, 1);
             ui_lap(u, cv, 2);
-            dial_core(u, cv, w);
+            dial_core(u, cv, w, 1);
             hud(u, cv, w);
         } else {
+#if RADAR_BIG
+            big_graphs(u, &g, w, 1);                      // the big face's: both on one page
+#else
             if (RADAR_ROUND) gfx_ring(cv, (float)SCX, (float)SCY, (float)SR, 1.3f, C_PRIM, 230);   // the glass's rim, as the dial has it
             if (u->wx_page == WXP_PRESSURE) page_pressure(u, cv, w);
             else page_temp(u, cv, w);
+#endif
             ui_lap(u, cv, 1);
             ui_lap(u, cv, 2);
         }
+#if RADAR_BIG
+        big_corners(u, &g, w);
+        big_column(u, &g, w);
+#else
         page_dots(u, cv);
         corners(u, cv, w);
-#if WX_HUD
+#endif
+#if RADAR_BIG
+#elif WX_HUD
         if (panel_in && u->wx_page == WXP_DIAL) wx_hud(u, cv, w);   // the dial: the printed dial's column, no panel
         else if (panel_in) panel(u, cv, w);
 #else
         if (panel_in) panel(u, cv, w);
 #endif
     }
-#if DESK_SQUARE
+#if RADAR_BIG
+#elif DESK_SQUARE
     drawer_tab(u, cv);
 #elif RADAR_HAS_TOUCH && !RADAR_ROUND
     if (gfx_touches(cv, LOOK_Y, LOOK_Y + LOOK_H)) panel_dots(u, cv, RDOTS_X, LOOK_Y, RDOTS_W);   // over the panel's corner, or where it was
@@ -3766,5 +4378,359 @@ void weather_paper(ui_t *u, canvas_t *cv)
     pwx_warning(u, cv, w);
     pwx_hours(u, cv, w);
     pwx_days(cv, w);
+}
+#endif
+
+#if RADAR_TUBE
+/* --- the weather on the tube's glass: the left of it, see tube_left.h, and the words and numbers of the side's pages
+ * (tube_facts.h) --- */
+#include "tube_facts.h"
+#include "tube_left.h"
+#include "tube_wx.h"
+
+#define LEFT_UP 17                                     /* the graphs so much higher than on the big face: there is no head over them */
+
+void wxleft_plan(const ui_t *u) { prepare(u); }
+void wxleft_close(void) { weather_close(); }
+
+/* the lens's rim and the hours round it, as the radar's scale is (tube.c rings_make, scale_make), in its light as the board
+ * shows it: the rim the glass's blue, two pixels in from the edge; a tick an hour, longer every three, 12 18 00 06 where
+ * N E S W stand, noon up and white as the north. the glass's pixels */
+static void hour_scale(canvas_t *g)
+{
+    static const char *const H[4] = { "12", "18", "00", "06" };
+    const float cx = GFX_PX((float)W.cx), cy = GFX_PX((float)SCY), r = (float)MAP_LENS;
+    gfx_ring(g, cx, cy, r - 1.0f, 1.6f, C_GLASS, 255);
+    for (int k = 0; k < 24; k++) {                     // k hours after noon, clockwise from the top
+        const float a = (float)k * 15.0f * D2R, sn = sinf(a), cs = cosf(a);
+        if (k % 6) {
+            const float r0 = r + 4.0f, r1 = r0 + (k % 3 ? 6.0f : 11.0f);
+            gfx_line(g, cx + sn * r0, cy - cs * r0, cx + sn * r1, cy - cs * r1, 1.0f, k % 3 ? gfx_mix(C_GLASS, C_QUIET, 85) : C_QUIET, 255);
+            continue;
+        }
+        const char *s = H[k / 6];
+        const glyph_t *d[2] = { NULL, NULL };
+        for (int i = 0; i < FONT_LABEL.count; i++) {   // the ink of its two figures, to stand round its place
+            for (int j = 0; j < 2; j++) {
+                d[j] = FONT_LABEL.glyphs[i].cp == (uint8_t)s[j] ? &FONT_LABEL.glyphs[i] : d[j];
+            }
+        }
+        if (!d[0] || !d[1]) {
+            continue;
+        }
+        const float ink0 = (float)d[0]->xo, ink1 = (float)(d[0]->adv + d[1]->xo + d[1]->w);
+        const float top = (float)(d[0]->yo < d[1]->yo ? d[0]->yo : d[1]->yo), h = (float)(d[0]->h > d[1]->h ? d[0]->h : d[1]->h);
+        const float x = cx + sn * (r + 11.0f) - (ink0 + ink1) * 0.5f, y = cy - cs * (r + 11.0f) - h * 0.5f - top;
+        if (gfx_touches(g, (int)y - 1, (int)y + FONT_LABEL.line_h + 1)) {
+            font_text(g, &FONT_LABEL, (int)lroundf(x), (int)lroundf(y), s, k ? C_PRIM : C_FOCUS, 255);
+        }
+    }
+}
+
+void wxleft_draw(ui_t *u, canvas_t *cv)
+{
+    const weather_t *w = u->wx;
+    const int ready = w && w->at, dial = u->wx_page == WXP_DIAL;
+    canvas_t g = *cv;
+    g.glass = 1;
+    big_lay();
+    for (int r = 0; r < cv->h; r++) {
+        uint32_t *row = cv->px + r * GFX_PW;
+        for (int x = 0; x < LEFT_W; x++) {
+            row[x] = C_BG0;
+        }
+    }
+    if (!ready || !W.room) {
+        hour_scale(&g);
+        gfx_ring(cv, (float)W.cx, (float)SCY, (float)W_RIN, 1.0f, C_QUIET, 120);
+        why_none(u, cv, W.cx, ready);
+        return;
+    }
+    if (dial) {
+        dial_pass(u, cv);
+        for (int i = 0; i < cv->h * GFX_PW; i++) {     // the glass and the sky: a mark goes over them, under what comes now
+            cv->px[i] &= 0xFFFFFFu;
+        }
+        draw_marks(cv, W.t, 0);
+        dial_core(u, cv, w, 0);
+        hour_scale(&g);
+    } else {
+        canvas_t at = g;
+        at.px += LEFT_DX;
+        at.y0 += LEFT_UP;
+        big_graphs(u, &at, w, 0);
+    }
+    if (!gfx_touches(&g, BH - 54, BH)) {
+        return;
+    }
+    txt(&g, &FONT_SMALL, "OPEN-METEO", LEFT_DX, (float)(BH - 10), C_QUIET, 255, T_LEFT, 0);      // its licence asks for the name
+}
+
+// the weather's clock for a picture, seconds: from the start again each hour, as after days its steps would be coarse
+static float left_clock(uint32_t now)
+{
+    const int32_t d = (int32_t)(now - W.opened);
+    return d > 0 ? (float)(d % 3600000) / 1000.0f : 0.0f;
+}
+
+static mark_t *mark(mark_t *m, float x0, float y0, float x1, float y1, float w, uint32_t c, int a, int over)    // from the layout's
+{
+    *m = (mark_t){ .x0 = GFX_PX(x0), .y0 = GFX_PX(y0), .x1 = GFX_PX(x1), .y1 = GFX_PX(y1), .w = GFX_PL(w), .c = c, .a = (uint8_t)a, .over = (uint8_t)over };
+    return m;
+}
+
+int wxleft_marks(const ui_t *u, int page, uint32_t now, mark_t *m, int most)
+{
+    const weather_t *w = u->wx;
+    int n = 0;
+    if (!w || !w->at || !W.room || !W.t->planned) {
+        return 0;
+    }
+    const float t = left_clock(now);
+    if (page != WXP_DIAL) {
+        bigg_t G;
+        gr_lay(&G);
+        for (int tt = 0; tt < G_ON; tt++) {
+            for (int k = 0; k < 2 && n < most && rain_at(w, tt); k++) {
+                mark_t *to = &m[n++];
+                to->a = (uint8_t)gr_drop(&G, tt, k, t, &to->x0, &to->y0, &to->x1, &to->y1);
+                to->x0 += LEFT_DX;
+                to->x1 += LEFT_DX;
+                to->y0 -= LEFT_UP;
+                to->y1 -= LEFT_UP;
+                to->w = 1.4f;
+                to->c = RGB(140, 200, 255);
+                to->over = 1;
+            }
+        }
+        return n;
+    }
+    wtab_t *T = W.t;
+    plan_air(u, w, T, t);
+    plan_falls(w, T, t);
+    for (int i = 0; i < T->n_air && n < most; i++) {
+        const seg_t *s = &T->air[i];
+        mark(&m[n++], s->x0, s->y0, s->x1, s->y1, s->w, s->c, s->a, 0);
+    }
+    for (int i = 0; i < T->n_star && n < most; i++) {
+        const blob_t *s = &T->star[i];
+        mark(&m[n++], s->x, s->y, s->x, s->y, s->w > 0 ? 2.0f * s->w : 0.8f, s->c, s->a, 0);
+    }
+    for (int i = 0; i < T->n_drop + T->n_snow && n < most; i++) {
+        const int snow = i >= T->n_drop;
+        const seg_t *s = &T->drop[snow ? 0 : i];
+        const blob_t *b = &T->snow[snow ? i - T->n_drop : 0];
+        const float x = snow ? b->x : s->x0, y = snow ? b->y : s->y0, dx = x - T->now_x, dy = y - T->now_y;
+        if (dx * dx + dy * dy < 13.0f * 13.0f) {       // now's sun or moon stands before it
+            continue;
+        }
+        mark(&m[n++], x, y, snow ? x : s->x1, snow ? y : s->y1, snow ? 2.0f * b->w : s->w, snow ? b->c : s->c, snow ? b->a : s->a, 1);
+    }
+    return n;
+}
+
+int wxleft_pic(const ui_t *u, int page, uint32_t now, canvas_t *cv, int box[4])
+{
+    const weather_t *w = u->wx;
+    if (!w || !w->at || !W.room || page != WXP_DIAL) {
+        return 0;
+    }
+    const float x = (float)W.cx, y = (float)SCY - W_CORE * 0.68f, s = W_CORE * 0.5f;
+    const int half = (int)ceilf(GFX_PL(s) * 0.62f) + 1;
+    box[0] = (int)GFX_PX(x) - half;
+    box[1] = (int)GFX_PX(y) - half;
+    box[2] = box[3] = 2 * half + 1;
+    if (cv) {
+        wx_pic(cv, w->now_kind, W.t->el[(int)W.now_deg % 360] < -1, x, y, s, left_clock(now) + 0.01f, 255);
+    }
+    return 1;
+}
+
+static int in_deg(int t10) { return W.tu == TEMP_F ? t10 * 9 / 5 + 320 : t10; }
+
+// the sky in words, how hard it falls too. by the weather services' own steps: 2.5 and 7.6 mm of rain in an hour
+static const char *sky_words(int kind, int mm10)
+{
+    if (kind == WX_RAIN && mm10) {
+        return mm10 < 25 ? "LIGHT RAIN" : mm10 > 76 ? "HEAVY RAIN" : "RAIN";
+    }
+    if (kind == WX_SNOW && mm10) {
+        return mm10 < 10 ? "LIGHT SNOW" : mm10 > 40 ? "HEAVY SNOW" : "SNOW";
+    }
+    return kind == WX_STORM ? "THUNDERSTORM" : KIND_NAME[kind < WX_KINDS ? kind : 0];
+}
+
+static int hour_now(const ui_t *u, const weather_t *w)             // the hour now, of the forecast's
+{
+    const int k = u->net.utc > w->at ? (int)((u->net.utc - w->at) / 3600u) : 0;
+    return k < WX_HOURS ? k : WX_HOURS - 1;
+}
+
+static void now_row(side_now_t *s, int *n, int lit, const char *name, const char *value)
+{
+    if (*n < SIDE_NW) {
+        snprintf(s->row[*n].name, sizeof s->row[*n].name, "%.19s", name);
+        snprintf(s->row[*n].value, sizeof s->row[*n].value, "%.13s", value);
+        s->row[*n].lit = lit;
+        ++*n;
+    }
+}
+
+static void warning_row(side_now_t *s, int *n, const weather_t *w, const wx_alert_t *a, int k)
+{
+    char v[24], d[20];
+    if (a->hour[k]) {
+        snprintf(v, sizeof v, "%02d:00", clock_hour(w, a->hour[k]));
+    } else {
+        snprintf(v, sizeof v, "NOW");
+    }
+    if (k == WXA_STORM && a->thunder) {
+        now_row(s, n, 1, "THUNDERSTORM", v);
+    } else if (k == WXA_STORM) {
+        snprintf(d, sizeof d, "GUSTS %d %s", w_of(a->value[k]), WIND_NAME[W.wu]);
+        now_row(s, n, 1, d, v);
+    } else if (k == WXA_PRESSURE) {
+        fmt_dp(d, sizeof d, dp_of(a->value[k], w));
+        now_row(s, n, 1, a->value[k] < 0 ? "PRESSURE FALLS" : "PRESSURE RISES", d);
+    } else if (k == WXA_AIR) {
+        now_row(s, n, 1, a->level[k] == WXA_RED ? "VERY POOR AIR" : "POOR AIR", v);
+    } else {
+        snprintf(v, sizeof v, "%d.%02d USV/H", a->value[k] / 1000, a->value[k] % 1000 / 10);
+        now_row(s, n, 1, "RADIATION", v);
+    }
+}
+
+// where the pressure goes within twelve hours: -1 down, 1 up, 0 it stays; to: what to, tenths of hPa at the sea's level
+static int pressure_goes(const weather_t *w, int *to)
+{
+    *to = w->hour[12].hpa10 ? w->hour[12].hpa10 : w->now_hpa10;
+    const int d = *to - w->now_hpa10;
+    return d <= -15 ? -1 : d >= 15 ? 1 : 0;
+}
+
+void tube_now(const ui_t *u, side_now_t *s)
+{
+    static const char *const AIR[6] = { "AIR GOOD", "AIR FAIR", "AIR MEDIUM", "AIR POOR", "AIR BAD", "AIR EXTREME" };
+    static const char *const UV[5] = { "UV LOW", "UV MEDIUM", "UV HIGH", "UV HIGH", "UV EXTREME" };
+    static const char *const GOES[3] = { "FALLING", "STEADY", "RISING" };
+    const weather_t *w = u->wx;
+    char k[12], v[24];
+    int n = 0, to;
+    memset(s, 0, sizeof *s);
+    if (!w || !w->at) {
+        return;
+    }
+    units_of(u);
+    const int h = hour_now(u, w), wet = w->now_kind >= WX_DRIZZLE || w->hour[h].rain10 >= 2;
+    s->have = 1;
+    s->t10 = in_deg(w->now_t10);
+    s->feels10 = in_deg(w->feels10);
+    s->kind = w->now_kind;
+    s->night = sun_elevation(u->cfg.lat, u->cfg.lon, u->net.utc ? u->net.utc : w->at) < -1.0f;
+    s->humid = w->humidity;
+    s->cloud = w->hour[h].cloud;
+    s->deg = W.tu == TEMP_F ? 'F' : 'C';
+    snprintf(s->say, sizeof s->say, "%s", sky_words(w->now_kind, w->hour[h].rain10));
+    if (w->aqi != WX_NONE) {
+        snprintf(s->air, sizeof s->air, "%d", w->aqi);
+        snprintf(s->air_k, sizeof s->air_k, "%s", AIR[aqi_level(w->aqi)]);
+    } else {
+        snprintf(s->air, sizeof s->air, "%d", (w->uv10 + 5) / 10);
+        snprintf(s->air_k, sizeof s->air_k, "%s", UV[uv_level(w->uv10)]);
+    }
+    for (int level = WXA_RED; level >= WXA_AMBER; level--) {       // the warnings first, the worst of them the first
+        for (int q = 0; q < WXA_KINDS && n < SIDE_NW - 1; q++) {
+            if (u->alert.level[q] == level) {
+                warning_row(s, &n, w, &u->alert, q);
+            }
+        }
+    }
+    int turn = -1;                                     // when it stops, or begins
+    for (int q = h + 1; q < WX_HOURS && turn < 0; q++) {
+        turn = (w->hour[q].rain10 >= 2) != wet ? q : turn;
+    }
+    const char *what = w->hour[wet || turn < 0 ? h : turn].kind == WX_SNOW ? "SNOW" : "RAIN";
+    if (turn >= 0) {
+        snprintf(k, sizeof k, wet ? "%s TILL" : "%s FROM", what);
+        snprintf(v, sizeof v, "%02d:00", clock_hour(w, turn));
+    } else {
+        snprintf(k, sizeof k, "%s", what);
+        snprintf(v, sizeof v, wet ? "ALL DAY" : "NONE IN 24 H");
+    }
+    if (n < SIDE_NW - 1) {
+        now_row(s, &n, 0, k, v);
+    }
+    if (n < SIDE_NW - 1 && !u->alert.level[WXA_PRESSURE]) {
+        now_row(s, &n, 0, "PRESSURE", GOES[pressure_goes(w, &to) + 1]);
+    }
+    if (n < SIDE_NW - 1 && sun_next(w, k, sizeof k, v, sizeof v)) {
+        now_row(s, &n, 0, k, v);
+    }
+    const uint32_t old = u->net.utc > w->updated && w->updated ? (u->net.utc - w->updated) / 60u : 0;
+    if (old >= 60) {
+        snprintf(v, sizeof v, "%u H AGO", (unsigned)(old / 60));
+    } else {
+        snprintf(v, sizeof v, old ? "%u MIN AGO" : "JUST NOW", (unsigned)old);
+    }
+    now_row(s, &n, 0, "OPEN-METEO", v);
+}
+
+void tube_days(const ui_t *u, side_days_t *s)
+{
+    const weather_t *w = u->wx;
+    memset(s, 0, sizeof *s);
+    if (!w || !w->at) {
+        return;
+    }
+    units_of(u);
+    s->deg = W.tu == TEMP_F ? 'F' : 'C';
+    s->n = WX_DAYS < SIDE_ND ? WX_DAYS : SIDE_ND;
+    for (int k = 0; k < s->n; k++) {
+        const wx_day_t *d = &w->day[k];
+        snprintf(s->d[k].day, sizeof s->d[k].day, "%s", WDAY[d->wday % 7]);
+        snprintf(s->d[k].say, sizeof s->d[k].say, "%s", sky_words(d->kind, 0));
+        s->d[k].hi10 = (int16_t)in_deg(d->hi10);
+        s->d[k].lo10 = (int16_t)in_deg(d->lo10);
+        s->d[k].kind = d->kind;
+    }
+}
+
+void tube_station(const ui_t *u, side_station_t *s)
+{
+    static const char *const GOES[3] = { "FALLING", "STEADY", "RISING" };
+    const weather_t *w = u->wx;
+    int to;
+    memset(s, 0, sizeof *s);
+    units_of(u);
+    s->fahrenheit = W.tu == TEMP_F;
+    s->pres_unit = W.pu == PRES_MMHG ? 1 : W.pu == PRES_INHG ? 2 : 0;
+    s->wind_unit = W.wu == WIND_MS ? 1 : W.wu == WIND_MPH ? 2 : W.wu == WIND_KN ? 3 : 0;
+    if (!w || !w->at) {
+        return;
+    }
+    const int h = hour_now(u, w), way = pressure_goes(w, &to), mm10 = w->hour[h].rain10;
+    s->have = 1;
+    s->t = t_of(w->now_t10);
+    s->feels = t_of(w->feels10);
+    s->pres = p_of(w->now_hpa10, w->now_t10);
+    s->goes = p_of(to, w->now_t10);
+    s->humid = (float)w->humidity;
+    s->wind = (float)w_of(w->wind_kmh);
+    s->gust = (float)w_of(w->gust_kmh > w->wind_kmh ? w->gust_kmh : w->wind_kmh);
+    s->from = (float)w->wind_from;
+    snprintf(s->say, sizeof s->say, "%s", sky_words(w->now_kind, mm10));
+    if (way) {
+        char p[12];
+        fmt_p(p, sizeof p, s->goes, 0);
+        snprintf(s->goes_say, sizeof s->goes_say, "%s, %s BY %02d:00", GOES[way + 1], p, clock_hour(w, 12));
+    } else {
+        snprintf(s->goes_say, sizeof s->goes_say, "STEADY");
+    }
+    for (int k = 0; k < WXA_KINDS; k++) {
+        s->lamps |= u->alert.level[k] ? 1 << k : 0;
+    }
+    const int kind = w->now_kind;
+    s->lamps |= (kind == WX_RAIN || kind == WX_DRIZZLE || (kind == WX_STORM && mm10) ? 1 << ST_RAIN : 0) | (kind == WX_SNOW ? 1 << ST_SNOW : 0) |
+                (kind == WX_FOG ? 1 << ST_FOG : 0) | (w->now_t10 <= 0 ? 1 << ST_FROST : 0);
 }
 #endif

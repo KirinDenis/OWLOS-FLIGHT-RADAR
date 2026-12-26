@@ -1,0 +1,35 @@
+# the 2.8" CYD: a classic ESP32, two cores at 240 MHz, 4 MB of flash, no PSRAM
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+# the WiFi and TLS make the program some 900 KB: the 1 MB app partition of the default table is too tight, this one
+# has 1.5 MB
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# from here on Flight Radar's own lines, with its comments as they are there (firmware/sdkconfig.defaults and .esp32):
+# its map, its 3.5" board and its main.c are the radar's
+# the servers are HTTPS: the common root certificates, enough for the ADS-B networks and FR24
+# (and for Open-Meteo)
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+# TLS buffers only while they are used, the certificates let go after the handshake: the peak of
+# a request drops, and the map's picture fits beside it on the 3.5" board
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT=y
+# no PSRAM: the server's certificate is checked in the handshake as before, but not kept after it, while the answer
+# is read. a connection held 13 KB, and on the desk's MAP the answers had 43 KB for everything
+# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set
+# WiFi: 5 receive buffers kept for good instead of 10 (1.6 KB each). a few KB of JSON and map
+# tiles need no more, more come and go as they are needed
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=5
+CONFIG_ESP_WIFI_RX_BA_WIN=5
+# the WiFi's code stays in flash, not in IRAM: a little slower to receive, and the IRAM it leaves
+# holds most of the map's picture (see iram_first in main.c)
+# CONFIG_ESP_WIFI_IRAM_OPT is not set
+# CONFIG_ESP_WIFI_RX_IRAM_OPT is not set

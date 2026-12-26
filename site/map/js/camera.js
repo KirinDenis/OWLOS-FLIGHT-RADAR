@@ -37,6 +37,8 @@ export class Orbit {
     this.drag = null;
     this.slide = { x: 0, z: 0 };
     this.lock = false;                                  // ZOOM LOCK: the wheel is the map's
+    this.panLock = false;                               // the wallpaper's viewfinder: home in the middle
+    this.fixed = null;                                  // and its { pitch, dist }: held, only the turn is the hand's
     this.engaged = false;                               // the hand pressed on the map and has not left it                        // a thrown map sliding on, km a second
     this.ray = new THREE.Vector3();
     this.listen();
@@ -64,7 +66,7 @@ export class Orbit {
       }
       if (this.pointers.size === 1) {
         // a finger: far, it turns; near, it grabs (up and down far off are the page's scroll). a mouse: as the button says
-        const grab = e.pointerType === 'touch' ? this.near() : e.button === 2 || e.shiftKey;
+        const grab = !this.panLock && (e.pointerType === 'touch' ? this.near() : e.button === 2 || e.shiftKey);
         this.slide.x = this.slide.z = 0;
         this.drag = { mode: grab ? 'grab' : 'turn', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, t: performance.now(), v: 0, touch: e.pointerType === 'touch' };
         if (grab) {
@@ -111,7 +113,7 @@ export class Orbit {
       }
       const t = performance.now(), dyaw = -dx * 0.0055;
       this.goal.yaw += dyaw;
-      if (!d.touch) {
+      if (!d.touch || this.panLock) {                   // a finger tilts too where the page does not scroll
         this.goal.pitch += dy * 0.004;
       }
       const dt = Math.max(1, t - d.t) / 1000;
@@ -285,6 +287,10 @@ export class Orbit {
     const low = this.follow ? -25 * DEG : this.min.pitch;   // round a plane the camera may look up at it
     g.pitch = Math.max(low, Math.min(this.max.pitch, g.pitch));
     g.dist = Math.max(this.min.dist, Math.min(this.max.dist, g.dist));
+    if (this.fixed) {                                   // the viewfinder's: whatever a drag, the wheel or a pinch did to them
+      g.pitch = this.fixed.pitch;
+      g.dist = this.fixed.dist;
+    }
     const k = 1 - Math.exp(-dt * 11);
     for (const key of ['yaw', 'pitch', 'dist']) {
       const d = g[key] - n[key];
@@ -340,6 +346,10 @@ export class Orbit {
           this.slide.x = this.slide.z = 0;
         }
       }
+      if (this.panLock) {
+        g.tx = g.tz = 0;                                // back to home, as HOME goes
+        this.slide.x = this.slide.z = 0;
+      }
       const r = Math.hypot(g.tx, g.tz);
       if (r > this.max.pan) {
         g.tx *= this.max.pan / r;
@@ -361,7 +371,7 @@ export class Orbit {
     this.camera.position.set(x, y, z);
     this.camera.lookAt(n.tx, n.ty, n.tz);
     this.camera.updateMatrixWorld();                    // groundAt reads it before the next draw
-    const touch = this.near() ? 'none' : 'pan-y';       // near, one finger grabs the map, not the page
+    const touch = this.panLock || this.near() ? 'none' : 'pan-y';   // near, one finger grabs the map, not the page
     if (this.el.style.touchAction !== touch) {
       this.el.style.touchAction = touch;
     }

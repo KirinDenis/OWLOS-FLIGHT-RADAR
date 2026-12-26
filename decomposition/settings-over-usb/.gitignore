@@ -1,0 +1,5 @@
+# what the builds make: every target builds it again from the sources
+desktop/build/
+esp32/build/
+web/twin.js
+web/twin.wasm

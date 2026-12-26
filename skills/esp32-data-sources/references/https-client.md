@@ -162,6 +162,10 @@ Boards with PSRAM:
   Waveshare 7 and set exactly that. [run by the contributor]
 - Why only those: the ESP32 and the C3 have no PSRAM, so TLS is in DMA-capable RAM and needs no bounce; the ESP32's AES has no
   DMA at all; the S3 LCD boards keep TLS internal. [reasoned]
+- To see it on a board without PSRAM: [decomposition/data-from-the-web](../../../decomposition/data-from-the-web/README.md)
+  asks one HTTPS question at a time on a 2.8" CYD and shows on its screen the heap free, its biggest piece, the least
+  since start and what the last question took at its worst, watched by
+  `heap_caps_monitor_local_minimum_free_size_start()`. [built, not run on a board yet]
 
 ## 6. Timeouts and retries
 

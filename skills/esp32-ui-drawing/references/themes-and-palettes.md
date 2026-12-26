@@ -307,6 +307,22 @@ One palette. Two ways to draw for paper:
 On the glass the greys look less contrasty than in the preview: text is black, dark grey only for what is second
 (the days' lows), nothing read in light grey (M, 4.2").
 
+## The tube look: light first, colours last (Flight Radar's 7")
+
+Not colours with meanings but levels of light. A page is drawn as one number a pixel, 0 to 1023, and becomes colours
+only on its way to the glass, through one ramp of five colours at the stops 0, 0.14, 0.42, 0.72 and 1:
+
+- SCI-FI: 0, 5, 18. 0, 34, 70. 0, 128, 152. 24, 240, 196. 224, 255, 246. Blue in the depth, green where bright.
+- EMERALD: 0, 8, 4. 5, 46, 26. 20, 130, 72. 46, 232, 126. 220, 255, 234.
+- AMBER: 8, 4, 0. 56, 38, 8. 152, 107, 23. 255, 180, 40. 255, 244, 214.
+
+The meanings are the inks, the same in every look: `GROUND` 10 the glass, `QUIET` 90 a hairline, `FACE` 118 a key's
+face, `DIM` 400 what says what a number is, `LIT` 690 a lit key's lamp, `TEXT` 820, `BRIGHT` 1010. A ramp is made once
+into a table of 16 x 1024 RGB565 (32 KB), one colour for each place of a 4x4 Bayer dither, so a glow fades to the dark
+with no bands and a pixel costs one read. The whole of it cut down for the 2.8" CYD with no PSRAM, with keys, numbers,
+a chart and four demos: [decomposition/tube-look](../../../decomposition/tube-look/README.md), `core/look.c` (the ramps
+and the table) and `core/light.h` (the inks) (P: built for the CYD, run and checked on the PC and in the browser).
+
 ## The ground
 
 No page sits on flat black. `draw_background` gives a vertical gradient `bg0` to `bg1` (a colour a row, `s_bgrow`), a

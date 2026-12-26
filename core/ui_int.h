@@ -160,19 +160,68 @@ static inline int btn_hit(int x, int two)
 #define UI_WIFI_PAGE (RADAR_HAS_TOUCH && !RADAR_ROUND && !RADAR_WEB)
 /* the LED's events lit on the screen (ui_t.alarm): every board's own screen but paper, whose picture cannot
  * blink, and the site's radar, which has no events of its own. SET has the events' rows where the LED or the
- * screen shows them: LED's tab, ALARM's where there is no LED, the round's under DATA */
+ * screen shows them: LED's tab, ALARM's where there is no LED, the round's under DATA. the 7"'s radar on the site
+ * has them too: it is the 7"'s SET, its side's lamp rows the board's own (tube_set_page) */
 #define UI_SCREEN_ALARM (!RADAR_EPAPER && !RADAR_WEB)
-#define UI_EVENTS (RADAR_HAS_LED || UI_SCREEN_ALARM)
+#define UI_EVENTS (RADAR_HAS_LED || UI_SCREEN_ALARM || (RADAR_WEB && RADAR_TUBE))
 
 #define D2R (3.14159265f / 180.0f)
-#define BEAM_TURN_MS 6000u    /* the sweep goes round once in this */
 static inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+/* a square root worked out where it is wanted (tube_left.c's, for the big face's plates too): the library's sqrtf is
+ * two calls away, in the PSRAM the code runs from, and that waits on the panel's reading of it. this is the library's
+ * own way (newlib, __ieee754_sqrtf), so the same to the bit */
+#ifdef ESP_PLATFORM
+static inline float ui_root(float x)
+{
+    float a = x, r, t2, t3, t4, t5, t6, t7;
+    __asm__("sqrt0.s   %[t2], %[a]\n\t"
+            "const.s   %[t3], 0\n\t"
+            "maddn.s   %[t3], %[t2], %[t2]\n\t"
+            "nexp01.s  %[t4], %[a]\n\t"
+            "const.s   %[r], 3\n\t"
+            "addexp.s  %[t4], %[r]\n\t"
+            "maddn.s   %[r], %[t3], %[t4]\n\t"
+            "nexp01.s  %[t3], %[a]\n\t"
+            "neg.s     %[t5], %[t3]\n\t"
+            "maddn.s   %[t2], %[r], %[t2]\n\t"
+            "const.s   %[r], 0\n\t"
+            "const.s   %[t6], 0\n\t"
+            "const.s   %[t7], 0\n\t"
+            "maddn.s   %[r], %[t5], %[t2]\n\t"
+            "maddn.s   %[t6], %[t2], %[t4]\n\t"
+            "const.s   %[t4], 3\n\t"
+            "maddn.s   %[t7], %[t4], %[t2]\n\t"
+            "maddn.s   %[t3], %[r], %[r]\n\t"
+            "maddn.s   %[t4], %[t6], %[t2]\n\t"
+            "neg.s     %[t2], %[t7]\n\t"
+            "maddn.s   %[r], %[t3], %[t2]\n\t"
+            "maddn.s   %[t7], %[t4], %[t7]\n\t"
+            "mksadj.s  %[t2], %[a]\n\t"
+            "nexp01.s  %[a], %[a]\n\t"
+            "maddn.s   %[a], %[r], %[r]\n\t"
+            "neg.s     %[t3], %[t7]\n\t"
+            "addexpm.s %[r], %[t2]\n\t"
+            "addexp.s  %[t3], %[t2]\n\t"
+            "divn.s    %[r], %[a], %[t3]"
+            : [r] "=&f"(r), [a] "+f"(a), [t2] "=&f"(t2), [t3] "=&f"(t3), [t4] "=&f"(t4), [t5] "=&f"(t5), [t6] "=&f"(t6), [t7] "=&f"(t7));
+    return r;
+}
+#else
+static inline float ui_root(float x) { return sqrtf(x); }
+#endif
 static inline float wrap360(float a) { a = fmodf(a, 360.0f); return a < 0 ? a + 360.0f : a; }
+/* the sweep goes round once in this: SET's BEAM SPEED. 6 s up to 0.19, quick to watch, but a person reading the planes
+ * wants it slower (the en-route radars take 10 to 12 s a turn): MEDIUM unless set */
+static inline uint32_t beam_turn_ms(const ui_t *u)
+{
+    static const uint32_t MS[BEAM_SPEEDS] = { 6000u, 12000u, 20000u };
+    return MS[u->opt.beam_speed < BEAM_SPEEDS ? u->opt.beam_speed : BEAM_MEDIUM];
+}
 
 /* ranges: a finger zooms to any value, letting go snaps to the nearest of these, +/- step along
  * them, BOOT jumps through the short list */
-float range_snap(float v);
-float range_step(float v, int dir);
+float range_snap(const fr_cfg_t *c, float v);
+float range_step(const fr_cfg_t *c, int dir);        /* from the one there is */
 extern const char *const SERVER_NAME[FREE_SERVERS];
 extern const char *const LOOK_NAME[LOOKS];
 int ui_look_after(int look);                         /* MENU's next look: paper skips the flat MAP */
@@ -234,12 +283,15 @@ static inline const char *mid_country(const ui_t *u)
  * the screen. a picked plane brings it back for as long as it is picked. the weather's dots are the
  * radar's, kept the same way: without the panel its dial stands in the middle, now's numbers round it.
  * paper's map (ui_paper.c) has no panel: the sheet stays whole and home in its middle, a plane picked or not.
- * with one, its planes went to the panel's middle and off the printed map, and right of it to darts */
+ * with one, its planes went to the panel's middle and off the printed map, and right of it to darts. paper's radar
+ * has its column always (ui_paper.c rd_column), no drawer to put it in: its scope stays left of it, though an app
+ * opened from the desk comes bare (ui_open_look) */
 static inline int panel_shown(const ui_t *u)
 {
     if (u->t_panel) return u->t_panel - 1;          /* a finger turns or zooms: nothing moves under it till it lifts */
-    if (u->cfg.look == LOOK_WEATHER) return !RADAR_ROUND && !u->bare;
-    return square_look(u) ? !RADAR_EPAPER && (u->panel_open || u->sel || SEA_SEL(u)) : RADAR_ROUND || !u->bare || u->sel || SEA_SEL(u);
+    if (u->cfg.look == LOOK_WEATHER) return !RADAR_ROUND && (RADAR_BIG || !u->bare);   /* the big face: its column always */
+    return square_look(u) ? !RADAR_EPAPER && (u->panel_open || u->sel || SEA_SEL(u))
+                          : RADAR_ROUND || RADAR_EPAPER || !u->bare || u->sel || SEA_SEL(u);
 }
 static inline int view_cx(const ui_t *u) { return !panel_shown(u) ? GFX_W / 2 : SCX; }
 static inline int view_right(const ui_t *u) { return !panel_shown(u) ? GFX_W : PX - 2; }
@@ -339,7 +391,7 @@ int   clip_circle(float cx, float *ax, float *ay, float *bx, float *by, float r)
 int   card_a(const ui_t *u, int clear);             /* a label card's alpha: the options' CARDS */
 #define SCOPE_BOXES 14                              /* the most scope_boxes gives */
 int   scope_boxes(const ui_t *u, box_t *used);   /* what labels keep off: corners, ring numbers, buttons */
-#define SCOPE_USED (SKY_MAX * 2 + SCOPE_BOXES)
+#define SCOPE_USED ((SKY_MAX > SEA_MAX ? SKY_MAX : SEA_MAX) * 2 + SCOPE_BOXES)
 extern box_t scope_used[SCOPE_USED];   /* that and the labels so far, as they are placed: the planes' or the ships', in turn */
 void  home_coords(const ui_t *u, char *buf, int sz);
 #if !RADAR_ROUND
@@ -385,6 +437,8 @@ void sea_step(ui_t *u);                             /* the dial pressed: the nea
 int  paper_free_x(const ui_t *u, int y0, int y1);   /* ui_paper.c: where the printed radar's column may start */
 #endif
 /* RADAR and MAP with SHIPS round home: the ships faint under the planes, and on SHIPS the planes under the ships */
+const sea_t *sea_here(const ui_t *u);               /* the ships, if they were asked round the scope's middle, else NULL */
+const sea_t *sea_under(const ui_t *u);              /* the ones to stand under the planes: round home, and not old */
 void sea_ghost_frame(ui_t *u);                      /* once a frame, for scope_frame: where the ships stand */
 void sea_ghosts(ui_t *u, canvas_t *cv);             /* under the planes */
 /* the faint layer, the ships under the planes or the planes under the ships: dark on the light map, dim is light there */
@@ -433,6 +487,7 @@ int  main_hit(const ui_t *u, int x, int y);
 void panel_dots(ui_t *u, canvas_t *cv, int x, int y, int w);   /* the three dots: the panel in and out */
 int  scope_pick(const ui_t *u, int x, int y);      /* plane index or -1 */
 void silhouette(canvas_t *cv, int kind, float x, float y, float heading, float size, uint32_t c, int a);
+void silhouette_on(canvas_t *cv, int kind, float x, float y, const float *ax, float heading, float size, uint32_t c, int a);
 
 /* the other pages (ui_pages.c) */
 void list_draw(ui_t *u, canvas_t *cv);
@@ -443,6 +498,9 @@ int  setup_rows(const ui_t *u);                      /* in the tab shown */
 int  setup_repeats(int hit);
 void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd);
 void setup_open_radar(ui_t *u);                      /* the gear: SET at the radar's tab */
+void setup_open_ships(ui_t *u);                      /* the big face's SHIPS' gear: SET's DATA, its SHIPS AT row in sight */
+void setup_open_screen(ui_t *u);                     /* the big face's SKY's gear: SET at its first tab, the screen's */
+void setup_open_wifi(ui_t *u);                       /* the big face's WIFI SCAN's gear: SET's DATA, its WIFI row in sight */
 void setup_open_home(ui_t *u);                       /* SET YOUR HOME on the desk: the home's keyboard, then SET's DATA */
 void cal_draw(ui_t *u, canvas_t *cv);
 
@@ -537,11 +595,13 @@ void sun_pic(canvas_t *cv, float cx, float cy, float r, float t, int a);
 void moon_pic(canvas_t *cv, float cx, float cy, float r, float phase, int a);
 static inline float moon_side(const ui_t *u, float phase) { return u->cfg.lat < 0 ? 1.0f - phase : phase; }   /* south of the equator a growing moon is lit on the left */
 void wx_pic(canvas_t *cv, int kind, int night, float cx, float cy, float s, float t, int a);
+uint32_t wx_sky_colour(float el);                    /* the sky with the sun el degrees up, as the WEATHER dial's ring */
 float moon_phase(uint32_t utc);                      /* 0 new, 0.5 full */
 
 /* the OWLOS desktop (ui_desk.c): UI_DESK, the boards it is on, is in ui.h */
 #define HIT_DESK      400                            /* + the desktop's own (ui_desk.c), under HIT_DESK_HOME */
 #define HIT_DESK_HOME 499                            /* the way home, on an app's screen */
+#define HIT_DESK_MAP  461                            /* the big desk's map, a tap past all on it (BIG_H_MAP): held, as on nothing */
 #define HIT_MAP_STYLE 498                            /* the map's DARK and LIGHT, beside the way home */
 #define HIT_MAP_SHIPS 497                            /* the map's planes and ships, left of it */
 #if UI_DESK
@@ -593,6 +653,8 @@ int  desk_hit(const ui_t *u, int x, int y);
 void desk_act(ui_t *u, int hit, ui_cmd_t *cmd);
 void desk_tab(ui_t *u, canvas_t *cv);                /* the way home, over an app's screen */
 void desk_close(ui_t *u, canvas_t *cv);              /* and the panel's close beside it, a while after a tap on the panel */
+void up_text(uint32_t ms, int long_form, char *out, int sz);   /* the time up: 3:13 or 1D2H, long 3 H 13 MIN */
+void bytes_text(uint32_t b, char *out, int sz);                /* bytes in a word: 512B, 1.5K, 17.5M */
 int  desk_tab_hit(const ui_t *u, int x, int y);      /* 1: the tab is there and under x, y */
 /* the map's two buttons, left of the way home: its DARK and LIGHT, and left of that its planes and ships */
 void desk_map_buttons(ui_t *u, canvas_t *cv);
@@ -620,6 +682,34 @@ void desk_key(canvas_t *cv, float x, float y, float w, float h, int state);   /*
 void desk_gear(canvas_t *cv, float x, float y, float r, uint32_t c, uint32_t under);
 void desk_house(canvas_t *cv, float cx, float cy, float r, uint32_t c);   /* the way home's sign, r its half width */
 uint32_t desk_glass(int state);                      /* the glass of a box in that state, for what goes over it */
+#if RADAR_BIG
+/* the big face's desk (ui_bigdesk.c): ui_desk.c's own drawing, layout and taps give way to it on the S3 boards of 800x480
+ * and more. the rest of ui_desk.c (what each server is doing, the dashes, the owl's eyes, the apps opening) stays */
+void bigdesk_frame(ui_t *u);                         /* once a frame, at the end of desk_frame */
+void bigdesk_draw(ui_t *u, canvas_t *cv);            /* a strip: the background's layer, or all of the desk */
+void bigdesk_top(ui_t *u, canvas_t *cv);             /* a strip of its moving layer (RADAR_OVERLAY) */
+int  bigdesk_hit(const ui_t *u, int x, int y);       /* x, y the layout's, as the touch has them */
+int  bigdesk_act(ui_t *u, int hit, ui_cmd_t *cmd);   /* 1: one of its own, done (the day and night switch, the panels) */
+int  bigdesk_frost_ground(const ui_t *u, canvas_t *cv);   /* SET's ground: the desk's picture frosted. 0: none */
+uint32_t bigdesk_glass_op(void);                       /* the windows' glass over the picture, of 256: darker over a day's */
+int  bigdesk_thumb(const ui_t *u, canvas_t *cv, int x, int y, int s, int r);   /* SET's SCREEN tab: the picture small */
+void bigdesk_layout(box_t win[4], box_t chip[2], box_t *owl);   /* the desk's boxes, for SET's small picture of it */
+void bigdesk_aim(int app, float *dx, float *dy);     /* which way the owl looks at an app's window, a unit vector */
+#if RADAR_OVERLAY
+void bigdesk_top_info(const ui_t *u, ui_top_t *t);
+#endif
+#define BIG_H_LOOK 50                                /* + BIGL_*: the switch, HIT_DESK + it */
+/* ui_desk.c's apps (A_*) and taps (H_*) the big desk answers with: the same numbers, ui_desk.c checks they are */
+enum { DESK_A_RADAR, DESK_A_SKY, DESK_A_WEATHER, DESK_A_SHIPS, DESK_A_SCAN, DESK_A_MAP };
+#define DESK_H_APP  0
+#define DESK_H_GEAR 11
+#define DESK_H_HOME 12
+#define DESK_H_HUB  10                               /* the owl: its card, THIS BOARD */
+#define DESK_H_CARD 40                               /* a tap past the card: it goes */
+#define DESK_H_THEME 41                              /* + the colour's number: one of the card's (UI_THEMES) */
+#define BIG_H_PANELS 60                              /* the card's key: the windows put away, or back */
+#define BIG_H_MAP    (HIT_DESK_MAP - HIT_DESK)       /* a tap on the map, past all on it: the same */
+#endif
 #define HUD_BIG (GFX_H >= 320)                       /* the 3.5": the pixel font too small there, see hud_text */
 #else
 #define UNDER_TR (LOOK_Y + LOOK_H + 4)               /* north's row, top right under the look's button */
@@ -630,6 +720,80 @@ static inline int  desk_map_hit(const ui_t *u, int x, int y) { (void)u; (void)x;
 static inline int  drawer_hit(const ui_t *u, int x, int y) { (void)u; (void)x; (void)y; return 0; }
 #define HUD_BIG 0
 #endif
+
+/* the big face's radar (ui_bigradar.c): the radar's look on the S3 boards of 800x480 and more, in place of this file's
+ * scope and panel. its weather: ui_weather.c's dial with a column of its own, its SKY ui_dome.c's dome where the radar
+ * has the scope, with a column of its own too; its SHIPS (ui_bigsea.c) the radar's scope with the ships on it. the maps
+ * keep theirs for now */
+/* its radar, SHIPS and a picked plane's instruments (ui_bigradar.c, ui_bigsea.c, ui_bigsix.c) are not on the tube's
+ * board: the tube draws its apps, and when it cannot the desk stays (firmware/main/tube.c) */
+#define BIG_OWN (RADAR_BIG && !RADAR_TUBE)
+#if RADAR_BIG
+static inline int big_radar(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && !u->sea_on; }
+static inline int big_weather(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_WEATHER; }
+static inline int big_sky(const ui_t *u) { return u->view == VIEW_SKY; }
+static inline int big_ships(const ui_t *u) { return DESK_SQUARE && u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR && u->sea_on; }
+static inline int big_scope(const ui_t *u) { return u->view == VIEW_MAIN && u->cfg.look == LOOK_RADAR; }   /* the radar's, or SHIPS' */
+static inline int big_air(const ui_t *u) { return DESK_SQUARE && u->view == VIEW_AIR; }   /* WIFI SCAN (ui_air.c): its column, its way home */
+static inline int big_set(const ui_t *u) { return u->view == VIEW_SETUP; }   /* SET (ui_pages.c): its tabs, its window, its way home */
+int  bigset_max(const ui_t *u);                      /* how far its rows scroll, the layout's pixels as the drag counts them */
+int  bigwx_hit(const ui_t *u, int x, int y);         /* its taps (ui_weather.c): home, the gear, the chip, the dial's pages */
+#define BIGR_R   (GFX_PH / 2 - (28 * GFX_PH + 240) / 480)   /* its range ring on the glass: the mock's H / 2 - u(28), the bezel round it */
+#define BIGR_CX  ((GFX_PH + (16 * GFX_PH + 240) / 480) / 2)   /* the radar's middle across, the glass's: as far from the screen's edge
+                                                      * as from the column. SHIPS' is BIGR_LC's, y the same */
+#define BIGR_LC  (((float)GFX_PH / 2.0f - (GFX_SCALE_F - 1.0f) * 0.5f) / GFX_SCALE_F)   /* its middle, x and y, the layout's */
+#define BIGR_LCX (((float)BIGR_CX - (GFX_SCALE_F - 1.0f) * 0.5f) / GFX_SCALE_F)   /* the radar's middle across, the layout's */
+#define BIGR_LR  ((float)BIGR_R / GFX_SCALE_F)
+#define HIT_SIDE 32                                  /* the column or a corner: the side view's plane nearest, or none picked */
+#define HIT_BIGR_BEAM 33                             /* the radar's corner keys: the beam's look, the next */
+#define HIT_BIGR_LESS 34                             /* the range a step nearer */
+#define HIT_BIGR_MORE 35                             /* the range a step farther */
+void bigradar_frame(ui_t *u);                        /* once a frame while it is up: the planes on the scope, the strips' order */
+void bigradar_draw(ui_t *u, canvas_t *cv);           /* a strip: the background's layer, or all of it */
+int  bigradar_hit(const ui_t *u, int x, int y);      /* x, y the layout's, as the touch has them */
+int  bigradar_act(ui_t *u, int hit, int x, int y);   /* 1: one of its own, done (a plane picked or let go) */
+/* its instruments (ui_bigsix.c): a picked plane's six, where the side view was */
+void bigsix_lay(int x, int y, int w);                /* the room in the column, glass pixels */
+void bigsix_box(int *x, int *y, int *w, int *h);     /* where the panel is */
+void bigsix_step(ui_t *u, const plane_t *p);         /* once a frame: the needles eased */
+void bigsix_still(const ui_t *u, canvas_t *cv, const plane_t *p);   /* the plate, the faces, the lights: the background */
+void bigsix_moving(const ui_t *u, canvas_t *cv);     /* the needles, the ball, the card, the drums */
+#if RADAR_OVERLAY
+void bigradar_top(ui_t *u, canvas_t *cv);            /* a strip of its moving layer */
+void bigradar_top_info(const ui_t *u, ui_top_t *t);
+#endif
+void bigsea_frame(ui_t *u);                          /* once a frame while SHIPS is up: the ships on the scope, the strips' order */
+void bigsea_draw(ui_t *u, canvas_t *cv);             /* a strip: the background's layer, or all of it */
+int  bigsea_hit(const ui_t *u, int x, int y);        /* x, y the layout's, as the touch has them */
+int  bigsea_act(ui_t *u, int hit, int x, int y);     /* 1: one of its own, done (a ship picked or let go, NEXT, X) */
+#if RADAR_OVERLAY
+void bigsea_top(ui_t *u, canvas_t *cv);              /* a strip of its moving layer */
+void bigsea_top_info(const ui_t *u, ui_top_t *t);
+#endif
+/* where a finger on the scope turns or zooms it, the layout's pixels: its middle and the range ring */
+static inline float touch_cx(const ui_t *u) { return big_radar(u) ? BIGR_LCX : big_scope(u) ? BIGR_LC : (float)view_cx(u); }
+static inline float touch_cy(const ui_t *u) { return big_scope(u) ? BIGR_LC : (float)SCY; }
+static inline float touch_pr(const ui_t *u) { return big_scope(u) ? BIGR_LR : (float)PR; }
+#else
+#define BIGR_R  0
+#define BIGR_LC 0.0f
+#define BIGR_LCX 0.0f
+static inline int big_radar(const ui_t *u) { (void)u; return 0; }
+static inline int big_weather(const ui_t *u) { (void)u; return 0; }
+static inline int big_sky(const ui_t *u) { (void)u; return 0; }
+static inline int big_ships(const ui_t *u) { (void)u; return 0; }
+static inline int big_scope(const ui_t *u) { (void)u; return 0; }
+static inline int big_air(const ui_t *u) { (void)u; return 0; }
+static inline int big_set(const ui_t *u) { (void)u; return 0; }
+static inline float touch_cx(const ui_t *u) { return (float)view_cx(u); }
+static inline float touch_cy(const ui_t *u) { (void)u; return (float)SCY; }
+static inline float touch_pr(const ui_t *u) { (void)u; return (float)PR; }
+#endif
+/* SKY's dome's middle, the layout's pixels: where a finger turns it round (ui_dome.c, ui.c) */
+#define SKY_CX (RADAR_BIG ? BIGR_LC : (float)SCX)
+#define SKY_CY (RADAR_BIG ? BIGR_LC : (float)SCY)
+int in_band(const ui_t *u, const plane_t *p);       /* within SET's LOWEST and HIGHEST (ui_scope.c) */
+int plane_lost(const ui_t *u, const plane_t *p);    /* no position for a while: where it is, a guess */
 
 /* a finger on something: drawn pressed. on the desk boards also a tap so quick that no frame came between its press
  * and its lift (a frame there takes 100 ms and more): what it hit shows pressed for a moment after, as a button

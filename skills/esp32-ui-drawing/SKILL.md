@@ -29,6 +29,20 @@ same files, with the PC's strip check and the touch alignment. Read it beside th
   ST7789, then ST7796 and GC9A01) and the strips out by DMA. `touch.c`: XPT2046 on its own pins or on the screen's bus, CST816 on I2C. `align.c`: the five
   crosses over a veiled scene. `board.h`: every pin, one block a board.
 
+The second, [decomposition/tube-look](../../decomposition/tube-look/README.md), draws in light instead of colours: one
+number a pixel, and only at the end one of three looks (SCI-FI, EMERALD, AMBER), as the 7" Flight Radar does. Keys,
+numbers, a chart of the frame time and four classic demos (a tesseract, stars, a plasma, a fire) on the 2.8" CYD with
+no PSRAM, a PC and a page, laid out by the golden section. Where to look in it:
+
+- `core/light.c`, `light.h`: bars, lines, rings, discs, keys lit from above and text, in light, clipped to the piece
+  being drawn; the inks. `core/look.c`: a ramp of five colours into a 16 x 1024 table with the 4x4 dither.
+- `core/glow.c`: a phosphor for the demo's window, one byte a pixel, lines added with a halo and faded by time.
+- `core/hud.c`: the numbers, the chart and the keys, each a part of the screen that goes to the glass only when it
+  changed. `core/scene.c`: which parts changed this frame.
+- `demos/`: one file a demo, `demo.h` what one is. `esp32/main/main.c` and `lcd.c`: a window a part, its strips
+  packed straight into the DMA buffer by two cores.
+
+
 This file is the general part and the index. Every detail, number and code piece is in `references/`, one file per
 topic, listed at the end.
 

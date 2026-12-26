@@ -12,6 +12,12 @@ Relay, ESP32 Web Flasher (the minimal template) and a fork of FusionEdge (the sa
 project). Written 2026-11-04, brought up to date 2026-11-23. It works in a new repository with none of those at
 hand: the real files are in `files/`, each topic in `references/`.
 
+The smallest whole copy of the settings part is
+[decomposition/settings-over-usb](../../decomposition/settings-over-usb/README.md): the line protocol, the JSON reader,
+the settings in NVS with a version, and a page that sets them, built for any ESP32, C3 or S3, a PC that checks every
+hard line, and the page's twin with a cable that breaks on purpose. Read it beside `usb-console.md`, `nvs-settings.md`
+and `fake-board-testing.md`.
+
 ## The whole road
 
 ```

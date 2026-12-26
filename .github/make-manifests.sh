@@ -35,6 +35,7 @@ for dir in "$FW"/*/; do
     wt32s3) name='2.8" Wireless-Tag WT32S3-28S PRO (ESP32-S3, ST7789 on 8-bit parallel, experimental)'; family='ESP32-S3' ;;
     hw656) name='1.9" ESP32 HW-656 (ST7789 320x170, no touch, experimental)'; family='ESP32' ;;
     wave128) name='1.28" round Waveshare ESP32-S3-Touch-LCD-1.28 (GC9A01 240x240, CST816 touch, experimental)'; family='ESP32-S3' ;;
+    jc4827w543) name='4.3" Guition JC4827W543 (ESP32-S3, NV3041A 480x272, touch, experimental)'; family='ESP32-S3' ;;
     *) echo "skipping unknown folder $disp"; continue ;;
   esac
   parts=""

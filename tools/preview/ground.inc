@@ -14,6 +14,12 @@ static void make_ground(ui_t *u)
     float kpx = ui_ground_kpx(&u->cfg);
     int w, h, disc;
     ui_ground_size(&u->cfg, &w, &h, &disc);
+#if RADAR_BIG
+    if (u->view == VIEW_DESK) {                      // the big face's desk: its own map, as the firmware makes it
+        bigdesk_ground(&u->cfg, &kpx, &w, &h);
+        disc = 0;
+    }
+#endif
     u->map = &g_map;
     if (g_map.ready && g_map.lat == u->cfg.lat && g_map.lon == u->cfg.lon && g_map.kpx == kpx && g_map.w == w && g_map.h == h) return;
     if (!map_alloc(&g_map, w, h, disc)) return;

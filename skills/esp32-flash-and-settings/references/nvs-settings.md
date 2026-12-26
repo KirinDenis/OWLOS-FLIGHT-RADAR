@@ -1,6 +1,9 @@
 # Settings in NVS that survive updates
 
-Real files: `../files/flight-radar/store.c`, `store.h`. Source repo: OWLOS Flight Radar `firmware/main`.
+Real files: `../files/flight-radar/store.c`, `store.h`. Source repo: OWLOS Flight Radar `firmware/main`. Cut down
+to one setting of each kind (a blob with a version, secrets on their own keys, a later setting on a key of its own),
+with a PC that tries every case below:
+[decomposition/settings-over-usb](../../../decomposition/settings-over-usb/README.md), `core/store.c` and `core/kv.h`.
 
 How sure: 0.2 to 0.3 without erase kept every setting (measured on a real board, whole-flash backup, GET
 compared field by field). v3 to v4 kept a home that was on the board (measured). Since then the bench boards

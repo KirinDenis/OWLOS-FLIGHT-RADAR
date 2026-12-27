@@ -1208,7 +1208,7 @@ function setOne(u, name, value) {
     return false;
   }
   if (u?.link) {
-    u.link.send(`OWLOS SET ${s.setJson()}`).catch((e) => console.warn(e));
+    u.link.keepSet(() => s.setJson()).catch((e) => console.warn(e));
   }
   drawPane(u);
   return true;
@@ -1504,7 +1504,7 @@ async function attach(link, port, who) {
   u.screen.fromBoard(c);
   u.screen.onChange = (what) => {
     if (what & 1) {
-      link.send(`OWLOS SET ${u.screen.setJson()}`).catch((e) => console.warn(e));
+      link.keepSet(() => u.screen.setJson()).catch((e) => console.warn(e));
       /* the board says no CFG for a SET it was sent: the range zoomed here is the page's to know, and the map's (it
        * went as wide only after a reload). the rest stays as the board said it: an older board has fewer settings */
       const { range, dist_unit } = u.screen.cfg();

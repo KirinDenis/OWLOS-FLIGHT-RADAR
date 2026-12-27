@@ -173,8 +173,34 @@ export class Link {
    * answer to an earlier SET that nobody waited for is not taken for this one's */
   async sendSet(json, ms = 5000) {
     this.lines = this.lines.filter((l) => l !== 'OWLOS OK' && !l.startsWith('OWLOS ERR'));
-    await this.send(`OWLOS SET ${JSON.stringify(json)}`);
+    await this.send(`OWLOS SET ${typeof json === 'string' ? json : JSON.stringify(json)}`);
     return this.expect(['OWLOS OK', 'OWLOS ERR'], ms);
+  }
+
+  /* the radar's settings, all of them in one line, and the line again when the board did not take it. it is longer than
+   * the 128 bytes a board's UART holds, and a board writing a map tile to its flash reads nothing meanwhile: the line
+   * was lost or came cut short, about one in forty while maps were made, and the board stayed with the old setting.
+   * text gives the settings as they are when they go: a row of presses waits for the answer and goes as one, the last */
+  async keepSet(text) {
+    this.setText = text;
+    if (this.setting) {
+      return;
+    }
+    this.setting = true;
+    try {
+      while (this.setText) {
+        const now = this.setText;
+        this.setText = null;
+        for (let t = 0; t < 3 && !this.setText && !this.ended; t++) {
+          if (await this.sendSet(now(), 3000) === 'OWLOS OK') {
+            break;
+          }
+        }
+      }
+    } finally {
+      this.setText = null;
+      this.setting = false;
+    }
   }
 
   /* who is on the cable: { version, build, mac }, build and mac only from 0.8 on. null: no Flight Radar */

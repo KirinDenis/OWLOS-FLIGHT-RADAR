@@ -879,6 +879,10 @@ EMSCRIPTEN_KEEPALIVE int twin_sky_end(uint32_t now, int total)
     char tail[32];
     int n = snprintf(tail, sizeof tail, "],\"total\":%d}", total);
     sky_read(&s_rd, tail, n);
+    if (!s_planes && s_sky.n) {                        // the board has let the last of them go, by its own clock: here too, at
+        s_sky.n = 0;                                   // once. its server may say nothing: no answer just now is claimed
+        return 0;
+    }
     s_rd.now = now;
     int read = sky_read_end(&s_rd, &s_sky);
     sky_forget(&s_sky, now);

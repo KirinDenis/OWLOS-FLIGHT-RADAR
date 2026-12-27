@@ -108,6 +108,16 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
 - An answer broken off on the way now closes its connection and counts as no answer. Kept as a good one, the next
   question on it could crash the 7". The boards with the moving layer: the Waveshare 7 and 7B, the JC8012 and the
   5" CrowPanels.
+- A setting pressed on the site is no longer lost on its way. The radar's settings go to the board as one long line,
+  and a board writing a map tile to its flash reads nothing from the cable for a moment: now and then the line came cut
+  short or not at all, and the board stayed as it was. Now the site waits for the board's word and sends the line again
+  when it did not take it, whatever version the board runs. The boards with a plain ESP32 read the cable while they
+  write, too. Run on five boards.
+- The boards with one core or without PSRAM answer the site's settings at once. Seven presses in a row took the round
+  ESP32-C3 16 seconds, now 3; the 2.8" and the 3.5" CYD took two seconds for one while a map was made, now a tenth.
+- When the planes' server gives no answer, the planes a board lets go after half a minute leave its twin and the site's
+  map too. They stayed there till the next answer.
+- On the Waveshare 7 a LOOK picked just before another app opens is kept. It went back to the one before.
 
 ## 0.18.5 (beta)
 

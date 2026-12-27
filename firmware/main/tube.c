@@ -5921,7 +5921,7 @@ static int enter(ui_t *u, uint32_t now)
         first = 0;
         set_load();
     } else {
-        s_apply = s_preset;                            // the tables were lent out
+        s_apply = s_apply ? s_apply : s_preset;        // the tables were lent out. one asked for as the last window closed stays
     }
     s_page = *page_kept();
     int turned = 0;

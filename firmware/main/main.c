@@ -1245,7 +1245,7 @@ static void sky_out(void)
     char server[sizeof s_server];
     if (!page_there()) return;
     lock();
-    int n = s_sky.n, total = s_sky.total;
+    int n = s_sky.n, total = n ? s_sky.total : 0;       // none left: the last answer's count is not theirs
     snprintf(server, sizeof server, "%s", s_server);
     unlock();
     printf("OWLOS SKY BEGIN %s\n", server);
@@ -1506,12 +1506,15 @@ static void fetch_task(void *arg)
 #endif
         } else if (!up) {
             lock();
+            const int had = s_sky.n;
 #if RADAR_BIG
             sky_forget(&s_sky, now_ms());                 // no demo here: the last heard go when their time is up
 #endif
+            const int gone = s_sky.n < had;
             s_sky.status = SKY_CONNECTING;
             snprintf(s_sky.note, sizeof s_sky.note, "CONNECTING");
             unlock();
+            if (gone) sky_out();                          // the page's twin lets them go too
             every = 1000;
         } else if (refused) {
             static uint32_t said;
@@ -1578,10 +1581,11 @@ static void fetch_task(void *arg)
                 else snprintf(s_sky.note, sizeof s_sky.note, "%s NO ANSWER", fr24 ? "FR24" : FREE_NAME[server]);
             }
             s_http = status;
+            const int had = s_sky.n;
             sky_forget(&s_sky, now);
             int planes = s_sky.n;
             unlock();
-            if (n >= 0) sky_out();
+            if (n >= 0 || planes < had) sky_out();        // no answer, and some let go: the page's twin lets them go too
             if (!fr24 && n < 0) next = (server + 1) % FREE_SERVERS;   // that one failed: the next one next time
             else if (!fr24) next = server;
             ESP_LOGI(TAG, "%s: HTTP %d, %d bytes in %d ms, %d planes in it, %d kept, %d on the list, heap %u, at least %u since power on",
@@ -2179,6 +2183,10 @@ static void on_line(const char *line)
      * (the 2026-11-27 review), and from the heap only while a SET is read: static, they were the 2.8" CYD's heap
      * for good, which its map tiles need (2026-12-01). wiped before they go back, whatever way the SET ended */
     set_mem_t *m = calloc(1, sizeof *m);
+    for (int k = 0; !m && k < 60; k++) {               // a map being made and a handshake take the round C3's last bytes for
+        vTaskDelay(pdMS_TO_TICKS(50));                 // a second or two: waited for, the site gives an answer five
+        m = calloc(1, sizeof *m);
+    }
     if (!m) {
         printf("OWLOS ERR no memory to read the settings in, send them again\n");
         return;

@@ -671,6 +671,11 @@ void ui_start_calibration(ui_t *u);
 int  ui_app_now(const ui_t *u);                     /* -1 the desk, 0.. an app, UI_APPS none of them (a settings page) */
 const char *ui_app_word(int app);                   /* DESK, RADAR, SKY, WEATHER, SHIPS, SCAN, MAP; "" none */
 int  ui_app_of(const char *word, int len);          /* back from the word, UI_APPS: not one */
+/* WIFI SCAN's page (AIRP_*), the network picked on it (0 none), looked for or not, WAVES' channel (0 none): the board and the
+ * site's twin keep them the same (OWLOS AIR AT) */
+typedef struct { uint16_t page, find, ch, id; } air_at_t;
+air_at_t air_at(const ui_t *u);
+void air_at_go(ui_t *u, const air_at_t *at);
 void ui_app_go(ui_t *u, ui_cmd_t *cmd, int app);    /* the desk or an app, as a tap on its tile. there already: nothing */
 /* where the board starts: the app it was on (issue #21, and the desk's rule from its first day: the radar picked, the
  * board restarted, the radar again). 0 the desk, 1 + the app, START_PANEL added while its panel is out (the nearest

@@ -47,7 +47,15 @@ static int        s_changed;                           /* what a finger here cha
 static uint32_t   s_sel_told;                          /* the picked plane the board knows of */
 static uint8_t    s_picked_told;                       /* and the picks by a hand here it was told of (ui_t.picked) */
 
-enum { TWIN_CFG = 1, TWIN_SEL = 2, TWIN_PAGE = 4, TWIN_APP = 8 };
+enum { TWIN_CFG = 1, TWIN_SEL = 2, TWIN_PAGE = 4, TWIN_APP = 8, TWIN_SIDE = 16, TWIN_AIR = 32 };
+#if RADAR_TUBE
+static tube_own_t s_own_told;                          /* the windows' own as the board said them, or was told of them */
+#endif
+#if DESK_SQUARE
+static air_t      s_air;                               /* what the board hears for its WIFI SCAN (OWLOS AIR) */
+static int        s_air_said;                          /* it said it */
+static air_at_t   s_air_told;                          /* where the board has that window's picture */
+#endif
 #if UI_DESK
 static int        s_app_told;                          /* the app the board said, or was told of: ui_app_now's */
 #endif
@@ -126,6 +134,9 @@ EMSCRIPTEN_KEEPALIVE int twin_init(uint32_t now)
     s_ui.view = VIEW_MAIN;                             // the radar first: a board with the desk says where it is
     s_app_told = ui_app_now(&s_ui);
 #endif
+#if RADAR_TUBE
+    tube_own(&s_ui, &s_own_told);                      // as it starts: no hand changed anything yet
+#endif
     return 1;
 }
 
@@ -176,6 +187,20 @@ static void told(void)
         s_changed |= TWIN_APP;
     }
 #endif
+#if RADAR_TUBE
+    tube_own_t own;
+    tube_own(&s_ui, &own);
+    const int differ = tube_own_differ(&own, &s_own_told);     // PAGE pressed here, or a row of a window's SET: the board too
+    s_changed |= (differ & TUBE_PAGES ? TWIN_SIDE : 0) | (differ & TUBE_REST ? TWIN_CFG : 0);
+    s_own_told = own;
+#endif
+#if DESK_SQUARE
+    const air_at_t at = air_at(&s_ui);
+    if (s_ui.air && memcmp(&at, &s_air_told, sizeof at)) {     // WIFI SCAN's page turned here, or a network picked
+        s_air_told = at;
+        s_changed |= TWIN_AIR;
+    }
+#endif
 }
 
 #if RADAR_TUBE
@@ -202,6 +227,10 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
     s_utc = utc;
 #if DESK_SQUARE
     sea_demo(now);
+    s_ui.air = s_air_said && s_ui.view == VIEW_AIR ? &s_air : NULL;
+    if (s_ui.air) {
+        air_tick(&s_air, now);
+    }
 #endif
     ui_cmd_t cmd;
     memset(&cmd, 0, sizeof cmd);
@@ -273,6 +302,9 @@ EMSCRIPTEN_KEEPALIVE void twin_board(int on)
         s_ui.fol_on = 0;
         s_sky.n = 0;
         sky_home(&s_sky, s_ui.cfg.lat, s_ui.cfg.lon);
+#if DESK_SQUARE
+        s_air_said = 0;
+#endif
     }
 #if UI_DESK
     memset(s_ui.net.src, 0, sizeof s_ui.net.src);      // the desk's lines are the board's, or none
@@ -362,6 +394,209 @@ EMSCRIPTEN_KEEPALIVE const char *twin_app_word(void)
 #else
     return "";
 #endif
+}
+
+#if DESK_SQUARE
+// a line's next numbers, and the line past them. how many there were
+static int numbers(const char **line, long *v, int most)
+{
+    int n = 0;
+    for (; n < most; n++) {
+        char *e;
+        v[n] = strtol(*line, &e, 10);
+        if (e == *line) {
+            break;
+        }
+        *line = e;
+    }
+    return n;
+}
+#endif
+
+#if RADAR_TUBE
+static void own_go(const tube_own_t *own, uint32_t now)
+{
+    tube_own_go(&s_ui, own, now);
+    tube_own(&s_ui, &s_own_told);
+}
+#endif
+
+/* the 7"'s windows' own (tube.h tube_own_t), from the CFG line: their SETs, where the side is away, the way SKY faces, MAP's */
+EMSCRIPTEN_KEEPALIVE void twin_tube(uint32_t now, int look, int labels, int lines, int rings, int beam, int behind, int away, int sky_show,
+                                    int dome_up, int map_ships, int map_light)
+{
+#if RADAR_TUBE
+    tube_own_t own;
+    tube_own(&s_ui, &own);
+    own.set.look = (uint8_t)look;
+    own.set.labels = (uint8_t)labels;
+    own.set.lines = (uint8_t)lines;
+    own.set.rings = (uint8_t)rings;
+    own.set.speed = (uint8_t)beam;
+    own.set.behind = (uint8_t)behind;
+    own.set.away = (uint8_t)away;
+    own.set.sky_show = (uint8_t)sky_show;
+    own.dome_up = (int16_t)dome_up;
+    own.map_ships = (uint8_t)map_ships;
+    own.map_light = (uint8_t)map_light;
+    own_go(&own, now);
+#else
+    (void)now;
+    (void)look;
+    (void)labels;
+    (void)lines;
+    (void)rings;
+    (void)beam;
+    (void)behind;
+    (void)away;
+    (void)sky_show;
+    (void)dome_up;
+    (void)map_ships;
+    (void)map_light;
+#endif
+}
+
+// OWLOS SIDE: the page the 7"'s side is on in each of its windows, as the board has them
+EMSCRIPTEN_KEEPALIVE void twin_side(uint32_t now, const char *line)
+{
+#if RADAR_TUBE
+    long v[4];
+    if (numbers(&line, v, 4) < 4 || (v[0] | v[1] | v[2] | v[3]) & ~127L) {
+        return;
+    }
+    tube_own_t own;
+    tube_own(&s_ui, &own);
+    own.set.page = (uint8_t)v[0];
+    own.set.page_wx = (uint8_t)v[1];
+    own.set.page_air = (uint8_t)v[2];
+    own.set.page_sky = (uint8_t)v[3];
+    own_go(&own, now);
+#else
+    (void)now;
+    (void)line;
+#endif
+}
+
+// and as they are here (TWIN_SIDE), the numbers the board takes. "" no such side
+EMSCRIPTEN_KEEPALIVE const char *twin_side_pages(void)
+{
+    static char b[20];
+#if RADAR_TUBE
+    const tube_set_t *s = &s_own_told.set;
+    snprintf(b, sizeof b, "%d %d %d %d", s->page, s->page_wx, s->page_air, s->page_sky);
+#endif
+    return b;
+}
+
+#if DESK_SQUARE
+static void air_mac(uint8_t *mac, long id)             // no address comes over the cable: the number stands for it. 0 none
+{
+    memset(mac, 0, 6);
+    mac[0] = id ? 2 : 0;
+    mac[4] = (uint8_t)(id >> 8);
+    mac[5] = (uint8_t)id;
+}
+
+static void air_net(const long v[12], const char *name, uint32_t now)
+{
+    air_t *a = &s_air;
+    air_net_t *n = NULL;
+    if (v[0] < 1 || v[0] > 65535 || v[1] < 1 || v[1] > AIR_CH || v[2] < -1 || v[2] > 1 || v[3] < AIR_OPEN || v[3] > AIR_WPA3 || v[4] < 0 || v[4] > 9) {
+        return;
+    }
+    for (int i = 0; i < a->nets && !n; i++) {
+        n = a->net[i].id == v[0] ? &a->net[i] : NULL;
+    }
+    if (!n && a->nets < AIR_NETS) {                    // new here
+        a->order[a->nets] = a->nets;
+        n = &a->net[a->nets++];
+        n->id = 0;
+    }
+    if (!n) {                                          // full: in the place of the one not heard the longest, never the picked or its own
+        for (int i = 0; i < a->nets; i++) {
+            const int stays = a->net[i].id == s_ui.air_sel || !memcmp(a->net[i].bssid, a->mine, sizeof a->mine);
+            n = !stays && (!n || (int32_t)(a->net[i].last - n->last) < 0) ? &a->net[i] : n;
+        }
+    }
+    if (n->id != v[0]) {
+        memset(n, 0, sizeof *n);
+        memset(n->hist, AIR_NONE, sizeof n->hist);
+        n->id = (uint16_t)v[0];
+        air_mac(n->bssid, v[0]);
+    }
+    n->ch = (uint8_t)v[1];
+    n->side = (int8_t)v[2];
+    n->sec = (uint8_t)v[3];
+    n->gen = (uint8_t)v[4];
+    n->devices = (int16_t)v[5];
+    n->load = (int16_t)v[6];
+    n->level = (float)v[7] / 10.0f;
+    n->slow = (float)v[8] / 10.0f;
+    n->share = (float)v[9] / 1000.0f;
+    n->first = now - (uint32_t)v[10];
+    n->last = now - (uint32_t)v[11];
+    snprintf(n->ssid, sizeof n->ssid, "%s", name);
+}
+#endif
+
+/* OWLOS AIR: what the board hears for its WIFI SCAN, a line of it (main.c air_step says which there are) */
+EMSCRIPTEN_KEEPALIVE void twin_air(uint32_t now, const char *line)
+{
+#if DESK_SQUARE
+    air_t *a = &s_air;
+    long v[4 + 2 * AIR_CH];
+    const char *p = line + (strlen(line) < 4 ? strlen(line) : 4);
+    if (!strncmp(line, "NEW ", 4)) {
+        air_begin(a, now);
+        a->began = now - (numbers(&p, v, 1) ? (uint32_t)v[0] : 0);
+        s_air_said = 1;
+        s_ui.air_sel = s_ui.air_find = 0;              // the board says next where it is
+        s_air_told = air_at(&s_ui);
+    } else if (!strncmp(line, "ROW ", 4) && numbers(&p, v, AIR_CH) == AIR_CH) {
+        for (int c = 1; c <= AIR_CH; c++) {
+            a->busy[c] = (float)v[c - 1] / 255.0f;
+        }
+        air_round(a);
+    } else if (!strncmp(line, "NET ", 4) && numbers(&p, v, 12) == 12) {
+        air_net(v, *p == ' ' ? p + 1 : p, now);
+    } else if (!strncmp(line, "NOW ", 4) && numbers(&p, v, 4 + 2 * AIR_CH) == 4 + 2 * AIR_CH) {
+        a->ch = (uint8_t)v[0];
+        a->frames = (uint32_t)v[2];
+        air_mac(a->mine, v[3]);
+        for (int c = 1; c <= AIR_CH; c++) {
+            const long *q = &v[2 + 2 * c];
+            a->known[c] = q[0] >= 0;
+            a->heard[c] = q[0] >= 0 ? (float)q[0] / 1000.0f : 0.0f;
+            a->busy[c] = (float)q[1] / 1000.0f;
+        }
+        if (v[1]) {
+            air_round(a);
+        }
+    } else if (!strncmp(line, "AT ", 3)) {
+        p = line + 3;
+        if (numbers(&p, v, 4) == 4) {
+            const air_at_t at = { (uint16_t)v[0], (uint16_t)v[1], (uint16_t)v[2], (uint16_t)v[3] };
+            const air_t *was = s_ui.air;
+            s_ui.air = s_air_said ? a : NULL;
+            air_at_go(&s_ui, &at);
+            s_ui.air = was;
+            s_air_told = air_at(&s_ui);
+        }
+    }
+#else
+    (void)now;
+    (void)line;
+#endif
+}
+
+// and where its picture is here (TWIN_AIR), the numbers the board takes
+EMSCRIPTEN_KEEPALIVE const char *twin_air_at(void)
+{
+    static char b[28];
+#if DESK_SQUARE
+    snprintf(b, sizeof b, "%d %d %d %d", s_air_told.page, s_air_told.find, s_air_told.ch, s_air_told.id);
+#endif
+    return b;
 }
 
 // OWLOS FOCUS n: the e-paper's desk, the card its dial is on (ui_desk.c A_*), framed here too
@@ -493,7 +728,7 @@ EMSCRIPTEN_KEEPALIVE int twin_changed(void)
 // the same settings the other way: the JSON for OWLOS SET
 EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
 {
-    static char b[384];
+    static char b[640];
     const fr_cfg_t *c = &s_ui.cfg;
     const scope_opt_t *o = &s_ui.opt;
     snprintf(b, sizeof b, "{\"up\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,"
@@ -502,6 +737,13 @@ EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
              c->up, c->theme, c->look, c->map, c->ground, (double)c->range, c->dist_unit, c->alt_unit, c->labels,
              o->vectors, o->beam_step, o->clock, o->block, o->autopilot, o->lost, o->conflict, o->type, o->cards, o->sweep,
              o->frames, o->fl_lo, o->fl_hi, s_ui.bare, s_ui.names, o->speed_unit);
+#if RADAR_TUBE
+    const size_t n = strlen(b) - 1;                    // over its }
+    tube_own_t own;
+    tube_own(&s_ui, &own);
+    const int w = tube_own_json(&own, b + n, sizeof b - n - 1);
+    snprintf(b + n + w, sizeof b - n - (size_t)w, "}");
+#endif
     return b;
 }
 

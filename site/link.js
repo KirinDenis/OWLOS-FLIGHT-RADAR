@@ -118,7 +118,7 @@ export class Link {
   }
 
   take(line) {
-    if (line.startsWith('OWLOS ') && !line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SKY')) {
+    if (line.startsWith('OWLOS ') && !line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SKY') && !line.startsWith('OWLOS AIR')) {
       this.lines.push(line);
       if (this.lines.length > 64) {
         this.lines.shift();

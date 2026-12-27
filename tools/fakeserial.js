@@ -98,14 +98,29 @@
     /* a board with the desk (a test's: fakePorts[0].b.desk = true): the app it is on (b.app, DESK at first), its
      * servers' lines, and on SHIPS two ships, as main.c say_net and sea_out write them */
     deskSay(tellApp = true) {
-      if (!this.b.desk) {
+      if (!this.b.desk || !this.sky) {                 // nobody listens: a board says none of it
         return;
       }
       if (tellApp) {
         this.line(`OWLOS APP ${this.b.app ?? 'DESK'}`);
+        if (this.b.build === 'wave7') {                // the 7"'s side: the page each window has it on
+          this.line(`OWLOS SIDE ${this.b.side ?? '0 0 0 0'}`);
+        }
       }
       // the WiFi on, -58 dBm, the bytes; then each server: http, ms, asked and answered how long ago (-1 never)
       this.line('OWLOS NET 1 1 0 -58 734512 61230 200 420 3100 2700 0 0 -1 -1 200 610 64000 63400 200 380 120000 119600 200 250 9000 8800 200 900 21000 20100');
+      if (this.b.app === 'SCAN' && !this.b.deaf) {     // three networks, as main.c air_step writes them
+        const all = (of) => Array.from({ length: 13 }, (_, k) => of(k + 1)).join(' ');
+        this.line('OWLOS AIR NEW 60000');
+        for (let r = 0; r < 8; r++) {
+          this.line(`OWLOS AIR ROW ${all((c) => 10 + (c * 37 + r * 11) % 90)}`);
+        }
+        this.line('OWLOS AIR NET 1 6 0 4 6 7 61 -480 -485 90 60000 200 Blue Heron');
+        this.line('OWLOS AIR NET 2 1 0 3 4 -1 -1 -570 -568 40 60000 900 Maple 12');
+        this.line('OWLOS AIR NET 3 11 1 0 4 12 117 -660 -655 160 60000 400 ');
+        this.line(`OWLOS AIR NOW 11 0 5120 2 ${all((c) => `${20 + (c * 53) % 200} ${60 + (c * 71) % 400}`)}`);
+        this.line(`OWLOS AIR AT ${this.b.at ?? '0 0 0 0'}`);
+      }
       if (this.b.app === 'SHIPS') {
         const ship = (k, name, sog, cog) => `OWLOS SHIP {"type":"Feature","geometry":{"type":"Point","coordinates":[${(4.48 + k * 0.05).toFixed(5)},${(50.9 - k * 0.04).toFixed(5)}]},`
           + `"properties":{"mmsi":25700010${k},"kind":"vessel","type":70,"source":"station","name":"${name}","nav_status":0,"sog":${sog},"cog":${cog},"heading":${cog},"length":120,"beam":18}}`;
@@ -214,15 +229,24 @@
             }
             this.line('OWLOS SKY END 3');
           };
-          answer();
           this.sky = setInterval(answer, 15000);
+          answer();
           this.deskSay();
+        } else if (l === 'OWLOS SKY OFF') {
+          clearInterval(this.sky);
+          this.sky = 0;
         } else if (l.startsWith('OWLOS DESK') && this.b.deskpic) {   // the big face's wallpaper
           this.desk(l);
         } else if (l.startsWith('OWLOS APP ') && this.b.desk) {   // the twin opened one: here too, and said
           this.b.app = l.slice(10);
           (this.b.apps ??= []).push(this.b.app);
           this.deskSay(false);                         // not said back: the board knows the page asked
+        } else if (l.startsWith('OWLOS AIR AT ')) {    // WIFI SCAN's page turned on the twin
+          this.b.at = l.slice(13);
+          (this.b.ats ??= []).push(this.b.at);
+        } else if (l.startsWith('OWLOS SIDE ')) {      // PAGE pressed on the 7"'s twin: here too, not said back
+          this.b.side = l.slice(11);
+          (this.b.sides ??= []).push(this.b.side);
         } else if (l.startsWith('OWLOS SET ')) {
           let set;
           try {

@@ -71,6 +71,17 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
 - On the Waveshare 7 the first 0.19 beta opened no app after a look at the gear's SET, SCREEN: NOT ENOUGH MEMORY, till
   a restart. SET's small picture of the desk kept its memory for good; now it gives it back when an app opens. The
   version stays 0.19: a 7" with the beta takes this by being flashed again.
+- The Waveshare 7 and its twin on the site keep the same page on the side: PAGE pressed on one turns the other
+  (`OWLOS SIDE`). The same for what each window's SET has, the side put away and the way SKY faces: GET and SET call
+  them `tube_look`, `tube_labels`, `tube_lines`, `tube_rings`, `tube_beam`, `tube_behind`, `tube_away`, `sky_show`,
+  `dome_up`, `map_ships` and `map_light`.
+- WIFI SCAN on a board's twin shows what the board itself hears, the networks and how busy each channel is, and its page
+  and the network picked go together too (`OWLOS AIR`): between the board and the page only, as all on the cable is.
+  BUSY's front row is the channels' last round, all of it at once, and stands still till the next. On the Waveshare 7
+  the columns' shades no longer ripple: its two cores, a strip each, took one's colours for the other's.
+- The site opens with half the download. The radar in the page starts when it is asked for, the flasher and the
+  history of versions come after the rest, and the map's files are asked for all at once. A link to the site shows a
+  picture of it in a chat, and its tab has the owl.
 - Every board has a screen twin of its own on the site, built with its firmware, so the picture beside a board is
   its own pages; a board on an older version gets the twin of that version. The 7"'s twin runs the 7"'s own tube.
   The radar in a page, `/radar/`, is now the big face. The board list shows a picture of each kind of screen.

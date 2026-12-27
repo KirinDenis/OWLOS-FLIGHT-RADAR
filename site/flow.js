@@ -3,14 +3,12 @@
 // board's planes, and a touch on either side reaches the other.
 
 import { Link } from './link.js';
-import { detect, flash as writeFirmware } from './flasher.js';
 import { Shell } from './console/shell.js';
 import { CORE_COMMANDS, CORE_GROUPS } from './console/commands.js';
 import { Terminal } from './term.js';
 import { Desk } from './win.js';
 import { BoardPaths, BOARD_GROUPS, boardCommands } from './board-console.js';
 import { startStats, askHelp, helpAnswer, onHelp, reportFlash, reportCable } from './stats.js';
-import { startHistory } from './history.js';
 import { MapLink } from './map-link.js';
 import { unpackFrame } from './map/js/deskpic.js';
 import { keepDesk, keptDesk, forgetDesk } from './desk-kept.js';
@@ -394,6 +392,9 @@ class Screen {
       this.m._twin_units(c.temp_unit, c.pressure_unit ?? 0, c.wind_unit ?? 0, c.rain_unit ?? 0, cc);
       this.m._free(cc);
     }
+    if (c.tube_look !== undefined && this.m._twin_tube) {   // the 7"'s windows' own: a firmware before them does not say
+      this.m._twin_tube(this.now(), c.tube_look, c.tube_labels, c.tube_lines, c.tube_rings, c.tube_beam, c.tube_behind, c.tube_away, c.sky_show, c.dome_up, c.map_ships, c.map_light);
+    }
     if ((c.ships_home !== undefined || c.ships_lat !== undefined) && this.m._twin_sea_at) {   // where SHIPS looks
       const place = this.m.stringToNewUTF8(c.ships_place || '');
       const country = this.m.stringToNewUTF8(c.ships_country || '');
@@ -440,6 +441,16 @@ class Screen {
   /* the app a tap here opened on the desk (TWIN_APP): its word for OWLOS APP */
   appWord() {
     return this.m?._twin_app_word ? this.m.UTF8ToString(this.m._twin_app_word()) : '';
+  }
+
+  /* the page of the 7"'s side in each of its windows (TWIN_SIDE): the numbers for OWLOS SIDE */
+  sidePages() {
+    return this.m?._twin_side_pages ? this.m.UTF8ToString(this.m._twin_side_pages()) : '';
+  }
+
+  /* where WIFI SCAN's picture is (TWIN_AIR): the numbers for OWLOS AIR AT */
+  airAt() {
+    return this.m?._twin_air_at ? this.m.UTF8ToString(this.m._twin_air_at()) : '';
   }
 
   /* the forecast for the WEATHER look: Open-Meteo asked as the board asks it, for home rounded to a tenth of a
@@ -497,6 +508,10 @@ class Screen {
       m._twin_follow(on ? 1 : 0, on ? lat : 0, on ? lon : 0);
     } else if (line.startsWith('OWLOS APP ') && m._twin_app) {
       held(line.slice(10).trim(), (at) => m._twin_app(at));
+    } else if (line.startsWith('OWLOS SIDE ') && m._twin_side) {     // the 7"'s side: the page each window has it on
+      held(line.slice(11), (at) => m._twin_side(this.now(), at));
+    } else if (line.startsWith('OWLOS AIR ') && m._twin_air) {       // WIFI SCAN: what the board hears
+      held(line.slice(10), (at) => m._twin_air(this.now(), at));
     } else if (line.startsWith('OWLOS FOCUS ') && m._twin_focus) {   // the e-paper's desk: the card its dial is on
       m._twin_focus(parseInt(line.slice(12), 10) || 0);
     } else if (line.startsWith('OWLOS NET ') && m._twin_net) {
@@ -654,6 +669,17 @@ function boardScreen(build, version) {
 /* --- what the page knows --- */
 
 const hero = new Screen('Twin');
+let heroComing = null;
+/* the demo's radar runs from when it is first wanted: 345 KB nobody waits for before. false: it did not come, the next
+ * one who wants it asks again */
+function heroUp() {
+  heroComing ??= hero.start().then(() => !!hero.m).catch((e) => {
+    console.warn('the radar did not start', e);
+    heroComing = null;
+    return false;
+  });
+  return heroComing;
+}
 const desk = new Desk($('desk'));
 /* the map's card of a thing picked and its weather's window, windows of this page: the map makes them here and lends
  * them what they show (map/js/main.js lendWins), a page of the same origin. At first over the map where the map has
@@ -1465,6 +1491,9 @@ async function attach(link, port, who) {
     newScreen(u, who.version);                         // it runs another version than the radar it had here: that one's
   }
   await u.ready;
+  /* a page loaded again within the minute: the board still counts one there, and what it says after a GET (its window, the
+   * side's page, WIFI SCAN's networks) came before this link listens. told that nobody is there it keeps it for SKY ON */
+  await link.send('OWLOS SKY OFF');
   const c = await link.config();
   if (!c) {
     throw new Error('the board did not say what it has');
@@ -1500,9 +1529,16 @@ async function attach(link, port, who) {
     if (what & 8 && u.desk && word) {                  // the desk or an app opened here: on the board too, if it has the desk
       link.send(`OWLOS APP ${word}`).catch((e) => console.warn(e));
     }
+    const pages = u.screen.sidePages();
+    if (what & 16 && u.sided && pages) {               // PAGE pressed on the 7"'s twin: on the board too, if it says its own
+      link.send(`OWLOS SIDE ${pages}`).catch((e) => console.warn(e));
+    }
+    if (what & 32) {                                   // WIFI SCAN's page turned here, or a network picked: only a board that says what it hears
+      link.send(`OWLOS AIR AT ${u.screen.airAt()}`).catch((e) => console.warn(e));
+    }
   };
   link.onLine = (line) => {
-    if (line.includes('Brownout detector')) {
+    if (line.includes('Brownout detector') && !line.startsWith('OWLOS ')) {   // the chip's own word, not a network's name
       u.browned = Date.now();
       renderBar();
       showStates();
@@ -1552,6 +1588,9 @@ async function attach(link, port, who) {
     } else if (line.startsWith('OWLOS NET ') || line.startsWith('OWLOS APP ')) {
       u.desk = true;                                   // a board with the desk: a tap on the twin's tiles opens them there too
       u.screen.take(line);
+    } else if (line.startsWith('OWLOS SIDE ')) {
+      u.sided = true;                                  // it keeps the side's page with its twin
+      u.screen.take(line);
     } else if (line.startsWith('OWLOS READY')) {
       keyDone(u);                                      // a key it was printing went with the start
       /* the board started again on this cable (another colour order on the 5" CrowPanels, a crash): its planes and
@@ -1565,8 +1604,8 @@ async function attach(link, port, who) {
     }
     if (line.startsWith('OWLOS SKY') || line.startsWith('OWLOS SEA ')) {
       heard(port, line, 'sky');                        // in its PORT window, not in the console's log
-    } else if (!line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SHIP ') && !line.startsWith('OWLOS NET ')) {
-      say(line, 'board', port);                        // the ships one by one and the servers' lines every 5 s: neither
+    } else if (!line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SHIP ') && !line.startsWith('OWLOS NET ') && !line.startsWith('OWLOS AIR ')) {
+      say(line, 'board', port);                        // the ships one by one, the servers' lines every 5 s, the networks near: none of them
     }
   };
   link.onLost = () => {
@@ -1583,7 +1622,7 @@ async function attach(link, port, who) {
     }
     renderBar();
   };
-  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false });
+  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false, sided: false });
   fillPort(u);
   for (const v of app.units) {
     if (v !== u && v.port === port && !v.link) {
@@ -1598,8 +1637,11 @@ async function attach(link, port, who) {
   }
   link.attached = true;
   link.send('OWLOS SKY ON').catch((e) => console.warn(e));   // a send that fails is tried again below
+  let kept = Date.now();
   link.keep = setInterval(() => {
-    link.send('OWLOS SKY ON').catch((e) => console.warn(e));
+    const slept = Date.now() - kept > 50000;           // a tab put to sleep: the board lets a page go after a minute,
+    kept = Date.now();                                 // and what was changed on it since it said to nobody. asked for
+    link.send('OWLOS SKY ON').then(() => (slept ? link.send('OWLOS GET') : null)).catch((e) => console.warn(e));
   }, 30000);
   link.deskSize().then(async (d) => {                  // the big face's desk, or none: not waited for, the others say nothing
     if (u.link === link) {
@@ -1655,8 +1697,10 @@ async function tryOnce(port) {
   const link = new Link(port);
   let low = false;
   link.onLine = (line) => {                            // what a board says while it starts: `log` shows it
-    low = low || line.includes('Brownout detector');
-    say(line, 'board', port);
+    low = low || (line.includes('Brownout detector') && !line.startsWith('OWLOS '));
+    if (!line.startsWith('OWLOS AIR ')) {              // the networks near are not for the log
+      say(line, 'board', port);
+    }
   };
   link.onSent = (line) => heard(port, secretless(line), 'out');
   let who;
@@ -1760,6 +1804,7 @@ async function addBoard(wanted = null) {
       return;
     }
     say('no Flight Radar on it, asking the chip', 'dim');
+    const { detect } = await import('./flasher.js');   // esptool is a third of the page's code: only for who needs it
     const found = await detect(port, (t) => say(t, 'page', port));
     app.chip = found.chip;
     app.mac = found.mac;                               // a board on its chip's own USB comes back on a new port after flashing
@@ -1841,6 +1886,7 @@ async function flashing(port, build, name, erase, others, ver = newest) {
     <div class="flashing"><span id="what">Starting</span><b id="pct">0%</b></div><div class="bar"><i id="fill"></i></div>`);
   say(`flash ${ver}`, 'cmd');
   try {
+    const { flash: writeFirmware } = await import('./flasher.js');
     await writeFirmware(port, fwDir(build, ver), erase, (pct) => {
       app.busy.pct = pct;
       if ($('pct')) {
@@ -2891,6 +2937,9 @@ function boardWin(u) {
 async function showLive(u, { top = false, background = false } = {}) {
   if (u) {
     await u.ready;
+  } else if (!(await heroUp())) {
+    trouble('The radar did not load', 'Is the internet still there?', { again: () => showLive(null) });
+    return;
   }
   const wiz = desk.get('connect');
   const midway = background && !!wiz && !wiz.root.hidden && app.troubleFor !== u && app.port !== u?.port;
@@ -2997,6 +3046,7 @@ function inView(canvas) {
 let scene = null, sceneComing = null;              // scene.js and relief.js come when the window first opens
 
 function howWin() {
+  heroUp();                                            // it is on the board in the picture
   let w = desk.get('how');
   if (!w) {
     w = desk.make('how', 'How it works', { className: 'wide how', onClose: () => closeInfo() });   // a window of the page: dragged anywhere
@@ -3261,11 +3311,14 @@ fetch('version.json').then((r) => r.json()).then(async (v) => {
 }).catch((e) => console.warn(e));
 setInterval(showStates, 10000);                        // an answer that stopped coming shows by itself
 startStats(BOARDS, desk);                              // the boards out there, when our server answers: a window of its own
-startHistory(BOARDS, CHIP_NAME, desk);                 // how it grew: a window at the bottom, from CHANGES.md, fw/versions.json, history.txt
+/* how it grew: a window at the bottom, from CHANGES.md, fw/versions.json, history.txt. after all the rest has come */
+const grown = () => import('./history.js').then((m) => m.startHistory(BOARDS, CHIP_NAME, desk)).catch((e) => console.warn(e));
+const settled = () => ('requestIdleCallback' in window ? requestIdleCallback(grown, { timeout: 4000 }) : setTimeout(grown, 1500));
+if (document.readyState === 'complete') {
+  settled();
+} else {
+  addEventListener('load', settled, { once: true });
+}
 setInterval(() => reportCable(here().length), 5 * 60000);   // how many are on this page's cable, when allowed
-hero.start().then(() => {
-  requestAnimationFrame(tickAll);
-  return comeBack();
-}).catch((e) => {
-  console.warn('the radar did not start', e);
-});
+requestAnimationFrame(tickAll);
+twinsAsked.then(comeBack).catch((e) => console.warn(e));   // which versions' radars there are, then the boards

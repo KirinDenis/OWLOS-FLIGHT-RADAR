@@ -150,6 +150,8 @@ typedef struct {
     struct { uint8_t net; int16_t x, y, w; } label[LABELS_MAX];
     int      labels;
     float    heard[AIR_CH + 1], busy[AIR_CH + 1], full;   /* BUSY's front row, and what its columns' full height is */
+    float    to_heard[AIR_CH + 1], to_busy[AIR_CH + 1];   /* where the row's columns are going, in so many pictures more */
+    uint8_t  glide;
     uint8_t  talk[AIR_NETS];       /* who takes the most of the air first, sorted once a round */
     int      talks;
     col_t    col[AIR_HIST];        /* FIND's, the furthest back first */
@@ -158,6 +160,18 @@ typedef struct {
     uint32_t rounds;
 } page_t;
 static page_t *W;                  /* in the heap while the page is on the screen */
+
+air_at_t air_at(const ui_t *u) { return (air_at_t){ u->air_page, u->air_find, u->air_ch, u->air_sel }; }
+
+void air_at_go(ui_t *u, const air_at_t *at)
+{
+    if (!u->air || at->page >= AIR_PAGES || at->ch > AIR_CH) return;
+    const int there = at->id && air_find(u->air, at->id);
+    u->air_page = (uint8_t)at->page;
+    u->air_ch = (uint8_t)at->ch;
+    u->air_sel = there ? at->id : 0;
+    u->air_find = there && at->find;
+}
 
 /* --- the words and colours --- */
 
@@ -210,7 +224,7 @@ static uint32_t busy_colour(float b) { return b < 0.25f ? C_PRIM : b < 0.5f ? C_
 /* a colour out of the dark, t of 256 of the way. on the tube's page the main colour goes as its lens's light does (tube.c
  * DIG_AT): through the glass's blue and the quiet ink to it, so the depths are the radar's blue and only the bright is
  * its green; the other colours, and every other board, straight from the dark */
-static int s_ramp;                                     /* 1 while the tube's page is drawn (airleft_draw) */
+static int s_ramp;                                     /* 1 on the tube. the frame's to set (air_page_frame), never a drawing's: two cores draw */
 static uint32_t deep(uint32_t c, uint32_t t)
 {
     if (!s_ramp || c != C_PRIM) {
@@ -378,6 +392,7 @@ void air_page_frame(ui_t *u)
         return;
     }
     const air_t *a = u->air;
+    s_ramp = UI_TUBE(u);                               // set and cleared round each strip, one core took it from under the other: the shades rippled
     if (!W) {
         if ((W = calloc(1, sizeof *W)) == NULL) return;
         W->top = -40.0f;
@@ -405,13 +420,27 @@ void air_page_frame(ui_t *u)
     /* the scale fits what is there, in steps of 10 dB: up to -30 the far networks of a quiet place all lay on the floor */
     const float want = clampf(ceilf((loud + 5.0f) / 10.0f) * 10.0f, -60.0f, -20.0f);
     if (a->nets && (want > W->top || loud + 12.0f < W->top - 10.0f)) W->top = want;
+    /* the front row is the last round as it ended, all of it at once and in a moment, and it stands till the next one ends. a visit
+     * is 0.12 s of a channel, the next may hear twice as much or half: going with each visit the row never stood still. till the
+     * first round ends a channel comes as it is heard */
+    const uint8_t *last = a->rounds ? a->row[(a->row_at + AIR_ROWS - 1) % AIR_ROWS] : NULL;
+    const int over = a->rounds != W->rounds;
     float most = 0;
     for (int c = 1; c <= AIR_CH; c++) {
-        W->heard[c] += (a->heard[c] - W->heard[c]) * 0.35f;
-        W->busy[c] += (a->busy[c] - W->busy[c]) * 0.35f;
-        most = fmaxf(most, a->busy[c]);
+        if (last ? over : c == a->ch && a->known[c] && W->to_busy[c] != a->busy[c]) {
+            W->to_busy[c] = last ? (float)last[c] / 255.0f : a->busy[c];
+            W->to_heard[c] = a->heard[c];
+            W->glide = RADAR_EPAPER ? 1 : 4;
+        }
+    }
+    const float left = W->glide ? (float)W->glide : 1.0f;
+    for (int c = 1; c <= AIR_CH; c++) {
+        W->heard[c] += (W->to_heard[c] - W->heard[c]) / left;
+        W->busy[c] += (W->to_busy[c] - W->busy[c]) / left;
+        most = fmaxf(most, W->to_busy[c]);
         for (int r = 0; r < a->rows; r++) most = fmaxf(most, (float)a->row[r][c] / 255.0f);
     }
+    if (W->glide) W->glide--;
     {   /* a column's full height: the least step the busiest fits under, down again only well clear of it */
         static const float F[] = { 0.2f, 0.3f, 0.4f, 0.5f, 0.65f, 0.8f, 1.0f };
         int k = 0;
@@ -692,9 +721,8 @@ static void city_draw(ui_t *u, canvas_t *cv, const air_t *a)
     char b[16];
     const air_net_t *sel = air_find(a, u->air_sel), *mine = air_mine(a);
     const int seg = HUD_BIG ? 5 : 4;
-    for (int z = a->rows; z >= 0; z--) {
-        const uint8_t *row = z ? a->row[(a->row_at + 2 * AIR_ROWS - z) % AIR_ROWS] : NULL;
-        if (z == AIR_ROWS) continue;                   // the oldest is next to go: its place is the new one's
+    for (int z = a->rows ? a->rows - 1 : 0; z >= 0; z--) {   // the last round in front (air_page_frame), those before it behind
+        const uint8_t *row = z ? a->row[(a->row_at + 2 * AIR_ROWS - 1 - z) % AIR_ROWS] : NULL;
         const float s = city_s((float)z);
         if (!gfx_touches(cv, (int)(city_y(city_s((float)z + DEEP)) - CITY_H * s) - 1, (int)city_y(s) + 2)) continue;
         for (int k = 0; k < AIR_CH; k++) {             // from both ends to the middle: a side is hidden by the next front
@@ -714,7 +742,7 @@ static void city_draw(ui_t *u, canvas_t *cv, const air_t *a)
     for (int c = 1; c <= AIR_CH; c++) {
         const int x = (int)lroundf(CITY_X + ((float)c - 7.0f) * CITY_P), y = (int)(CITY_F - W->busy[c] / W->full * CITY_H) - (HUD_BIG ? 13 : 8);
         if (a->known[c] && gfx_touches(cv, y - 2, y + 12)) {   // how much, over its column
-            snprintf(b, sizeof b, "%d", (int)lroundf(W->busy[c] * 100.0f));
+            snprintf(b, sizeof b, "%d", (int)lroundf(W->to_busy[c] * 100.0f));
             const int w = hud_width(b);
             gfx_fill(cv, x - w / 2 - 1, y, w + 2, HUD_BIG ? 11 : 7, C_BG0, PAPER_OR(256, 150));
             hud_text(cv, x - w / 2, y + 1, b, C_FOCUS, 250);
@@ -1440,9 +1468,8 @@ static void city_big(ui_t *u, canvas_t *cv, const air_t *a)
 {
     char b[16];
     const air_net_t *sel = air_find(a, u->air_sel), *mine = air_mine(a);
-    for (int z = a->rows; z >= 0; z--) {               // the rounds before behind, the one now in front
-        const uint8_t *row = z ? a->row[(a->row_at + 2 * AIR_ROWS - z) % AIR_ROWS] : NULL;
-        if (z == AIR_ROWS) continue;                   // the oldest is next to go: its place is the new one's
+    for (int z = a->rows ? a->rows - 1 : 0; z >= 0; z--) {   // the last round in front (air_page_frame), those before it behind
+        const uint8_t *row = z ? a->row[(a->row_at + 2 * AIR_ROWS - 1 - z) % AIR_ROWS] : NULL;
         const float s = city_s((float)z);
         if (!gfx_touches(cv, (int)(city_y(city_s((float)z + DEEP)) - CITY_H * s) - 1, (int)city_y(s) + 2)) continue;
         for (int k = 0; k < AIR_CH; k++) {             // from both ends to the middle: a side is hidden by the next front
@@ -1463,7 +1490,7 @@ static void city_big(ui_t *u, canvas_t *cv, const air_t *a)
     for (int c = 1; c <= AIR_CH; c++) {
         const float x = CITY_X + ((float)c - 7.0f) * CITY_P, y = CITY_F - W->busy[c] / W->full * CITY_H - (float)uu(8);
         if (a->known[c]) {                             // how much, over its column
-            snprintf(b, sizeof b, "%d", (int)lroundf(W->busy[c] * 100.0f));
+            snprintf(b, sizeof b, "%d", (int)lroundf(W->to_busy[c] * 100.0f));
             const int w = tw(&FONT_SMALL, b, 0);
             if (!UI_TUBE(u)) {                         // the tube's: a dark rim round the figures, no box
                 fill(cv, (int)lroundf(x) - w / 2 - uu(2), (int)lroundf(y) - uu(13), w + uu(4), uu(16), C_BG0, al(0.59f));
@@ -1809,9 +1836,7 @@ void airleft_draw(ui_t *u, canvas_t *cv)
     g.glass = 1;
     g.px += LEFT_DX;
     const air_t *a = W ? u->air : NULL;
-    s_ramp = 1;                                        // its teal as the lens's light goes (deep)
     picture_big(u, &g, a, a ? air_find(a, u->air_sel) : NULL);
-    s_ramp = 0;
 }
 #endif
 

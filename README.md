@@ -883,8 +883,8 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   country by its two letters (`""` not known yet), `server` (FREE SERVER: 0 adsb.lol, 1 adsb.fi), `touch` (1
   where TOUCH aligns the screen; both 0.18.1 on), where SHIPS looks on the boards with the desktop,
   `ships_home` 1 or `ships_lat`, `ships_lon`, `ships_place` and `ships_country`, `backlight` and `night`
-  where the light turns down, `bl_pwm` on the Waveshare 7, and `screen` on the 2.8" boards. Never the
-  password, never the key.
+  where the light turns down, `bl_pwm` on the Waveshare 7, the windows' own settings there (`tube_look` to
+  `map_light`, as in SET), and `screen` on the 2.8" boards. Never the password, never the key.
 - `OWLOS SET {...}` with any of `ssid`, `pass`, `key`, `lat`, `lon`, `place`, `country`, `src` (`free` or
   `fr24`), `up` (degrees), `flip`, `theme` (0 to 4; 0 to 2 on the Waveshare 7), `look` (0 radar, 1 map, 2 classic, 3 weather), `wxpage`
   (the weather's page: 0 the dial, 1 the pressure, 2 the temperature; not kept), `map`, `ground` (1 planes
@@ -905,7 +905,12 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   (1 km/h, 2 m/s, 3 mph, 4 knots), `rain_unit` (1 mm, 2 inches), `ships_home` (1: SHIPS looks round home) or
   `ships_lat` and `ships_lon` with `ships_place` and `ships_country` (round that point), `backlight` (0
   100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 2%), `night` (0 off, else a step as `backlight`), `bl_pwm` (the
-  Waveshare 7 with the backlight mod only: 1 it dims by PWM on GPIO 6, 0 off), `screen` (0 v1, 1 v2, 2 v3;
+  Waveshare 7 with the backlight mod only: 1 it dims by PWM on GPIO 6, 0 off), on the Waveshare 7 what its
+  windows' SETs have, `tube_look` (0 CLASSIC, 1 DIGITAL, 2 SOFT), `tube_labels`, `tube_lines`, `tube_rings` (1
+  shown), `tube_beam` (0 SLOW, 1 MEDIUM, 2 FAST), `tube_behind` (the ships behind the planes: 0 none, 1 faint, 2
+  clear), `tube_away` (where the side is away, added up: 1 RADAR, 2 SHIPS, 4 MAP, 8 WEATHER, 16 WIFI SCAN, 32
+  SKY), `sky_show` (1 names, 2 figures, 4 rings), `dome_up` (the direction at the top of SKY's dome, degrees),
+  `map_ships` (1 the ships on MAP, 0 the planes) and `map_light` (1 MAP opens light), `screen` (0 v1, 1 v2, 2 v3;
   on the 3.2" CYD, the NM-CYD-C5, the ZLX-ESP32-2, the CrowPanel Advance and the 5" boards 0 RGB, 1 BGR).
   What is left out stays as it is. Answered with `OWLOS OK` or `OWLOS ERR <why>`.
 - The big screens take the site's 3D map of home in `OWLOS DESKPIC` lines, each one answered:

@@ -4001,21 +4001,26 @@ static int away_bit(void)              // this window's in tube_set_t away
            s_kind == ON_SKY ? AWAY_SKY : AWAY_RADAR;
 }
 
-static void set_keep(void)             // what changed, the look and the colour asked for just now too
+static void set_note(void)             // as it stands, the look and the colour asked for just now too
 {
-    if (!s_set_at) {
-        return;
-    }
-    s_set_at = 0;
     s_set.look = (uint8_t)((s_apply ? s_apply : s_preset) - 1);
     s_set.colour = (uint8_t)(s_colour_want >= 0 ? s_colour_want : s_colour);
     s_set.labels = (uint8_t)(s_show_labels != 0);
     s_set.lines = (uint8_t)(s_show_lines != 0);
     s_set.rings = (uint8_t)(s_show_rings != 0);
     s_set.speed = (uint8_t)(s_sweep_want >= 0 ? s_sweep_want : s_sweep);
-    *page_kept() = (uint8_t)s_page;
     s_set.behind = (uint8_t)s_behind;
     s_set.sky_show = (uint8_t)s_sky_show;
+}
+
+static void set_keep(void)             // what changed
+{
+    if (!s_set_at) {
+        return;
+    }
+    s_set_at = 0;
+    set_note();
+    *page_kept() = (uint8_t)s_page;
     store_save_tube(&s_set);
 }
 
@@ -5496,6 +5501,11 @@ static void page_picture(ui_t *u, uint32_t now_ms)
 /* the settings kept, or as they come: a tube's own look, amber, a turn in 4 s, all of it written on */
 static void set_load(void)
 {
+    static int done;
+    if (done) {
+        return;
+    }
+    done = 1;
     if (!store_load_tube(&s_set) || s_set.look > 2 || s_set.colour >= COLOURS || s_set.speed > 2 || s_set.page >= PAGES || s_set.behind > 2 ||
         s_set.page_wx >= PAGES || s_set.page_air >= PAGES || s_set.page_sky >= PAGES || s_set.sky_show > 7) {
         s_set = (tube_set_t){ TUBE_SET_VERSION, 0, AMBER, 1, 1, 1, 1, PG_PLANE, 1, PG_PLANE, PG_PLANE, PG_PLANE, 7, 0 };
@@ -5509,6 +5519,89 @@ static void set_load(void)
     s_show_lines = s_set.lines;
     s_show_rings = s_set.rings;
     s_sweep = s_set.speed;
+}
+
+void tube_own(const ui_t *u, tube_own_t *o)
+{
+    set_load();
+    set_note();
+    if (s_on) {                                        // off the glass s_page is still the last window's
+        *page_kept() = (uint8_t)s_page;
+    }
+    *o = (tube_own_t){ s_set, u->dome_up, u->map_ships, u->map_light };
+}
+
+int tube_own_go(ui_t *u, const tube_own_t *o, uint32_t t)
+{
+    const tube_set_t *s = &o->set;
+    tube_own_t was;
+    tube_own(u, &was);
+    if (s->look > 2 || s->speed > 2 || s->behind > 2 || s->sky_show > 7 || s->away > AWAY_ALL || s->page >= PAGES || s->page_wx >= PAGES ||
+        s->page_air >= PAGES || s->page_sky >= PAGES || o->dome_up < 0 || o->dome_up > 359 || !tube_own_differ(&was, o)) {
+        return 0;
+    }
+    if (s->look != was.set.look) {
+        s_apply = s->look + 1;
+        s_preset = s_on ? s_preset : s_apply;          // off the glass: the next window opens with it
+    }
+    s_look.labels = s_show_labels = s->labels != 0;
+    s_show_lines = s->lines != 0;
+    s_show_rings = s->rings != 0;
+    s_sweep_want = s->speed != was.set.speed ? s->speed : s_sweep_want;
+    s_behind = s->behind;
+    s_sky_show = s->sky_show;
+    if (s_on && (s->away & ~was.set.away & away_bit()) && !paged() && (s_sea ? u->sea_sel : u->sel)) {
+        pick(u, -1);                                   // the side goes away: the one picked with it, as the tab has it
+    }
+    s_set.away = s->away;
+    s_set.page = s->page;
+    s_set.page_wx = s->page_wx;
+    s_set.page_air = s->page_air;
+    s_set.page_sky = s->page_sky;
+    if (s_page != *page_kept()) {                      // the page on the glass: out of SET to it, as its key does
+        s_page = *page_kept();
+        s_side_set = 0;
+    }
+    u->dome_up = o->dome_up;
+    if (s_on && s_kind == ON_SKY) {
+        skyleft_show(s_sky_show);
+        skyleft_turn(0, (float)u->dome_up);
+    }
+    const int ships = o->map_ships != 0, asks = ships != was.map_ships && (u->cfg.look == LOOK_MAP || u->cfg.look == LOOK_CLASSIC);
+    u->map_light = o->map_light != 0;                  // on MAP itself the look says it
+    u->map_ships = (uint8_t)ships;
+    if (asks) {                                        // MAP is up: the others on it, the one picked goes with what it was one of
+        u->sea_on = (uint8_t)ships;
+        u->sel = 0;
+        u->sea_sel = 0;
+    }
+    s_relabel = 1;
+    s_facts_due = 1;
+    if (memcmp(s, &was.set, sizeof *s)) {
+        set_changed(t);
+    }
+    return asks;
+}
+
+int tube_own_differ(const tube_own_t *a, const tube_own_t *b)
+{
+    const tube_set_t *p = &a->set, *q = &b->set;
+    tube_own_t c = *b;
+    c.set.page = p->page;
+    c.set.page_wx = p->page_wx;
+    c.set.page_air = p->page_air;
+    c.set.page_sky = p->page_sky;
+    c.set.colour = p->colour;                          // the board's own (theme), no window's
+    return (p->page != q->page || p->page_wx != q->page_wx || p->page_air != q->page_air || p->page_sky != q->page_sky ? TUBE_PAGES : 0) |
+           (memcmp(&c, a, sizeof c) ? TUBE_REST : 0);
+}
+
+int tube_own_json(const tube_own_t *o, char *b, size_t room)
+{
+    const tube_set_t *s = &o->set;
+    return snprintf(b, room, ",\"tube_look\":%d,\"tube_labels\":%d,\"tube_lines\":%d,\"tube_rings\":%d,\"tube_beam\":%d,\"tube_behind\":%d,"
+                             "\"tube_away\":%d,\"sky_show\":%d,\"dome_up\":%d,\"map_ships\":%d,\"map_light\":%d",
+                    s->look, s->labels, s->lines, s->rings, s->speed, s->behind, s->away, s->sky_show, o->dome_up, o->map_ships, o->map_light);
 }
 
 void tube_begin(void *a, size_t na, void *b, size_t nb)
@@ -5992,6 +6085,9 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
     if (s_broken == 2 && kind_of(u) < 0) {             // on the desk again: the next app may have it
         s_broken = 0;
         s_short_at = 0;
+    }
+    if (!s_on && s_set_at && now - s_set_at > 3000u) {
+        set_keep();                                    // the site changed something with no window of its own up: kept too
     }
     const int can = tube_can(u);
     u->tube = (uint8_t)can;                            // its pages laid out as the tube's (ui_weather.c, ui_dome.c, ui_air.c)

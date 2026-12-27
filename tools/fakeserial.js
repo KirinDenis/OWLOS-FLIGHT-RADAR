@@ -95,6 +95,11 @@
       this.out?.enqueue(new TextEncoder().encode(`${text}\r\n`));
     }
 
+    // a test's: b.lose = 2 loses the next two pages turned, as a busy cable does
+    lost() {
+      return this.b.lose > 0 && this.b.lose-- > 0;
+    }
+
     /* a board with the desk (a test's: fakePorts[0].b.desk = true): the app it is on (b.app, DESK at first), its
      * servers' lines, and on SHIPS two ships, as main.c say_net and sea_out write them */
     deskSay(tellApp = true) {
@@ -242,11 +247,17 @@
           (this.b.apps ??= []).push(this.b.app);
           this.deskSay(false);                         // not said back: the board knows the page asked
         } else if (l.startsWith('OWLOS AIR AT ')) {    // WIFI SCAN's page turned on the twin
-          this.b.at = l.slice(13);
-          (this.b.ats ??= []).push(this.b.at);
-        } else if (l.startsWith('OWLOS SIDE ')) {      // PAGE pressed on the 7"'s twin: here too, not said back
-          this.b.side = l.slice(11);
-          (this.b.sides ??= []).push(this.b.side);
+          (this.b.ats ??= []).push(l.slice(13));
+          if (!this.lost()) {
+            this.b.at = l.slice(13);
+            this.line(`OWLOS AIR AT ${this.b.at}`);
+          }
+        } else if (l.startsWith('OWLOS SIDE ')) {      // PAGE pressed on the 7"'s twin: here too, and said back
+          (this.b.sides ??= []).push(l.slice(11));
+          if (!this.lost()) {
+            this.b.side = l.slice(11);
+            this.line(`OWLOS SIDE ${this.b.side}`);
+          }
         } else if (l.startsWith('OWLOS SET ')) {
           let set;
           try {

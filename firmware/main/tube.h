@@ -47,7 +47,7 @@ int  tube_map_asks(void);              // 1, once: it wants tiles there are not,
 typedef struct { tube_set_t set; int16_t dome_up; uint8_t map_ships, map_light; } tube_own_t;
 enum { TUBE_PAGES = 1, TUBE_REST = 2 };
 void tube_own(const ui_t *u, tube_own_t *o);
-int  tube_own_go(ui_t *u, const tube_own_t *o, uint32_t t);           // 1: the planes or the ships are to be asked for. a value there is none of: nothing of it
+int  tube_own_go(ui_t *u, const tube_own_t *o, uint32_t t);           // 1: the planes or the ships are to be asked for. a value there is none of: as it was
 int  tube_own_differ(const tube_own_t *a, const tube_own_t *b);       // TUBE_*
 int  tube_own_json(const tube_own_t *o, char *b, size_t room);        // the rest, by their names in GET and SET, a comma first
 void tube_log(void);                   // its counters, for the 10 s log

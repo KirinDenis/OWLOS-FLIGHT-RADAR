@@ -57,6 +57,16 @@ scaled big screens), nearest home first.
 - The colours of OSM's standard style do not change from tile to tile, but each tile has a palette of its own: colours are
   matched, not looked up (`../maps.md`).
 
+## Refused: wait longer each time
+
+Since 0.19: after a 403 or a 429 none is asked for a minute, after the next for two, then four, half an hour at most; a
+tile that comes ends it. The first versions asked again every 15 s for ever. A refused board shows the tiles it has
+kept. [built, 2026-12] The same way with Nominatim, and with the planes' servers, where five boards on one address met
+429s [measured].
+
+A mountain top is drawn as a small brown triangle, and matching colours takes it for a motorway: `esp32-ui-drawing`,
+maps-on-a-small-screen.md, "Peaks that look like motorways".
+
 ## Over weak WiFi
 
 Not-whole maps on the bench came from tiles that "came broken" over weak WiFi: at -84 dBm 3 of 112 maps, at -85 dBm 9 of 113, on

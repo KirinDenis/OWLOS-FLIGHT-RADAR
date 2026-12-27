@@ -1185,6 +1185,7 @@ static volatile int      s_wxpage_told = -1;           // the WEATHER look's pag
 static tube_own_t        s_own;                        // under s_lock, from the first pass of the screen on
 static tube_own_t        s_own_ask;                    // under s_lock
 static volatile int      s_own_new;
+static volatile int      s_side_new;                   // the side's page is in it: the page waits for an answer
 static tube_own_t        s_own_told;                   // the screen task's
 static volatile int      s_side_tell;                  // a GET: OWLOS SIDE again
 #endif
@@ -1996,7 +1997,7 @@ static tube_own_t *own_asked(void)
     return &s_own_ask;
 }
 
-// those a SET names. one there is none of: none of them (tube_own_go)
+// those a SET names. one there is none of: as it is (tube_own_go), and a CFG says it back
 static void set_own(const char *j)
 {
     double v;
@@ -2084,6 +2085,7 @@ static void on_line(const char *line)
             s->page_wx = page[1];
             s->page_air = page[2];
             s->page_sky = page[3];
+            s_side_new = 1;
         }
         unlock();
         return;
@@ -2183,8 +2185,8 @@ static void on_line(const char *line)
      * (the 2026-11-27 review), and from the heap only while a SET is read: static, they were the 2.8" CYD's heap
      * for good, which its map tiles need (2026-12-01). wiped before they go back, whatever way the SET ended */
     set_mem_t *m = calloc(1, sizeof *m);
-    for (int k = 0; !m && k < 60; k++) {               // a map being made and a handshake take the round C3's last bytes for
-        vTaskDelay(pdMS_TO_TICKS(50));                 // a second or two: waited for, the site gives an answer five
+    for (int k = 0; !m && k < 48; k++) {               // a map being made and a handshake take the round C3's last bytes for
+        vTaskDelay(pdMS_TO_TICKS(50));                 // a second or two: waited for, but answered inside the site's three
         m = calloc(1, sizeof *m);
     }
     if (!m) {
@@ -2832,7 +2834,72 @@ static void screen_early(void)
 #define OVL_DESK_LAYER_MS 50
 #endif
 static uint32_t s_layer_at;
-static uint32_t s_page_at, s_page_ms;                  // when the last page drawn here was done, and how long it took
+static uint32_t s_page_at;                             // when a page was last drawn here, or looked at and left
+static uint32_t s_page_drawn;                          // when one was last drawn
+static uint32_t s_page_passes, s_page_skips, s_sig_off;    // for the 10 s log
+static ui_t    *s_sig[2];                              // the ui's state at the last draw and now, without the clock
+
+/* has anything a page shows changed since it was last drawn? the clock is cut to the cursor's blink */
+static int page_changed(void)
+{
+#if UI_DESK
+    /* the desk, SKY and WIFI SCAN live by the clock (a dash on its way, the stars twinkling, the columns rising):
+     * drawn again each look, and only the bands that came out different are sent */
+    if (s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR) return 1;
+#endif
+#if !DISP_JC8012
+    if (s_ui.view == VIEW_CAL || ui_set_live(&s_ui)) {     // and ALIGN's ring, the beam in SET's window
+        if (s_sig[0]) s_sig[0]->now = UINT32_MAX;      // no other page is the one drawn before it
+        return 1;
+    }
+#endif
+    for (int i = 0; i < 2; i++)
+        if (!s_sig[i] && !(s_sig[i] = heap_caps_calloc(1, sizeof(ui_t), MALLOC_CAP_SPIRAM))) return 1;
+    ui_t *n = s_sig[1];
+    memcpy(n, &s_ui, sizeof(ui_t));
+    n->now = (s_ui.now / 500u) & 1u;
+    n->beam = 0;
+    memset(n->prof, 0, sizeof n->prof);
+    memset(n->spot, 0, sizeof n->spot);                // where the radar draws the planes: made every pass, no page shows it
+    memset(n->order, 0, sizeof n->order);
+    n->n_order = 0;
+    n->turn_at = 0;                                    // the looks' turn, counted from now on any page
+#if !DISP_JC8012
+    /* a page is drawn whole here, 0.4 s on the 7": only what it shows counts. the cursor is the keyboard's alone, the
+     * time is in minutes, and the desk's own (its dashes, the owl's eyes) is on none of the pages */
+    if (s_ui.view != VIEW_KEYS) n->now = 0;
+    n->net.utc = s_ui.net.utc / 60u;
+    memset(&n->desk, 0, sizeof n->desk);
+    n->desk.ret = s_ui.desk.ret;
+    memset(&n->big, 0, sizeof n->big);                 // the desk's and the radar's own, the sun's way with each second:
+    memcpy(n->big.clock, s_ui.big.clock, sizeof n->big.clock);     // a page shows the time of it, no more
+    n->alarm_lit = 0;                                  // the side's lamp
+    if (!ui_set_owl(&s_ui)) n->alarm = 0;              // blinks with a plane near
+#endif
+    const uint8_t *a = (const uint8_t *)s_sig[0], *b = (const uint8_t *)n;
+    if (!memcmp(a, b, sizeof(ui_t))) return 0;
+    size_t i = 0;
+    while (a[i] == b[i]) i++;
+    s_sig_off = (uint32_t)i;                           // the first byte that changed, for the log: what keeps changing
+    s_sig[1] = s_sig[0];
+    s_sig[0] = n;
+    return 1;
+}
+
+#if !DISP_JC8012
+/* is the page to be drawn? what it shows has changed, a finger went down or up, or another page is on the glass. and
+ * every two seconds, for what is not in the ui's state (the desk's picture under it). it was drawn over and over: SET
+ * took 94% of this core on the 7", and a tap waited for the picture under way, then for its own */
+static int page_due(uint32_t now, int poked)
+{
+    const int changed = page_changed();                // looked at each time: it keeps what the page is drawn from
+    s_page_passes++;
+    if (changed || poked || s_bg_view != s_ui.view || now - s_page_drawn >= 2000u) return 1;
+    s_page_skips++;
+    s_page_at = now;
+    return 0;
+}
+#endif
 #if DISP_JC8012
 /* (chipguyhere) a page (settings, keyboard, lists) is drawn only when the ui's state has changed, and
  * only the 16-row bands that came out different are sent, into the frame that is showing (nothing moves on
@@ -2860,9 +2927,7 @@ static uint32_t s_lat_n, s_lat_sum, s_lat_max, s_lat_wait; // from that to the p
 static uint32_t s_band_sum[PAGE_BANDS];                // each band as the frame showing has it
 static uint32_t s_band_gen = UINT32_MAX;
 static int      s_page_view = -1, s_page_down = -1;
-static uint32_t s_page_drawn;                          // when a page was last drawn
-static uint32_t s_page_sent, s_page_passes, s_page_skips, s_sig_off;   // for the 10 s log
-static ui_t    *s_sig[2];                              // the ui's state at the last draw and now, without the clock
+static uint32_t s_page_sent;                           // for the 10 s log
 
 static uint32_t band_sum(const uint32_t *p, size_t n)
 {
@@ -2872,35 +2937,6 @@ static uint32_t band_sum(const uint32_t *p, size_t n)
         b = (b + p[i + 1]) ^ (b >> 7);
     }
     return a ^ (b * 0x85EBCA6Bu);
-}
-
-/* has anything a page shows changed since it was last drawn? the clock is cut to the cursor's blink */
-static int page_changed(void)
-{
-#if UI_DESK
-    /* the desk, SKY and WIFI SCAN live by the clock (a dash on its way, the stars twinkling, the columns rising):
-     * drawn again each look, and only the bands that came out different are sent */
-    if (s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR) return 1;
-#endif
-    for (int i = 0; i < 2; i++)
-        if (!s_sig[i] && !(s_sig[i] = heap_caps_calloc(1, sizeof(ui_t), MALLOC_CAP_SPIRAM))) return 1;
-    ui_t *n = s_sig[1];
-    memcpy(n, &s_ui, sizeof(ui_t));
-    n->now = (s_ui.now / 500u) & 1u;
-    n->beam = 0;
-    memset(n->prof, 0, sizeof n->prof);
-    memset(n->spot, 0, sizeof n->spot);                // where the radar draws the planes: made every pass, no page shows it
-    memset(n->order, 0, sizeof n->order);
-    n->n_order = 0;
-    const uint8_t *a = (const uint8_t *)s_sig[0], *b = (const uint8_t *)n;
-    for (size_t i = 0; i < sizeof(ui_t); i++)
-        if (a[i] != b[i]) {
-            s_sig_off = (uint32_t)i;                   // the first byte that changed, for the log: what keeps changing
-            s_sig[1] = s_sig[0];
-            s_sig[0] = n;
-            return 1;
-        }
-    return 0;
 }
 
 /* (chipguyhere) a page that scrolls (lcd_jc8012.c: disp_scroll_*). while it is at rest its list is drawn
@@ -3284,7 +3320,6 @@ done:
     s_bg_us += (uint32_t)(esp_timer_get_time() - t0);
     s_bg_frames++;
     s_bg_busy = 0;
-    s_page_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
     s_page_at = s_page_drawn = (uint32_t)(esp_timer_get_time() / 1000);
 }
 #endif
@@ -3506,13 +3541,13 @@ static void frame_layered(uint32_t now)
     const int turning = !direct && s_ui.t_down && s_ui.t_turn == 1 && s_ui.t_moved;
     const uint32_t layer_ms = RADAR_BIG && s_ui.view == VIEW_DESK ? OVL_DESK_LAYER_MS : OVL_LAYER_MS;
     const int build = direct || turning || now - s_layer_at >= layer_ms;
-    /* a page drawn here leaves the core free after it for half as long as it took, and at least 50 ms:
-     * drawn back to back, the menus kept the core so busy its idle task never ran, and the watchdog
+    /* a page is looked at this long after the last look or drawing, and drawn only if what it shows changed. it leaves
+     * the core free meanwhile: drawn back to back, the menus kept it so busy its idle task never ran, and the watchdog
      * restarted the board */
-    uint32_t rest = s_page_ms / 2 > 50u ? s_page_ms / 2 : 50u;
 #if DISP_JC8012
-    rest = 30u;                                        // (chipguyhere) a look at the ui's state; drawn only if it changed
+    const uint32_t rest = 30u;
 #else
+    const uint32_t rest = 50u;
     static int s_page_down = -1;
 #endif
     /* (chipguyhere) a finger down or up is drawn at once, not after the rest: a key wants its answer.
@@ -3635,7 +3670,7 @@ drawn:
     if (draw_here) { busy_on(BUSY_PAGE); page_draw(now, poked); busy_off(BUSY_PAGE); }
     PS_MARK(PS_PAGE);
 #else
-    if (direct && !s_bg_busy && disp_bg_ready()) {
+    if (draw_here && page_due(now, poked)) {
         s_bg_busy = 1;                                 // the background task keeps off meanwhile
         s_page_down = s_ui.t_down;
         const int64_t t0 = esp_timer_get_time();
@@ -3657,8 +3692,7 @@ drawn:
         s_bg_us += (uint32_t)(esp_timer_get_time() - t0);
         s_bg_frames++;
         s_bg_busy = 0;
-        s_page_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
-        s_page_at = (uint32_t)(esp_timer_get_time() / 1000);
+        s_page_at = s_page_drawn = (uint32_t)(esp_timer_get_time() / 1000);
     }
 #endif
 }
@@ -3800,7 +3834,8 @@ static void air_step(uint32_t now)
         air_radio_taken();
     }
     air_tick(s_air, now);
-    if (s_air_asked) {                                 // the twin's picture went to another page, or a network was picked there
+    const int asked = s_air_asked;
+    if (asked) {                                       // the twin's picture went to another page, or a network was picked there
         lock();
         told = s_air_ask;
         s_air_asked = 0;
@@ -3814,9 +3849,10 @@ static void air_step(uint32_t now)
         air_all_out(s_air, now);
     }
     const air_net_t *sel = air_find(s_air, s_ui.air_sel);
-    if (all || (there && memcmp(&at, &told, sizeof at))) {
+    const int turned = memcmp(&at, &told, sizeof at) != 0;
+    if (all || (there && (turned || asked))) {         // asked: said back, the site sends one that got lost again
         told = at;
-        if (sel && !all) air_net_out(sel, now);        // heard from the next channel it may not have been said yet
+        if (sel && turned && !all) air_net_out(sel, now);   // heard from the next channel it may not have been said yet
         printf("OWLOS AIR AT %d %d %d %d\n", at.page, at.find, at.ch, at.id);
     }
     air_radio_stay(sel ? sel->ch : 0, s_ui.air_find);
@@ -4360,16 +4396,18 @@ static void ui_task(void *arg)
             tube_own_t own;
             lock();
             const int asked = s_own_new;
+            if (s_side_new) s_side_tell = 1;           // its page said back: the site sends one that got lost again
             own = s_own_ask;
-            s_own_new = 0;
+            s_own_new = s_side_new = 0;
             unlock();
             if (asked) {
                 const int up = s_ui.dome_up;
+                s_own_told = own;                      // a setting asked is not said back, unless there is none of it
                 if (tube_own_go(&s_ui, &own, now)) xTaskNotifyGive(s_fetch);
                 if (s_ui.dome_up != up) store_save_dome_up(s_ui.dome_up);
             }
             tube_own(&s_ui, &own);
-            if (asked || !page_there()) s_own_told = own;   // what a page asked is not said back to it, and one that comes asks
+            if (!page_there()) s_own_told = own;       // a page that comes asks
             lock();
             s_own = own;
             unlock();
@@ -4855,7 +4893,7 @@ static void ui_task(void *arg)
                          (unsigned)s_lat_n, (unsigned)(s_lat_n ? s_lat_sum / s_lat_n : 0),
                          (unsigned)(s_lat_n ? s_lat_wait / s_lat_n : 0), (unsigned)s_lat_max, (unsigned)s_rects);
             s_rects = 0;
-            s_page_sent = s_page_passes = s_page_skips = 0;
+            s_page_sent = 0;
             s_lat_n = s_lat_sum = s_lat_max = s_lat_wait = 0;
             {
                 uint32_t gn, gl;
@@ -4867,7 +4905,12 @@ static void ui_task(void *arg)
                              (unsigned)gn, (unsigned)gl, disp_copier_ok() ? "" : ", THE GDMA COPIER IS GONE");
                 s_sc_renders = s_sc_render_us = s_sc_drags = s_sc_starts = s_sc_unready = 0;
             }
+#else
+            if (s_page_passes)
+                ESP_LOGI(TAG, "page: %u looks, %u with nothing changed, last change at byte %u of ui_t", (unsigned)s_page_passes,
+                         (unsigned)s_page_skips, (unsigned)s_sig_off);
 #endif
+            s_page_passes = s_page_skips = 0;
             if (!UI_TUBE(&s_ui)) {
                 ovl_stats_t os;
                 ovl_stats(&os, 1);

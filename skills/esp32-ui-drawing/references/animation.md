@@ -147,6 +147,12 @@ Calm: values that have not changed, unknown things, anything the user is reading
   minutes and the page is printed each quarter. A continuous now made the loop's points shift and sent 120 to 180
   changed pixels every 5 s (M, 4.2").
 - On e-paper nothing moves at all.
+- **Labels do not wait for the beam.** Only the echo does. A label that jumped to its new place each time the beam went
+  by spoiled the calm of the whole scope (M, 7", the owner's words). It goes on with its plane, a pixel at a time.
+- **Another thing picked: its values stand there at once.** Easing is for one thing's changes. Eased from one plane to
+  the next, an altimeter's hand whirls through many turns.
+- **What nobody asked for and never stops** (a turning model at the foot of a page, a second animated picture) starts
+  closed, a bar to click. It warms the PC of everybody who came for something else.
 
 Trap, a dot that circles (P): a network with no known direction slowly orbited its ring. It looked like movement
 that is not there. Doubt sits still.

@@ -1,5 +1,6 @@
 #pragma once
 #include "nets.h"
+#include "tube.h"
 #include "ui.h"
 
 /* kept in NVS: what the screen shows (fr_cfg_t), the secrets the site sent, the touch alignment
@@ -65,11 +66,23 @@ void store_save_sea_at(const sea_at_t *a);
 /* the desk's SKY: the compass direction at the top of its dome, 0..359, 0 north. kept by itself */
 int  store_load_dome_up(void);
 void store_save_dome_up(int up);
+int  store_load_desk_bare(void);     /* the big desk's HIDE PANELS: 1 the windows put away */
+void store_save_desk_bare(int bare);
 int  store_load_map_light(void);   /* the desk's MAP light (1) or dark (0); -1: never kept, the look says */
 void store_save_map_light(int light);
 int  store_load_map_ships(void);   /* and what stands on it: the planes (0, never kept too) or the ships (1) */
 void store_save_map_ships(int ships);
+#if RADAR_TUBE
+int  store_load_tube(tube_set_t *t);   /* the tube's look, colour, what is written on it, its speed and page (tube.h) */
+void store_save_tube(const tube_set_t *t);
+#endif
+int  store_load_start(void);       /* the app it starts in, core/ui.h ui_start_now's: 0 the desk (never kept too) */
+void store_save_start(int start);
 /* how long this run has lasted, s, saved once a minute: the next start says how long the run
  * before it was, whatever ended it (a reset by the USB line or a power cut too) */
 uint32_t store_load_ran(void);
 void     store_save_ran(uint32_t s);
+/* the boots in a row whose screen came up as another board's, or not at all: lcd_wave7.c starts the board again a few
+ * times, then it stays dark. in the flash: on the -7 a restart ends in the RTC watchdog's reset, which clears the RTC memory */
+int  store_load_screen_tries(void);
+int  store_save_screen_tries(int tries);   // 1: kept

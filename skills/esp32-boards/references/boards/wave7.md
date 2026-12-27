@@ -6,8 +6,9 @@ backlight and the touch's reset. Driven by chipguyhere's library with the moving
 - Build: `wave7`, `RADAR_DISPLAY` 15 (`DISPLAY_WAVE7_800x480`), target esp32s3. `RADAR_OVERLAY` 1. Also in build.sh
   (macOS and Linux). Released in 0.14.
 - How sure: brought in by chipguyhere from the fork chipguyhere/OWLOS-FLIGHT-RADAR-7-7B and run on one there (README;
-  FORK-NOTES.md item 6, 2026-11-11). board.h's line "the -7 not yet" is older than that. Run here since 2026-12-17
-  (a -7, the 0.18.5 beta, see "Run here" below). Experimental on the site.
+  FORK-NOTES.md item 6, 2026-11-11). board.h's line "the -7 not yet" is older than that. Run here since 2026-12-17 (a
+  -7, the 0.18.5 beta, see "Run here" below), and since 0.19 with a radar of its own ("The 0.19 on it"). Experimental on
+  the site.
 - Sister board: [wave7b](wave7b.md), the same library, another build.
 
 ## Chip, flash, PSRAM, USB
@@ -157,6 +158,29 @@ the WiFi started; lcd_wave7.c now refuses to build with them (`#error` on the ol
   19 fps, 25 ms a frame; PSRAM
   heap 1.96 MB, internal RAM 74 KB free and 69 KB at the least, the same as in the first minutes; 3 layer rows late
   in all, no fill dropped.
+
+## The 0.19 on it (2026-12-20 to 2026-12-27) [measured]
+
+The apps are drawn by a radar tube made for this board (`firmware/main/tube.c`): 34 pictures a second, none late. How:
+../../../esp32-ui-drawing/references/big-panel-at-its-own-rate.md. What the board itself taught on the way:
+
+- **The radio is deaf while the PSRAM is busy**, about 10 dB: weak WiFi, half the networks in a scan. The numbers and
+  what helps: ../chips/esp32-s3.md, "The radio and a busy PSRAM".
+- **Code and constants take 64 KB pages of the PSRAM**: 22 and 6 in this build. One more and no app opens.
+  ../../../esp32-runtime/references/psram-code-pages.md. Its `sdkconfig` got `MBEDTLS_TLS_CLIENT_ONLY`, its build
+  `MBEDTLS_AES_FEWER_TABLES`.
+- **Taken for its sister once** in some hundred starts: the library asks 0x38 (only the -7 has it) and then 0x24 (both
+  answer), an answer was missed, the -7 ran as a 7B and crashed drawing rows it does not have. Now the model and the
+  size are compared with the build's before anything is hooked in; three starts at most, counted in NVS, then dark with
+  the console alive.
+- **`esp_restart()` clears the RTC memory here**: the start after it hangs and the RTC watchdog resets the chip
+  (`rst:0xc`, then `rst:0x10`). Count restarts in NVS.
+- **Silent after a flash** (117 bytes, no start lines): it sits in the loader. Open the port with DTR and RTS off, RTS
+  on for 0.12 s, off. A script that let RTS go before DTR had put it there.
+- The CH343 has a serial number of its own, so Windows gives it the same COM number in any socket.
+- Its flash is 16 MB on this one and the table uses 4 MB of it: the app slot is 2 MB, 1.9 used at the most, about 100 KB
+  freed when the old big radar was left out of the build.
+- A finger held on the glass drops out for a moment now and then: a lift counts only after 90 ms without one.
 
 ## Measured (by chipguyhere, on the fork's board)
 

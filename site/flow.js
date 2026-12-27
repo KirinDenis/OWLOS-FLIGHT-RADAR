@@ -1531,10 +1531,10 @@ async function attach(link, port, who) {
     }
     const pages = u.screen.sidePages();
     if (what & 16 && u.sided && pages) {               // PAGE pressed on the 7"'s twin: on the board too, if it says its own
-      link.send(`OWLOS SIDE ${pages}`).catch((e) => console.warn(e));
+      link.keepPage('SIDE', () => u.screen.sidePages()).catch((e) => console.warn(e));
     }
     if (what & 32) {                                   // WIFI SCAN's page turned here, or a network picked: only a board that says what it hears
-      link.send(`OWLOS AIR AT ${u.screen.airAt()}`).catch((e) => console.warn(e));
+      link.keepPage('AIR AT', () => u.screen.airAt()).catch((e) => console.warn(e));
     }
   };
   link.onLine = (line) => {
@@ -1546,7 +1546,7 @@ async function attach(link, port, who) {
     seaAndPick(u, line);
     if (line.startsWith('OWLOS CFG ')) {
       const now = cfgOf(line);                         // null: a line the UART garbled, the next GET brings it whole
-      if (now) {
+      if (now && link.setSaid()) {
         const moved = now.lat !== u.cfg?.lat || now.lon !== u.cfg?.lon;
         u.wifi = now.ssid || null;
         u.nets = now.nets ?? [];
@@ -1590,7 +1590,13 @@ async function attach(link, port, who) {
       u.screen.take(line);
     } else if (line.startsWith('OWLOS SIDE ')) {
       u.sided = true;                                  // it keeps the side's page with its twin
-      u.screen.take(line);
+      if (link.pageSaid('SIDE')) {
+        u.screen.take(line);
+      }
+    } else if (line.startsWith('OWLOS AIR AT ')) {
+      if (link.pageSaid('AIR AT')) {
+        u.screen.take(line);
+      }
     } else if (line.startsWith('OWLOS READY')) {
       keyDone(u);                                      // a key it was printing went with the start
       /* the board started again on this cable (another colour order on the 5" CrowPanels, a crash): its planes and

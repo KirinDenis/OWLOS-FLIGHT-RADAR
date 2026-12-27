@@ -102,6 +102,31 @@ The ages, not the board's clock: the twin places them on its own. The ship goes 
 reads (a writer beside the reader, `sea_feature_json`), so the twin needs no second parser, and a test writes
 one, reads it back and compares every field. SHIPS' own point is already in the CFG line (`ships_lat`).
 
+Two more pairs came with 0.19, so that a page turned on one side turns on the other:
+
+```
+both   OWLOS SIDE <a> <b> <c> <d>   the page of the side panel in each of four apps (the 7" only)
+both   OWLOS AIR AT <page> <find> <channel> <number>   where the WiFi scanner's picture stands
+board  OWLOS AIR NEW|ROW|NET|NOW ..  what the scanner hears, while a page is there: a network by a number and its name,
+                                    never by its address. the names are the neighbours': no script prints or keeps them
+```
+
+The board says SIDE and AIR AT back, with where it then is, since 2026-12-27 (SIDE in 20 to 50 ms on the 7", measured). They
+went once and without an answer before, and a lost one left the page and the board on different pages for good. **Every
+line that changes something wants an answer**, a short one too.
+
+GET and SET got `beam_speed` (0 fast, 1 medium, 2 slow), `speed_unit` (0 knots, 1 km/h, 2 mph), and on the 7" what its
+windows' own settings hold (`tube_look`, `tube_labels`, `tube_lines`, `tube_rings`, `tube_beam`, `tube_behind`,
+`tube_away`, `sky_show`, `dome_up`, `map_ships`, `map_light`). An older firmware ignores a line or a field it does not
+know, so the page may send it; and a control whose field is not in the board's GET is shown dark, or not at all.
+
+**An empty list is said too.** The board said its planes only after a good answer, so when the server failed and the
+board let its old planes go, the twin kept them for good. `SKY BEGIN` and `SKY END 0` with nothing between is a message
+(2026-12-27).
+
+**The first thing after READY goes to the page.** A page that sends its own look or range as it joins puts its idea over
+the owner's. Read CFG, take it, and from then on send only what a hand changed [measured, a page of ours did it].
+
 Neither side echoes what the other told it. The firmware has a few more lines for tests on the bench (a kept
 test sky, a key as if pressed, the e-paper's grey tables): keep such lines out of the public list, or mark
 them TEMP and take them out.
@@ -164,7 +189,7 @@ static void take(line_t *l, uint8_t ch)
 
 ```c
 if (uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0) != ESP_OK) { ... }
-xTaskCreate(uart_task, "console", 4096, NULL, 3, NULL);
+xTaskCreate(uart_task, "console", 4096, NULL, PRIO, NULL);   // 5 on one core or without PSRAM, else 3 (below)
 ...
 if (uart_read_bytes(UART_NUM_0, &ch, 1, pdMS_TO_TICKS(1000)) == 1) take(&l, ch);
 ```
@@ -217,8 +242,11 @@ here). The JC8012 sets UART0 as its console on purpose: its CH340 port is the on
 
 `console_start(on_line)` and the first READY come **last** in `app_main`, see the traps below.
 
-Task priority 3 is under the fetch task's 4. During a TLS handshake the console waits: **HELLO was answered
-about 2.7 s late** (measured). The priorities stayed, the page retries, see below.
+Task priority 3 is under the fetch task's 4. During a TLS handshake the console waits: **HELLO was answered about 2.7 s
+late** (measured). Since 2026-12-27 the console has the screen's priority, 5, on boards with one core or without PSRAM,
+where a setting pressed on the page took 2 to 2.5 s to be answered while a map was made and now takes 63 to 72 ms
+(measured on both CYDs; on the round C3 seven presses in a row took 16 s, now 3). With PSRAM it stays 3. The page still
+retries, for the boards out there that run an older firmware.
 
 ### A flat JSON reader, no library
 
@@ -323,6 +351,14 @@ can pick a port, but a port the browser allowed before comes back with `navigato
 - `sendSet(json)`: SET, then up to 5 s for `OWLOS OK` or `OWLOS ERR why`, null for nothing. An answer to an
   earlier SET nobody waited for is dropped first. Without it the form said "Sent" over an ERR or over silence
   (the same review). The settings form and the console's `wifi`, `home`, `ships` show what the board said.
+- `keepSet(text)` (2026-12-27), for the settings pressed on the page: SET, 3 s for the board's OK, sent again up to
+  three times. `text` is a function, asked when the line goes: presses that come while one is on its way wait and go as
+  **one** line with the last state, not as ten. Until then the page sent and forgot, and one long line in forty was
+  lost. In 428 presses on five boards afterwards 3 lines were sent again and none was lost (measured). Not taken three
+  times, it asks GET, so the page shows what the board has and not what was pressed.
+- `keepPage(word, text)`, the same for SIDE and AIR AT: 1.5 s for the board's line, three times at most, a row of
+  turns as one. While a newer turn waits to go, what the board says of the older one is not shown: the picture would
+  jump back and forth (tested with a fake board that loses two lines).
 - `close()`: SKY OFF if the board was sending planes, every write done or dropped, the reader cancelled within
   1 s, the port closed within 2 s. One link per port (a `WeakMap`): a port left open by a try that failed is let
   go before the next try.
@@ -404,6 +440,38 @@ connect. And such a board's port vanishes on each restart: the read loop ends wi
 CONNECT again, or (the new page) finds it again by its MAC when the browser's `connect` event comes.
 
 **A NaN home was kept**, and **a cut `\u` read past the end**: the JSON reader fixes above.
+
+**A long line lost while the flash is written.** The settings of the radar go as one line of some 285 letters. On all
+five boards of the bench about one in forty of them was lost or came cut short, only while map tiles were being kept,
+and the board stayed as it was with nothing said (measured, 2026-12-27; 2,766 lines under 128 letters in the same test:
+none lost). Cause: the UART's FIFO holds 128 bytes, 11 ms at 115200 baud; a flash sector erase stops all code that lies
+in flash, the driver's interrupt too, for about 20 ms; the FIFO runs over and the driver throws all of it away. Fixes,
+all three:
+
+- the page waits for OK and sends again (`keepSet`), which helps every firmware already out there;
+- `CONFIG_UART_ISR_IN_IRAM=y` on the classic ESP32: 547 long lines after it, none lost. It takes 3.3 KB of IRAM, which
+  is free there; on the C3 and the S3 the same bytes come out of the heap, so not there;
+- the board refuses a line that is not whole (the next story) instead of taking its front.
+
+Keep lines under 128 letters where you can. For more, give each line its place and its CRC: `picture-over-usb.md`.
+
+**"No memory" for a setting, for a moment.** The handler wanted a few KB while a map was being made. It waits for them
+now, 50 ms at a time, before it says ERR (measured on the CYDs): 3 s at first, 2.4 s since. **The board's patience must
+end before the page's**, or the page has sent the line again when the answer to the first comes.
+
+**One bad value threw away all the others.** A SET with one number out of its range was dropped whole for the 7"'s own
+settings, and answered OK. Now each value is judged alone: the bad one stays as it was, the rest are taken, and the
+board says its state back, so the page shows what it has (built).
+
+**A press undone by the board's older settings.** The board's CFG came while presses still waited to go: the page put
+the twin back to it, and the press went out as the old value. Two of about fifteen quick rows were lost so on the round
+C3 and as many on the e-paper, the two that answer slowest; the CYDs lost none. Now a CFG that comes while a setting is
+on its way is not shown, and the board is asked again right after it: 830 presses on five boards, none lost (measured,
+2026-12-28).
+
+**A twin that sent settings nobody touched.** The page's SET carried all of the 7"'s own settings each time, as the twin
+had them, so one changed on the board a moment before was set back. They go only when one of them was changed on the
+page (tested with the fake board).
 
 **A SET cut short was run whole, by the next page.** The line buffer outlives a page: a tab closed, or the
 cable pulled, while a SET went leaves its front in it. The page sends a newline first, and that newline ran

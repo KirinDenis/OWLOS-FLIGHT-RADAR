@@ -62,6 +62,32 @@ Boards here on this chip: [es3c28p](../boards/es3c28p.md), [crowadv28](../boards
 - ESP-IDF 6.0 names the pixel format (`in_color_format = LCD_COLOR_FMT_RGB565`), 5.5 still has `bits_per_pixel`.
 - Bus details and timing: ../../../esp32-lcd-touch/references/bus-rgb.md.
 
+- The code in the PSRAM (`CONFIG_SPIRAM_XIP_FROM_PSRAM`) is taken out of its heap in pages of 64 KB:
+  ../../../esp32-runtime/references/psram-code-pages.md (measured on the 7").
+
+## The radio and a busy PSRAM
+
+Measured 2026-12-20 on a Waveshare 7" with a bench firmware that only listens (promiscuous mode, channels 1 to 13, 200
+ms each) and counts the access points it hears in a round:
+
+- panel off: 12 to 14
+- a copy loop in the internal RAM: 11.5
+- a copy loop in the PSRAM alone, panel off: 5 to 7.5
+- the panel's DMA running with its 20 wires held low: 3 to 4
+- the panel running, at any clock from 10 to 20 MHz, backlight on or off: 1.5 to 2
+
+So the radio loses about 10 dB whenever the PSRAM is busy, and an RGB panel, which has no memory of its own, keeps it
+busy all the time. What did not help: WiFi's receive code in IRAM, its buffers out of the PSRAM, the PSRAM at 40 MHz,
+another pixel clock. It showed as a scan that finds two networks, joins that end in reason 201, and answers that never
+come at -72 to -83 dBm: 74 outages in 29 hours on one desk. It is the hardware, not the network code: do not rewrite
+that for it.
+
+What does help: a closer access point or a repeater, an external antenna, less PSRAM traffic. And ride out a deaf
+minute: do not leave the network by yourself because nobody answers, and join again on the channel that is known.
+
+Test a doubt like this with a bench firmware of its own that does one thing, turning the parts on one at a time. An
+evening of it ended weeks of guessing.
+
 ## Internal RAM is the limit
 
 - An e-paper S3 with WiFi up had no 76 KB block (792 x 24 rows x 4 bytes): its strips went to 8 rows (measured).
@@ -85,6 +111,8 @@ Boards here on this chip: [es3c28p](../boards/es3c28p.md), [crowadv28](../boards
   it ran past the end on an S3, so the S3 LCD boards set `CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096`.
 - Espressif's own USB id: `VID_303A` (docs). No driver to install on any OS, but the port disappears when the chip
   resets, after flashing too, and a board that started before the port opened said its hello to nobody.
+- An S3 behind a CH343 whose port was opened the wrong way round after a flash can sit in the loader, silent:
+  ../boards/wave7.md.
 - The notes record no S3 board talking to Flight Radar over its own USB here: that path (console.c polling
   USB-Serial-JTAG) is built, and reports from owners of such boards decide it.
 

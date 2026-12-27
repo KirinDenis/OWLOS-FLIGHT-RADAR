@@ -162,3 +162,29 @@ The map competes with TLS and the tile reader for the heap. What was learned on 
 tables once took the 1.5 KB the 3.5"'s tile reader needed (0 of 6 tiles in MAP every time), the strip went from 8 to
 6 rows to give it back, the weather's tables are freed when its look goes, and a map for a screen that does not show
 it is no news (M). The reader's own memory work is in osm-tiles.md.
+
+## Peaks that look like motorways
+
+OpenStreetMap's standard style draws a mountain top as a small brown triangle (about #d08f55), and matching colours
+takes it for a motorway: a hilly city was strewn with orange specks (M). A motorway pixel stays only if its line,
+followed through pixels of its own kind, leaves the 17 x 17 square round it. Testing the square's edge alone failed: the
+tops stand 10 to 16 px apart.
+
+## A 3D picture under moving things
+
+A picture of the owner's own place, drawn in 3D by the browser and sent once (`esp32-flash-and-settings`,
+picture-over-usb.md), can still carry live planes and ships, if the camera comes with it (M, 7"):
+
+- The page sends the matrix (projection times view, sixteen numbers) and a grid of the ground's heights, 97 x 97 points
+  about 1 km apart. A 33 grid let ships show on the slopes of islands.
+- A plane: its place and height through the matrix, a thin line down to the ground under it. Past the map's edge it
+  flies in the sky with no line.
+- **Its shape lies on the ground plane.** Turned only by its heading, as on a flat map, a plane flying across the view
+  seemed banked on its side. Turn it on the ground, then shorten it down the glass by the camera's own squash, at least
+  0.55 of its length, the nose exactly along the way it moves on the glass.
+- A ship behind a hill is not drawn: walk the grid from the ship to the camera's eye.
+- The closer the camera, the fewer planes are in the picture: they leave over the top edge. At a pitch of 20 degrees and
+  13.5 km off about eight stood in it, at 8.5 km one or two, at 4 none.
+- No relief of its own to be drawn on the board, no second map: what is under the finger is still a picture.
+- A line drawn in short pieces landed 1 to 2 px off at the far right of the glass and looked rough: its steps were
+  rounded to 1/256 of a pixel. Offsets and steps from the same rounded numbers.

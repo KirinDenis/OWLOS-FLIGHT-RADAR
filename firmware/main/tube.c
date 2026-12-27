@@ -5531,13 +5531,28 @@ void tube_own(const ui_t *u, tube_own_t *o)
     *o = (tube_own_t){ s_set, u->dome_up, u->map_ships, u->map_light };
 }
 
-int tube_own_go(ui_t *u, const tube_own_t *o, uint32_t t)
+// v, or what it was when there is none of that
+static uint8_t own_fits(uint8_t v, uint8_t most, uint8_t was) { return v <= most ? v : was; }
+
+int tube_own_go(ui_t *u, const tube_own_t *asked, uint32_t t)
 {
-    const tube_set_t *s = &o->set;
-    tube_own_t was;
+    tube_own_t was, own = *asked;
     tube_own(u, &was);
-    if (s->look > 2 || s->speed > 2 || s->behind > 2 || s->sky_show > 7 || s->away > AWAY_ALL || s->page >= PAGES || s->page_wx >= PAGES ||
-        s->page_air >= PAGES || s->page_sky >= PAGES || o->dome_up < 0 || o->dome_up > 359 || !tube_own_differ(&was, o)) {
+    own.set.look = own_fits(own.set.look, 2, was.set.look);
+    own.set.speed = own_fits(own.set.speed, 2, was.set.speed);
+    own.set.behind = own_fits(own.set.behind, 2, was.set.behind);
+    own.set.sky_show = own_fits(own.set.sky_show, 7, was.set.sky_show);
+    own.set.away = own_fits(own.set.away, AWAY_ALL, was.set.away);
+    own.set.page = own_fits(own.set.page, PAGES - 1, was.set.page);
+    own.set.page_wx = own_fits(own.set.page_wx, PAGES - 1, was.set.page_wx);
+    own.set.page_air = own_fits(own.set.page_air, PAGES - 1, was.set.page_air);
+    own.set.page_sky = own_fits(own.set.page_sky, PAGES - 1, was.set.page_sky);
+    if (own.dome_up < 0 || own.dome_up > 359) {
+        own.dome_up = was.dome_up;
+    }
+    const tube_own_t *o = &own;
+    const tube_set_t *s = &own.set;
+    if (!tube_own_differ(&was, o)) {
         return 0;
     }
     if (s->look != was.set.look) {

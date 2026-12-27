@@ -1,12 +1,13 @@
 # Real files
 
-So a new repository can start from them with none of the old repos at hand. The `flight-radar/` copies were taken
-again on 2026-12-16 from OWLOS Flight Radar as it stood then (after the 0.18.3 beta), with the fixes of its code
-reviews up to that day in them: `link.js` checks the shape of what READY says, `flasher.js` writes nothing for the
-wrong chip, `console.c` runs a SET only when its line came whole. The copies of 2026-11-23 had neither of the first
-two. `archive-seed.txt` stays the comment only. `web-flasher/` is as it was on 2026-11-04 (it has not changed
-since). The arrow says where each goes. LF line ends here: `BUILD.BAT` wants CRLF in a repository, the
-`.gitattributes` copy does that.
+So a new repository can start from them with none of the old repos at hand. The `flight-radar/` copies were taken again
+on 2026-12-27 from OWLOS Flight Radar as it stood then (0.19), so `link.js` waits for a setting's OK and sends it again,
+`console.c` has its priority by the board, `fakeserial.js` a board with a desk and one that takes a picture. Since the
+copies of 2026-12-16 the fixes of its code reviews are in them: `link.js` checks the shape of what READY says,
+`flasher.js` writes nothing for the wrong chip, `console.c` runs a SET only when its line came whole. The copies of
+2026-11-23 had neither of the first two. `archive-seed.txt` stays the comment only. `web-flasher/` is as it was on
+2026-11-04 (it has not changed since). The arrow says where each goes. LF line ends here: `BUILD.BAT` wants CRLF in a
+repository, the `.gitattributes` copy does that.
 
 ## flight-radar/ (OWLOS Flight Radar: ESP-IDF, a build per board, channels, the archive)
 
@@ -71,6 +72,9 @@ names.
 - `cfgrig.ps1` the settings console from PowerShell, values masked. Its `\n`-first was added to match the page;
   `-Mac` (send nothing unless READY names that MAC) and the longer list of fields a compare leaves out were added on
   2026-11-23.
+- `page-bridge/` the page against the boards on the desk (`references/real-boards-in-the-page.md`): `Bridge.cs` (COM
+  ports as WebSockets of this PC), `cable.js` (the pretend `navigator.serial`), `guard.js` (no calls outside),
+  `serve.js`. Cleaned on 2026-12-27 and tried again on one board.
 - `check-site.sh` fetches every manifest and part of a site, checks bootloader offsets. Run on the live Flight Radar
   site: 61 fetched, 0 bad on 2026-11-04; 586 fetched, 0 bad on 2026-11-23 (13 versions and a beta).
 - `fake-gh.sh` a stand-in for `gh run download` in archive tests. The `run download` branch of the fake that was

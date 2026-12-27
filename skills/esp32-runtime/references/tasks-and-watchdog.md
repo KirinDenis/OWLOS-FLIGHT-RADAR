@@ -433,6 +433,11 @@ Numbers [measured]:
 - The helper's stack: 4980, later 4484 and 4436 of 7168 bytes free, as features grew.
 - Air Quality's "two painters": ~120 ms of CPU across both cores for a frame of ~110 ms.
 
+**No static written while strips are drawn.** "Only reads" includes helpers a page calls: one page chose its colour ramp
+in a static before its strip and put it back after, and the other core's strip took whichever stood there. It showed as
+shades that rippled on the glass and nowhere else, for the PC and the twin draw with one core [measured, 2026-12-27].
+What a strip needs to know is worked out in the frame step or handed down as an argument.
+
 Layer timing skips the helper's strips: one clock, one core. A PC rig proves the rule that strips only read: draw
 every look and page whole, in strips, and in halves cut at every row, and compare. 0 pixels differed on the
 2.8", 3.5", 5" and 4.3" layouts; a 1 px difference on two boards that use pairs was found that way [measured on the
@@ -473,8 +478,15 @@ The site and any script talk to the board over the USB serial line at 115200 bau
 - The console task's 4 KB stack was full: `say_cfg` builds the whole CFG line on every GET, and one more small
   local overflowed it, 2 of 5 GETs restarted the CYD [measured]. Its buffers are static now, under the lock.
   Watch this when adding to the CFG line.
-- The console runs at priority 3, below the fetch task: during a TLS handshake it answers about 2.7 s late
-  [measured]. Harmless; do not read it as a hang.
+- The console ran at priority 3, below the fetch task: during a TLS handshake it answered about 2.7 s late
+  [measured]. Since 2026-12-27 it has 5, the screen's priority, on boards with one core or without PSRAM
+  (`CONFIG_FREERTOS_UNICORE || !CONFIG_SPIRAM`), where drawing and TLS leave it nothing: 63 to 72 ms for an answer
+  on the CYDs instead of 2 to 2.5 s [measured]. It works for a few milliseconds a line, so nothing else is late for it.
+  Boards with PSRAM keep 3.
+- The UART's driver reads through an interrupt whose code is in flash, and a flash erase stops that code for about 20
+  ms: the chip's 128 bytes hold 11 ms at 115200 baud, and a long line loses its middle. `CONFIG_UART_ISR_IN_IRAM=y` on
+  the classic ESP32 [measured]: 3.3 KB of IRAM, free there. On the C3 and S3 the same bytes come out of the heap, so
+  there the sender waits for OK and sends again. The story: esp32-flash-and-settings, usb-console.md.
 - A SET is stored at once by the handler, unlike a change on the screen, which waits 3 s (see
   [storage.md](storage.md)).
 - Lines meant for a page (the twin): `OWLOS SKY ON` from the page every 30 s; while it lasts each answer goes out as

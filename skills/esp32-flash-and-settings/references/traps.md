@@ -387,3 +387,27 @@ Fix: NVS, once a minute.
 **A WiFi password in the public history.** (seen in an older project)
 Cause: a station password in a config header, committed.
 Fix: settings over the cable, never in the source; a password once pushed is changed, not just deleted.
+
+**A setting pressed on the page does nothing, one time in forty.** (measured, 2026-12-27)
+Cause: a line longer than the UART's 128 bytes, a flash erase at that moment, nobody waiting for OK.
+Fix: wait for OK and send again; the UART's interrupt in IRAM on the classic ESP32. `usb-console.md`.
+
+**The board forgot its planes, the twin did not.** (measured)
+Cause: the board said nothing when its list became empty.
+Fix: send the empty list.
+
+**Settings not kept until the next restart.** (measured)
+Cause: one blob too big for the NVS; every small write after it fails too.
+Fix: look at the answer of each write; keep big data elsewhere. `nvs-settings.md`.
+
+**The board is silent after a flash.** (measured, an S3 behind a CH343)
+Cause: the script let RTS go before DTR while the opening restarted the board, and it came up in the loader.
+Fix: open with both off, RTS on for 0.12 s, off.
+
+**The old firmware was flashed though the build "ran".** (measured)
+Cause: `BUILD.BAT` started from Git Bash: `idf.py` was not found, the old `.bin` stood there, the next line flashed it.
+Fix: build from the shell the batch file was made for, look at its exit and for a new word inside the `.bin`.
+
+**A picture in the repository is not on the site.** (measured)
+Cause: the folder is ignored by git but for a list of names, and the new one was not in the list.
+Fix: `git check-ignore -v <file>` for every new file a page points at.

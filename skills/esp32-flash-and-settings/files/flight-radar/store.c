@@ -11,11 +11,12 @@ static const char *TAG = "store";
 
 /* the write made, kept by the commit, the handle closed. one refused (the partition full, a flash error) was not
  * seen before: the setting held until the next start and was gone then. now the log says so (a review of 2026-12-12) */
-static void kept(nvs_handle_t h, esp_err_t set, const char *what)
+static int kept(nvs_handle_t h, esp_err_t set, const char *what)   // 1: kept
 {
     const esp_err_t e = set == ESP_OK ? nvs_commit(h) : set;
     if (e != ESP_OK) ESP_LOGW(TAG, "%s not kept in the flash: %s", what, esp_err_to_name(e));
     nvs_close(h);
+    return e == ESP_OK;
 }
 
 static int load_blob(const char *ns, const char *key, void *p, size_t len)
@@ -28,11 +29,11 @@ static int load_blob(const char *ns, const char *key, void *p, size_t len)
     return e == ESP_OK && got == len;
 }
 
-static void save_blob(const char *key, const void *p, size_t len)
+static int save_blob(const char *key, const void *p, size_t len)   // 1: kept
 {
     nvs_handle_t h;
-    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
-    kept(h, nvs_set_blob(h, key, p, len), key);
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return 0;
+    return kept(h, nvs_set_blob(h, key, p, len), key);
 }
 
 static void load_str(nvs_handle_t h, const char *key, char *out, size_t cap)
@@ -207,10 +208,13 @@ _Static_assert(SCOPE_OPT_KEPT == 12, "the \"scope\" blob is 12 bytes in every ve
 void store_load_opt(scope_opt_t *o)
 {
     if (!load_blob(NS, "scope", o, SCOPE_OPT_KEPT) || o->version != SCOPE_OPT_VERSION) scope_opt_defaults(o);
-    uint8_t type = 0, cards = 0, sweep = 0;
+    uint8_t type = 0, cards = 0, sweep = 0, frames = 0, speed = 0, unit = 0;
     o->type = load_blob(NS, "labeltype", &type, sizeof type) && type <= 1 ? type : 0;
     o->cards = load_blob(NS, "cards", &cards, sizeof cards) && cards <= 1 ? cards : 0;   // never set: SOLID
     o->sweep = load_blob(NS, "sweep", &sweep, sizeof sweep) && sweep < SWEEPS ? sweep : SWEEP_FULL;
+    o->frames = load_blob(NS, "frames", &frames, sizeof frames) && frames <= 1 ? frames : 0;   // never set: GLOW
+    o->beam_speed = load_blob(NS, "beamspd", &speed, sizeof speed) && speed < BEAM_SPEEDS ? speed : BEAM_MEDIUM;
+    o->speed_unit = load_blob(NS, "speedunit", &unit, sizeof unit) && unit < SPEED_UNITS ? unit : SPEED_KT;
 }
 
 void store_save_opt(const scope_opt_t *o)
@@ -219,7 +223,43 @@ void store_save_opt(const scope_opt_t *o)
     save_blob("labeltype", &o->type, sizeof o->type);
     save_blob("cards", &o->cards, sizeof o->cards);
     save_blob("sweep", &o->sweep, sizeof o->sweep);
+    save_blob("frames", &o->frames, sizeof o->frames);
+    save_blob("beamspd", &o->beam_speed, sizeof o->beam_speed);
+    save_blob("speedunit", &o->speed_unit, sizeof o->speed_unit);
 }
+
+#if RADAR_TUBE
+// 0: none kept, or another version's
+int store_load_tube(tube_set_t *t)
+{
+    if (load_blob(NS, "tube", t, sizeof *t) && t->version == TUBE_SET_VERSION) {
+        return 1;
+    }
+    // the versions before are this one without its last bytes: all of them is kept
+    if (load_blob(NS, "tube", t, offsetof(tube_set_t, away)) && t->version == 4) {
+        t->version = TUBE_SET_VERSION;
+        t->away = 0;
+        return 1;
+    }
+    if (load_blob(NS, "tube", t, offsetof(tube_set_t, page_sky)) && t->version == 3) {
+        ;
+    } else if (load_blob(NS, "tube", t, offsetof(tube_set_t, page_wx)) && t->version == 2) {
+        t->page_wx = t->page_air = 0;
+    } else if (load_blob(NS, "tube", t, offsetof(tube_set_t, behind)) && t->version == 1) {
+        t->behind = 1;
+        t->page_wx = t->page_air = 0;
+    } else {
+        return 0;
+    }
+    t->version = TUBE_SET_VERSION;
+    t->page_sky = 0;
+    t->sky_show = 7;
+    t->away = 0;
+    return 1;
+}
+
+void store_save_tube(const tube_set_t *t) { save_blob("tube", t, sizeof *t); }
+#endif
 
 int store_load_help(void)
 {
@@ -383,6 +423,18 @@ void store_save_dome_up(int up)
     save_blob("domeup", &v, sizeof v);
 }
 
+int store_load_desk_bare(void)
+{
+    uint8_t v = 0;
+    return load_blob(NS, "deskbare", &v, sizeof v) && v == 1;
+}
+
+void store_save_desk_bare(int bare)
+{
+    const uint8_t v = bare ? 1 : 0;
+    save_blob("deskbare", &v, sizeof v);
+}
+
 int store_load_map_light(void)
 {
     uint8_t v = 0;
@@ -408,6 +460,18 @@ void store_save_map_ships(int ships)
     save_blob("mapships", &v, sizeof v);
 }
 
+int store_load_start(void)
+{
+    uint8_t v = 0;
+    return load_blob(NS, "start", &v, sizeof v) ? v : 0;
+}
+
+void store_save_start(int start)
+{
+    const uint8_t v = (uint8_t)start;
+    save_blob("start", &v, sizeof v);
+}
+
 uint32_t store_load_ran(void)
 {
     nvs_handle_t h;
@@ -423,4 +487,16 @@ void store_save_ran(uint32_t s)
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
     kept(h, nvs_set_u32(h, "ran", s), "ran");
+}
+
+int store_load_screen_tries(void)
+{
+    uint8_t v = 0;
+    return load_blob(NS, "screen_tries", &v, sizeof v) ? v : 0;
+}
+
+int store_save_screen_tries(int tries)
+{
+    const uint8_t v = (uint8_t)tries;
+    return save_blob("screen_tries", &v, sizeof v);
 }

@@ -85,6 +85,12 @@ The same chip as the 2.8" with twice the pixels. This board is where every memor
   RAM [docs, FORK-NOTES.md].
 - The Tab5 and the 5" boards keep the map's 190 KB picture in PSRAM: their internal RAM has no room for it.
 
+An S3 with code in the PSRAM pays for every 64 KB of code and constants out of the PSRAM heap:
+[psram-code-pages.md](psram-code-pages.md) [measured on the 7"]. With its radar up the 7" has 41 KB of internal RAM
+free, 32 at the least, and 30 to 55 KB of PSRAM; what freed the most there: big statics moved to the PSRAM
+(`EXT_RAM_BSS_ATTR`), flash read 4 KB at a time, map tiles unpacked inside the buffer of the picture being made instead
+of one of their own (180 KB).
+
 ## The largest block and the lowest point
 
 **Largest free block.** Two figures from two moments: about 110 KB "after WiFi" in the early renderer (comment in

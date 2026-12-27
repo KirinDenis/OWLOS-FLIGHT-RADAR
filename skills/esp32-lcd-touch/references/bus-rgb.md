@@ -424,6 +424,27 @@ Traps met there:
 - The -7's RS-485 transceiver runs from 5 V and drives one GPIO to 5 V while it receives; the library holds
   the transmit line low to stop that (its "errata 21", measured by its contributor). Board file has it.
 
+## Drawing into the frame at the panel's own rate [measured on the 7", 2026-12]
+
+Learned while a whole 480x480 scope was drawn anew 34 times a second into frames in the PSRAM:
+
+- **Do not write the frame with the processor.** The cache first reads each line it is about to write over, and that was
+  what cost the time. Draw four rows into a strip in the internal RAM and send it with a memory-to-memory GDMA channel,
+  one a core: 17 to 19 pictures a second became 34. Tables in internal RAM gave 0.3 ms, a 64 KB data cache nothing.
+- **Let the panel's fill go first.** It shares the GDMA with your strips in turn. A short wait before each strip
+  (`paceWrites` in the library) took the late fills from 600 a second to 0 for 1 ms a core.
+- **Bounce buffers filled by GDMA, not esp_lcd reading the PSRAM frame itself**: read straight from there the picture
+  jerked.
+- **Three frames in turn, and each takes all of its own changes** before it is shown, or needles and numbers flicker
+  between old and new.
+- **Turned by 180 degrees in the write**: pixel i goes to the place W x H - 1 - i, a strip reversed a word at a time.
+  About 1 ms a core; a halfword at a time 2.5 to 3.
+- The panel does not start ("0 frames") when a few KB of internal RAM are missing: keep some 7 KB free at its start.
+- What the numbers say: pictures late, fills late, pictures drawn into the shown frame, cells that go back to an older
+  state. All four at 0 is a clean glass; one of them alone is not.
+
+And the radio pays for a busy PSRAM: ../../esp32-boards/references/chips/esp32-s3.md.
+
 ## Settings this bus needs
 
 `sdkconfig.defaults.s3rgb`, read after the S3 LCD boards' file [built; it runs on the boards above that ran]:

@@ -3017,6 +3017,16 @@ static void under_draw(ui_t *u, canvas_t *cv, int i)
     for (int k = 0; k < n; k++) chip_w(cv, &b[k], w[k], opt_on(u, i, k, w[k]), pressing(u, hit[k]));
 }
 
+#if RADAR_OVERLAY
+int ui_set_live(const ui_t *u)
+{
+    const int t = bt_tab(u);
+    return u->view == VIEW_SETUP && (t == BT_RADAR || t == BT_PLANES) && u->opt.sweep != SWEEP_OFF;
+}
+
+int ui_set_owl(const ui_t *u) { return u->view == VIEW_SETUP && bt_tab(u) == BT_ALARM; }
+#endif
+
 static void window_draw(ui_t *u, canvas_t *cv, int t, int i)
 {
     plate(cv, &L.pv, BS_WIN_R, 0);

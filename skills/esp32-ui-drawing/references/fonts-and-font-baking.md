@@ -45,6 +45,15 @@ dotnet run --project tools/FontBake -- CascadiaMono.ttf HUGE  24 "32,37,43,45-58
 The ranges are read back from the baked tables. Missing code points are skipped, so ask wide. `sheet.png` is a 4x
 contact sheet to look at what was baked. C#, .NET 8: every converter here is C#, not Python.
 
+**Baked at an em, to match a screen drawn elsewhere (P, OWLOS).** A server or a browser (SkiaSharp, CSS) sets text by
+its em in pixels, at any size. When the controller's screen must read as the one the server draws, bake at the em itself
+(`em:10` in OWLOS's `firmware/tools/FontBake`) and name the font by it: `FONT_BOOK_10` is the server's size 10. Each
+letter's advance is rounded to whole pixels, and DejaVu's figures stay one width. A ladder by figure cell (5, 6, 7, 8,
+10 px) put the server's 10 px label in a 10.5 px font: 5 % wider, it was cut where the server's was whole. So the small
+words come in every size the layout gives them (8 to 18 px), and the big figures a step of about a tenth apart: a
+ladder a fifth apart drew a value 7 % under the server's. All of that is about 690 KB for two faces with Cyrillic; a
+firmware built for one screen carries only the sizes it uses.
+
 `160-383` is Latin-1 and Latin Extended-A: Slovak, Czech, Polish, the accents of Europe. `1024-1119` is Cyrillic.
 Those are in network names and town names, so the small and medium fonts carry them. Big fonts carry only digits and
 a few signs: size is what costs.
@@ -170,3 +179,9 @@ between full prints turn `soft` off for their call (anti-aliasing-and-soft-edges
   code points.
 - **A bold letter's thin strokes went missing on paper (M).** With the paper's inks read at half, the middle of a W
   vanished. Black from a third of the pixel (90 of 255).
+- **A big figure cut by FontBake's own room (P).** FontBake drew each letter alone on a 128 px square: a figure past
+  42 px lost its foot (Bold at 115 px, ink rows 0..74 of 102), and a 90 px one a row. Let the square grow with the em:
+  `max(128, ceil(1.5 em) + 2 * 32)`.
+- **A layout ported from C# rounds halves the other way (P).** C#'s `MathF.Round` and `Math.Round` take a half to the
+  even neighbour, C's `roundf` away from nought: 8.5 came out 9 against the server's 8, and the tick labels a size up.
+  Port them as `rintf` and `rint`, which round to even in the default mode.

@@ -340,15 +340,17 @@ static void shape_turn(mark_t *m, const shape_t *sh, float x, float y, float hea
     m->np = (uint8_t)np;
 }
 
+/* its outline and pieces where it is, for one drawn from them: one lost, or one the glass's edge cuts. the others have
+ * their picture (spr_for), and nothing of this is worked out for them */
 static void shape_prep(mark_t *m, const shape_t *sh, float x, float y, float head, float s)
 {
-    shape_turn(m, sh, x, y, head, s);
-    const int np = m->np;
     // at the glass's edge: cut there, nothing of it on the bezel (the mock clips the planes at R - 1)
     const float dx = x - (float)L.cx, dy = y - (float)L.cy, d = sqrtf(dx * dx + dy * dy), lim = (float)L.r - 1.0f;
-    m->cut = 0;
-    if (d > 0.5f && d + s * 1.05f + 2.0f > lim) {
-        m->cut = 1;
+    m->cut = d > 0.5f && d + s * 1.05f + 2.0f > lim;
+    if (!m->cut && !m->lines) return;
+    shape_turn(m, sh, x, y, head, s);
+    if (m->cut) {
+        const int np = m->np;
         m->ex = dx / d;
         m->ey = dy / d;
         m->el = lim;
@@ -1529,7 +1531,7 @@ static void scope_moving(const ui_t *u, canvas_t *cv)
         const plane_t *p = &s->p[sp->i];
         const mark_t *mk = &s_mk[j];
         if (p->icao != sp->icao) continue;
-        if (!mk->no) plane_mark(cv, p, sp->x, sp->y, sp->head, mk->col, mk->a);
+        if (!mk->no && mk->spr == NO_SPR) plane_mark(cv, p, sp->x, sp->y, sp->head, mk->col, mk->a);
         else if (gfx_touches(cv, (int)sp->y - SPR_R - 1, (int)sp->y + SPR_R + 1)) shape_draw(cv, mk);
     }
     const int pad = uu(2), lh = FONT_LABEL.line_h, bh = 2 * lh + 2 * pad;

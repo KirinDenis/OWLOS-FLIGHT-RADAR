@@ -42,6 +42,7 @@ What `FakePort` does, each one a behaviour of a real port the page must survive:
   restarts: the page must start a new reader, not give up.
 - `b.stuck`: a USB chip that takes nothing; its writes end only when aborted (the page's 2 s write limit).
 - `b.mute`: a cable that carries nothing back, as a CH340 sometimes does until it is plugged in again.
+- `b.lose = 2`: the next two page turns never arrive. A test of "sent again" needs a line that is really lost.
 - `unplug()` and `plug()`: the reader gets a `NetworkError`, and the browser's `disconnect` and `connect` events go
   out with the port as their target.
 
@@ -99,6 +100,24 @@ A test browser that is not on screen behaves otherwise, and the page broke on it
   weather. The twin page has `twinFrame()` to step one frame by hand.
 - The twin needs a slow drag (pointer events over about a second) to scroll a list.
 
+- Frames can stop altogether in a hidden pane, in an iframe above all, though `visibilityState` says visible. Give the
+  page a function that steps its clock by hand, or show the pane.
+- A press must be held longer there: 120 ms was missed, 1200 ms was not.
+- Scrolling is smooth by default: `scrollIntoView({ behavior: 'instant' })` before a click by coordinates.
+- **Pictures to hand over**: a headless Chrome with a throwaway profile (`--headless=new --remote-debugging-port=9337
+  --user-data-dir=<a new folder> --use-angle=swiftshader --enable-unsafe-swiftshader --disable-background-networking`),
+  driven from a node script over its DevTools WebSocket: `Page.captureScreenshot`. Stop the process you started, by its
+  id.
+
+## The test copy asks nobody
+
+A page under test asks the weather, the map's tiles, a search and perhaps your own counter each time it loads. Put a
+script first that refuses every `fetch` off this PC and turns `sendBeacon` off (`../files/rigs/page-bridge/guard.js`),
+in every page of the copy and in its frames. A map with every tile refused still comes up, blank, and can be tested.
+Count the refusals: it is also a list of whom your page asks.
+
+The next step, the page against the boards on the desk: `real-boards-in-the-page.md`.
+
 ## Afterwards
 
 - Take the fake MAC out of `localStorage` `owlos.boards`. Do it from the radar page (`/radar/`), which never writes
@@ -107,11 +126,11 @@ A test browser that is not on screen behaves otherwise, and the page broke on it
 
 ## The twin: the board's screen code in the browser
 
-`web/` builds `core/` (the radar's drawing, pages, touch and data parsing, the same files as the firmware and the
-PC preview) for WebAssembly with Emscripten: `web/BUILD.BAT` locally, the `web` job in CI, both from
-`web/emcc.args`. Five twins, one a screen size: 800x480 (the 5" layout, with the glass's own letters), 320x240,
-480x320, the round one, 480x272. The page's canvas is the screen, its pointer the finger. It fetches the map's
-tiles and the weather itself, with the questions the board asks, and reads the answers with the board's own reader.
+`web/` builds `core/` (the radar's drawing, pages, touch and data parsing, the same files as the firmware and the PC
+preview) for WebAssembly with Emscripten: `web/BUILD.BAT` locally, the `web` job in CI, both from `web/emcc.args`. Since
+0.19 a twin a board, 23 of them (two round boards draw the same bytes and share one), 12.6 MB of wasm a version; before
+it five, one a screen size. The page's canvas is the screen, its pointer the finger. It fetches the map's tiles and the
+weather itself, with the questions the board asks, and reads the answers with the board's own reader.
 
 What it is for:
 
@@ -127,6 +146,24 @@ What it is for:
 - **A test of a board nobody here has**: the twin draws any screen size, so a 7" or a 10" layout is seen without
   the panel. It shows what the code thinks, not the glass: colours, mirroring and a panel's timing need the real
   board (reasoned).
+
+What twins taught (0.19) [measured where no other word stands]:
+
+- **One a board, built with its firmware, picked by the board's version.** A shared twin showed another board's name,
+  another desk, an LED tab where there was no LED. A board on an older version gets the twin of that version; keep them
+  all.
+- **Fetch a twin when its board comes**, not all at the start. The page loads the demo's own; the rest by `build`
+  through one function that adds the script tag and waits for its factory. A second board of the same build fetches
+  nothing.
+- **Build it in CI from the same list of sources.** The list had fallen behind the firmware's: the twins would not have
+  linked at the release, and with no twin no board could be joined. Locally the old twins sat there and hid it.
+- **Code written for the chip can run in the page too.** The 7"'s radar draws from two tasks into three frames by GDMA.
+  A folder of small headers with ESP-IDF's names (`freertos/task.h`, `esp_timer.h`, `esp_private/gdma.h`) and one file
+  that plays the board (a clock that a delay moves on, the copy done at once, "one pass a call" for each task) let the
+  same file build for both, with some fifteen `#if` in it.
+- **It has one core.** What two cores do to one another never shows in it: look at the glass.
+- **It has no light, no LED, no radio**: rows for them are left out, and a script that counts rows must know it.
+- **The twin forgets what the board forgets only if it is told**: an empty list is a message (`usb-console.md`).
 
 Its hooks, on the radar page (`web/index.html`, at `/radar/` on the site):
 

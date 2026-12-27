@@ -42,7 +42,6 @@ no PSRAM, a PC and a page, laid out by the golden section. Where to look in it:
 - `demos/`: one file a demo, `demo.h` what one is. `esp32/main/main.c` and `lcd.c`: a window a part, its strips
   packed straight into the DMA buffer by two cores.
 
-
 This file is the general part and the index. Every detail, number and code piece is in `references/`, one file per
 topic, listed at the end.
 
@@ -195,6 +194,11 @@ Topic files (read the one you need):
   layer on RGB and MIPI boards.
 - [references/frame-and-speed.md](references/frame-and-speed.md): `ui_frame` and `ui_strip`, the loop, sending strips by
   DMA, dirty columns, two painters on two cores, the timing log, fps measured per board, the cures in the order they paid.
+- [references/big-panel-at-its-own-rate.md](references/big-panel-at-its-own-rate.md): a big RGB panel redrawn whole at
+  its own 34 pictures a second: strips by DMA, light on nodes, three frames in turn, a map that turns, two cores, a
+  tube's afterglow.
+- [references/glass-plates-day-and-night.md](references/glass-plates-day-and-night.md): see-through plates over a
+  picture, by day and by night, their speed, one colour for the whole board.
 - [references/anti-aliasing-and-soft-edges.md](references/anti-aliasing-and-soft-edges.md): coverage by distance, every
   primitive, the fast root, passes of their own, soft edges and inks on e-paper.
 - [references/fonts-and-font-baking.md](references/fonts-and-font-baking.md): MICRO, baked fonts, FontBake and its
@@ -211,7 +215,8 @@ Topic files (read the one you need):
   sky, WiFi, the new-version note, ABOUT and its QR.
 - [references/rgb-led-as-ux.md](references/rgb-led-as-ux.md): LED events, priorities, blinks, driver facts.
 - [references/maps-on-a-small-screen.md](references/maps-on-a-small-screen.md): kinds not colours, class matching, names
-  copied pixel for pixel, painting per look, outlines, solid cards, the flat looks.
+  copied pixel for pixel, painting per look, outlines, solid cards, the flat looks, peaks taken for motorways, planes
+  and ships on a 3D picture.
 - [references/e-paper-design.md](references/e-paper-design.md): 4 greys, inks, tones and dither, soft edges, the refresh
   policy, the key strip, WiFi Radar's and Flight Radar's paper screens, altitude shadows, the printed weather.
 - [references/radial-dials.md](references/radial-dials.md): the radar scope layer by layer, planes and silhouettes, round
@@ -249,6 +254,7 @@ Code copies, verbatim (linked from the topic files):
 - Springs stepped with a 200 ms frame: the numbers jumped (animation.md).
 - A dot that circles where the direction is unknown: movement that is not there (animation.md).
 - An ellipsis at 6 px reads as an underscore: fade instead (fonts-and-font-baking.md).
+- A screen that must match the server's: fonts by em, not by cell, and C#'s halves rounded to even (fonts-and-font-baking.md).
 - Dithered text, or a grey that changes, on e-paper; a tint nobody can see (e-paper-design.md).
 - A PC profile that never reached the board's real state (pc-preview-tool.md).
 - A map picture whose width is not a multiple of 8 texels: a crash (maps-on-a-small-screen.md).

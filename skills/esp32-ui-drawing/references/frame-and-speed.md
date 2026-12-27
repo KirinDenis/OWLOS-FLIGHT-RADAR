@@ -121,6 +121,26 @@ out what moved. That is the point of the design.
 
 Code: `disp_pack`, `disp_send` in code-frame.md.
 
+### A page that stands still
+
+A settings page looks the same for minutes, and still it was drawn over and over: on the 7" in 0.19, 410 to 460 ms a
+picture, 21 to 23 of them in 10 s, one core busy for 94% of the time, and a tap waited for the picture under way before
+its own could begin (M, read from the board's log). The cure: keep a copy of the screen's state as it was when the page
+was drawn, and draw only when a `memcmp` says it is another. Now 4 or 5 pictures in 10 s, 143 looks beside them, and a
+tap waits 70 ms at most (M, 2026-12-28).
+
+- **Cut out of the copy what the page does not show**, or it differs every time: the clock to the minute, the beam, the
+  timing counters, where the planes stood, what blinks on another page. **The first try on the board saved nothing**: 21
+  looks, 0 unchanged. A timer started anew on every pass, the sun's way for another screen's sky and a lamp of another
+  tab were still in it (M).
+- So count it on the board, never by reading the code alone: log the looks, the unchanged ones and the first byte that
+  differs. For the whole list at once, a test build that marks every word that differs in 10 s and prints the places;
+  `ptype /o` of the state in the chip's gdb names them.
+- **Some pages do live by the clock**: a small radar with its beam in the settings, a ring that breathes, a keyboard's
+  cursor. Ask the page itself, one function beside its drawing.
+- A finger down or up is drawn at once, a new page too, and every two seconds once more for what is not in the state.
+- The pace that kept the watchdog quiet stays: a rest after each look.
+
 ## Two painters on two cores
 
 The classic ESP32 has two cores. The second is free when WiFi is idle or absent.
@@ -227,7 +247,9 @@ in the log before believing a speed (M: a board booted into another look than as
 10. Specialise the hot loop: `ALWAYS_INLINE` with constant flags. A loop that may meet the map runs out of
     registers and was slower by a sixth even with no map in it (M). The row's ground is looked up in a loop of its
     own before the pixel loop.
-11. Give memory back between looks: the weather dial's tables are taken while the look is up and freed when it
+11. A disc's row is one flat run and only its rim needs a root a pixel: settings and desk 3 to 8% faster on the PC, not
+    one pixel different (P). Turn a plane's outline only for a plane that needs it, not for each one (P).
+12. Give memory back between looks: the weather dial's tables are taken while the look is up and freed when it
     goes, because the 3.5"'s map wants every byte (P). The weather once took about 1.5 KB the tile reader needed
     and broke the 3.5"'s square map (0 of 6 tiles every time, M); fixed on the map side and by the shorter strip.
 

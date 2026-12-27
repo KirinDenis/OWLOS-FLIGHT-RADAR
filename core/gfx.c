@@ -586,11 +586,21 @@ CORE_HOT void gfx_disc(canvas_t *cv, float cx, float cy, float r, uint32_t c, in
         }
     }
 #else
+    /* whole inside r - 0.5: that run of a row is found with one root, and only the pixels of the edge take one each
+     * (gfx_sqrt's is never over the true one, so none of them would have been less than whole) */
+    const float in = r - 0.51f, in2 = in > 0.0f ? in * in : 0.0f;
+    const int xa = imax((int)floorf(cx - ro), 0), xb = imin((int)ceilf(cx + ro), GFX_PW - 1);
     for (int y = ya; y <= yb; y++) {
-        float dy = (float)y - cy;
-        int xa = imax((int)floorf(cx - ro), 0), xb = imin((int)ceilf(cx + ro), GFX_PW - 1);
+        const float dy = (float)y - cy, w2 = in2 - dy * dy;
+        const float w = w2 > 0.0f ? gfx_sqrt(w2) : 0.0f;
+        const int x0 = w > 0.0f ? (int)ceilf(cx - w) : 1, x1 = w > 0.0f ? (int)floorf(cx + w) : 0;
         uint32_t *row = gfx_row(cv, y);
         for (int x = xa; x <= xb; x++) {
+            if (x >= x0 && x <= x1) {
+                for (const int e = imin(x1, xb); x <= e; x++) plot(row, x, c, a);
+                x--;
+                continue;
+            }
             float dx = (float)x - cx;
             float cov = r + 0.5f - gfx_sqrt(dx * dx + dy * dy);
             if (cov <= 0.0f) continue;

@@ -6,10 +6,10 @@ description: Getting firmware onto ESP32 boards and settings into them from a pu
 # ESP32: flashing and settings
 
 How firmware gets onto a board and settings get into it, from a page anyone can open, in a family of ESP32
-firmwares with a screen. Most of it comes from OWLOS Flight Radar (19 builds, 17 of them on its site, a stable and
+firmwares with a screen. Most of it comes from OWLOS Flight Radar (27 builds, 26 of them on its site, a stable and
 a beta channel, its own esptool-js flasher, a console on the page). The rest from OWLOS WiFi Radar, the Thermo
 Relay, ESP32 Web Flasher (the minimal template) and a fork of FusionEdge (the same road for a PlatformIO
-project). Written 2026-11-04, brought up to date 2026-11-23. It works in a new repository with none of those at
+project). Written 2026-11-04, brought up to date 2026-12-27. It works in a new repository with none of those at
 hand: the real files are in `files/`, each topic in `references/`.
 
 The smallest whole copy of the settings part is
@@ -116,6 +116,10 @@ References, one topic each:
   a terminal in the page).
 - `references/fake-board-testing.md`: `fakeserial.js`, a shim in a test copy, the hidden browser pane, the twin
   (the board's screen code in WebAssembly) as a test with no board.
+- `references/real-boards-in-the-page.md`: the same page against the real boards on the desk, with no hand on the mouse:
+  a bridge from COM ports to a pretend `navigator.serial`, the order of such a test, many boards on one hub.
+- `references/picture-over-usb.md`: a picture drawn and packed in the browser, sent to the board line by line with a CRC
+  each, shown and kept there: 180 KB in 26 s.
 - `references/traps.md`: every trap: symptom, cause, fix, how sure.
 
 Files, see `files/README.md`: `files/flight-radar/` (ESP-IDF: the build, the workflow, the archive, the console,

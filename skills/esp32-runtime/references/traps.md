@@ -71,8 +71,17 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
 - **`assert xTaskGenericNotify (xTaskToNotify)`** [measured, FR]. A SET arrived before the fetch task existed.
   Console and READY last in `app_main`.
 - **A SET right after READY is lost, or `SW_CPU_RESET` on 0.2** [measured, FR]. Same cause, same fix.
-- **Console answers about 2.7 s late** [measured, FR]. Console priority 3 below fetch 4 during a handshake.
-  Harmless. Do not read it as a hang.
+- **Console answers about 2.7 s late** [measured, FR]. Console priority 3 below fetch 4 during a handshake. Since
+  2026-12-27 the console has priority 5 on boards with one core or without PSRAM: 2 to 2.5 s became 63 to 72 ms on the
+  CYDs, and seven settings in a row on the round C3 took 3 s, not 16.
+- **Colours ripple on a board with two drawing cores, never on the PC** [measured, FR, 2026-12-27]. A drawing set a
+  static (which ramp to use) for its strip and cleared it after; the other core's strip, drawn at the same time, took
+  the plain one, other strips each picture. The PC preview and the web twin have one core and cannot show it. Set such a
+  thing once a frame before the strips start. A drawing never writes a static.
+- **A guess about a ripple measured on made-up data** [measured, FR]. The first cure smoothed the data; the made-up air
+  was nearly steady, the real one swung 17 to 76 % from visit to visit. Record what the board really gets, and before
+  any theory take the same piece of the glass twice and compare: if the data stands still and the pixels do not, it is
+  the drawing. Harmless. Do not read it as a hang.
 - **GET restarts the board, sometimes** [measured, FR]. The console task's 4 KB stack overflowed when the CFG
   line grew by one local: 2 of 5 GETs. Static buffers under the lock; watch it when adding to CFG.
 - **The UART driver holds core 0 till the watchdog** [docs, FR]. A board with no usable UART0 (the Tab5). Console
@@ -130,9 +139,31 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
   library's own counters, which the log did not print.
 - **A log says 0 of a thing that was never counted** [measured, FR]. The 7"'s "desyncs 0" for weeks: the counter is
   added to only with the option above. Before trusting a 0, find the line that adds to it and check it is built.
+- **Bands of an older picture on an RGB panel, though no picture is late** [measured, FR]. The panel's bounce buffers
+  are filled by GDMA, and two more GDMA channels writing strips into the frames took turns with it: 600 fills a second
+  came late. A pause before each strip (the library's `paceWrites`) brought it to 0 for 1 ms a core. "0 late pictures"
+  and "0 desyncs" do not mean a clean glass: read the late fills after any change that writes more into the frames.
+- **Every third picture twitches with triple buffering** [measured, FR]. The panel library counts its frames from 1 and
+  takes 0 as "swap", the caller counted from 0: 58 of 174 pictures were drawn into the frame on the glass. Count what is
+  drawn into the shown frame too, not only what is late.
+- **Needles tremble with three frames in turn** [measured, FR]. Each frame got only the changes there was time for, so
+  old and new pieces took turns on the glass, up to 433 in 5 s. Every picture takes **all** changes of its own frame
+  before it is shown: cells of 32 x 8 px with a change counter each. Neither the frame rate nor "late" shows it: count
+  the cells that go A, B, A.
+- **A `printf` from the frame task makes 2 or 3 pictures late** [measured, FR]. The line to the PC is slow. Words go
+  into a queue, a task of its own sends them.
 
 ## Memory
 
+- **Nothing opens any more after a few hundred bytes of new code** [measured, FR, 7" S3]. Code and constants run from
+  the PSRAM in pages of 64 KB, and the build took one more. [psram-code-pages.md](psram-code-pages.md), with the tool
+  that counts them.
+- **Internal RAM falls by 16 KB while a file is read into the PSRAM** [measured, FR]. `esp_flash_read` into a PSRAM
+  buffer takes a bounce buffer of up to 16 KB from the internal RAM. Read 4 KB at a time.
+- **"At the least" of one heap falls, and the other one is at fault** [measured, FR]. The lowest free size of 8-bit
+  memory is the sum of both heaps. Read the PSRAM's own number too.
+- **Memory kept for good after one look at a page** [measured, FR]. A small picture for a settings tab was made once and
+  never given back. Test by opening every page once and then the hungriest app, not the app alone.
 - **76 KB malloc fails after WiFi** [measured, WR]. 792 x 24 x 4 in one piece. Strips of 8 rows on the wide e-paper.
 - **Inflater can't start** [measured, FR]. ROM tinfl wants 32 KB in one piece, largest block ~24 KB. Own inflater,
   window in small pieces.
@@ -195,6 +226,18 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
   header goes on.
 - **The board crashes on the request after a broken tile** [measured, FR]. A kept TLS connection reused after a
   short read, `LoadProhibited` in mbedTLS. Drop the connection after any tile that is not whole.
+- **An answer broken off is taken for a whole one** [measured, FR]. `esp_http_client_perform` can say `ESP_OK` when the
+  answer ended early for want of memory. The connection was kept, TLS had no buffer left in it, and the next request
+  crashed in `ssl_check_ctr_renegotiate`. Ask `esp_http_client_is_complete_data_received`, close the connection, count
+  it as no answer. Proved by taking the memory away in the middle of an answer: five times clean with the fix, a crash
+  at the sixth without it. The same cut answer of planes had been shown as the whole sky.
+- **WiFi drops and half the networks missing on a board with a big RGB panel** [measured, FR, 7" S3]. The radio hears
+  about 10 dB worse while the PSRAM is busy, and a panel with no memory of its own keeps it busy all the time. Not
+  software: `esp32-boards/references/chips/esp32-s3.md`, "The radio and a busy PSRAM".
+- **The WiFi driver refuses a join outright and nothing asks again** [reasoned, fixed, FR]. No event comes for a call
+  that failed. Read the return of `esp_wifi_connect` and try again in 2 s.
+- **Several boards behind one address get HTTP 429** [measured, FR]. Five boards on one bench, each asking a free server
+  after every setting. Wait twice as long after each 429 in a row, and do not read "no planes" as a fault then.
 - **Next request reads the old body** [docs]. A non-200 on keep-alive not drained. `esp_http_client_flush_response`.
 - **Only `perform` reuses a connection** [docs, FN]. The open and read calls never send a second request line. Use
   `perform` with `ON_DATA` for a kept connection.
@@ -222,6 +265,13 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
 - **A flash back to the stable loses new settings** [measured, FR]. The old firmware does not know them. A key of its
   own per new feature; the old one reads defaults and the new one finds them again.
 - **Run record gone after plugging in** [measured, FR]. RTC memory lost on EN from the USB line. NVS, once a minute.
+- **A restart counter in RTC memory never counts** [measured, FR, 7" S3]. There `esp_restart()` is a CPU reset, the
+  start after it hangs and the RTC watchdog resets the chip: the RTC memory is gone and `esp_reset_reason()` does not
+  say `ESP_RST_SW`. "Three tries, then stop" looped for ever. Count in NVS there, and look at the `rst:` lines once per
+  board.
+- **Settings are not kept, till the next restart** [measured, FR]. One write too big for the NVS
+  (`ESP_ERR_NVS_NOT_ENOUGH_SPACE`) and every small one after it fails as well. `esp32-flash-and-settings`,
+  nvs-settings.md.
 - **Demo numbers in the real history** [computed, AQ]. Demo on the same path. Save real first, demo never saves,
   `s_cfg.sim = 0` at boot.
 - **Update wipes all settings** [measured, FL]. A merged bin is the whole flash. Four parts, answer no to erase.
@@ -261,5 +311,11 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
   Replay recorded real answers; measure what the eye sees.
 - **Number springs explode at 8 fps** [measured, AQ]. A big frame dt in the integration. Integrate in 15 ms
   substeps.
+- **A panel starts as another model, once in many starts** [measured once, FR]. Two boards were told apart by which chip
+  answers on I2C, and an answer can be missed: the 7" ran as the 7B and its drawing went past its buffers. Compare what
+  the library found with what the build is for **before** hooks and buffers are set, start again three times at most
+  (counted in NVS), then stay dark with the console alive and the reason in the log.
+- **"About one start in twelve"** [measured, FR]. A rate made up from one event. 84 restarts after it were clean. Say
+  "seen once" and run the count.
 - **A log shown to someone holds the network and the town** [measured, FR]. "WiFi up" names the network and the
   address; map and geocode lines can name the town. Rigs print booleans and counts; mask before sharing.

@@ -144,6 +144,19 @@ themes-and-palettes.md.
 FontBake: fonts-and-font-baking.md. QrBake: `QrBake <url> <core folder>` writes `core/qr_site.c` (first-run-flow.md).
 C#, .NET 8. All converters are C#, not Python.
 
+## What the PC picture cannot show
+
+- **Two cores.** The preview draws with one: a race between two strips is on the glass only
+  (big-panel-at-its-own-rate.md).
+- **The feed.** Late fills, a frame drawn while it is shown, a slow bus.
+- **Real data.** Made-up planes, ships and networks are too few, too steady and too far apart. Feed it answers recorded
+  from the real servers.
+- **A mock drawn on a browser's canvas is half a pixel off.** There a line at x 10 runs between two pixels; here a
+  pixel's middle is the whole number. Coordinates taken from a mock into the firmware go through -0.5 (M: rings and
+  hands sat visibly beside their centre).
+
+Prove a speed-up with it, though: the same screen before and after, every pixel compared, is the quickest test there is.
+
 ## Agents in the loop
 
 An agent can build the preview, read the PNGs and judge a layout without a person. It cannot see an LED or the glass's

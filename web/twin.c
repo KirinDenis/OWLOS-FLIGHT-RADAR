@@ -50,6 +50,7 @@ static uint8_t    s_picked_told;                       /* and the picks by a han
 enum { TWIN_CFG = 1, TWIN_SEL = 2, TWIN_PAGE = 4, TWIN_APP = 8, TWIN_SIDE = 16, TWIN_AIR = 32 };
 #if RADAR_TUBE
 static tube_own_t s_own_told;                          /* the windows' own as the board said them, or was told of them */
+static int        s_own_here;                          /* one of them but the pages was changed here since the board said them */
 #endif
 #if DESK_SQUARE
 static air_t      s_air;                               /* what the board hears for its WIFI SCAN (OWLOS AIR) */
@@ -192,6 +193,7 @@ static void told(void)
     tube_own(&s_ui, &own);
     const int differ = tube_own_differ(&own, &s_own_told);     // PAGE pressed here, or a row of a window's SET: the board too
     s_changed |= (differ & TUBE_PAGES ? TWIN_SIDE : 0) | (differ & TUBE_REST ? TWIN_CFG : 0);
+    s_own_here |= differ & TUBE_REST;
     s_own_told = own;
 #endif
 #if DESK_SQUARE
@@ -209,9 +211,19 @@ static void panel_rgba(const uint16_t *p)              // the panel's RGB565, in
     if (!p) {
         return;
     }
+    static uint32_t red[32], green[64], blue[32];      // looked up: worked out a pixel it was a third of the picture's time
+    if (!red[0]) {
+        for (uint32_t i = 0; i < 32; i++) {
+            red[i] = 0xFF000000u | i * 255u / 31u;
+            blue[i] = (i * 255u / 31u) << 16;
+        }
+        for (uint32_t i = 0; i < 64; i++) {
+            green[i] = (i * 255u / 63u) << 8;
+        }
+    }
     for (int i = 0; i < GFX_PW * GFX_PH; i++) {
-        const uint32_t c = p[i], r = (c >> 11) * 255u / 31u, g = (c >> 5 & 63u) * 255u / 63u, b = (c & 31u) * 255u / 31u;
-        s_rgba[i] = 0xFF000000u | b << 16 | g << 8 | r;
+        const uint32_t c = p[i];
+        s_rgba[i] = red[c >> 11] | green[c >> 5 & 63u] | blue[c & 31u];
     }
 }
 #endif
@@ -440,6 +452,7 @@ EMSCRIPTEN_KEEPALIVE void twin_tube(uint32_t now, int look, int labels, int line
     own.map_ships = (uint8_t)map_ships;
     own.map_light = (uint8_t)map_light;
     own_go(&own, now);
+    s_own_here = 0;
 #else
     (void)now;
     (void)look;
@@ -738,11 +751,13 @@ EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
              o->vectors, o->beam_step, o->clock, o->block, o->autopilot, o->lost, o->conflict, o->type, o->cards, o->sweep,
              o->frames, o->fl_lo, o->fl_hi, s_ui.bare, s_ui.names, o->speed_unit);
 #if RADAR_TUBE
-    const size_t n = strlen(b) - 1;                    // over its }
-    tube_own_t own;
-    tube_own(&s_ui, &own);
-    const int w = tube_own_json(&own, b + n, sizeof b - n - 1);
-    snprintf(b + n + w, sizeof b - n - (size_t)w, "}");
+    if (s_own_here) {                                  // else none of them: one just changed on the board would be put back
+        const size_t n = strlen(b) - 1;                // over its }
+        tube_own_t own;
+        tube_own(&s_ui, &own);
+        const int w = tube_own_json(&own, b + n, sizeof b - n - 1);
+        snprintf(b + n + w, sizeof b - n - (size_t)w, "}");
+    }
 #endif
     return b;
 }

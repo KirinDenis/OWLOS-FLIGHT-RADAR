@@ -572,6 +572,10 @@ void ui_scrolled(ui_t *u, int s);
 /* (chipguyhere) what the page shows pressed under the finger (a button, a row), 0 nothing: the scope
  * under a finger is not a press (it turns or zooms) */
 int  ui_pressed(const ui_t *u);
+#if RADAR_BIG
+int  ui_set_live(const ui_t *u);       // SET is up with the small radar in its window, its beam turning (ui_pages.c)
+int  ui_set_owl(const ui_t *u);        // or with the owl, in the colour of the alarm that lights now
+#endif
 #endif
 #if RADAR_OVERLAY
 /* the boards that put the moving things over the frame as the panel is fed (config.h): ui_strip

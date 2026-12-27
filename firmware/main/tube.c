@@ -4433,7 +4433,7 @@ static void side_plane_of(const ui_t *u, side_plane_t *to, int k)
         tube_what(q, to->what, sizeof to->what);
         const float ft = q->has_alt && !q->ground ? (float)q->alt : 0.0f;
         to->alt = u->cfg.alt_unit == ALT_M ? (int)lroundf(ft * 0.03048f) * 10 : (int)lroundf(ft / 100.0f) * 100;
-        to->kt = (int)lroundf(q->gs);
+        to->kt = (int)lroundf(speed_in(u->opt.speed_unit, q->gs));
     }
     to->far10 = (int)lroundf(sqrtf(p->x * p->x + p->y * p->y) * s_kmpx * 10.0f / unit_km(seen_unit(u)));
     const int a = (int)lroundf((p->nose / (2.0f * (float)M_PI) - (float)s_up / 65536.0f) * 120.0f);
@@ -4562,6 +4562,7 @@ static void facts_make(const ui_t *u, uint32_t now)
         c->have = k >= 0;
         c->picked = s_sel >= 0;
         snprintf(c->high, sizeof c->high, s_sea || u->cfg.alt_unit == ALT_M ? "METRES" : "FEET");
+        snprintf(c->fast, sizeof c->fast, "%s", s_sea || u->opt.speed_unit == SPEED_KT ? "KNOTS" : speed_name(u->opt.speed_unit));
         snprintf(c->far, sizeof c->far, "%s", unit_name(seen_unit(u)));
         if (k >= 0) {
             side_plane_of(u, &c->p, k);

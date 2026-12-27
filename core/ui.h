@@ -30,6 +30,7 @@ enum { SRC_FREE, SRC_FR24 };                       /* where the planes come from
 enum { FREE_ADSB_LOL, FREE_ADSB_FI, FREE_SERVERS };           /* open, no key: airplanes.live and adsb.one closed to strangers */
 enum { DIST_KM, DIST_NM, DIST_MI };
 enum { ALT_FT, ALT_M };
+enum { SPEED_KT, SPEED_KMH, SPEED_MPH, SPEED_UNITS };
 /* the beam over the ground, the flat map, the map in its own colours, the next 24 hours' weather on the dial */
 enum { LOOK_RADAR, LOOK_MAP, LOOK_CLASSIC, LOOK_WEATHER, LOOKS };
 /* the WEATHER look's pages, a tap on the dial or the graph (or BOOT) to the next: the day on the dial, the
@@ -106,6 +107,8 @@ typedef struct {
     uint8_t  frames;       /* SET's FRAMES, the desk boards' buttons and the screen's corners: 0 GLOW, their cuts
                             * burning as 0.18 came; 1 PLAIN, thin lines as up to 0.17 (issue #21) */
     uint8_t  beam_speed;   /* SET's BEAM SPEED, BEAM_*: how long the beam takes to go round (ui_int.h beam_turn_ms) */
+    uint8_t  speed_unit;   /* SET's SPEED, SPEED_*: what a plane's speed is said in, knots till set, wherever ALTITUDE's metres
+                            * go. the instruments, the 7"'s labels and the ships keep their knots, as their feet */
 } scope_opt_t;
 enum { BEAM_FAST, BEAM_MEDIUM, BEAM_SLOW, BEAM_SPEEDS };   /* BEAM SPEED: 6 s a turn as up to 0.19, 12, 20 */
 enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEP_MEDIUM, SWEEP_CLASSIC, SWEEPS };   /* the last two the big face's: FULL elsewhere */
@@ -128,6 +131,8 @@ int   map_zoom_fits(float lat, int z, float unit); /* a range there is */
 #endif
 float unit_km(int dist_unit);                      /* km in one of DIST_* */
 const char *unit_name(int dist_unit);              /* KM, NM or MI */
+float speed_in(int speed_unit, float kt);          /* knots in one of SPEED_* */
+const char *speed_name(int speed_unit);            /* KT, KM/H or MPH */
 
 /* a network the board heard when it looked round */
 typedef struct {

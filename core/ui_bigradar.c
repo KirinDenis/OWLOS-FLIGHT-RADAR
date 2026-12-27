@@ -862,7 +862,7 @@ void bigradar_frame(ui_t *u)
             if (me != (pass == 0)) continue;
             char *l2 = s_mk[j].l2, t[16];                  // kept for the layer
             fmt_label(u, p, t, sizeof t);
-            if (me && p->has_spd) snprintf(l2, sizeof s_mk[j].l2, "%s %dKT", t, (int)lroundf(p->gs));
+            if (me && p->has_spd) snprintf(l2, sizeof s_mk[j].l2, "%s %d%s", t, (int)lroundf(speed_in(u->opt.speed_unit, p->gs)), speed_name(u->opt.speed_unit));
             else snprintf(l2, sizeof s_mk[j].l2, "%s", t);
             const int bw = imx(tw(&FONT_LABEL, plane_name(p), 0), tw(&FONT_LABEL, l2, 0)) + 2 * pad;
             const int TRY[6][2] = { { o, -bh - uu(1) }, { o, uu(1) }, { -o - bw, -bh - uu(1) }, { -o - bw, uu(1) },
@@ -1213,7 +1213,7 @@ static void side_view(const ui_t *u, canvas_t *cv)
     txt(cv, &FONT_SMALL, t, (float)(L.px + L.pw), ay, C_DIM, al(0.8f), T_RIGHT, 0);
     fill(cv, wl - uu(3), P->y + uu(8), 1, P->h - uu(16), C_QUIET, al(0.4f));    // the wind's own part
     txt(cv, &FONT_SMALL, "WIND", (float)(wl + uu(4)), (float)(P->y + uu(19)), title_ink(), 255, T_LEFT, T_SPACED);
-    txt(cv, &FONT_SMALL, "KT", (float)(P->x + P->w - uu(27)), (float)(P->y + P->h - uu(6)), C_DIM, al(0.8f), T_CENTRE, 0);
+    txt(cv, &FONT_SMALL, speed_name(u->opt.speed_unit), (float)(P->x + P->w - uu(27)), (float)(P->y + P->h - uu(6)), C_DIM, al(0.8f), T_CENTRE, 0);
 
     // the planes, the picked one last over the others
     enum { WINDS = 16 };
@@ -1272,7 +1272,7 @@ static void side_view(const ui_t *u, canvas_t *cv)
             wy[j] = prof_y((int)p->alt);
             walt[j] = (int)p->alt;
             wdir[j] = p->wind_dir;
-            wkt[j] = p->wind_kt;
+            wkt[j] = (int)lroundf(speed_in(u->opt.speed_unit, (float)p->wind_kt));
         }
     }
     // the wind up there, as the planes measure it: an arrow the way it blows, at each height a plane told it
@@ -1337,7 +1337,7 @@ static void strip(const ui_t *u, canvas_t *cv, const plane_t *p, const row_t *r)
         fmt_height(u, p->sel_fl * 100, v, sizeof v);
         txt(cv, &FONT_SMALL, v, c2 + (float)tw0, l2, ink2(), 255, T_LEFT, 0);
     } else if (p->has_spd) {
-        snprintf(v, sizeof v, "%d KT", (int)lroundf(p->gs));
+        fmt_speed(u, p->gs, v, sizeof v);
         txt(cv, &FONT_SMALL, v, c2, l2, C_DIM, a2, T_LEFT, 0);
     }
     const float brg = wrap360(atan2f(ex, ny) / D2R);
@@ -1349,13 +1349,13 @@ static void strip(const ui_t *u, canvas_t *cv, const plane_t *p, const row_t *r)
     const float l3 = (float)(y + uu(51)), l4 = (float)(y + uu(67));
     if (p->squawk) snprintf(v, sizeof v, "%04u", (unsigned)p->squawk); else snprintf(v, sizeof v, "-");
     pair(cv, "SQUAWK ", v, c1, l3);
-    if (p->ias && !p->ground) snprintf(v, sizeof v, "%u", (unsigned)p->ias); else snprintf(v, sizeof v, "-");
+    if (p->ias && !p->ground) snprintf(v, sizeof v, "%d", (int)lroundf(speed_in(u->opt.speed_unit, (float)p->ias))); else snprintf(v, sizeof v, "-");
     pair(cv, "IAS ", v, c2, l3);
-    if (p->has_spd) snprintf(v, sizeof v, "%d", (int)lroundf(p->gs)); else snprintf(v, sizeof v, "-");
+    if (p->has_spd) snprintf(v, sizeof v, "%d", (int)lroundf(speed_in(u->opt.speed_unit, p->gs))); else snprintf(v, sizeof v, "-");
     pair_right(cv, "GS ", v, right, l3);
     snprintf(v, sizeof v, "%03d", (int)lroundf(p->track) % 360);
     pair(cv, "TRK ", v, c1, l4);
-    if (p->wind_kt) snprintf(v, sizeof v, "%03u/%u", (unsigned)(p->wind_dir % 360), (unsigned)p->wind_kt); else snprintf(v, sizeof v, "-");
+    if (p->wind_kt) snprintf(v, sizeof v, "%03u/%d", (unsigned)(p->wind_dir % 360), (int)lroundf(speed_in(u->opt.speed_unit, (float)p->wind_kt))); else snprintf(v, sizeof v, "-");
     pair(cv, "WIND ", v, c2, l4);
     if (p->mach) snprintf(v, sizeof v, ".%02u", (unsigned)((p->mach + 5) / 10)); else snprintf(v, sizeof v, "-");
     pair_right(cv, p->mach ? "M" : "M ", v, right, l4);

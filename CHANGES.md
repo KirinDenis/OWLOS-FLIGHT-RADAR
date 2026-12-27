@@ -64,6 +64,10 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
   first, so after the update the beam goes round half as fast as up to 0.18, till FAST is picked. On every board
   with a beam; the 7"'s own radar has BEAM in its app's SET. GET and SET call it `beam_speed`: 0 FAST, 1 MEDIUM, 2
   SLOW. The site's settings do not have it.
+- SET, UNITS, SPEED: a plane's speed, and the wind it measures, in knots, km/h or mph. It was in knots alone, beside
+  heights in metres. Knots at first, on every board: the label, the list, the plane's card. The instruments keep
+  their knots and feet, the ships their knots. GET and SET call it `speed_unit`: 0 knots, 1 km/h, 2 mph.
+  The site's settings have it under UNITS too, and its console: `set speed=kmh`.
 - Every board has a screen twin of its own on the site, built with its firmware, so the picture beside a board is
   its own pages; a board on an older version gets the twin of that version. The 7"'s twin runs the 7"'s own tube.
   The radar in a page, `/radar/`, is now the big face. The board list shows a picture of each kind of screen.

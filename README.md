@@ -492,6 +492,8 @@ On the big screens the desk can lie on a 3D map of home, drawn on the site and s
   millimetres or inches. AUTO, the first, is what home's country uses: Fahrenheit, inHg, mph and inches
   in the US, mph in the UK, mmHg in the lands that kept it, m/s in the north and the east. The site's
   UNITS tab has them too.
+- **SPEED** there says a plane's speed, and the wind it measures, in knots, km/h or mph: in the label, the list and its
+  card, on every board. Knots at first. The instruments keep their knots and feet, the ships their knots.
 - The site shows WEATHER as the board does, on its screen of the board and in the demo without one.
   The page asks Open-Meteo for the same forecast itself, from the browser, and only while that look is
   up. The board's settings there have the look and the page that is up under VIEW, the warnings under
@@ -544,7 +546,7 @@ On the big screens the desk can lie on a 3D map of home, drawn on the site and s
   - **TYPE**: the label says the plane's type, `B738`, where it says the height; a plane that has not said its
     type keeps its height there. Its colour says the height either way.
   - **DATA BLOCK**: the label says climbing or coming down, and the speed in tens of knots, as a
-    controller's data block does: `37` is 370 kt.
+    controller's data block does: `37` is 370 kt. With SPEED in km/h or mph, tens of those.
   - **AUTOPILOT**: the label says the height set on the autopilot, when the plane sends it: `FL280>350`.
   - **VECTORS**: a line ahead of each plane, its length says how fast.
   - **SWEEP**: the beam as bright as ever (FULL), DIM, or OFF, the ground then lit evenly. Not on e-paper,
@@ -836,8 +838,8 @@ the way a shell works on files, and a line typed there acts on the live board at
   MAC when two are alike. `use NAME` shows one, `use all` all of them.
 - `set NAME=VALUE ...` on the board on show, `--board NAME` on another, `--all` on every one: theme, look,
   range, map_up, map, names, labels, cards, frames, flip, backlight, night, dimming, touch, wxpage, wx_for,
-  look_for, source, server, ground, watch, count_me, alerts, distance, altitude, temp, pressure, wind, rain,
-  lowest, highest, type, block, autopilot, vectors, sweep, beam_step, clock, lost, conflict, led, led_near,
+  look_for, source, server, ground, watch, count_me, alerts, distance, altitude, speed, temp, pressure, wind,
+  rain, lowest, highest, type, block, autopilot, vectors, sweep, beam_step, clock, lost, conflict, led, led_near,
   led_screen, led_level, led_hold, led_test, led_red. As many at once as you like: `set look=radar theme=amber
   backlight=25 --all`, `set wx_for=1 look_for=3`, `set lowest=100 highest=all led=sos,near led_near=5`
   (a height as a flight level, hundreds of feet), `set map_up=90 watch=BAW123,G-EUPT` (commas, no spaces;
@@ -871,7 +873,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
 - `OWLOS GET` is answered with `OWLOS CFG {...}`: the network's name, `nets` (all it remembers, names only;
   `OWLOS SET {"forget":"name"}` takes one out), home (`lat`, `lon`, `place`, `country`), `src`, whether a
   `key` is stored, `up`, `flip`, `theme`, `look`, `map`, `ground`, `watch`, `vectors`, `beam_step`, `clock`,
-  `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `beam_speed`, `frames`, `fl_lo`, `fl_hi`, `utc` (seconds since
+  `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `beam_speed`, `speed_unit`, `frames`, `fl_lo`, `fl_hi`, `utc` (seconds since
   1970, 0 not known), `led`, `led_level`, `led_hold`, `led_near`, `led_red`, `version`, `newest` (the
   site's, `""` not heard yet), `uptime` and `ran` in seconds, `reset`, `help` (counted on the map of boards:
   0 never asked, 1 yes, 2 no), `bare` (1 the radar and the weather without their panel), `alerts` (the
@@ -889,7 +891,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   on the ground shown, 0 hidden), `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`,
   `type` (each 1 on, 0 off), `cards` (1 CLEAR, the map seen through the cards under the writing, 0 SOLID),
   `sweep` (the radar's beam: 0 FULL, 1 DIM, 2 OFF; on the big screens 0 is SOFT, 3 MEDIUM, 4 CLASSIC), `beam_speed`
-  (once round: 0 FAST 6 s, 1 MEDIUM 12 s, 2 SLOW 20 s; 0.19 on), `frames` (0 GLOW, 1 PLAIN; 0.18.5 on), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
+  (once round: 0 FAST 6 s, 1 MEDIUM 12 s, 2 SLOW 20 s; 0.19 on), `speed_unit` (the planes': 0 knots, 1 km/h, 2 mph), `frames` (0 GLOW, 1 PLAIN; 0.18.5 on), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
   (`"EZY12AB, G-EUPT"`, `""` empties it), `led` (what lights it, added up: 1 SOS, 2 in range, 4 take-off, 8
   landing, 16 any near, 32 no data, 64 weather), `led_near` (1, 2, 5 or 10 of the distance unit),
   `led_level` (0 low, 1 mid, 2 high), `led_hold` (0 till touched, 1 10 s, 2 while it lasts), `led_red` (4 or

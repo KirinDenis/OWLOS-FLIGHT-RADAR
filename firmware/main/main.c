@@ -1690,7 +1690,7 @@ static void say_cfg(void)
     cfg_line(line, CFG_LINE, "OWLOS CFG {\"ssid\":\"%s\",\"nets\":[%s],\"lat\":%.5f,\"lon\":%.5f,\"place\":\"%s\",\"country\":\"%s\",\"src\":\"%s\",\"key\":%s,"
            "\"up\":%d,\"flip\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"watch\":\"%s\","
            "\"vectors\":%d,\"beam_step\":%d,\"clock\":%d,\"block\":%d,\"autopilot\":%d,\"lost\":%d,\"conflict\":%d,\"type\":%d,\"cards\":%d,"
-           "\"sweep\":%d,\"beam_speed\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
+           "\"sweep\":%d,\"beam_speed\":%d,\"speed_unit\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
            "\"led\":%d,\"led_level\":%d,\"led_hold\":%d,\"led_near\":%d,\"led_red\":%d,\"version\":\"%s\",\"newest\":\"%s\","
            "\"uptime\":%u,\"ran\":%u,\"reset\":\"%s\",\"screen\":%d,"
            "\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,\"labels\":%d,\"help\":%d,\"bare\":%d,\"alerts\":%d,\"names\":%d%s%s%s}\n",
@@ -1698,7 +1698,7 @@ static void say_cfg(void)
            json_esc(s_cfg.place, place, sizeof place), json_esc(s_cfg.country, country, sizeof country),
            s_cfg.source == SRC_FR24 ? "fr24" : "free", s_sec.key[0] ? "true" : "false", s_cfg.up, s_cfg.flip,
            s_cfg.theme, s_cfg.look, s_cfg.map, s_cfg.ground, watch, s_opt.vectors, s_opt.beam_step, s_opt.clock,
-           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.beam_speed, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
+           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.beam_speed, s_opt.speed_unit, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
            (unsigned)net_utc(), led, s_light_cfg.level, s_light_cfg.hold,
            light_near_units(&s_light_cfg), light_red_gpio(&s_light_cfg), FLIGHT_VERSION, s_newest,
            (unsigned)(esp_timer_get_time() / 1000000), (unsigned)s_ran_s, s_reset, s_screen,   // uptime past 49.7 days too
@@ -1858,6 +1858,7 @@ static int set_opt(const char *j, scope_opt_t *o)
     if (json_num(j, "fl_hi", &v) && v >= 0 && v <= SCOPE_FL_MAX) { o->fl_hi = (int16_t)v; opted = 1; }
     if (json_num(j, "sweep", &v) && v >= 0 && v < SWEEPS) { o->sweep = (uint8_t)v; opted = 1; }   // 0 FULL, 1 DIM, 2 OFF (issue #14)
     if (json_num(j, "beam_speed", &v) && v >= 0 && v < BEAM_SPEEDS) { o->beam_speed = (uint8_t)v; opted = 1; }   // 0 FAST, 1 MEDIUM, 2 SLOW
+    if (json_num(j, "speed_unit", &v) && v >= 0 && v < SPEED_UNITS) { o->speed_unit = (uint8_t)v; opted = 1; }   // 0 KT, 1 KM/H, 2 MPH
     return opted;
 }
 

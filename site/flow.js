@@ -81,11 +81,13 @@ const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', 
  * says them */
 const LOOK_WORDS = { radar: 'the planes round your home on a radar scope', map: 'a map, north up, home in the middle', classic: 'the same map in OpenStreetMap\'s colours', weather: 'the forecast and the weather now' };
 /* the console's words for the rest of the board's SET page, each list in the order the board numbers it: LABELS
- * (core/ui_pages.c: 0 ALL, 1 PICKED), DISTANCE and ALTITUDE (core/ui.h DIST_*, ALT_*), and the LED's events, how
- * bright and how long (core/light.h LIGHT_*) */
+ * (core/ui_pages.c: 0 ALL, 1 PICKED), DISTANCE, ALTITUDE and SPEED (core/ui.h DIST_*, ALT_*, SPEED_*), and the
+ * LED's events, how bright and how long (core/light.h LIGHT_*) */
 const LABELS = ['all', 'picked'];
 const DISTANCES = ['km', 'nm', 'mi'];
 const ALTITUDES = ['ft', 'm'];
+const SPEEDS = ['kt', 'kmh', 'mph'];                   // the planes' speed (0.19 on), the words WIND has
+const SPEEDS_SHOWN = ['KNOTS', 'KM/H', 'MPH'];         // as the board's own SET has them
 const LED_EVENTS = ['sos', 'range', 'takeoff', 'landing', 'near', 'nodata', 'weather'];
 const LED_LEVELS = ['low', 'mid', 'high'];
 const LED_HOLDS = ['touch', '10s', 'while'];
@@ -223,7 +225,7 @@ class Screen {
     this.canvas.className = 'screen';
     this.canvas.setAttribute('aria-label', "the radar's screen");
     this.finger = { down: 0, pressed: 0, x: 0, y: 0 };
-    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0, sweep: 0, frames: 0 };
+    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0, sweep: 0, frames: 0, speed_unit: 0 };
     this.m = null;
     this.drawn = false;
     this.last = 0;
@@ -313,7 +315,7 @@ class Screen {
 
   setOpts() {
     const o = this.opts;
-    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards, o.sweep ?? 0, o.frames ?? 0);
+    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards, o.sweep ?? 0, o.frames ?? 0, o.speed_unit ?? 0);
   }
 
   /* one setting by its console word. false: no such thing */
@@ -343,6 +345,9 @@ class Screen {
       this.apply({ dist_unit: DISTANCES.indexOf(value) });
     } else if (name === 'altitude' && ALTITUDES.includes(value)) {
       this.apply({ alt_unit: ALTITUDES.indexOf(value) });
+    } else if (name === 'speed' && SPEEDS.includes(value) && this.opts.speed_unit !== undefined) {   // undefined: a board before 0.19
+      this.opts.speed_unit = SPEEDS.indexOf(value);
+      this.setOpts();
     } else if ((name === 'lowest' || name === 'highest') && this.opts.fl_lo !== undefined) {
       // a flight level, hundreds of feet, or all. taken as it is, as the board's USB SET takes it: cat config into
       // another board's config gives it both whichever comes first. the pane's - and + step as the board's own SET
@@ -376,7 +381,7 @@ class Screen {
     // a board before 0.16 (no alerts) has three looks. one flashed back from a beta can keep WEATHER's 3, which it draws as MAP
     const look = c.alerts === undefined && c.look >= LOOKS.indexOf('weather') ? LOOKS.indexOf('map') : c.look;
     this.apply({ range: c.range, up: c.up, theme: c.theme, look, map: c.map, ground: c.ground, dist_unit: c.dist_unit, alt_unit: c.alt_unit, labels: c.labels });
-    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards, sweep: c.sweep, frames: c.frames });   // type, cards, sweep: undefined on a board before 0.17, which has none; frames before 0.18.5
+    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards, sweep: c.sweep, frames: c.frames, speed_unit: c.speed_unit });   // type, cards, sweep: undefined on a board before 0.17, which has none; frames before 0.18.5; speed_unit before 0.19
     this.setOpts();
     if (c.bare !== undefined) {                        // the radar without its panel: a board before 0.13 does not say
       this.m._twin_bare(c.bare);
@@ -1203,6 +1208,7 @@ const FILES = {
       ...(u.screen.opts.frames !== undefined ? [`frames=${FRAMES[u.screen.opts.frames] ?? FRAMES[0]}`] : []),
       `map_up=${c.up || 'north'}`, `map=${c.map ? 'on' : 'off'}`, `ground=${c.ground ? 'on' : 'off'}`, `labels=${LABELS[c.labels] ?? LABELS[0]}`,
       `distance=${DISTANCES[c.dist_unit] ?? DISTANCES[0]}`, `altitude=${ALTITUDES[c.alt_unit] ?? ALTITUDES[0]}`,
+      ...(u.screen.opts.speed_unit !== undefined ? [`speed=${SPEEDS[u.screen.opts.speed_unit] ?? SPEEDS[0]}`] : []),
       ...(u.screen.opts.fl_lo !== undefined ? [`lowest=${u.screen.opts.fl_lo || 'all'}`, `highest=${u.screen.opts.fl_hi || 'all'}`] : []),
       ...(u.cfg?.led !== undefined ? [`led=${maskWords(u.cfg.led, LED_EVENTS)}`] : []),
       ...(u.cfg?.watch !== undefined ? [`watch=${u.cfg.watch.replaceAll(' ', '') || 'none'}`] : []),
@@ -1228,7 +1234,7 @@ const boardApi = {
     ...Object.entries(UNITS).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`)), ...WX_PAGES.map((p) => `wxpage=${p}`),
     ...Object.entries(TURNS).flatMap(([k, steps]) => steps.map((m) => `${k}=${m || 'off'}`)), 'led_screen=on', 'led_screen=off',
     'map_up=north', 'map=on', 'map=off', 'ground=on', 'ground=off', 'watch=none', 'led_test=on', 'touch=align', ...LABELS.map((v) => `labels=${v}`), ...DISTANCES.map((v) => `distance=${v}`),
-    ...ALTITUDES.map((v) => `altitude=${v}`), 'lowest=all', 'highest=all', 'led=all', 'led=none', ...LED_EVENTS.map((v) => `led=${v}`),
+    ...ALTITUDES.map((v) => `altitude=${v}`), ...SPEEDS.map((v) => `speed=${v}`), 'lowest=all', 'highest=all', 'led=all', 'led=none', ...LED_EVENTS.map((v) => `led=${v}`),
     ...Object.entries(OWN).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`))],
   set: setOne,
   async send(u, line) {
@@ -2259,6 +2265,7 @@ function secUnits(u, el) {
   el.innerHTML = [
     srow('DISTANCE', 'km, nautical miles or miles', DISTANCES.map((w, i) => sChip(w.toUpperCase(), `distance=${w}`, c.dist_unit === i)).join('')),
     srow('ALTITUDE', 'feet or metres', ALTITUDES.map((w, i) => sChip(w.toUpperCase(), `altitude=${w}`, c.alt_unit === i)).join('')),
+    u.screen.opts.speed_unit !== undefined ? srow('SPEED', 'knots, km/h or mph', SPEEDS.map((w, i) => sChip(SPEEDS_SHOWN[i], `speed=${w}`, u.screen.opts.speed_unit === i)).join('')) : '',
     ...Object.entries(UNITS).filter(([, n]) => g[n.key] !== undefined).map(([name, n]) => srow(n.title.toUpperCase(),
       name === 'temp' && g.cc ? `${UNIT_WORDS.temp} (${g.cc.toUpperCase()})` : UNIT_WORDS[name],
       n.words.map((w, i) => sChip(n.shown[i], `${name}=${w}`, g[n.key] === i)).join(''), n.words.length > 3)),

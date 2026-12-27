@@ -493,15 +493,15 @@ EMSCRIPTEN_KEEPALIVE int twin_changed(void)
 // the same settings the other way: the JSON for OWLOS SET
 EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
 {
-    static char b[352];
+    static char b[384];
     const fr_cfg_t *c = &s_ui.cfg;
     const scope_opt_t *o = &s_ui.opt;
     snprintf(b, sizeof b, "{\"up\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,"
                           "\"labels\":%d,\"vectors\":%d,\"beam_step\":%d,\"clock\":%d,\"block\":%d,\"autopilot\":%d,\"lost\":%d,"
-                          "\"conflict\":%d,\"type\":%d,\"cards\":%d,\"sweep\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"bare\":%d,\"names\":%d}",
+                          "\"conflict\":%d,\"type\":%d,\"cards\":%d,\"sweep\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"bare\":%d,\"names\":%d,\"speed_unit\":%d}",
              c->up, c->theme, c->look, c->map, c->ground, (double)c->range, c->dist_unit, c->alt_unit, c->labels,
              o->vectors, o->beam_step, o->clock, o->block, o->autopilot, o->lost, o->conflict, o->type, o->cards, o->sweep,
-             o->frames, o->fl_lo, o->fl_hi, s_ui.bare, s_ui.names);
+             o->frames, o->fl_lo, o->fl_hi, s_ui.bare, s_ui.names, o->speed_unit);
     return b;
 }
 
@@ -593,7 +593,7 @@ EMSCRIPTEN_KEEPALIVE void twin_pick(uint32_t icao)
 }
 
 EMSCRIPTEN_KEEPALIVE void twin_opt(int vectors, int beam_step, int clock, int block, int autopilot, int lost, int conflict,
-                                   int fl_lo, int fl_hi, int type, int cards, int sweep, int frames)
+                                   int fl_lo, int fl_hi, int type, int cards, int sweep, int frames, int speed_unit)
 {
     scope_opt_t *o = &s_ui.opt;
     o->vectors = (uint8_t)vectors;
@@ -609,6 +609,7 @@ EMSCRIPTEN_KEEPALIVE void twin_opt(int vectors, int beam_step, int clock, int bl
     o->cards = (uint8_t)(cards != 0);                  // CLEAR (issue #20); a board before 0.17 does not say: SOLID
     o->sweep = (uint8_t)(sweep > 0 && sweep < SWEEPS ? sweep : SWEEP_FULL);   // DIM, OFF (issue #14); none said: FULL
     o->frames = (uint8_t)(frames == 1);                // PLAIN (issue #21); a board before 0.18.5 does not say: GLOW
+    o->speed_unit = (uint8_t)(speed_unit > 0 && speed_unit < SPEED_UNITS ? speed_unit : SPEED_KT);   // none said: knots
 }
 
 EMSCRIPTEN_KEEPALIVE void twin_sky_begin(uint32_t now, const char *server)

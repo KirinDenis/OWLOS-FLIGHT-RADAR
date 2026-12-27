@@ -443,7 +443,13 @@
     font: 700 12px var(--mono); letter-spacing: 1.5px; cursor: pointer;
   }
   .histall:hover { box-shadow: 0 0 12px rgba(92, 225, 255, .5); }
-  #histopen { display: block; margin: 0 auto; font: 400 14px var(--mono); }
+  #history { scroll-margin: 54px 0 12px; }
+  #histopen {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 14px; background: rgba(6, 20, 44, .8); border: 1px solid var(--line); border-radius: 4px;
+    font: 700 14px var(--mono); letter-spacing: .5px; text-align: left; text-decoration: none;
+  }
+  #histopen::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0 auto; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  #histopen:hover { color: var(--focus); border-color: var(--prim); }
   .growhint { margin: 6px 0 0; color: var(--dim); font: 400 11px var(--mono); opacity: .8; }
   .towerpart, .towerfloor { pointer-events: auto; cursor: pointer; background: none; border: 0; padding: 2px 4px; }
   .towerpart.off { opacity: .35; }

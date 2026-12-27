@@ -102,8 +102,13 @@ void side_set(const side_env_t *e, const side_set_t *s)
             }
         }
     }
+    int rows = 0;
+    while (rows < SIDE_ASKS && s->a[rows].kind) {
+        rows++;
+    }
+    const int under = 175 + (rows - 1) * SET_ROW, step = rows > 1 && s->nl > 6 ? 20 : 26;   // two rows over all eight of them: closer
     for (int k = 0; s->list && k < s->nl; k++) {       // under the rows, WATCH's: each one and what it does now, a lamp before the near
-        const int y = 175 + k * 26, lit = s->l[k].lit;
+        const int y = under + k * step, lit = s->l[k].lit;
         if (lit) {
             ink_bar(L, y - 12, 4, 13, BRIGHT);
         }
@@ -111,9 +116,9 @@ void side_set(const side_env_t *e, const side_set_t *s)
         text_r(R, y, s->l[k].say, &FONT_SIDE_S, lit ? BRIGHT : DIM);
     }
     if (s->list && !s->nl) {                           // nobody on it: what it is for
-        text(L, 175, s->none[0], &FONT_SIDE_S, TEXT);
-        text(L, 201, s->none[1], &FONT_SIDE_S, DIM);
-        text(L, 227, s->none[2], &FONT_SIDE_S, DIM);
+        text(L, under, s->none[0], &FONT_SIDE_S, TEXT);
+        text(L, under + 26, s->none[1], &FONT_SIDE_S, DIM);
+        text(L, under + 52, s->none[2], &FONT_SIDE_S, DIM);
     }
     part_colour(e);
     part_close(e);

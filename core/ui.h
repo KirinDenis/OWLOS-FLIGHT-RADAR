@@ -616,6 +616,7 @@ void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, floa
 int  bigdesk_frost_size(void);
 void bigdesk_frost(const uint32_t *pic, uint32_t *frost);
 int bigdesk_fits(int w, int h);
+void bigdesk_thumb_give(void);                         /* SET's small picture of it: its memory given back (the 7"'s tube) */
 /* the camera the picture was drawn with, the browser's three.js (deskpic.c), so the planes stand on it where they are: a
  * point of the scene, x km east and z km south of home, y up in the site's heights (site/map/js/map.js shown), goes
  * onto the glass by m. under the planes the ground's heights, a grid round home. NULL: no planes on the picture */

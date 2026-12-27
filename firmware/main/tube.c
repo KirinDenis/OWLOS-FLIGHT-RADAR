@@ -5020,6 +5020,7 @@ static void heap_give(void)
 
 static int heap_take(void)
 {
+    bigdesk_thumb_give();                              // enter: the background is not being drawn, and the pages are this task's
     static const size_t BYTES[HEAPS] = { SIDE_ROOM, SIDE_SIX_ROOM };
     static const size_t FAST[FASTS] = { sizeof(strip_t), sizeof(strip_t), NB * AN_N * 2, NEARN * NEARN * 2 + 2 * (PH + 1) * sizeof(uint16_t) + 2 * PH * sizeof(int16_t) +
                                         MAX_BLIPS * sizeof(blip_t) + GRAIN_N + NB };
@@ -5045,8 +5046,11 @@ static int heap_take(void)
             s_fast[k] = heap_caps_calloc(1, FAST[k], MALLOC_CAP_SPIRAM);
         }
         if (!s_fast[k]) {
-            ESP_LOGE(TAG, "no memory for the lens's rows: RAM %u free, %u in one piece", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+            if (!s_short_at) {                         // the strips are the RAM's, the tables the PSRAM's when the RAM is short
+                ESP_LOGE(TAG, "no memory for the lens's %s: %u bytes wanted, RAM %u free, %u in one piece, PSRAM %u, %u", strip ? "rows" : "tables", (unsigned)FAST[k],
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+            }
             heap_give();
             return 0;
         }

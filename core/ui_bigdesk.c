@@ -493,6 +493,16 @@ int bigdesk_thumb(const ui_t *u, canvas_t *cv, int x, int y, int s, int r)
     return 1;
 }
 
+/* its memory given back, 37 KB a core: the tube asks while no core draws a page, and its own rooms leave less than that.
+ * kept for good, one look at SET and no app of the 7" opened any more (2026-12-27). SET makes it again */
+void bigdesk_thumb_give(void)
+{
+    for (int k = 0; k < 2; k++) {
+        free(s_thumb[k].px);
+        s_thumb[k].px = NULL;
+    }
+}
+
 /* the desk's boxes, for a small picture of it (SET's SCREEN): its windows, its two keys, the owl's round */
 void bigdesk_layout(box_t win[4], box_t chip[2], box_t *owl)
 {

@@ -2886,6 +2886,18 @@ static int page_changed(void)
     return 1;
 }
 
+#if RADAR_TUBE
+/* its two copies given back, 55 KB: the tube's apps want all but some 30 KB. kept for good, one look at SET and no app opened
+ * till a restart (2026-12-28). the next page makes them again */
+static void page_sig_give(void)
+{
+    for (int i = 0; i < 2; i++) {
+        free(s_sig[i]);
+        s_sig[i] = NULL;
+    }
+}
+#endif
+
 #if !DISP_JC8012
 /* is the page to be drawn? what it shows has changed, a finger went down or up, or another page is on the glass. and
  * every two seconds, for what is not in the ui's state (the desk's picture under it). it was drawn over and over: SET
@@ -4701,6 +4713,9 @@ static void ui_task(void *arg)
         air_step(now);                                 // WIFI SCAN's heard frames put together, before the frame shows them
 #endif
 #if RADAR_TUBE
+        if (tube_waits(&s_ui)) {                       // it asks for its memory now, and no page is drawn before it
+            page_sig_give();
+        }
         const int tube = tube_frame(&s_ui, now, s_bg_busy);
         if (tube < 0) s_bg_view = -1;                  // on the glass is none of the pages
         if (tube <= 0) frame_layered(now);

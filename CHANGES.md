@@ -118,6 +118,13 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
 - When the planes' server gives no answer, the planes a board lets go after half a minute leave its twin and the site's
   map too. They stayed there till the next answer.
 - On the Waveshare 7 a LOOK picked just before another app opens is kept. It went back to the one before.
+- On the Waveshare 7 the map of a new place comes whole. With RADAR or MAP open the memory left was too short for a tile's
+  answer, 17 KB in one piece, and each round of tiles stopped after a few. Now the planes' connections are closed before
+  the tiles are asked for, and a server's certificate is not kept once it was checked. 52 new tiles at four ranges came
+  with none broken. And the desk's map of a new place is made once: after an app was left it was begun and given up
+  again and again.
+- The round 1.28" boards do not keep the certificate either, for more free memory. One was down to 192 bytes in a night
+  and started again by itself, once in 13 hours.
 
 ## 0.18.5 (beta)
 

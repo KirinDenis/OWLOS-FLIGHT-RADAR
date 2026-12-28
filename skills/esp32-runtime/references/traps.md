@@ -163,7 +163,15 @@ Thermo Relay, AQ Air Quality UI, FL Web Flasher, FE FusionEdge, FN a contributor
 - **"At the least" of one heap falls, and the other one is at fault** [measured, FR]. The lowest free size of 8-bit
   memory is the sum of both heaps. Read the PSRAM's own number too.
 - **Memory kept for good after one look at a page** [measured, FR]. A small picture for a settings tab was made once and
-  never given back. Test by opening every page once and then the hungriest app, not the app alone.
+  never given back. Test by opening every page once and then the hungriest app, not the app alone. It came a second time
+  in the same place: two copies of the ui's state (28 KB each), kept to see whether the settings page had changed, and no
+  app opened till a restart. Whoever asks for the big memory first has every page's leftovers given back.
+- **The map is fine at home and full of holes at a new place** [measured, FR, 7" S3]. Home's tiles are kept in the flash,
+  so a bench never downloads one, and the want of memory for a tile's answer does not show. Test the map with a place the
+  board never had, a public one, at several ranges.
+- **A thing given up is begun again for ever** [measured, FR]. The flag that stops the map's makers was put up as an app
+  was left and taken down only as the next one opened. The desk's map, asked for in between, was begun and stopped six
+  times a second. Whoever puts a stop flag up takes it down when the work has stopped.
 - **76 KB malloc fails after WiFi** [measured, WR]. 792 x 24 x 4 in one piece. Strips of 8 rows on the wide e-paper.
 - **Inflater can't start** [measured, FR]. ROM tinfl wants 32 KB in one piece, largest block ~24 KB. Own inflater,
   window in small pieces.

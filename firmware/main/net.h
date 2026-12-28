@@ -27,6 +27,7 @@ int  net_bssid(uint8_t *out);                    // the access point it is on, 6
  * answer; *status = the HTTP status */
 typedef void (*net_sink_fn)(void *ctx, const char *data, int len);
 int  net_get(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status);
+void net_let_go(void);                                 /* the kept connections closed, their memory for something else (the 7"'s tube) */
 /* (chipguyhere) since the last call: net_get requests on a kept connection, connections made */
 void net_get_stats(uint32_t *reused, uint32_t *fresh);
 /* the desktop's lines (ui.h nsrc_t): net_get notes each question and answer by the host asked; a request made

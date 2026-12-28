@@ -5,3 +5,6 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_2mb.csv"
 # the flash at 80 MHz on four lines: the C3 runs most of its code from it
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+# no PSRAM: the server's certificate is checked in the handshake as before, but not kept after it, as on the classic ESP32
+# boards. with it kept the round 1.28"'s heap went down to 192 bytes, and the board started again after 4 hours (2026-12-28)
+# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set

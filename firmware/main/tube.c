@@ -6026,6 +6026,7 @@ static void leave(ui_t *u)
     }
     disp_tube_third(NULL);
     s_making = 0;
+    s_mk_stop = 0;                                     // given up: the desk's own map (map_keep) is made next, and not stopped
     s_z = 0;
     memset(s_L, 0, s_L_room);                                // the strips' canvases: nothing on them
     memset(s_rows, 0, s_rows_room);

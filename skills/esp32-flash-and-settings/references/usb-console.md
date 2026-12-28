@@ -471,7 +471,8 @@ on its way is not shown, and the board is asked again right after it: 830 presse
 
 **A twin that sent settings nobody touched.** The page's SET carried all of the 7"'s own settings each time, as the twin
 had them, so one changed on the board a moment before was set back. They go only when one of them was changed on the
-page (tested with the fake board).
+page, and the mark for it goes down when the board said OK to a line that has them as they are now: one changed since
+still goes with the next line (measured on the 7", 2026-12-28).
 
 **A SET cut short was run whole, by the next page.** The line buffer outlives a page: a tab closed, or the
 cable pulled, while a SET went leaves its front in it. The page sends a newline first, and that newline ran

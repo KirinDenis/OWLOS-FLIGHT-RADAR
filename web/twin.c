@@ -762,6 +762,23 @@ EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
     return b;
 }
 
+/* the board took this line of twin_set_json's: the windows' own as they are now were in it, so the next line leaves them
+ * out again. one changed since is not in it, and goes with the next */
+EMSCRIPTEN_KEEPALIVE void twin_set_taken(const char *json)
+{
+#if RADAR_TUBE
+    char b[320];
+    tube_own_t own;
+    tube_own(&s_ui, &own);
+    const int w = tube_own_json(&own, b, sizeof b);
+    if (w > 0 && w < (int)sizeof b && strstr(json, b)) {
+        s_own_here = 0;
+    }
+#else
+    (void)json;
+#endif
+}
+
 // the map's names on the dark looks, NAMES_* (core/ui.h), as the board keeps them: SET's MAP NAMES, the console
 EMSCRIPTEN_KEEPALIVE void twin_names(int style)
 {

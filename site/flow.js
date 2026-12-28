@@ -368,6 +368,15 @@ class Screen {
     return this.m.UTF8ToString(this.m._twin_set_json());
   }
 
+  // the board took this line of setJson's. a twin of a version before it has no such word
+  setTaken(json) {
+    if (this.m._twin_set_taken) {
+      const line = this.m.stringToNewUTF8(json);
+      this.m._twin_set_taken(line);
+      this.m._free(line);
+    }
+  }
+
   /* what a board says of itself: how this screen shows it from now on */
   fromBoard(c) {
     this.home = { lat: c.lat, lon: c.lon, place: c.place, country: c.country };
@@ -1208,7 +1217,7 @@ function setOne(u, name, value) {
     return false;
   }
   if (u?.link) {
-    u.link.keepSet(() => s.setJson()).catch((e) => console.warn(e));
+    u.link.keepSet(() => s.setJson(), (line) => s.setTaken(line)).catch((e) => console.warn(e));
   }
   drawPane(u);
   return true;
@@ -1504,7 +1513,7 @@ async function attach(link, port, who) {
   u.screen.fromBoard(c);
   u.screen.onChange = (what) => {
     if (what & 1) {
-      link.keepSet(() => u.screen.setJson()).catch((e) => console.warn(e));
+      link.keepSet(() => u.screen.setJson(), (line) => u.screen.setTaken(line)).catch((e) => console.warn(e));
       /* the board says no CFG for a SET it was sent: the range zoomed here is the page's to know, and the map's (it
        * went as wide only after a reload). the rest stays as the board said it: an older board has fewer settings */
       const { range, dist_unit } = u.screen.cfg();

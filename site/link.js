@@ -183,8 +183,8 @@ export class Link {
    * was lost or came cut short, about one in forty while maps were made, and the board stayed with the old setting.
    * text gives the settings as they are when they go: a row of presses waits for the answer and goes as one, the last.
    * not taken three times: the board is asked what it has, and the page shows that. asked too when it said its settings
-   * meanwhile (setSaid) */
-  async keepSet(text) {
+   * meanwhile (setSaid). took hears the line the board took */
+  async keepSet(text, took = null) {
     this.setText = text;
     if (this.setting) {
       return;
@@ -196,7 +196,11 @@ export class Link {
         this.setText = null;
         let taken = false;
         for (let t = 0; t < 3 && !taken && !this.setText && !this.ended; t++) {
-          taken = await this.sendSet(now(), 3000) === 'OWLOS OK';
+          const line = now();
+          taken = await this.sendSet(line, 3000) === 'OWLOS OK';
+          if (taken) {
+            took?.(line);
+          }
         }
         if ((!taken || this.setHeld) && !this.setText && !this.ended) {
           this.setHeld = false;

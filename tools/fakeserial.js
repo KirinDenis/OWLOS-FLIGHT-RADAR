@@ -20,6 +20,12 @@
     return ((c ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
   };
   const bytesOf = (b64) => Uint8Array.from(atob(b64 ?? ''), (ch) => ch.charCodeAt(0));
+  const SIDE_PAGES = 5;                                // as many as the 7"'s side has (firmware/main/tube.c)
+  // a page line's four numbers. cut short, or none of it: null, and the board passes it by
+  const fourOf = (s) => {
+    const four = s.trim().split(/\s+/).map(Number);
+    return four.length === 4 && four.every((v) => Number.isInteger(v) && v >= 0) ? four : null;
+  };
   class FakePort extends EventTarget {
     constructor(b) {
       super();
@@ -248,14 +254,16 @@
           this.deskSay(false);                         // not said back: the board knows the page asked
         } else if (l.startsWith('OWLOS AIR AT ')) {    // WIFI SCAN's page turned on the twin
           (this.b.ats ??= []).push(l.slice(13));
-          if (!this.lost()) {
+          if (!this.lost() && fourOf(l.slice(13))) {
             this.b.at = l.slice(13);
             this.line(`OWLOS AIR AT ${this.b.at}`);
           }
         } else if (l.startsWith('OWLOS SIDE ')) {      // PAGE pressed on the 7"'s twin: here too, and said back
           (this.b.sides ??= []).push(l.slice(11));
-          if (!this.lost()) {
-            this.b.side = l.slice(11);
+          const pages = fourOf(l.slice(11));
+          if (!this.lost() && pages) {
+            const was = fourOf(this.b.side ?? '0 0 0 0');
+            this.b.side = pages.map((v, i) => (v < SIDE_PAGES ? v : was[i])).join(' ');   // a page there is none of: as it was
             this.line(`OWLOS SIDE ${this.b.side}`);
           }
         } else if (l.startsWith('OWLOS SET ')) {

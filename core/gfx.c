@@ -759,8 +759,18 @@ void gfx_arc(canvas_t *cv, float cx, float cy, float r, float deg0, float deg1, 
 
 /* 4x4 ordered (bayer) dither 888 -> 565, then byte swap to big endian so DMA can send the buffer
  * as is. the RGB bus reads a frame in the chip's own order: no swap */
+#if RADAR_DIM_PICTURE
+uint16_t gfx_k = 256;
+
+int gfx_k_of(int percent)
+{
+    return percent >= 100 ? 256 : percent <= 0 ? 51 : (int)lroundf(256.0f * (0.2f + 0.8f * powf((float)percent / 100.0f, 0.6f)));
+}
+#endif
+
 CORE_HOT void gfx_pack565(const canvas_t *cv, uint16_t *out)
 {
+    const uint32_t k = gfx_k;                          // read once: a strip is of one brightness
     /* NOTE: tried three lookup tables instead of this math, it was slower on the
      * board (10.8 ms a frame vs 9.7). dont go back to tables */
     static const CORE_DATA uint8_t bayer[4][4] = {
@@ -771,7 +781,7 @@ CORE_HOT void gfx_pack565(const canvas_t *cv, uint16_t *out)
         const uint8_t *bm = bayer[(cv->y0 + r) & 3];
         uint16_t *o = out + r * GFX_PW;
         for (int x = 0; x < GFX_PW; x++) {
-            uint32_t p = row[x];
+            uint32_t p = k < 256u ? gfx_by(row[x], k) : row[x];
             unsigned d = bm[x & 3];
             unsigned rr = (((p >> 16) & 255) + (d >> 1)) >> 3;
             unsigned gg = (((p >> 8) & 255) + (d >> 2)) >> 2;

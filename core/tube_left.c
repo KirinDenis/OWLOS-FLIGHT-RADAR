@@ -10,6 +10,7 @@
 
 static theme_t  s_theme;
 static int      s_digital;
+static uint32_t s_k = 256;             // how bright the picture is, of 256 (gfx.h gfx_k). a phosphor's light is made by it already
 static const uint16_t (*s_light)[1024];
 static uint16_t s_at[256];             // a phosphor's light by how bright the page has it
 static CORE_BIG uint32_t s_ink[256];   // and that light's colour
@@ -36,11 +37,12 @@ static uint32_t grey(int v) { return RGB(v, v, v); }
 
 static inline int bright(uint32_t c) { return (int)(((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8); }
 
-void left_look(const uint16_t (*light)[1024], const uint8_t (*ramp)[3], int colour, int digital)
+void left_look(const uint16_t (*light)[1024], const uint8_t (*ramp)[3], int colour, int digital, int k)
 {
     static const uint8_t FROM[3] = { 2, 1, 0 };        // the warning's and the low planes': the theme's nearest
     s_digital = digital;
     s_light = light;
+    s_k = (uint32_t)k;
     if (digital) {
         const theme_t *of = &UI_THEME[FROM[colour % 3]];
         const uint32_t dark = rgb_of(ramp[0]), glass = rgb_of(ramp[1]), quiet = rgb_of(ramp[2]), main = rgb_of(ramp[3]);
@@ -75,7 +77,8 @@ uint32_t left_row(const uint32_t *px, int y, const uint16_t *was, uint16_t *out,
         uint16_t now[LEFT_BIT];
         if (s_digital) {
             for (int x = 0; x < LEFT_BIT; x++) {
-                now[x] = packed(px[x] >> 16 & 255, px[x] >> 8 & 255, px[x] & 255, bm[x & 3]);
+                const uint32_t c = s_k < 256 ? gfx_by(px[x], s_k) : px[x];
+                now[x] = packed(c >> 16 & 255, c >> 8 & 255, c & 255, bm[x & 3]);
             }
         } else {
             for (int x = 0; x < LEFT_BIT; x++) {
@@ -102,7 +105,7 @@ uint32_t left_row(const uint32_t *px, int y, const uint16_t *was, uint16_t *out,
 
 void left_dark(uint16_t dark[4][4])
 {
-    const uint32_t c = s_theme.bg0;                    // the pages' own ground (wxleft_draw, airleft_draw, skyleft_draw)
+    const uint32_t c = s_digital ? gfx_by(s_theme.bg0, s_k) : s_theme.bg0;     // the pages' own ground (wxleft_draw, airleft_draw, skyleft_draw)
     for (int y = 0; y < 4; y++) {
         for (int x = 0; x < 4; x++) {
             dark[y][x] = s_digital ? packed(c >> 16 & 255, c >> 8 & 255, c & 255, BAYER[y][x]) : s_light[y << 2 | x][s_at[bright(c)]];
@@ -110,7 +113,7 @@ void left_dark(uint16_t dark[4][4])
     }
 }
 
-static inline uint32_t ink_of(uint32_t c) { return s_digital ? c : s_ink[bright(c)]; }    // a colour as the page's phosphor has it
+static inline uint32_t ink_of(uint32_t c) { return s_digital ? gfx_by(c, s_k) : s_ink[bright(c)]; }    // a colour as the page's glass has it
 
 static inline void put(uint16_t *o, uint32_t c, int a, unsigned d)             // an ink (ink_of) over a frame's pixel
 {

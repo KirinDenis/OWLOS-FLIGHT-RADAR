@@ -1054,4 +1054,14 @@ void paper_draw(ui_t *u, canvas_t *cv)
     toast_card(u, cv);
 }
 
+#if RADAR_WEB
+const char *paper_key_word(const ui_t *u, int key)
+{
+    static const uint8_t T[5] = { TAB_MENU, TAB_UP, TAB_OK, TAB_DOWN, TAB_EXIT };
+    const char *held = NULL;
+    const char *word = key >= 0 && key < 5 ? tab_words(u, T[key], &held) : NULL;
+    return word ? word : "";
+}
+#endif
+
 #endif

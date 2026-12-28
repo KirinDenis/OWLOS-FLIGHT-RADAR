@@ -68,6 +68,8 @@ int  store_load_dome_up(void);
 void store_save_dome_up(int up);
 int  store_load_desk_bare(void);     /* the big desk's HIDE PANELS: 1 the windows put away */
 void store_save_desk_bare(int bare);
+int  store_load_desk_light(void);    /* and the light on its own map: core/ui.h BIGL_*, 0 (AUTO) never kept too */
+void store_save_desk_light(int light);
 int  store_load_map_light(void);   /* the desk's MAP light (1) or dark (0); -1: never kept, the look says */
 void store_save_map_light(int light);
 int  store_load_map_ships(void);   /* and what stands on it: the planes (0, never kept too) or the ships (1) */

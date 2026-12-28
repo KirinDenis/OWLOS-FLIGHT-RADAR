@@ -49,6 +49,7 @@ struct dial6 {
     uint16_t mark;
     int      lit, rows;                // the lights lit in it; how far it is made
     int      own;                      // the digital look
+    uint32_t k;                        // how bright the picture is, of 256 (side_env_t)
     int      ready;                    // the card is drawn
     uint32_t ramp[256];                // the lamp's colours, by the light
     uint8_t  card[CARDM * CARDM];      // what is written on the card, north up
@@ -75,7 +76,7 @@ static inline int light_of(uint32_t c) { return (int)((c >> 16 & 255) * 77 + (c 
 
 /* a colour as the page's look has it. m: what an instrument is made of; o: with a colour of its own, a tube has but one */
 static inline uint32_t m(uint32_t c) { return dial6.ramp[light_of(c)]; }
-static inline uint32_t o(uint32_t c) { return dial6.own ? c : m(c); }
+static inline uint32_t o(uint32_t c) { return dial6.own ? gfx_by(c, dial6.k) : m(c); }
 
 static inline void put6(const piece_t *cv, uint32_t *row, int x, uint32_t c, float k)
 {

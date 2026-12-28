@@ -168,6 +168,7 @@ typedef struct {
     uint16_t *pan;                     // SIDE_W x SIDE_H, SIDE_STRIDE a row: what the panel's frames take
     uint16_t *gen;                     // each cell's count of changes: a frame that has it at another count takes it again
     void (*pace)(int cells);           // so many changed: waits when the picture has had enough. NULL: never
+    int k;                             // how bright the picture is, of 256: col and hue are made by it, a colour of its own goes by it
 } side_env_t;
 
 #define SIDE_ROOM (SIDE_W * 320 * 4)   // the bytes it draws in

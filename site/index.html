@@ -93,7 +93,7 @@
   /* the desk is over the map for the console alone: its other windows are hidden, but its own box, empty and unseen, lay
      over the map where the page put it (with a board's window open, most of the map) and took the mouse from it */
   body.mapfull #desk { z-index: 16; pointer-events: none; }
-  body.mapfull #desk > .win:not(.console) { visibility: hidden; }
+  body.mapfull #desk > .win:not(.console), body.mapfull #boards { visibility: hidden; }
   body.mapfull #desk > .win.console { position: fixed !important; left: 12px !important; right: 12px; top: auto !important; bottom: 12px; width: auto; max-width: none; transform: none;
                                       pointer-events: auto; }
   /* in How it works, under the picture: what its numbers 1 to 5 are, on a phone only (wider, the picture names them) */
@@ -150,20 +150,22 @@
 
 
   .screen { display: block; background: #000; touch-action: none; cursor: pointer; }
-  .glass { width: fit-content; max-width: 100%; margin: 0 auto; }
-  .glass.yellow { border-style: solid; border-color: transparent; border-image: url(img/board-35.png) 34 78 24 100; }
-  .zoom { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; font: 700 14px var(--mono); color: var(--dim); }
-  .zoom button:hover:not(:disabled) { transform: translateY(-1px); background: rgba(92, 225, 255, .22); }
-  .zoom button:active:not(:disabled) { transform: translateY(1px); }
-  .zoom button {
-    width: 30px; height: 30px; padding: 0; color: var(--prim); background: rgba(92, 225, 255, .08); border: 1px solid var(--prim); border-radius: 6px;
-    font: 700 18px var(--mono); cursor: pointer;
-  }
-  .zoom button:disabled { opacity: .35; cursor: default; }
-  #livenote { text-align: center; }
+  .glass { flex: none; width: fit-content; margin: 0 auto; }
+  .glass.yellow { border: 0 solid transparent; border-image: url(img/board-35.png) 34 78 24 100; }
+  .glass.bezel { border: 0 solid #0b0d11; border-radius: 6px; box-shadow: 0 0 0 1px #23272e, 0 10px 26px rgba(0, 0, 0, .55); }
+  .glass.round { position: relative; border-radius: 50%; box-shadow: 0 0 0 3px #0a0c0f, 0 0 0 calc(var(--ring, 6px) - 1px) #5d646c, 0 0 0 var(--ring, 6px) #14171b, 0 10px 26px rgba(0, 0, 0, .55); }
+  .glass.round::before { content: ""; position: absolute; inset: calc(1px - var(--ring, 6px)); border-radius: 50%;
+    background: conic-gradient(from 315deg, #e9edf0, #7b828a 14%, #33383e 32%, #6d747c 47%, #23272c 60%, #8b929a 76%, #4a5057 88%, #e9edf0); }
+  .glass.paper { border-radius: 5px; box-shadow: 0 0 0 var(--ring, 6px) #dcdedb, 0 0 0 calc(var(--ring, 6px) + 1px) #8f938f, 0 10px 26px rgba(0, 0, 0, .55); }
+  .glass.paper .screen { background: #dcdcd8; cursor: default; }
+  /* the round's edge lights with an alert, as its own does */
+  .glass .rim { position: absolute; inset: 0; box-sizing: border-box; border: var(--band, 10px) solid var(--c); border-radius: 50%; pointer-events: none; animation: rim 1.2s steps(1) infinite; }
+  .glass .rim[hidden] { display: none; }
+  @keyframes rim { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .glass .rim { animation: none; } }
   /* the e-paper's keys beside its picture, where they are on the board: a third of the glass each (flow.js paperKeys) */
   .glrow { display: flex; justify-content: center; align-items: stretch; gap: 14px; max-width: 100%; }
-  .glrow .glass { margin: 0; }
+  .glrow .glass { align-self: center; margin: 0; }
   .pkeys { flex: none; display: grid; grid-template-rows: 1fr 1fr 1fr; width: 66px; }
   .pkeys .third { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 0; }
   .pk {
@@ -186,7 +188,7 @@
     .pkeys .third { flex-direction: row; }
     .pk { padding: 0 8px; }
   }
-  .glass.round .screen { border-radius: 50%; }
+  .glass.round .screen { position: relative; border-radius: 50%; box-shadow: 0 0 0 2px #07090b; }
 
   .common { padding-top: 6px; }
   .nets { font-size: 14px; color: var(--dim); }
@@ -194,18 +196,18 @@
   .note { margin: 8px 2px 0; color: var(--dim); font-size: 14px; }
   .note b { color: var(--prim); font-weight: 600; }
   .note.wait b { color: var(--warn); }
-  .note.boothint { max-width: 460px; margin: 8px auto 0; color: var(--warn); font-size: 13px; text-align: center; }
-  .boothint p { margin: 0; }
+  .note.boothint { max-width: 460px; margin: 6px auto 0; font-size: 13px; text-align: center; }
+  .boothint summary { width: fit-content; margin: 0 auto; color: var(--dim); text-decoration: underline; cursor: pointer; }
+  .boothint[open] summary { color: var(--warn); }
+  .boothint p { margin: 6px 0 0; }
   .boothint .chips { justify-content: center; margin: 6px 0; }
   .boothint .chip[aria-pressed="true"] { color: #03081a; background: var(--warn); border-color: var(--warn); }
   /* over a board's screen: the board's own, now, not a picture of it */
-  .onair { margin: 0 auto 10px; text-align: center; }
-  .onair p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 9px; margin: 0; font: 700 15px var(--mono); }
-  .onair b { padding: 2px 9px; color: #fff; background: #e0243a; border-radius: 3px; letter-spacing: 2px; box-shadow: 0 0 14px rgba(255, 59, 82, .45); }
+  .onair { display: inline-flex; flex: none; align-items: center; gap: 7px; }
+  .onair:empty { display: none; }
+  .onair b { padding: 1px 7px; color: #fff; background: #e0243a; border-radius: 3px; font-size: 12px; letter-spacing: 2px; box-shadow: 0 0 14px rgba(255, 59, 82, .45); }
   .onair i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #ff3b52; box-shadow: 0 0 9px #ff3b52; animation: onair 1.4s ease-in-out infinite; }
   .onair i.beat { animation: beat .4s ease-out; }
-  .onair span { color: var(--focus); }
-  .onair small { display: block; margin-top: 3px; color: var(--dim); font-size: 13px; }
   .onair.demo b { background: #2c6a9c; box-shadow: none; }
   @keyframes onair { 50% { opacity: .2; } }
   @keyframes beat { from { transform: scale(2); background: #fff; } }
@@ -238,8 +240,6 @@
   .pane [hidden] { display: none !important; }
   .pane mark { color: var(--focus); background: rgba(92, 225, 255, .25); border-radius: 2px; }
   .pane .nofind { margin: 0; color: var(--dim); font-size: 14px; }
-  .win.maxed:has(.side:not([hidden])) { width: calc(100vw - 24px); height: calc(100vh - 56px); }   /* the room stays as it is while a search narrows */
-  .win.maxed .bw .side:not([hidden]) { flex: 1; width: auto; min-width: 0; }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
   .tabs button {
     flex: 1; padding: 8px 4px; color: var(--dim); background: none; border: 0; border-bottom: 2px solid transparent;
@@ -602,13 +602,100 @@
   .tip::after { content: " \2193"; }
   @keyframes tipup { to { transform: translateY(5px); } }
   .bw { display: flex; flex-wrap: nowrap; gap: 16px; align-items: flex-start; }
-  .bw .main { flex: none; max-width: 100%; }
-  .bw .side { flex: none; width: 340px; }
+  .bw .main { flex: 1; min-width: 0; }
+  .bw .side { flex: none; width: 380px; }
+  .bw .side[hidden] { display: none; }
   .gone { max-width: 320px; color: var(--dim); }
   .gone p { margin: 0 0 10px; }
-  .zoom button.flash { color: var(--warn); background: rgba(255, 184, 72, .1); border-color: var(--warn); }
-  .zoom button.flash.armed { color: #03081a; background: var(--warn); }
-  .again { width: auto !important; padding: 0 12px !important; font-size: 13px !important; letter-spacing: 1px; }
+  .again { height: 30px; padding: 0 12px; color: var(--prim); background: rgba(92, 225, 255, .08); border: 1px solid var(--prim); border-radius: 6px; font: 700 13px var(--mono); letter-spacing: 1px; cursor: pointer; }
+  .again:hover { background: rgba(92, 225, 255, .22); }
+  .btn.again { height: auto; padding: 9px 14px; color: var(--bg0); background: var(--prim); }
+  .btn.quiet.again { color: var(--prim); background: rgba(92, 225, 255, .08); }
+
+  /* the boards, a tile each under the map, three in a row; an open one has the row to itself, its panel round its picture
+     (tiles.js, cockpit/). --k: the page's pixels in a millimetre of the panel */
+  #boards { position: relative; z-index: 4; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 6px 16px 16px; }
+  #boards[hidden] { display: none; }
+  #boards.single { grid-template-columns: minmax(0, 1fr); }
+  #boards.single .b:not(.open) { justify-self: center; width: min(100%, 882px); }
+  #boards.two { grid-template-columns: repeat(4, minmax(0, 1fr)); }        /* an open one: half the width, two tiles high; the tiles beside it */
+  #boards.two .b.open { grid-column: span 2; grid-row: span 2; }
+  .b { --tone: #5ce1ff; position: relative; display: flex; flex-direction: column; align-items: stretch; box-sizing: border-box; min-width: 0; padding: 8px 8px 12px; background: rgba(6, 20, 44, .8); border: 1px solid #1f4f74; border-radius: 4px; }
+  .b[hidden] { display: none; }
+  .b.warn { --tone: #ffb848; }
+  .b.bad { --tone: #ff6070; }
+  .b.active { border-color: color-mix(in srgb, var(--tone) 70%, #0b2142); }
+  .b.open { grid-column: 1 / -1; align-self: start; z-index: 2; }
+  .b.open.rigged { padding: 0; background: none; border-color: transparent; align-items: center; }
+  .bhead { display: flex; align-items: center; gap: 10px; align-self: stretch; box-sizing: border-box; min-height: 24px; margin: 0 4px 8px; font: 700 15px var(--mono); color: var(--focus); }
+  .bname { flex: none; max-width: 60%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .bstate { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tone); font: 400 12px var(--mono); }
+  .b .winbtn { --tone: #5ce1ff; }
+  .b .winbtn.close { display: none; }
+  .b.bad .winbtn.close, .b.isdemo .winbtn.close { display: grid; }
+  .bbuttons { display: flex; justify-content: center; gap: 10px; padding-top: 12px; }
+  .b.waits .set { opacity: .55; cursor: progress; }
+  .bhint, .bhint + small { display: block; margin-top: 8px; color: var(--dim); font-size: 13px; text-align: center; }
+  .b .livenote .note { margin: 4px 0 0; text-align: center; }
+  .b .gone { margin: 8px auto; }
+  .b .glbox { display: grid; place-items: center; }
+  #boards:not(.single) .b:not(.open) .glbox { aspect-ratio: 429 / 276; }   /* tiles beside each other: their buttons in one line */
+  @media (max-width: 600px) { #boards:not(.single) .b:not(.open) .glbox { aspect-ratio: auto; } }
+  .b.rigged .glbox, .b.rigged .tip, .b.rigged .set, .b.rigged .bhint, .b.rigged .boothint { display: none; }
+  .badd { min-height: 120px; color: var(--prim); background: none; border: 1px dashed var(--line); border-radius: 4px; font: 700 15px var(--mono); letter-spacing: 1px; cursor: pointer; }
+  .badd:hover { background: rgba(92, 225, 255, .1); }
+  .badd[hidden] { display: none; }
+  .bkeys { display: flex; flex: none; align-items: center; gap: 6px; }
+  .bkeys button, .bfw button { height: 24px; padding: 0 9px; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 4px; font: 700 12px var(--mono); letter-spacing: 1px; cursor: pointer; }
+  .bkeys button[hidden], .b:not(.rigged) .bkeys { display: none; }
+  .bkeys button:hover, .bfw button:hover { color: var(--focus); border-color: var(--prim); }
+  .bkeys button[aria-pressed="true"] { color: var(--bg0); background: var(--prim); border-color: var(--prim); }
+  .bfw { display: none; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; color: var(--dim); font: 400 12px var(--mono); }
+  .b.rigged.atboard .bfw { display: flex; }
+  .bfw span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .bfw button { flex: none; }
+  .bname input { width: 16em; box-sizing: border-box; height: 24px; padding: 0 6px; color: var(--focus); background: var(--bg0); border: 1px solid var(--prim); border-radius: 4px; font: inherit; }
+  .bkeys .paint, .bkeys .paint[aria-pressed="true"] { width: 24px; padding: 0; background: var(--paint); }
+  .bkeys .paint[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg0), 0 0 0 3px var(--prim); }
+
+  .b .stage { position: relative; flex: none; width: calc(var(--k) * 461px); height: calc(var(--k) * 190.7px); padding: 0; background: none; border: 0; border-radius: 0; transition: height .34s cubic-bezier(.3, .9, .3, 1); }
+  .b .stage.out { height: calc(var(--k) * 299.7px); }
+  .stage .plate { position: absolute; z-index: 3; touch-action: none; user-select: none; }
+  .stage .plate.bay { z-index: 1; }
+  .stage .glass { position: absolute; z-index: 5; left: 50%; top: calc(var(--k) * 82.5px); translate: -50% -50%; margin: 0; }
+  .stage .glass.yellow { top: calc(var(--k) * 80.3px); }                   /* the photo has more clear edge above than below */
+  .stage .glass.yellow { pointer-events: none; }                             /* and that edge lies over the line above: the screen alone takes the mouse */
+  .stage .glass.yellow canvas { pointer-events: auto; }
+  .stage .glass.paper { transition: filter .5s; }
+  .dark .stage .glass.paper { filter: brightness(.58) sepia(.18); }        /* no light of its own: by night it has what the panel has */
+  .reach[hidden] { display: none; }
+  .stage .reach button { position: absolute; z-index: 5; padding: 0; background: none; border: 0; border-radius: 6px; pointer-events: none; outline: 0; }
+  .stage .reach button:focus-visible { outline: 2px solid var(--prim); }
+  .stage .marks { position: absolute; inset: 0 0 auto; z-index: 6; width: 100%; pointer-events: none; }
+  .marks rect { fill: rgba(255, 181, 58, .12); stroke: var(--warn); stroke-width: .7; }
+  .marks circle { fill: var(--warn); }
+  .marks text { font: 700 4.1px var(--mono); fill: #03081a; text-anchor: middle; }
+  .stage .find { position: absolute; z-index: 4; box-sizing: border-box; padding: 0 10px; color: var(--focus); background: #050b18; border: 1px solid #04070d; border-radius: 4px;
+    font: 600 max(11px, calc(var(--k) * 5px)) var(--mono); box-shadow: inset 0 3px 7px #000; }
+  .stage .find::placeholder { color: #7f9dbb; }
+  .stage input:focus { outline: 2px solid var(--prim); }
+  .typing { position: absolute; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; font: 600 calc(var(--k) * 4.65px) var(--mono); }
+  .typing[hidden] { display: none; }
+  .typing label { display: flex; align-items: center; gap: .7em; }
+  .typing span { width: 5.3em; color: #7dffa8; letter-spacing: 1px; }
+  .typing input { flex: 1; min-width: 0; padding: .28em .57em; color: #d9ffe6; background: rgba(125, 255, 168, .06); border: 0; border-bottom: 1px solid rgba(125, 255, 168, .45); font: inherit; }
+  .typing p { display: flex; align-items: center; gap: .7em; margin: 0; }
+  .typing button { flex: none; padding: .2em 1em; color: #7dffa8; background: none; border: 1px solid #7dffa8; border-radius: 3px; font: inherit; cursor: pointer; }
+  .typing small { min-width: 0; overflow: hidden; color: #7dffa8; font-size: .72em; line-height: 1.2; max-height: 2.4em; }
+  /* what a control under the mouse does */
+  #cockpitsays { position: fixed; left: 0; top: 0; z-index: 30; max-width: 400px; padding: 8px 12px; pointer-events: none; color: var(--focus); background: #050e22; border: 1px solid var(--prim); font: 13px/1.5 var(--mono); }
+  #cockpitsays[hidden] { display: none; }
+  #cockpitsays b { color: var(--prim); }
+  #cockpitsays p { margin: 2px 0 0; }
+  #cockpitsays em { display: block; margin-top: 2px; color: #fff; font-style: normal; }
+  #cockpitsays i { color: var(--warn); font-style: normal; }
+  @media (max-width: 1100px) { #boards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 720px) { #boards { grid-template-columns: minmax(0, 1fr); } }
   /* connecting and flashing, over the map: not dragged, never over the bar; a long one scrolls inside */
   .skymap > .win { top: 12px; left: 0; right: 0; z-index: 12 !important; margin: 0 auto; max-height: calc(100% - 24px); }
   .skymap > .win.active { z-index: 13 !important; }   /* two over the map (connecting, How it works): the one touched last on top */
@@ -642,7 +729,8 @@
     #history > .win.maxed { position: fixed !important; left: 6px !important; right: 6px; top: 40px !important; bottom: 6px; margin: 0; }
     .skymap > .win { position: absolute !important; top: 12px !important; left: 12px !important; right: 12px; width: auto; margin: 0; }
     .bw { flex-direction: column; }
-    .bw .side { width: 100%; }
+    .bw .main, .bw .side { width: 100%; }
+    .tip { white-space: normal; }
 
     .legend { display: block; }
     #info { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; width: auto; }   /* a phone: along the picture's foot */
@@ -687,6 +775,7 @@
   </div>
 </section>
 
+<div id="boards" hidden></div>
 <div id="desk"></div>
 
 <section class="world" id="world" hidden aria-labelledby="worldhead">
@@ -746,6 +835,7 @@
     National Oceanic and Atmospheric Administration. Mexico terrain data source: INEGI, Continental relief, 2016. New Zealand terrain data Copyright 2011 Crown copyright (c) Land
     Information New Zealand and the New Zealand Government (All rights reserved). Norway terrain data &copy; Kartverket. United Kingdom terrain data &copy; Environment Agency
     copyright and/or database right 2015. All rights reserved. United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+    The clicks of the panel: made from recordings of <a href="https://github.com/Soldat/base">Soldat</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, cut, mixed, slowed) and of <a href="https://www.kenney.nl">Kenney</a> (CC0).
     Flashing: <a href="https://github.com/espressif/esptool-js">esptool-js</a>, Apache 2.0. The tower of time: <a href="https://kirindenis.github.io/OWLOS-GIT-TOWER/">OWLOS Git Tower</a>, our own, in a frame.
     The forks: GitHub's list of them, read when the site is published.
     Countries on the map of boards: <a href="https://www.naturalearthdata.com/">Natural Earth</a>, public domain, with Crimea drawn as part of Ukraine.</p>

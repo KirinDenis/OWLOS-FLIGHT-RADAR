@@ -328,7 +328,7 @@ void plane(const side_env_t *e, int shape, int hue, float turn, int cx, int cy, 
 
 /* a lamp in its own colour as bright as its light, never brighter than the scope: the digital look's. a phosphor's is all
  * in its own */
-static void tint(int cx, int cy, int r, const uint8_t rgb[3])
+static void tint(int cx, int cy, int r, const uint8_t rgb[3], int bright)
 {
     for (int y = cy - r; y <= cy + r; y++) {
         for (int x = cx - r; x <= cx + r; x++) {
@@ -336,7 +336,7 @@ static void tint(int cx, int cy, int r, const uint8_t rgb[3])
             if (px < 0 || px >= SIDE_W || py < 0 || py >= s_h || s_l[py * SIDE_W + px] < 8) {
                 continue;
             }
-            const int a = s_l[py * SIDE_W + px] * 256 / BRIGHT, k = 220;      // how much of it is the lamp's
+            const int a = s_l[py * SIDE_W + px] * 256 / BRIGHT, k = 220 * bright / 256;      // how much of it is the lamp's
             const uint16_t was = s_c[py * SIDE_W + px];
             const int wr = (was >> 11) * 255 / 31, wg = (was >> 5 & 63) * 255 / 63, wb = (was & 31) * 255 / 31;
             const int cr = (wr * (256 - a) + rgb[0] * k / 255 * a) >> 8;
@@ -373,7 +373,7 @@ void side_status(const side_env_t *e, const side_status_t *s)
     text_c(752, 50, "HOME", &FONT_SIDE_S, ink_on(on));
     part_colour(e);
     if (lamp && e->hue && (s->rgb[0] | s->rgb[1] | s->rgb[2])) {
-        tint(lx, ly, 6, s->rgb);
+        tint(lx, ly, 6, s->rgb, e->k);
     }
     part_close(e);
 }

@@ -243,7 +243,7 @@ enum { PAPER_COAST = 1, PAPER_HOME = 2, PAPER_AT = 16 };
 #define PAPER_HALO C565(250, 250, 247)         // round a label's letters
 #define PAPER_INK  C565(38, 44, 60)            // the letters, the lines
 #define PAPER_RING C565(84, 92, 110)           // the range rings
-static DRAM_ATTR const uint16_t PAPER_RGB[32] = {
+static const uint16_t PAPER_RGB[32] = {
     [9] = C565(236, 233, 226), [PAPER_COAST] = C565(110, 160, 196), [PAPER_HOME] = C565(200, 30, 150),
     [PAPER_AT + M_LAND] = C565(242, 239, 233), [PAPER_AT + M_WATER] = C565(170, 211, 223), [PAPER_AT + M_WOOD] = C565(173, 209, 158),
     [PAPER_AT + M_GREEN] = C565(205, 235, 176), [PAPER_AT + M_URBAN] = C565(224, 223, 223), [PAPER_AT + M_BUILDING] = C565(217, 208, 201),
@@ -252,6 +252,26 @@ static DRAM_ATTR const uint16_t PAPER_RGB[32] = {
     [PAPER_AT + M_AERO] = C565(187, 187, 204), [PAPER_AT + M_HALO] = C565(246, 245, 241), [PAPER_AT + M_SOFT] = C565(40, 40, 40),
     [PAPER_AT + M_NONE] = C565(236, 233, 226),
 };
+/* and as dark as the picture is drawn (gfx.h gfx_k): the table, the halo, the letters, the rings. s_dim is the tube's own of it,
+ * taken between two pictures with the colours made by it (look_take) */
+static DRAM_ATTR uint16_t s_paper[32], s_paper_halo, s_paper_ink, s_paper_ring;
+static int       s_dim = 256;
+
+static uint16_t dim565(uint16_t c)
+{
+    const int r = ((c >> 11) * s_dim + 128) >> 8, g = ((c >> 5 & 63) * s_dim + 128) >> 8, b = ((c & 31) * s_dim + 128) >> 8;
+    return (uint16_t)(r << 11 | g << 5 | b);
+}
+
+static void paper_make(void)
+{
+    for (int i = 0; i < 32; i++) {
+        s_paper[i] = dim565(PAPER_RGB[i]);
+    }
+    s_paper_halo = dim565(PAPER_HALO);
+    s_paper_ink = dim565(PAPER_INK);
+    s_paper_ring = dim565(PAPER_RING);
+}
 static int       s_classic;            // the person's look is CLASSIC: MAP's map is made for it (made_want), drawn as made (s_made)
 
 static inline __attribute__((always_inline)) uint16_t paper_mix(uint32_t o, uint32_t ink, uint32_t a)    // ink over o, a of 32
@@ -1549,8 +1569,10 @@ static void make_fade(void)
     }
 }
 
+static uint8_t  s_hue[3][3];           // the planes' colours by their height, as dark as the picture is
 static void make_luts(void)
 {
+    paper_make();
     make_fade();
     for (int i = 0; i < PAST_N; i++) {
         const float deg = ((float)i + 0.5f) * (360.0f / (float)PAST_N);
@@ -1578,6 +1600,7 @@ static void make_luts(void)
             if (s_look.digital) {
                 rgb[j] = DIG[c].ramp[q][j] + (float)(DIG[c].ramp[q + 1][j] - DIG[c].ramp[q][j]) * fq;
             }
+            rgb[j] *= (float)s_dim / 256.0f;           // before the dither: smooth in the dark too
         }
         for (int p = 0; p < 16; p++) {
             const float th = s_look.dither ? ((float)BAYER[p] + 0.5f) / 16.0f : 0.5f;
@@ -1587,6 +1610,9 @@ static void make_luts(void)
             b5 = b5 > 31 ? 31 : b5;
             s_col[p][v] = (uint16_t)(r5 << 11 | g6 << 5 | b5);
         }
+    }
+    for (int i = 0; i < 9; i++) {
+        s_hue[i / 3][i % 3] = (uint8_t)((DIG[c].plane[i / 3][i % 3] * s_dim + 128) >> 8);
     }
     for (int i = 0; i < ARC_N; i++) {
         const float d = (float)i / 8.0f, e = 1.0f - d / 3.0f;
@@ -2930,7 +2956,7 @@ static void planes_outside(int f)
                 if (x >= s_xa[y] && x <= s_xb[y]) {
                     continue;
                 }
-                const int g = (xx == 0 && yy == 0) ? 20 : (xx == 0 || yy == 0) ? 14 : 9;      // grey, 5 bit
+                const int g = ((xx == 0 && yy == 0) ? 20 : (xx == 0 || yy == 0) ? 14 : 9) * s_dim >> 8;      // grey, 5 bit
                 fb[on_frame(y * PW + x)] = (uint16_t)(g << 11 | (g * 2) << 5 | g);
             }
         }
@@ -3624,7 +3650,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
             const uint16_t *c0 = cp[0], *c1 = cp[1], *c2 = cp[2], *c3 = cp[3];
             int x = 0;
             for (; x < mw && classic; x++) {           // CLASSIC: each kind its colour, sharp to the side's edge
-                o[x] = PAPER_RGB[g[x] & 31];
+                o[x] = s_paper[g[x] & 31];
             }
             for (; x < mw - (fade ? 32 : 0); x += 4) {
                 o[x] = c0[g[x] * 4];
@@ -3637,7 +3663,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
             }
             for (int k = s_lit0[y]; k < s_lit0[y + 1] && rings; k++) {      // the rings
                 const int px = LIT_X(s_lit[k]), v = (LIT_V(s_lit[k]) * lk) >> 5, l = (g[px] << 2) + v;
-                o[px] = classic ? paper_mix(o[px], PAPER_RING, v > 255 ? 32 : (uint32_t)v >> 3) : cp[px & 3][CLAMP_L(l)];      // CLASSIC's darker
+                o[px] = classic ? paper_mix(o[px], s_paper_ring, v > 255 ? 32 : (uint32_t)v >> 3) : cp[px & 3][CLAMP_L(l)];      // CLASSIC's darker
             }
             for (int k = 0; k < nline; k++) {          // where each plane is going: a thin line in its colour, a dark rim
                 const float ry = (float)y - line[k].y, bs = line[k].dx, dy = line[k].dy;
@@ -3679,7 +3705,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
                 const int l = g[px] << 2, t = (int)((w >> 12) & 0xFFF);
                 const int v = ((l * (int)(w >> 24)) >> 6) + t;
                 if (classic) {                         // where the dark ones put the ground out, a light halo; their light, ink
-                    o[px] = paper_mix(paper_mix(o[px], PAPER_HALO, (64 - (w >> 24)) >> 1), PAPER_INK, t > 511 ? 32 : (uint32_t)t >> 4);
+                    o[px] = paper_mix(paper_mix(o[px], s_paper_halo, (64 - (w >> 24)) >> 1), s_paper_ink, t > 511 ? 32 : (uint32_t)t >> 4);
                 } else {
                     o[px] = cp[px & 3][v > 1023 ? 1023 : v];
                 }
@@ -3700,7 +3726,7 @@ static void __attribute__((noinline)) IRAM_ATTR draw_map(int core, const sh_t *K
                     const int l = g[px] << 2, t = (int)((*w >> 12) & 0xFFF), stay = 1024 - (64 - (int)(*w >> 24)) * seen;
                     const int v = ((l * stay) >> 10) + ((t * seen) >> 4);
                     if (classic) {                     // as the lines' above: dark in a light halo, as much as it is seen
-                        o[px] = paper_mix(paper_mix(o[px], PAPER_HALO, (uint32_t)(1024 - stay) >> 5), PAPER_INK,
+                        o[px] = paper_mix(paper_mix(o[px], s_paper_halo, (uint32_t)(1024 - stay) >> 5), s_paper_ink,
                                           t * seen > 8191 ? 32 : (uint32_t)(t * seen) >> 8);
                     } else {
                         o[px] = cp[px & 3][v > 1023 ? 1023 : v];
@@ -4727,7 +4753,7 @@ static void side_task(void *arg)
         xSemaphoreGive(s_fa_lock);
         const int gen = (s_side_gen * 2 + s_look.digital) * ONS + fa.on, page = side_page(), wx = fa.on == ON_WEATHER, air = fa.on == ON_AIR, sky = fa.on == ON_SKY;
         const side_env_t env = { (const uint16_t (*)[1024])s_col, { s_sdf[0], s_sdf[1], s_sdf[2], s_sdf[3] },
-                                 s_look.digital ? DIG[s_look.colour].plane : NULL, s_pan, s_side_new, side_pace };
+                                 s_look.digital ? (const uint8_t (*)[3])s_hue : NULL, s_pan, s_side_new, side_pace, s_dim };
 
         const int fresh = page != was_page || gen != was_gen;
         s_paging = fresh;                              // the pictures at half their pace: the time is for the page
@@ -4859,7 +4885,31 @@ static void others_turn(void)
 }
 
 /* --- the tiles: the fetch task's --- */
-void tube_tiles(int most, int refused)
+static uint32_t s_get_id, s_get_at;    // the ask they are fetched for, and when the last ones were given to the map
+static int      s_get_told;            // how many
+
+static void tiles_came(int got)
+{
+    s_get_told = got;
+    s_get_at = (uint32_t)(esp_timer_get_time() / 1000);
+    s_tiles_kept = 1;
+    s_came++;
+}
+
+/* before each tile: on slow WiFi one takes a second. those of a range left already are not fetched to the end, the next one
+ * waited for them, and what has come is on the map every two seconds, not all of it at the end (the 7", 2026-12-28) */
+static int tiles_next(int got)
+{
+    if (s_ask.id != s_get_id) {
+        return 0;
+    }
+    if (got > s_get_told && (uint32_t)(esp_timer_get_time() / 1000) - s_get_at >= 2000u) {
+        tiles_came(got);
+    }
+    return 1;
+}
+
+static int tiles_round(int most, int refused)          // 1: another place was asked for meanwhile
 {
     static uint32_t tried, tried_at;                   // a round that did not bring them all: again 15 s on
     static tile_id_t t[TILES_MOST], bad[4];
@@ -4871,7 +4921,7 @@ void tube_tiles(int most, int refused)
     s_nbad = 0;
     portEXIT_CRITICAL(&s_ask_mux);
     if ((s_on && paged()) || refused || !a.z) {
-        return;
+        return 0;
     }
     for (int k = 0; k < nb; k++) {
         ESP_LOGW(TAG, "a kept tile not readable: dropped, asked for again");
@@ -4887,17 +4937,27 @@ void tube_tiles(int most, int refused)
     }
     // the page's tiles come while it fetches them and the next round takes them (web/tube_web.c): there it waits for no round
     if (!miss || !net_up() || (!RADAR_WEB && tried == a.id && now - tried_at < 15000u)) {
-        return;
+        return 0;
     }
     miss = miss < most ? miss : most;
-    const int got = tiles_fetch(t, miss);
-    if (got && s_ask.id == a.id) {
-        s_tiles_kept = 1;
-        s_came++;
+    s_get_id = a.id;
+    s_get_at = now;
+    s_get_told = 0;
+    const int got = tiles_fetch(t, miss, tiles_next);
+    const int left = s_ask.id != a.id;
+    if (got > s_get_told && !left) {
+        tiles_came(got);
     }
     tried = got < miss ? a.id : 0;
     tried_at = (uint32_t)(esp_timer_get_time() / 1000);
-    ESP_LOGI(TAG, "zoom %d: %d of the %d tiles asked for came, %d kept before", a.z, got, miss, n - miss);
+    ESP_LOGI(TAG, "zoom %d: %d of the %d tiles asked for came, %d kept before%s", a.z, got, miss, n - miss, left ? ", another range asked for" : "");
+    return left;
+}
+
+void tube_tiles(int most, int refused)
+{
+    for (int k = 0; k < 4 && tiles_round(most, refused); k++) {    // a knob turned on and on does not hold the planes back for good
+    }
 }
 
 // the place and the zoom as they are now asked for, and what is kept of them looked at
@@ -5120,7 +5180,7 @@ static void frame_paint(int f)         // the still picture over whatever the fr
 
 static void tab_make(int on)           // the tab in the look's colours
 {
-    const side_env_t e = { .col = (const uint16_t (*)[1024])s_col, .hue = s_look.digital ? DIG[s_look.colour].plane : NULL };
+    const side_env_t e = { .col = (const uint16_t (*)[1024])s_col, .hue = s_look.digital ? (const uint8_t (*)[3])s_hue : NULL, .k = s_dim };
     side_tab(&e, s_tabpx, TAB_W, TAB_H, TAB_X(1), TAB_Y, on);
     s_tab_made = on;
     s_tab_no++;
@@ -5128,6 +5188,9 @@ static void tab_make(int on)           // the tab in the look's colours
 
 static void look_take(void)            // what a key asked for: the look, the colour, the speed
 {
+    if (s_apply || s_colour_want >= 0) {
+        s_dim = (int)gfx_k;                            // the picture darker or lighter: the colours made by it, as another colour is
+    }
     if (s_apply) {
         s_preset = s_apply;
         s_apply = 0;
@@ -5164,7 +5227,7 @@ static void look_take(void)            // what a key asked for: the look, the co
     s_remake = s_refade = 0;
     frame_luts();
     for (int k = 0; k < 3; k++) {
-        const uint8_t *q = DIG[s_look.colour].plane[k];
+        const uint8_t *q = s_hue[k];
         const uint32_t c = (uint32_t)((q[0] >> 3) << 11 | (q[1] >> 2) << 5 | q[2] >> 3);
         s_dig_col[k] = (c | c << 16) & 0x07E0F81F;
     }
@@ -5447,7 +5510,7 @@ static void page_go(ui_t *u, uint32_t now_ms)          // the makers have none: 
     }
     if (s_apply || s_colour_want >= 0) {               // their colours and the strips' room: only between two rounds
         look_take();
-        left_look((const uint16_t (*)[1024])s_col, DIG[s_look.colour].ramp, s_look.colour, s_look.digital);
+        left_look((const uint16_t (*)[1024])s_col, DIG[s_look.colour].ramp, s_look.colour, s_look.digital, s_dim);
         left_dark(s_dark);
         page_look();
     }
@@ -6097,7 +6160,7 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
     /* the windows' colour is the board's (ui.c's three themes, in their order): taken as a key's was, between pictures */
     static const uint8_t OF_THEME[COLOURS] = { SCIFI, EMERALD, AMBER };
     const int colour = OF_THEME[u->theme % COLOURS];
-    s_colour_want = colour != s_colour ? colour : -1;
+    s_colour_want = colour != s_colour || s_dim != (int)gfx_k ? colour : -1;
     if (s_broken == 2 && kind_of(u) < 0) {             // on the desk again: the next app may have it
         s_broken = 0;
         s_short_at = 0;
@@ -6196,5 +6259,16 @@ void tube_log(void)
     memset(&s_log, 0, sizeof s_log);
     s_log.from = from;
 }
+
+#if RADAR_WEB
+int tube_side_bit(void) { return away_bit(); }
+
+void tube_ship_pick(ui_t *u, uint32_t mmsi)
+{
+    u->sea_sel = mmsi;
+    s_resync = 1;
+    s_facts_due = 1;
+}
+#endif
 
 #endif

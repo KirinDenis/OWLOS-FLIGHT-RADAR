@@ -7,6 +7,8 @@ import { Shell } from './console/shell.js';
 import { CORE_COMMANDS, CORE_GROUPS } from './console/commands.js';
 import { Terminal } from './term.js';
 import { Desk } from './win.js';
+import { Tiles } from './tiles.js';
+import { kindOf } from './cockpit/index.js';
 import { BoardPaths, BOARD_GROUPS, boardCommands } from './board-console.js';
 import { startStats, askHelp, helpAnswer, onHelp, reportFlash, reportCable } from './stats.js';
 import { MapLink } from './map-link.js';
@@ -179,7 +181,7 @@ const fwDir = (build, ver) => (ver === newest ? `fw/${build}` : `fw/${ver}/${bui
 
 /* each version's radar, so a board's window shows the screen of the version it runs: the site keeps them in
  * radar/<version>/ as it keeps their firmware (.github/twins.sh), radar/versions.json lists them. the page's own,
- * radar/twin*.js, is the newest build's: the demo's in index.html, a board's fetched when one first needs it
+ * radar/twin*.js, is the newest build's: fetched when the demo or a board first needs it
  * (twinFactory). none listed (an older site, a look on this PC): every board gets the page's own */
 let twinsKept = null;                                  // { current, versions: [{ version, twins }] }
 const twinsAsked = fetch('radar/versions.json', { cache: 'no-cache' })
@@ -212,14 +214,19 @@ function twinFor(build, version) {
 
 /* --- a screen: one running radar --- */
 
+const PAPER_WHITE = 0xffd8dcdc;                        // ABGR, as a canvas has them
+const PAPER_BLACK = 0xff202020;
+const PAPER_WHOLE = 2;                                 // web/twin.c twin_print
+const PAPER_TAKES = [0, 900, 3000];                    // ms: what moved, printed on top; a whole sheet
+const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 class Screen {
   constructor(factory, first = {}) {
     this.factory = factory;
     this.first = first;
     this.raw = document.createElement('canvas');       // the radar's own pixels
     this.k = 1;                                        // screen pixels for one of them
-    this.zoom = 1;                                     // what + and - set: 1 is one to one
-    this.canvas = document.createElement('canvas');    // what is seen: the same, drawn up with no smoothing
+    this.canvas = document.createElement('canvas');    // what is seen: the same, as big as its place is
     this.canvas.className = 'screen';
     this.canvas.setAttribute('aria-label', "the radar's screen");
     this.finger = { down: 0, pressed: 0, x: 0, y: 0 };
@@ -228,6 +235,14 @@ class Screen {
     this.drawn = false;
     this.last = 0;
     this.told = null;
+    this.every = 66;                                   // ms from one picture to the next
+    this.times = [];                                   // when the last were drawn, for the frames a second
+    this.asks = { planes: false, weather: false, map: false };   // what it waits for just now
+    this.wx = null;                                    // the forecast's three answers, for the panel's instruments
+    this.wxAlso = false;                               // they are out: asked for with no WEATHER on the screen
+    this.onWeather = null;
+    this.prints = [0, 0, 0];                           // an e-paper's twin: what it printed, on top and whole
+    this.took = 0;
     this.home = null;                                  // a board's: lat, lon, place, country
     this.build = null;                                 // a board's build (boardScreen): the page's own radar has none
     this.themes = THEMES;                              // its colours by name, in their places: a board's own (fromBoard)
@@ -273,7 +288,7 @@ class Screen {
         this.twinOf = twinsKept?.current ?? '';
       }
     }
-    if (!m) {                                          // the page's own: the demo's is there, a board's is fetched
+    if (!m) {                                          // the page's own
       const own = window[this.factory] ?? (await twinFactory(`radar/${this.factory.toLowerCase()}.js`, this.factory));
       m = await own();
     }
@@ -393,8 +408,22 @@ class Screen {
     if (c.bare !== undefined) {                        // the radar without its panel: a board before 0.13 does not say
       this.m._twin_bare(c.bare);
     }
+    if (c.desk_bare !== undefined) {                   // the big desk without its windows: 0.19's first beta does not say
+      this.m._twin_desk_bare?.(c.desk_bare);
+    }
+    if (c.desk_light !== undefined) {                  // and the light on its own map
+      this.m._twin_desk_light?.(c.desk_light);
+    }
     if (c.alerts !== undefined) {                      // the weather's warnings it shows
       this.m._twin_alerts?.(c.alerts);
+    }
+    if (c.led !== undefined) {                         // what lights its side or its LED, and the planes it follows
+      this.m._twin_light?.(c.led, Math.max(0, LED_NEAR.indexOf(c.led_near)), c.led_hold ?? 0);
+    }
+    if (c.watch !== undefined && this.m._twin_watch) {
+      const list = this.m.stringToNewUTF8(c.watch);
+      this.m._twin_watch(list);
+      this.m._free(list);
     }
     if (c.temp_unit !== undefined && this.m._twin_units) {   // its units, and home's country for the AUTO ones
       const cc = this.m.stringToNewUTF8(c.cc || '');
@@ -411,6 +440,7 @@ class Screen {
       this.m._free(place);
       this.m._free(country);
     }
+    this.m._twin_due?.(this.now());                    // an e-paper prints it in a quarter of a second, not in five
   }
 
   /* the desk's picture the board has, as the site sent it (mapLink.onDeskSend) or keeps it since (desk-kept.js), under
@@ -463,11 +493,11 @@ class Screen {
   }
 
   /* the forecast for the WEATHER look: Open-Meteo asked as the board asks it, for home rounded to a tenth of a
-   * degree, only while that look is up, every half an hour, a minute on after an answer that did not come. a new
-   * home's question is another one: asked at once */
+   * degree, only while that look is up or the panel's instruments are out, every half an hour, a minute on after an
+   * answer that did not come. a new home's question is another one: asked at once */
   async weather() {
     const m = this.m;
-    if (!m?._twin_wants_weather || !m._twin_wants_weather() || this.wxBusy) {
+    if (!m?._twin_wants_weather || this.wxBusy || !(this.wxAlso || m._twin_wants_weather())) {
       return;
     }
     const urls = [0, 1, 2].map((k) => m.UTF8ToString(m._twin_wx_url(k)));
@@ -475,6 +505,7 @@ class Screen {
       return;
     }
     this.wxBusy = true;
+    this.asks.weather = true;
     this.wxFor = urls[0];
     this.wxAt = performance.now();
     try {
@@ -482,8 +513,14 @@ class Screen {
       const at = texts.map((t) => m.stringToNewUTF8(t));
       this.wxOk = texts[0] !== '' && m._twin_weather(at[0], at[1], at[2]) === 1;
       at.forEach((p) => m._free(p));
+      if (this.wxOk) {
+        this.wx = texts.map((t) => (t ? JSON.parse(t) : null));
+        this.onWeather?.(...this.wx);
+        m._twin_due?.(this.now());
+      }
     } finally {
       this.wxBusy = false;
+      this.asks.weather = false;
     }
   }
 
@@ -511,18 +548,21 @@ class Screen {
       return true;
     } else if (line.startsWith('OWLOS SEL ')) {
       m._twin_pick(parseInt(line.slice(10), 16) || 0);
+      m._twin_due?.(this.now());
     } else if (line.startsWith('OWLOS MID ') && m._twin_follow) {   // the board's middle: round a plane it follows, or HOME
       const [lat, lon] = line.slice(10).trim().split(/\s+/).map(Number);
       const on = Number.isFinite(lat) && Number.isFinite(lon);
       m._twin_follow(on ? 1 : 0, on ? lat : 0, on ? lon : 0);
     } else if (line.startsWith('OWLOS APP ') && m._twin_app) {
       held(line.slice(10).trim(), (at) => m._twin_app(at));
+      m._twin_due?.(this.now());
     } else if (line.startsWith('OWLOS SIDE ') && m._twin_side) {     // the 7"'s side: the page each window has it on
       held(line.slice(11), (at) => m._twin_side(this.now(), at));
     } else if (line.startsWith('OWLOS AIR ') && m._twin_air) {       // WIFI SCAN: what the board hears
       held(line.slice(10), (at) => m._twin_air(this.now(), at));
     } else if (line.startsWith('OWLOS FOCUS ') && m._twin_focus) {   // the e-paper's desk: the card its dial is on
       m._twin_focus(parseInt(line.slice(12), 10) || 0);
+      m._twin_due?.(this.now());
     } else if (line.startsWith('OWLOS NET ') && m._twin_net) {
       held(line.slice(10), (at) => m._twin_net(this.now(), at));
     } else if (line.startsWith('OWLOS SEA BEGIN ') && m._twin_sea_begin) {
@@ -561,6 +601,7 @@ class Screen {
   }
 
   async map(tiles) {
+    this.asks.map = true;
     let next = 0;
     const worker = async () => {
       while (next < tiles) {
@@ -574,6 +615,8 @@ class Screen {
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
     this.m._twin_map_end();
+    this.asks.map = false;
+    this.m._twin_due?.(this.now());
   }
 
   /* a finger on the screen changed something: the console says which command that was */
@@ -610,26 +653,53 @@ class Screen {
     this.onChange?.(what);
   }
 
-  /* the browser gets a picture already at its size, so it has nothing left to scale or to smooth */
+  /* how big it is on the page, k of the page's pixels for one of the radar's. the canvas has the monitor's pixels, not
+   * the page's: a Windows scale of 125% stretched and blurred it */
+  size(k) {
+    const dpr = devicePixelRatio || 1;
+    const w = Math.round(this.w * k * dpr);
+    const h = Math.round(this.h * k * dpr);
+    const { canvas } = this;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      canvas.style.width = `${w / dpr}px`;
+      canvas.style.height = `${h / dpr}px`;
+      this.k = w / this.w;
+    }
+    this.show();
+  }
+
+  /* the browser gets a picture already at its size, so it has nothing left to scale: smoothed here, but for a whole
+   * number of times */
   show() {
     if (this.canvas.isConnected) {
-      this.pen.imageSmoothingEnabled = this.k < 1;
+      this.pen.imageSmoothingEnabled = !Number.isInteger(this.k);
+      this.pen.imageSmoothingQuality = 'high';
       this.pen.drawImage(this.raw, 0, 0, this.canvas.width, this.canvas.height);
     }
   }
 
   frame(time) {
-    if (time - this.last < 66) {
+    if (time - this.last < this.every) {
       return;
     }
     this.last = time;
+    this.times.push(time);
+    while (this.times[0] < time - 2000) {
+      this.times.shift();
+    }
     const m = this.m;
     const f = this.finger;
-    const at = m._twin_frame(this.now(), Math.floor(Date.now() / 1000), f.down || f.pressed, f.x, f.y);
-    f.pressed = 0;
-    this.rawPen.putImageData(new ImageData(new Uint8ClampedArray(m.HEAPU8.buffer, at, this.w * this.h * 4), this.w, this.h), 0, 0);
+    if (m._twin_print) {
+      this.sheet();
+    } else {
+      const at = m._twin_frame(this.now(), Math.floor(Date.now() / 1000), f.down || f.pressed, f.x, f.y);
+      f.pressed = 0;
+      this.rawPen.putImageData(new ImageData(new Uint8ClampedArray(m.HEAPU8.buffer, at, this.w * this.h * 4), this.w, this.h), 0, 0);
+      this.show();
+    }
     this.drawn = true;
-    this.show();
     this.noticeFinger();
     const tiles = m._twin_map_wanted();
     if (tiles) {
@@ -637,12 +707,64 @@ class Screen {
     }
     this.weather();
   }
+
+  /* --- an e-paper does not draw, it prints: what moved over what was there, and now and then all of it, turned black
+   * and white first (core/ui_paper.c, 0.19 on) --- */
+
+  sheet() {
+    const m = this.m;
+    this.glass ??= new Uint32Array(this.w * this.h).fill(PAPER_WHITE);
+    if (!this.print) {
+      const kind = m._twin_print(this.now(), Math.floor(Date.now() / 1000));
+      if (!kind) {
+        return;
+      }
+      const at = m._twin_glass();
+      this.print = { kind, from: performance.now(), stage: -1, was: this.glass, to: new Uint32Array(m.HEAPU8.slice(at, at + this.w * this.h * 4).buffer) };
+      this.prints[kind]++;
+    }
+    const { kind, from, was, to } = this.print;
+    const whole = kind === PAPER_WHOLE;
+    const t = Math.min(1, (performance.now() - from) / PAPER_TAKES[kind]);
+    const stage = Math.floor(t * (whole ? 14 : 8));
+    if (stage === this.print.stage) {
+      return;
+    }
+    this.print.stage = stage;
+    const flip = (v) => ((v ^ 0xffffff) | 0xff000000) >>> 0;
+    const mix = (a, b, k) => {
+      const n = Math.round(k * 256);
+      return a.map((v, i) => {
+        const g = ((v & 255) * (256 - n) + (b[i] & 255) * n) >> 8;
+        return (0xff000000 | g << 16 | g << 8 | g) >>> 0;
+      });
+    };
+    let out = to;
+    if (t >= 1) {
+      this.glass = to;
+      this.took = (performance.now() - from) / 1000;
+      this.print = null;
+    } else if (!whole || STILL) {
+      out = mix(was, to, t);
+    } else if (t < 0.18) {
+      out = was.map(flip);
+    } else if (t < 0.34) {
+      out = was.map(() => PAPER_BLACK);
+    } else if (t < 0.5) {
+      out = was.map(() => PAPER_WHITE);
+    } else if (t < 0.64) {
+      out = to.map(flip);
+    } else {
+      out = mix(was.map(() => PAPER_WHITE), to, (t - 0.64) / 0.36);
+    }
+    this.rawPen.putImageData(new ImageData(new Uint8ClampedArray(out.buffer.slice(0)), this.w, this.h), 0, 0);
+    this.show();
+  }
 }
 
-/* a twin's script, fetched once, its factory taken as it runs: another version's, or the page's own for a board (only
- * the demo's is in index.html). the browser runs a script and fires its load at once, nothing between. another
- * version's declares the same name as the page's own (Twin1), so what was under the name is put back: the demo and
- * the boards on the newest keep theirs */
+/* a twin's script, fetched once, its factory taken as it runs: another version's, or the page's own. the browser
+ * runs a script and fires its load at once, nothing between. another version's declares the same name as the page's
+ * own (Twin1), so what was under the name is put back: the demo and the boards on the newest keep theirs */
 const twinScripts = new Map();                         // src: the promise of its factory
 function twinFactory(src, name) {
   if (!twinScripts.has(src)) {
@@ -677,19 +799,29 @@ function boardScreen(build, version) {
 
 /* --- what the page knows --- */
 
-const hero = new Screen('Twin');
+const hero = new Screen('Twin9');                      // the demo is the 7", with the most on it: a visitor with no board tries its panel
+hero.themes = THEMES_TUBE;
+let heroSky = null;                                    // its made-up planes and ships (cockpit/demo.js)
 let heroComing = null;
-/* the demo's radar runs from when it is first wanted: 345 KB nobody waits for before. false: it did not come, the next
+/* the demo's radar runs from when it is first wanted: nobody waits for it before. false: it did not come, the next
  * one who wants it asks again */
 function heroUp() {
-  heroComing ??= hero.start().then(() => !!hero.m).catch((e) => {
+  heroComing ??= Promise.all([hero.start(), import('./cockpit/demo.js')]).then(([, { Demo }]) => {
+    if (!hero.m) {
+      return false;
+    }
+    heroSky = new Demo(hero);
+    boardWin(null);                                    // its tile, not shown yet: the tiles' clock moves its planes
+    return true;
+  }).catch((e) => {
     console.warn('the radar did not start', e);
     heroComing = null;
     return false;
   });
   return heroComing;
 }
-const desk = new Desk($('desk'));
+const boards = new Tiles($('boards'), { add: () => addBoard() });   // your boards, a tile each
+const desk = new Desk($('desk'), $('skymapbox'));
 /* the map's card of a thing picked and its weather's window, windows of this page: the map makes them here and lends
  * them what they show (map/js/main.js lendWins), a page of the same origin. At first over the map where the map has
  * them, then dragged anywhere, put in the tray and made big as the page's own. x, y: from the map's top left */
@@ -730,9 +862,9 @@ function deskShown(u, p) {
   keepDesk(u.mac, kept).catch((e) => console.warn(e));
 }
 
-/* the board's desk picture under its twin's desk as the board comes on its cable: the one this browser sent it, if the
- * board says one is kept. one sent from another browser is not here: the desk's own map then. none kept on the board:
- * none here either */
+/* the board's desk picture under its twin's desk as the board comes on its cable: the one kept here, if it is the one the
+ * board keeps. one sent from another browser is not here: the board gives it back, once, and it is kept here too. a board
+ * that does not give it (0.19's first beta) has its twin on the desk's own map then. none kept on the board: none here either */
 async function deskToTwin(u, link, d) {
   if (!d) {
     return;                                            // no big desk, or a board before 0.19
@@ -743,8 +875,34 @@ async function deskToTwin(u, link, d) {
     return;
   }
   const p = await keptDesk(u.mac);
-  if (u.link === link) {
+  if (u.link !== link) {
+    return;
+  }
+  if (!d.len || (d.here && p && link.hasDesk(d, p))) {
     u.screen.desk(p ?? null);
+    return;
+  }
+  u.screen.desk(null);
+  if (d.here && !u.deskBack) {
+    u.deskBack = fetchDesk(u, link, d);
+    await u.deskBack;
+    u.deskBack = null;
+  }
+}
+
+/* that picture from the board, some 40 s of its cable: the page goes on meanwhile. one sent from here stops it (deskStop) */
+async function fetchDesk(u, link, d) {
+  const t0 = performance.now();
+  u.deskStop = false;
+  say(`${u.name}: its 3D map for its twin, ${Math.round(d.len / 1024)} KB`, 'dim');
+  try {
+    const p = await link.deskBack(d, () => !u.deskStop && u.link === link);
+    if (p) {
+      deskShown(u, p);
+      say(`${u.name}: its twin has the 3D map too, in ${Math.round((performance.now() - t0) / 1000)} s`, 'dim');
+    }
+  } catch (e) {
+    say(`${u.name}: its 3D map did not come, ${e.message}`, 'dim');
   }
 }
 
@@ -757,6 +915,8 @@ mapLink.onDeskSend = async (p) => {
     return;
   }
   u.deskBusy = true;
+  u.deskStop = true;                                   // the old one on its way here: no more of it
+  await u.deskBack;
   const t0 = performance.now();
   say(`${u.name}: the 3D map, ${Math.round(p.frame.length / 1024)} KB`, 'dim');
   try {
@@ -801,16 +961,15 @@ const app = {
 
 function remember() {
   try {
-    localStorage.setItem(KEPT, JSON.stringify(app.units.map((u) => ({ mac: u.mac, name: u.name, build: u.build, zoom: u.screen.zoom, usb: u.usb }))));
+    localStorage.setItem(KEPT, JSON.stringify(app.units.map((u) => ({ mac: u.mac, name: u.name, build: u.build, usb: u.usb }))));
   } catch (e) {
     console.warn(e);
   }
 }
 
-function addUnit({ mac, name, build, online = false, zoom = 1, usb = null }) {
+function addUnit({ mac, name, build, online = false, usb = null }) {
   const screen = boardScreen(build, '');
-  screen.zoom = zoom;
-  const u = { mac, name, build, online, usb, version: '', wifi: null, nets: [], port: null, link: null, planes: 0, sky: [], screen };
+  const u = { mac, name, build, online, usb, version: '', wifi: null, nets: [], port: null, link: null, planes: 0, sky: [], net: '', cable: null, screen };   // cable: its panel's, once there is one (cockpit/live.js)
   /* its twin started when first waited for (attach, its window): at load every board this browser knows started one,
    * 16 MB of WebAssembly each, the ones not on the cable too (the 2026-11-27 review). rebuild sets a new one */
   let ready = null;
@@ -958,7 +1117,7 @@ function unitState(u) {
 
 function showStates() {
   for (const u of app.units) {
-    const w = desk.get(u.mac);
+    const w = winOf(u);
     if (w) {
       w.setState(...unitState(u));
       const note = w.q('.livenote');
@@ -986,7 +1145,7 @@ function renderBar() {
   }
   // the windows that float: the docked ones (the map of boards, the history) stay in their sections, and counted
   // with them ARRANGE was always there, doing nothing
-  if ([...desk.wins.values()].filter((w) => !w.docked).length > 1) {
+  if ([...desk.wins.values()].filter((w) => !w.docked && !w.root.hidden).length > 1) {
     chips.push('<button class="uchip add" data-arrange>ARRANGE</button>');
   }
   $('barchips').innerHTML = chips.join('');
@@ -1077,7 +1236,7 @@ function heard(port, text, dir) {
   for (const u of app.units.filter((v) => v.port === port)) {
     portRow(u, l);
     if (u.online && (dir === 'in' || dir === 'sky')) {
-      desk.get(u.mac)?.q('.onair i')?.classList.add('beat');   // the LIVE dot beats with what the board says
+      winOf(u)?.q('.onair i')?.classList.add('beat');   // the LIVE dot beats with what the board says
     }
   }
 }
@@ -1216,6 +1375,8 @@ function setOne(u, name, value) {
   if (!s.m || !s.set(name, value)) {
     return false;
   }
+  const { panel } = winOf(u) ?? {};
+  panel?.heard(panel.twin.cfg());                      // its controls go along
   if (u?.link) {
     u.link.keepSet(() => s.setJson(), (line) => s.setTaken(line)).catch((e) => console.warn(e));
   }
@@ -1465,7 +1626,7 @@ function rebuild(u, build, port, version) {
   say(`${u.name} runs the ${BOARDS[build].name} build now`, 'page', port);
   if (u.name === BOARDS[u.build].name) {
     u.name = BOARDS[build].name;
-    desk.get(u.mac)?.setTitle(u.name);
+    winOf(u)?.setTitle(u.name);
     desk.get(portId(u))?.setTitle(`${u.name}: messages`);
   }
   u.build = build;
@@ -1473,13 +1634,15 @@ function rebuild(u, build, port, version) {
   remember();
 }
 
-/* a board's screen made again, for its build and the version it runs: its window takes it at its next draw */
+/* a board's screen made again, for its build and the version it runs: its tile takes it at its next draw, its panel is
+ * made anew */
 function newScreen(u, version) {
-  const zoom = u.screen.zoom;
+  winOf(u)?.drop();
   u.screen = boardScreen(u.build, version);
-  u.screen.zoom = zoom;
   u.ready = u.screen.start();
 }
+
+const THEIRS = ['OWLOS SEL ', 'OWLOS MID ', 'OWLOS APP ', 'OWLOS WXPAGE ', 'OWLOS FOCUS '];   // where a board says it is now
 
 /* a Flight Radar answered: it is one of your boards from now on. it goes live last of all: a try that
  * breaks before that leaves the board as it was, never on a link that is gone */
@@ -1545,8 +1708,15 @@ async function attach(link, port, who) {
     if (what & 32) {                                   // WIFI SCAN's page turned here, or a network picked: only a board that says what it hears
       link.keepPage('AIR AT', () => u.screen.airAt()).catch((e) => console.warn(e));
     }
+    u.cable?.finger();                                 // the panel's controls go along
   };
   link.onLine = (line) => {
+    /* the board says where it is while a hand's change on the panel is on its way to it: older than the hand. shown, it
+     * put the control back under the finger. asked for again after (cockpit/live.js) */
+    if (THEIRS.some((word) => line.startsWith(word)) && u.cable?.holds()) {
+      say(line, 'board', port);
+      return;
+    }
     if (line.includes('Brownout detector') && !line.startsWith('OWLOS ')) {   // the chip's own word, not a network's name
       u.browned = Date.now();
       renderBar();
@@ -1555,7 +1725,7 @@ async function attach(link, port, who) {
     seaAndPick(u, line);
     if (line.startsWith('OWLOS CFG ')) {
       const now = cfgOf(line);                         // null: a line the UART garbled, the next GET brings it whole
-      if (now && link.setSaid()) {
+      if (now && link.setSaid() && !u.cable?.moving()) {
         const moved = now.lat !== u.cfg?.lat || now.lon !== u.cfg?.lon;
         u.wifi = now.ssid || null;
         u.nets = now.nets ?? [];
@@ -1568,9 +1738,10 @@ async function attach(link, port, who) {
           mapLink.board(now);                          // its range: the map goes as wide (map-link.js: only if it changed)
         }
         const names = SCREENS[BOARDS[u.build].screens]?.names ?? [];
-        desk.get(u.mac)?.body.querySelectorAll('[data-screen]').forEach((el) => {
+        winOf(u)?.body.querySelectorAll('[data-screen]').forEach((el) => {
           el.setAttribute('aria-pressed', String(names[now.screen] === el.dataset.screen));
         });
+        u.cable?.tune(true);
         drawPane(u);
       }
     } else if (line.startsWith('OWLOS KEY READY')) {  // the e-paper printed what its key asked for: the next may go
@@ -1595,6 +1766,7 @@ async function attach(link, port, who) {
       u.server = line.slice(16).trim().toUpperCase();
       u.heard = Date.now();
     } else if (line.startsWith('OWLOS NET ') || line.startsWith('OWLOS APP ')) {
+      u.net = line.startsWith('OWLOS NET ') ? line : u.net;
       u.desk = true;                                   // a board with the desk: a tap on the twin's tiles opens them there too
       u.screen.take(line);
     } else if (line.startsWith('OWLOS SIDE ')) {
@@ -1617,10 +1789,15 @@ async function attach(link, port, who) {
       renderBar();
       planesFrom(u);
     }
+    u.cable?.hear(line);
+    if (THEIRS.some((word) => line.startsWith(word)) || line.startsWith('OWLOS SIDE ') || line.startsWith('OWLOS AIR AT ')) {
+      u.cable?.follow();
+    }
     if (line.startsWith('OWLOS SKY') || line.startsWith('OWLOS SEA ')) {
       heard(port, line, 'sky');                        // in its PORT window, not in the console's log
-    } else if (!line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SHIP ') && !line.startsWith('OWLOS NET ') && !line.startsWith('OWLOS AIR ')) {
-      say(line, 'board', port);                        // the ships one by one, the servers' lines every 5 s, the networks near: none of them
+    } else if (!line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SHIP ') && !line.startsWith('OWLOS NET ') && !line.startsWith('OWLOS AIR ') &&
+      !/^OWLOS (DESKPIC PART|DESKCAM [0-9a-f]{8} |DESKGND \d)/.test(line)) {
+      say(line, 'board', port);                        // the ships one by one, the servers' lines every 5 s, the networks near, a picture's parts: none of them
     }
   };
   link.onLost = () => {
@@ -1632,12 +1809,14 @@ async function attach(link, port, who) {
     u.screen.m._twin_board(0);
     say(`${u.name} is gone from its cable`, 'dim');
     heard(port, 'the cable went away', 'page');
-    if (desk.get(u.mac)) {
+    keyDone(u);
+    if (winOf(u)) {
       fillBoard(u);
     }
     renderBar();
   };
-  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false, sided: false });
+  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false, sided: false, net: '' });
+  u.cable?.tune(true);
   fillPort(u);
   for (const v of app.units) {
     if (v !== u && v.port === port && !v.link) {
@@ -2055,42 +2234,6 @@ async function updateAll() {
 
 /* --- a board's window --- */
 
-/* a board's screen one to one: its pixel is one pixel of the monitor, the picture exactly as the board
- * has it. + and - beside it make that a whole square of two, three, as the person likes. counted in the
- * monitor's pixels, not the page's, or a Windows scale of 125% stretches and blurs it. only a screen
- * too big for its place is shrunk, and smoothed */
-function fit(el, screen, maxed = false) {
-  const photo = el.classList.contains('yellow');
-  const dpr = devicePixelRatio || 1;
-  const keys = el.parentElement?.querySelector('.pkeys') && innerWidth > KEYS_UNDER ? PKEYS_W : 0;   // the e-paper's keys beside it
-  const wide = innerWidth - (maxed ? 60 : 100) - keys;
-  const aroundX = photo ? (PHOTO.left + PHOTO.right) / PHOTO.w : 0;
-  const aroundY = photo ? (PHOTO.top + PHOTO.bottom) / PHOTO.w * (screen.w / screen.h) : 0;
-  const room = wide * dpr / (1 + aroundX);
-  const high = Math.max(240, innerHeight * (maxed ? 0.74 : 0.8)) * dpr / (1 + aroundY);
-  const most = Math.min(room / screen.w, high / screen.h);
-  const base = Math.max(1, Math.round(dpr));
-  screen.zoomMost = Math.max(1, Math.floor(most / base));
-  const want = maxed ? screen.zoomMost : Math.min(screen.zoom, screen.zoomMost);
-  const k = Math.min(most, base * want);
-  const w = Math.round(screen.w * k);
-  const h = Math.round(screen.h * k);
-  screen.k = k;
-  screen.canvas.width = w;
-  screen.canvas.height = h;
-  screen.canvas.style.width = `${w / dpr}px`;
-  screen.canvas.style.height = `${h / dpr}px`;
-  screen.canvas.style.imageRendering = k >= 1 ? 'pixelated' : 'auto';
-  if (photo) {
-    const s = w / dpr / PHOTO.w;
-    el.style.borderWidth = `${PHOTO.top * s}px ${PHOTO.right * s}px ${PHOTO.bottom * s}px ${PHOTO.left * s}px`;
-  }
-  screen.show();
-}
-
-/* the photo of a CYD round the screen: where the glass lies in img/board-35.png, its index.html border-image */
-const PHOTO = { top: 34, right: 78, bottom: 24, left: 100, w: 522 };
-
 function facts(u) {
   return u ? unitFacts(u) : [['Board', 'none, a demo sky in this page']];
 }
@@ -2103,9 +2246,9 @@ function unitFacts(u) {
 /* the boards sold with more than one screen: the board can't tell which it has. the page switches it
  * at once, BOOT in the first 8 seconds does the same on the board itself. the order is board.h's */
 const SCREENS = {
-  negative: { names: ['NORMAL', 'INVERTED'], words: 'Colours like a negative? This board is sold with two screens, try the other:' },
-  three: { names: ['V1', 'V2', 'V3'], words: 'Picture mirrored, upside down, like a negative or in wrong colours? This board is sold with three screens, try the others:' },
-  two: { names: ['RGB', 'BGR'], words: 'Red and blue swapped? Try the other colour order:' },
+  negative: { names: ['NORMAL', 'INVERTED'], asks: 'Colours like a negative?', words: 'This board is sold with two screens, try the other:' },
+  three: { names: ['V1', 'V2', 'V3'], asks: 'Picture mirrored, upside down or in wrong colours?', words: 'This board is sold with three screens, try the others:' },
+  two: { names: ['RGB', 'BGR'], asks: 'Red and blue swapped?', words: 'Try the other colour order:' },
 };
 
 function screenWords(u) {
@@ -2115,8 +2258,8 @@ function screenWords(u) {
   }
   const chips = s.names.map((n, i) => `<button class="chip" data-screen="${n}" aria-pressed="${u.cfg?.screen === i}">${n}</button>`).join('');
   const boot = BOARDS[u.build].noboot ? '' : ' Or press BOOT within 8 seconds after a restart.';
-  return `<div class="note wait boothint"><p>${s.words}</p><div class="chips">${chips}</div>
-    <p>The board keeps the one you stop on.${boot} <a href="previous/#boot" target="_blank">More</a></p></div>`;
+  return `<details class="note wait boothint"><summary>${s.asks}</summary><p>${s.words}</p><div class="chips">${chips}</div>
+    <p>The board keeps the one you stop on.${boot} <a href="previous/#boot" target="_blank">More</a></p></details>`;
 }
 
 /* the boards that see only 2.4 GHz WiFi: all but the ESP32-C5 ones, whose 5 GHz is not tried here. a 5 GHz network
@@ -2125,7 +2268,7 @@ const band = (u) => BOARDS[u.build].chip !== 'c5';
 
 function liveNote(u) {
   if (!u) {
-    return '<p class="note wait"><b>A demo sky.</b> Tap a plane, drag the rim to turn the map, drag inside to zoom.</p>';
+    return '<p class="note wait"><b>A demo sky.</b> Tap a plane, drag the rim to turn the map, - and + change the range.</p>';
   }
   if (browned(u)) {
     return '<p class="note wait"><b>Too little power.</b> The board restarts each time its WiFi starts, so this picture is not what it shows. Try another USB port, a shorter cable or a powered hub.</p>';
@@ -2212,39 +2355,7 @@ async function shipsSet(text) {
   return at ? { ships_lat: at.lat, ships_lon: at.lon, ships_place: at.place, ships_country: at.country } : null;
 }
 
-const winOf = (u) => desk.get(u ? u.mac : 'demo');
-
-function zoomWords(u) {
-  const w = winOf(u);
-  const s = u ? u.screen : hero;
-  if (w?.q('.zw')) {
-    const z = w.maxed ? s.zoomMost : Math.min(s.zoom, s.zoomMost);
-    w.q('.zw').textContent = `${z}x`;
-    w.q('.zo').disabled = z <= 1 || w.maxed;
-    w.q('.zi').disabled = z >= s.zoomMost || w.maxed;
-  }
-}
-
-function refit(u) {
-  const w = winOf(u);
-  if (w?.q('.gl')) {
-    fit(w.q('.gl'), u ? u.screen : hero, w.maxed && w.q('.side').hidden);   // maxed with the settings open: the room is theirs
-    zoomWords(u);
-  }
-}
-
-function zoomBy(u, step) {
-  const s = u ? u.screen : hero;
-  s.zoom = Math.max(1, Math.min(s.zoomMost, Math.min(s.zoom, s.zoomMost) + step));
-  refit(u);
-  remember();
-}
-
-addEventListener('resize', () => {
-  for (const u of [null, ...app.units]) {
-    refit(u);
-  }
-});
+const winOf = (u) => boards.get(u ? u.mac : 'demo');
 
 /* the settings, in the tabs of the board's own SET page (core/ui_pages.c ROWS): VIEW, DATA, UNITS, RADAR, LED (ALARM
  * on a board without one), and the site's BOARD. a row a setting, what it does under its name as the board says it,
@@ -2296,7 +2407,7 @@ function secView(u, el) {
     g.wx_for !== undefined ? srow('WEATHER FOR', 'comes by itself, then the look', TURNS.wx_for.map((m) => sChip(m ? `${m}` : 'OFF', `wx_for=${m || 'off'}`, g.wx_for === m)).join(''), true) : '',
     g.look_for !== undefined ? srow('LOOK FOR', 'then the weather again', TURNS.look_for.map((m) => sChip(`${m}`, `look_for=${m}`, g.look_for === m)).join(''), true) : '',
     srow('COLOURS', s.themes === THEMES ? 'five colour themes' : 'one for the whole board', s.themes.map((t, i) => sChip(t.toUpperCase(), `theme=${t}`, c.theme === i)).join(''), true),
-    `<label class="srow wide"><div class="sname"><b>RANGE <span class="rangeword">${Math.round(c.range)}</span> KM</b><small>or drag inside the scope</small></div><input type="range" class="range" min="0" max="${RANGES.length - 1}" value="${range}"></label>`,
+    `<label class="srow wide"><div class="sname"><b>RANGE <span class="rangeword">${Math.round(c.range)}</span> KM</b><small>${s.themes === THEMES_TUBE ? 'or - and + on the side' : 'or drag inside the scope'}</small></div><input type="range" class="range" min="0" max="${RANGES.length - 1}" value="${range}"></label>`,
     srow('MAP UP', 'or drag the scope\'s rim', upStep(c.up ?? 0)),
     srow('MAP', 'OpenStreetMap under the scope', sToggle('map', !!c.map)),
     !u || g.names !== undefined ? srow('MAP NAMES', 'town names on the dark maps', NAMES.map((n, i) => sChip(n.toUpperCase(), `names=${n}`, c.names === i)).join('')) : '',
@@ -2418,6 +2529,67 @@ function secLed(u, el) {
   ].join('');
 }
 
+/* the WiFi, the home and where SHIPS looks to a board, what was typed of them. told: the words under the fields. true:
+ * the board took it, or there was nothing to send */
+async function sendData(u, { ssid, pass, town, ships }, told) {
+  const set = {};
+  if (ssid) {
+    const wrong = wifiWrong(ssid, pass);
+    if (wrong) {
+      told(`Not sent: ${wrong}.`);
+      return false;
+    }
+    Object.assign(set, { ssid, pass });
+    say(`wifi add ${ssid}`, 'cmd');
+  }
+  /* the places are looked up first and all of it goes at once. OpenStreetMap away, slow or saying "no more for
+   * now" threw out of here: nothing said, and the WiFi held back with them (a review of 2026-12-16) */
+  try {
+    for (const [text, word, find] of [[town, 'home', findHome], [ships, 'ships', shipsSet]]) {
+      if (text) {
+        const found = await find(text);
+        if (!found) {
+          told(`OpenStreetMap does not know "${text}".`);
+          return false;
+        }
+        Object.assign(set, found);
+        say(`${word} ${text}`, 'cmd');
+      }
+    }
+  } catch (e) {
+    told(`Nothing sent: ${e.message}. Try again in a minute${ssid ? ', or with no place to send the WiFi alone' : ''}.`);
+    return false;
+  }
+  if (!Object.keys(set).length) {
+    return true;
+  }
+  if (!u.link) {
+    told('Not sent: the board is not on its cable.');
+    return false;
+  }
+  let said;
+  try {
+    said = await u.link.sendSet(set);
+    await u.link.send('OWLOS GET');
+  } catch (e) {
+    told(`Not sent: ${e.message}.`);                   // the cable out meanwhile
+    return false;
+  }
+  if (said === 'OWLOS OK') {
+    told('The board took it. The console says how it goes: log on.');
+    return true;
+  }
+  told(said ? `The board did not take it: ${said.slice(10)}.` : 'Sent, but the board said nothing back. The console says what it does: log on.');
+  return false;
+}
+
+/* the list of planes to follow as typed, commas or spaces between, in capitals, as the board reads it (core/watch.h).
+ * null: a letter it would not take, or too many */
+function watchList(text) {
+  const ids = text.toUpperCase().split(/[\s,]+/).filter(Boolean);
+  return /^[A-Z0-9,-]*$/.test(ids.join(',')) && ids.length <= WATCH_MAX && ids.every((id) => id.length <= 10) ? ids.join(',') : null;
+}
+
 function secData(u, el) {
     if (!u) {
       el.innerHTML = '<small>The WiFi and your home go to a board. Connect one to set them.</small>';
@@ -2441,62 +2613,8 @@ function secData(u, el) {
     });
     el.querySelector('.save').addEventListener('click', async () => {
       const saved = el.querySelector('.saved');
-      const set = {};
-      const ssid = el.querySelector('.ssid').value.trim();
-      const town = el.querySelector('.home').value.trim();
-      if (ssid) {
-        const wrong = wifiWrong(ssid, el.querySelector('.pass').value);
-        if (wrong) {
-          saved.textContent = `Not sent: ${wrong}.`;
-          return;
-        }
-        set.ssid = ssid;
-        set.pass = el.querySelector('.pass').value;
-        say(`wifi add ${ssid}`, 'cmd');
-      }
-      /* the places are looked up first and all of it goes at once. OpenStreetMap away, slow or saying "no more for
-       * now" threw out of here: nothing said, and the WiFi held back with them (a review of 2026-12-16) */
-      try {
-        if (town) {
-          const found = await findHome(town);
-          if (!found) {
-            saved.textContent = `OpenStreetMap does not know "${town}".`;
-            return;
-          }
-          Object.assign(set, found);
-          say(`home ${town}`, 'cmd');
-        }
-        const ships = el.querySelector('.ships')?.value.trim() ?? '';
-        if (ships) {
-          const at = await shipsSet(ships);
-          if (!at) {
-            saved.textContent = `OpenStreetMap does not know "${ships}".`;
-            return;
-          }
-          Object.assign(set, at);
-          say(`ships ${ships}`, 'cmd');
-        }
-      } catch (e) {
-        saved.textContent = `Nothing sent: ${e.message}. Try again in a minute${ssid ? ', or with no place to send the WiFi alone' : ''}.`;
-        return;
-      }
-      if (Object.keys(set).length && u.link) {
-        let said;
-        try {
-          said = await u.link.sendSet(set);
-          await u.link.send('OWLOS GET');
-        } catch (e) {
-          saved.textContent = `Not sent: ${e.message}.`;   // the cable out meanwhile
-          return;
-        }
-        if (said === 'OWLOS OK') {
-          saved.textContent = 'The board took it. The console says how it goes: log on.';
-        } else if (said) {
-          saved.textContent = `The board did not take it: ${said.slice(10)}.`;
-        } else {
-          saved.textContent = 'Sent, but the board said nothing back. The console says what it does: log on.';
-        }
-      }
+      const typed = (name) => el.querySelector(name)?.value.trim() ?? '';
+      await sendData(u, { ssid: typed('.ssid'), pass: el.querySelector('.pass').value, town: typed('.home'), ships: typed('.ships') }, (text) => { saved.textContent = text; });
     });
   if (!u) {
     return;
@@ -2530,24 +2648,99 @@ function secData(u, el) {
   });
 }
 
+/* the version, where the site has a beta for this board: the stable or the beta, the one it runs pressed. the other
+ * picked, a button flashes it, settings kept. the bar's UPDATE goes on following what it runs. null: no choice */
+function choiceOf(u) {
+  if (!(u?.online && u.version && beta && betaBoards.includes(u.build) && inStable(u.build))) {
+    return null;
+  }
+  const runs = follows(u);
+  return { runs, ver: u.pick === 'beta' ? beta : u.pick === 'stable' ? newest : runs };
+}
+
+async function forgetBoard(u) {
+  if (u.link) {
+    await u.link.close();
+  }
+  app.units = app.units.filter((v) => v !== u);
+  forgetDesk(u.mac).catch((e) => console.warn(e));     // and the desk picture this browser kept for it
+  remember();
+  boards.remove(u.mac);
+  desk.remove(portId(u));
+  say(`board forget "${u.name}"`, 'cmd');
+  app.cur = null;
+  renderBar();
+}
+
+function rename(u, name) {
+  u.name = name.trim() || u.name;
+  winOf(u)?.setTitle(u.name);
+  desk.get(portId(u))?.setTitle(`${u.name}: messages`);
+  remember();
+  renderBar();
+}
+
+// another board of its chip it may really be: flashed with this one's firmware by mistake, its screen dark
+const maybeAnother = (u) => Boolean(u?.link && Object.keys(BOARDS).some((id) => id !== u.build && BOARDS[id].chip === BOARDS[u.build].chip));
+
+/* the two things of the BOARD tab the panel has no switch for, in the line over the panel while its BOARD is out */
+function boardWords(u, w) {
+  w.q('.bfw')?.remove();
+  if (!u?.online || !w.kind) {
+    return;
+  }
+  const box = document.createElement('span');
+  box.className = 'bfw';
+  box.innerHTML = `${maybeAnother(u) ? `<span>Current firmware on board: ${esc(BOARDS[u.build].name)}</span><button class="changeit">CHANGE IT</button>` : ''}<button class="brename">RENAME</button>`;
+  box.querySelector('.changeit')?.addEventListener('click', () => pickAnother(u));
+  box.querySelector('.brename').addEventListener('click', () => renameHere(u, w));
+  w.q('.bstate').after(box);
+}
+
+/* its name typed where it stands. Enter or a click elsewhere keeps it, Esc does not */
+function renameHere(u, w) {
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.value = u.name;
+  field.autocomplete = 'off';
+  field.setAttribute('aria-label', 'The board\'s name');
+  let over = false;
+  const end = (keep) => {
+    if (over) {
+      return;
+    }
+    over = true;
+    if (keep) {
+      rename(u, field.value);
+    } else {
+      w.setTitle(u.name);
+    }
+  };
+  field.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' || e.key === 'Escape') {
+      end(e.key === 'Enter');
+    }
+  });
+  field.addEventListener('blur', () => end(true));
+  w.q('.bname').replaceChildren(field);
+  field.select();
+}
+
 function secBoard(u, el, w, tab) {
-    /* the version, where the site has a beta for this board: the stable or the beta, the one it runs pressed. the
-     * other picked, a button flashes it, settings kept. the bar's UPDATE and FLASH AGAIN go on following what it runs */
-    const canPick = Boolean(u?.online && u.version && beta && betaBoards.includes(u.build) && inStable(u.build));
-    const runs = u && canPick ? follows(u) : '';
-    const ver = u?.pick === 'beta' ? beta : u?.pick === 'stable' ? newest : runs;
+    const canPick = !!choiceOf(u);
+    const { runs = '', ver = '' } = choiceOf(u) ?? {};
     const toBeta = ver === beta && runs !== beta;
+    const next = ver !== runs ? `FLASH ${ver}` : 'FLASH AGAIN';   // what it runs once more, or the other version picked
     const channel = canPick ? `<div class="field channel"><span>Version</span><div class="chips">
         <button class="chip" data-channel="stable" aria-pressed="${ver === newest}">STABLE ${newest}</button>
         <button class="chip" data-channel="beta" aria-pressed="${ver === beta}">BETA ${beta}</button></div>
         ${ver !== runs ? `<p class="note">${toBeta ? `A beta brings the new things first, and it may still go wrong. ${newest} is one flash away. The board keeps its WiFi, home and settings.`
-          : `Back to ${newest}: an older version may not read all the settings a newer one saved. The WiFi and the home stay.`}</p>
-        <div class="row"><button class="btn flashto">FLASH ${ver}</button></div>` : `<p class="note">${CHANNELS}</p>`}</div>` : '';
-    // another board of its chip it may really be: flashed with this one's firmware by mistake, its screen dark
-    const another = Boolean(u?.link && Object.keys(BOARDS).some((id) => id !== u.build && BOARDS[id].chip === BOARDS[u.build].chip));
+          : `Back to ${newest}: an older version may not read all the settings a newer one saved. The WiFi and the home stay.`}</p>` : `<p class="note">${CHANNELS}</p>`}</div>` : '';
+    const flash = u?.link ? `<div class="row"><button class="btn${ver !== runs ? '' : ' quiet'} flashto">${next}</button></div>` : '';
     el.innerHTML = `${u ? `<label>Name<input type="text" class="rename" autocomplete="off" value="${esc(u.name)}"></label>` : ''}
       <dl class="facts">${facts(u).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-      ${another ? `<div class="field channel"><span>Current firmware on board: ${esc(BOARDS[u.build].name)}</span><div class="chips"><button class="chip changeit">CHANGE IT</button></div></div>` : ''}${channel}
+      ${maybeAnother(u) ? `<div class="field channel"><span>Current firmware on board: ${esc(BOARDS[u.build].name)}</span><div class="chips"><button class="chip changeit">CHANGE IT</button></div></div>` : ''}${channel}${flash}
       ${u ? '<button class="plain forget">Forget this board</button><small class="forgetnote" hidden>Only this page forgets it: the firmware and its settings stay on the board, and + ADD A BOARD brings it back. Click again to forget it.</small>' : ''}`;
     el.querySelectorAll('[data-channel]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -2556,28 +2749,21 @@ function secBoard(u, el, w, tab) {
       });
     });
     const flashTo = el.querySelector('.flashto');
-    flashTo?.addEventListener('click', () => {         // as FLASH AGAIN: the first click only asks
+    flashTo?.addEventListener('click', () => {         // not a click to make by accident: the first one only asks
       if (flashTo.classList.contains('armed')) {
         clearTimeout(flashTo.calm);
-        say(`flash ${ver} --board ${short(u)}`, 'cmd');
-        updateThen(u, ver);
+        updateThen(u, ver || follows(u));
         return;
       }
       flashTo.classList.add('armed');
       flashTo.textContent = 'SURE? CLICK AGAIN';
       flashTo.calm = setTimeout(() => {
         flashTo.classList.remove('armed');
-        flashTo.textContent = `FLASH ${ver}`;
+        flashTo.textContent = next;
       }, 4000);
     });
     el.querySelector('.changeit')?.addEventListener('click', () => pickAnother(u));
-    el.querySelector('.rename')?.addEventListener('change', (e) => {
-      u.name = e.target.value.trim() || u.name;
-      w.setTitle(u.name);
-      desk.get(portId(u))?.setTitle(`${u.name}: messages`);
-      remember();
-      renderBar();
-    });
+    el.querySelector('.rename')?.addEventListener('change', (e) => rename(u, e.target.value));
     el.querySelector('.forget')?.addEventListener('click', async (e) => {
       const note = el.querySelector('.forgetnote');
       if (note.hidden) {                               // the first click only says what it means
@@ -2585,17 +2771,7 @@ function secBoard(u, el, w, tab) {
         e.target.textContent = 'Yes, forget this board';
         return;
       }
-      if (u.link) {
-        await u.link.close();
-      }
-      app.units = app.units.filter((v) => v !== u);
-      forgetDesk(u.mac).catch((e) => console.warn(e));   // and the desk picture this browser kept for it
-      remember();
-      desk.remove(u.mac);
-      desk.remove(portId(u));
-      say(`board forget "${u.name}"`, 'cmd');
-      app.cur = null;
-      renderBar();
+      await forgetBoard(u);
     });
 }
 
@@ -2733,7 +2909,7 @@ function panePart(u, tab) {
   }
 }
 
-/* the settings of a board again: what it said changed them */
+/* the settings beside a board's picture again: what it said changed them. a panel round it does that itself */
 function drawPane(u = app.cur) {
   const w = winOf(u);
   if (w?.q('.pane') && !w.q('.side').hidden) {
@@ -2741,47 +2917,175 @@ function drawPane(u = app.cur) {
   }
 }
 
+/* what the panel round a board's picture asks of the page (cockpit/live.js) */
+const panelHost = {
+  say: (u, text) => say(`${u.name}: ${text}`, 'dim'),
+
+  // a change it sends, as the console's own command: by the words of set, and what set has no word for as it goes
+  echo(u, change) {
+    const words = [];
+    const { bare, ...said } = change;                  // the look's own doing, not a hand's
+    const rest = {};
+    for (const [key, v] of Object.entries(said)) {
+      const word = consoleWord(u, key, v);
+      if (word) {
+        words.push(word);
+      } else {
+        rest[key] = v;
+      }
+    }
+    if ('screen' in rest) {
+      say(`screen ${SCREENS[BOARDS[u.build].screens]?.names[rest.screen]} --board ${short(u)}`, 'cmd');
+      delete rest.screen;
+    }
+    if (words.length) {
+      say(`set ${words.join(' ')} --board ${short(u)}`, 'cmd');
+    }
+    if (Object.keys(rest).length) {
+      say(`send OWLOS SET ${JSON.stringify(rest)}`, 'cmd');
+    }
+  },
+
+  // the board has it: the map on top and the settings here go along
+  took(u, got) {
+    if (u === skyUnit && ('range' in got || 'dist_unit' in got)) {
+      mapLink.board(u.cfg);
+    }
+    drawPane(u);
+  },
+
+  three: (u) => SCREENS[BOARDS[u.build].screens]?.names.length === 3,
+  led: (u) => !!BOARDS[u.build].led,
+
+  versions(u) {
+    const c = choiceOf(u);
+    return c && { beta: c.ver === beta };
+  },
+
+  pick(u, toBeta) {
+    u.pick = toBeta ? 'beta' : 'stable';
+  },
+
+  flash(u) {
+    updateThen(u, choiceOf(u)?.ver ?? follows(u));
+  },
+
+  forget: (u) => forgetBoard(u).catch((e) => console.warn(e)),
+  watch: watchList,
+  data: sendData,
+
+  drop(u, ssid) {
+    if (!u.link || !u.nets.includes(ssid)) {
+      return false;
+    }
+    term.run(`wifi forget --board ${short(u)} -- '${ssid.replaceAll("'", "'\\''")}'`);
+    return true;
+  },
+
+  // a key of the e-paper's by its number (core/ui.h). '' it went, else why not
+  keyed(u, code) {
+    if (u.keyBusy) {
+      return 'it is printing';
+    }
+    const hold = Object.values(KEY_HELD).includes(code);
+    const [name] = Object.entries(hold ? KEY_HELD : KEY_CODES).find(([, k]) => k === code);
+    say(`key ${name}${hold ? ' --hold' : ''} --board ${short(u)}`, 'cmd');
+    pressKey(u, name, hold).then((why) => why && say(why, 'dim')).catch((e) => console.warn(e));
+    return '';
+  },
+};
+
+/* one of a board's settings by its own name, as the console's set says it, or '' */
+function consoleWord(u, key, v) {
+  const on = v ? 'on' : 'off';
+  const own = Object.entries(OWN).find(([, n]) => n.key === key);
+  const unit = Object.entries(UNITS).find(([, n]) => n.key === key);
+  if (own) {
+    return `${own[0]}=${own[1].words[own[1].values ? own[1].values.indexOf(v) : v] ?? own[1].words[0]}`;
+  }
+  if (unit) {
+    return `${unit[0]}=${unit[1].words[v]}`;
+  }
+  if (key in SWITCHES || ['map', 'ground', 'flip', 'led_screen', 'led_test'].includes(key)) {
+    return `${key}=${on}`;
+  }
+  if (key in TURNS) {
+    return `${key}=${v || 'off'}`;
+  }
+  const named = {
+    up: () => `map_up=${v || 'north'}`,
+    range: () => `range=${Math.round(v)}`,
+    theme: () => `theme=${u.screen.themes[v]}`,
+    look: () => `look=${LOOKS[v]}`,
+    labels: () => `labels=${LABELS[v]}`,
+    names: () => `names=${NAMES[v]}`,
+    sweep: () => `sweep=${SWEEPS[v]}`,
+    frames: () => `frames=${FRAMES[v]}`,
+    dist_unit: () => `distance=${DISTANCES[v]}`,
+    alt_unit: () => `altitude=${ALTITUDES[v]}`,
+    speed_unit: () => `speed=${SPEEDS[v]}`,
+    fl_lo: () => `lowest=${v || 'all'}`,
+    fl_hi: () => `highest=${v || 'all'}`,
+    backlight: () => `backlight=${lights(u)[v]}`,
+    night: () => `night=${v ? lights(u)[v] : 'off'}`,
+    led: () => `led=${maskWords(v, LED_EVENTS)}`,
+    alerts: () => `alerts=${maskWords(v, ALERTS)}`,
+    watch: () => `watch=${v || 'none'}`,
+    touch: () => 'touch=align',
+  };
+  return named[key]?.() ?? '';
+}
+
+/* a board in the list under the map: its picture, live, and little more. SETTINGS brings its panel out round it, or for
+ * a board with none its settings beside it (tiles.js) */
 function fillBoard(u) {
   const w = winOf(u);
+  const air = w.q('.bair');
+  const { screen } = w;
+  w.kind = u ? kindOf(u.build) : 'wave7';
+  w.frame = !u ? 'bezel' : BOARDS[u.build].round ? 'round' : BOARDS[u.build].yellow ? 'yellow' : BOARDS[u.build].keys ? 'paper' : 'bezel';
+  w.lens ??= document.createElement('div');            // the picture's case: the same one as long as the tile is there
+  w.lens.remove();
   if (u && !u.online) {
+    w.glass = null;
+    air.innerHTML = '';
     w.body.innerHTML = `<div class="gone"><p>Not connected. Plug it in and it comes back by itself.</p>
       <p>Plugged in already? The browser does not always give this page its cable back: take the cable out
       and put it back, or pick its port.</p><p class="row"><button class="btn again find">FIND ITS PORT</button><button class="btn quiet again port">MESSAGES</button></p>
       <dl class="facts">${facts(u).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
     w.q('.find').addEventListener('click', () => addBoard(u));
     w.q('.port').addEventListener('click', () => portWin(u));
+    boards.arrange();
     return;
   }
-  const round = u && BOARDS[u.build].round;
-  // people took the screen here for a picture of one: over it, in words that can't be missed, that it is
-  // the board's own, now, and that a touch here reaches the board
-  // the e-paper has keys, not a touch: its picture here does not take one (web/twin.c)
-  // a board with the desktop (0.18 on) may show another app: the radar here has no desktop, SHIPS, SKY or WIFI SCAN
-  const apps = hasShips(u);
+  // people took the screen here for a picture of one: at its head, that it is the board's own, now, and under it that a
+  // touch here reaches the board. the e-paper has keys, not a touch: its picture here does not take one (web/twin.c)
   const paper = u && BOARDS[u.build].keys;
-  const reach = paper ? KEYS_WORDS : apps ? 'The desktop, SHIPS, SKY and WIFI SCAN are on the board only' : 'Touch it here and the board moves too';
   // its version's radar, or the nearest the site keeps: then said
-  const other = u?.version && u.screen.twinOf && u.screen.twinOf !== u.version ? `<small>The picture is ${esc(u.screen.twinOf)}'s, the site has no radar of ${esc(u.version)}</small>` : '';
-  const onair = u ? `<div class="onair"><p><i></i><b>LIVE</b><span>${apps ? 'your board\'s radar, with its own planes' : 'your board\'s own screen, right now'}</span></p><small class="reach">${reach}</small>${other}</div>`
-    : '<div class="onair demo"><p><b>DEMO</b><span>a radar in this page, no board on it</span></p></div>';
-  const glass = paper ? `<div class="glrow"><div class="gl glass"></div>${paperKeys()}</div>` : '<div class="gl glass"></div>';
-  w.body.innerHTML = `<div class="bw"><div class="main">${onair}${glass}
-    <div class="zoom"><button class="zo" aria-label="smaller">-</button><span class="zw"></span><button class="zi" aria-label="bigger">+</button>
-    <button class="again settings">SETTINGS</button>${u ? '<button class="again port">MESSAGES</button><button class="again flash">FLASH AGAIN</button>' : ''}</div>
+  const other = u?.version && screen.twinOf && screen.twinOf !== u.version ? `<small>The picture is ${esc(screen.twinOf)}'s, the site has no radar of ${esc(u.version)}</small>` : '';
+  w.root.classList.toggle('isdemo', !u);
+  air.classList.toggle('demo', !u);
+  air.innerHTML = u ? '<i></i><b>LIVE</b>' : '<b>DEMO</b>';
+  air.title = u ? 'your board\'s own screen, right now' : 'a radar in this page, no board on it';
+  w.body.innerHTML = `<div class="bw"><div class="main"><div class="glbox"><div class="glrow">${paper ? paperKeys() : ''}</div></div>
+    <div class="bbuttons"><button class="again set">SETTINGS</button>${u ? '<button class="again port">MESSAGES</button>' : ''}</div>
+    ${u ? `<small class="bhint">${paper ? KEYS_WORDS : TOUCH_WORDS}</small>${other}` : ''}
     <div class="livenote">${liveNote(u)}</div>${u ? screenWords(u) : ''}</div>
     <div class="side" hidden><input type="search" class="sfind" placeholder="Find a setting: its name or what it does" aria-label="Find a setting" autocomplete="off"><div class="tabs" role="tablist">${SECTIONS.map((n) => `<button role="tab" data-tab="${n}">${sectionName(u, n)}</button>`).join('')}</div><div class="pane"></div></div></div>`;
-  const gl = w.q('.gl');
-  gl.classList.toggle('round', !!round);
-  gl.classList.toggle('yellow', !!(u && BOARDS[u.build].yellow));
-  gl.append((u ? u.screen : hero).canvas);
+  const gl = w.lens;
+  gl.className = `gl glass ${w.frame}`;
+  if (screen.canvas.parentElement !== gl) {
+    gl.replaceChildren(screen.canvas);
+  }
+  w.glass = gl;
+  w.q('.glrow').prepend(gl);
+  boardWords(u, w);
   w.body.querySelectorAll('[data-screen]').forEach((el) => {
     el.addEventListener('click', () => term.run(`screen ${el.dataset.screen} --board ${short(u)}`));
   });
-  w.q('.onair i')?.addEventListener('animationend', (e) => {
+  air.querySelector('i')?.addEventListener('animationend', (e) => {
     e.target.classList.remove('beat');                // back to its steady blink
   });
-  w.q('.zo').addEventListener('click', () => zoomBy(u, -1));
-  w.q('.zi').addEventListener('click', () => zoomBy(u, 1));
   w.q('.port')?.addEventListener('click', () => portWin(u));
   /* the e-paper's keys: a click a key, as a line in the console. OK and MENU held a second are held there too */
   w.body.querySelectorAll('.pk').forEach((b) => {
@@ -2812,28 +3116,7 @@ function fillBoard(u) {
   if (paper) {
     keysShow(u);
   }
-  /* flashing is not a click to make by accident: the first one only asks */
-  const flash = w.q('.flash');
-  flash?.addEventListener('click', () => {
-    if (flash.classList.contains('armed')) {
-      clearTimeout(flash.calm);
-      updateThen(u);
-      return;
-    }
-    flash.classList.add('armed');
-    flash.textContent = 'SURE? CLICK AGAIN';
-    flash.calm = setTimeout(() => {
-      flash.classList.remove('armed');
-      flash.textContent = 'FLASH AGAIN';
-    }, 4000);
-  });
-  w.q('.settings').addEventListener('click', () => {
-    const side = w.q('.side');
-    side.hidden = !side.hidden;
-    w.tab = w.tab ?? (u && !u.wifi ? 'data' : 'view');
-    refit(u);
-    drawPane(u);
-  });
+  w.q('.set').addEventListener('click', () => boards.turn(w, !w.open));
   w.body.querySelectorAll('.tabs button').forEach((t) => {
     t.addEventListener('click', () => {
       w.tab = t.dataset.tab;
@@ -2853,7 +3136,13 @@ function fillBoard(u) {
       drawPane(u);
     }
   });
-  refit(u);
+  boards.arrange();
+  drawPane(u);
+  if (w.open && w.kind && !w.panel) {                  // it was open, and its twin is another now: its panel is made anew
+    boards.prepare(w).then(() => boards.arrange()).catch((e) => console.warn(e));
+  } else {
+    boards.early(w).catch((e) => console.warn(e));
+  }
 }
 
 /* the e-paper's keys beside its picture, where they are on the board: MENU, the dial (up, pressed, down) and EXIT,
@@ -2867,9 +3156,8 @@ const KEY_HOLD_MS = 700;                               // firmware/main/keys.c L
 const KEY_WAIT_MS = 30000;                             // a READY the cable lost: the keys come back anyway
 const KEY_WAIT_OLD_MS = 8000;
 const KEYS_WORDS = 'Its keys are on the board and beside it here, SETTINGS changes it too';
+const TOUCH_WORDS = 'Touch it here and the board moves too';
 const KEYS_BUSY_WORDS = 'The board is printing: the keys wait for it';
-const PKEYS_W = 80;                                    // the keys' column and the gap before it, index.html .pkeys
-const KEYS_UNDER = 600;                                // a window narrower: the keys under the picture, a row
 
 function paperKeys() {
   const key = (name, title) => `<button class="pk" data-key="${name}" title="${title}">${name.toUpperCase()}</button>`;
@@ -2909,6 +3197,7 @@ function keyDone(u) {
   clearTimeout(u.keyCalm);
   u.keyBusy = null;
   keysShow(u);
+  u.cable?.press();                                    // the panel's keys that wait: the next
 }
 
 /* the keys while the board prints: all of them off, the one sent lit */
@@ -2921,7 +3210,7 @@ function keysShow(u) {
     b.disabled = !!u.keyBusy;
     b.classList.toggle('sent', u.keyBusy === b.dataset.key);
   });
-  const reach = w.q('.onair .reach');
+  const reach = w.q('.bhint');
   if (reach) {
     reach.textContent = u.keyBusy ? KEYS_BUSY_WORDS : KEYS_WORDS;
   }
@@ -2929,7 +3218,7 @@ function keysShow(u) {
 
 function boardWin(u) {
   const id = u ? u.mac : 'demo';
-  return desk.get(id) ?? desk.make(id, u ? u.name : 'The radar, a demo sky', {
+  return boards.get(id) ?? boards.make(id, u ? u.name : '7" DEMO', {
     onFront() {
       if (app.cur !== (u ?? null)) {
         app.cur = u ?? null;
@@ -2938,10 +3227,18 @@ function boardWin(u) {
       }
     },
     onClose: () => renderBar(),
-    onResize: () => {
-      refit(u);
-      drawPane(u);
-    },
+    // its screen, and what stands behind its panel; which of its panels comes out first; its settings beside it opened
+    source: () => ({
+      ...(u ? { screen: u.screen, unit: u, host: panelHost } : { screen: hero, demo: heroSky }),
+      first: () => (u && !u.wifi ? 'data' : null),
+      turned(open, rigged) {
+        const w = winOf(u);
+        if (open && !rigged) {
+          w.tab = w.tab ?? (u && !u.wifi ? 'data' : 'view');
+          drawPane(u);
+        }
+      },
+    }),
   });
 }
 
@@ -2964,7 +3261,7 @@ async function showLive(u, { top = false, background = false } = {}) {
   app.cur = u ?? null;
   app.view = u ? 'unit' : 'demo';
   const w = boardWin(u);
-  w.show(u ? document.querySelector(`[data-u="${u.mac}"]`) : null);
+  w.show();
   fillBoard(u);
   w.front();
   if (u?.online && !BOARDS[u.build].keys) {         // the e-paper's picture takes no touch
@@ -2975,7 +3272,7 @@ async function showLive(u, { top = false, background = false } = {}) {
   if (midway) {
     return;
   }
-  if (top) {
+  if (top && !w.open) {                                // its panel out: a hand is there, the page stays
     scrollTo({ top: 0, behavior: 'smooth' });
   } else {
     w.root.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -3005,7 +3302,7 @@ function offerTip(w, u) {
 
 async function showAll() {
   for (const u of app.units) {
-    const w = desk.get(u.mac);
+    const w = winOf(u);
     if (!w || w.root.hidden) {
       await showLive(u);
     }
@@ -3214,11 +3511,11 @@ function tickAll(now) {
   requestAnimationFrame(tickAll);
   // the demo's screen: in its own window, or on the board in the picture of how it works
   const inHow = !!scene && scene.isShown();
-  if (hero.m && (inHow || (hero.canvas.isConnected && !desk.get('demo')?.root.hidden && inView(hero.canvas)))) {
+  if (hero.m && (inHow || (hero.canvas.isConnected && !winOf(null)?.root.hidden && inView(hero.canvas)))) {
     hero.frame(now);
   }
   for (const u of app.units) {
-    const shown = u.screen.canvas.isConnected && !desk.get(u.mac)?.root.hidden && inView(u.screen.canvas);
+    const shown = u.screen.canvas.isConnected && !winOf(u)?.root.hidden && inView(u.screen.canvas);
     if (u.screen.m && shown) {
       u.screen.frame(now);
     }

@@ -435,6 +435,18 @@ void store_save_desk_bare(int bare)
     save_blob("deskbare", &v, sizeof v);
 }
 
+int store_load_desk_light(void)
+{
+    uint8_t v = 0;
+    return load_blob(NS, "desklight", &v, sizeof v) && v <= 3 ? v : 0;
+}
+
+void store_save_desk_light(int light)
+{
+    const uint8_t v = (uint8_t)light;
+    save_blob("desklight", &v, sizeof v);
+}
+
 int store_load_map_light(void)
 {
     uint8_t v = 0;

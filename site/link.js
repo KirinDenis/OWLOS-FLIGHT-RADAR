@@ -33,6 +33,13 @@ const crc32 = (b) => {
   return ((c ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
 };
 const base64 = (b) => btoa(String.fromCharCode(...b));
+const unbase64 = (s) => {
+  try {
+    return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  } catch {
+    return new Uint8Array(0);                          // garbled on the way: its CRC is another then
+  }
+};
 const PART = 720;                                  /* a wallpaper's bytes a line: 960 of base64, the console takes 1023 */
 
 export class Link {
@@ -48,6 +55,7 @@ export class Link {
     this.attached = false;                             // a board of ours, sending its planes
     this.ended = false;                                // nothing more comes from the port
     this.pages = {};                                   // keepPage's, by their word
+    this.setTexts = new Map();                         // keepSet's, by who sends them
   }
 
   async open() {
@@ -183,33 +191,37 @@ export class Link {
    * was lost or came cut short, about one in forty while maps were made, and the board stayed with the old setting.
    * text gives the settings as they are when they go: a row of presses waits for the answer and goes as one, the last.
    * not taken three times: the board is asked what it has, and the page shows that. asked too when it said its settings
-   * meanwhile (setSaid). took hears the line the board took */
-  async keepSet(text, took = null) {
-    this.setText = text;
+   * meanwhile (setSaid). took hears the line the board took. who: the twin sends all of its settings, the panel round
+   * it what was turned there; neither takes the place of the other. text giving '' has nothing to send any more */
+  async keepSet(text, took = null, who = 'twin') {
+    const waits = this.setTexts;
+    waits.set(who, { text, took });
     if (this.setting) {
       return;
     }
     this.setting = true;
+    let ask = false;
     try {
-      while (this.setText) {
-        const now = this.setText;
-        this.setText = null;
+      while (waits.size) {
+        const [from, now] = waits.entries().next().value;
+        waits.delete(from);
         let taken = false;
-        for (let t = 0; t < 3 && !taken && !this.setText && !this.ended; t++) {
-          const line = now();
-          taken = await this.sendSet(line, 3000) === 'OWLOS OK';
-          if (taken) {
-            took?.(line);
+        for (let t = 0; t < 3 && !taken && !waits.has(from) && !this.ended; t++) {
+          const line = now.text();
+          taken = !line || await this.sendSet(line, 3000) === 'OWLOS OK';
+          if (line && taken) {
+            now.took?.(line);
           }
         }
-        if ((!taken || this.setHeld) && !this.setText && !this.ended) {
-          this.setHeld = false;
-          await this.send('OWLOS GET');
-        }
+        ask ||= !taken && !waits.has(from);
       }
     } finally {
-      this.setText = null;
-      this.setting = false;
+      waits.clear();
+      this.setting = false;                            // before the GET: its answer may come while it is still being sent
+    }
+    if ((ask || this.setHeld) && !this.ended) {
+      this.setHeld = false;
+      await this.send('OWLOS GET');
     }
   }
 
@@ -294,12 +306,65 @@ export class Link {
 
   /* the big face's wallpaper (firmware/main/deskpic.c): { w, h, room, kept } as the board's desk wants it, room the most
    * a packed picture may be to be kept, kept whether one is; null: a board without it (the round, the paper, the small,
-   * one before 0.19). they say nothing to it */
+   * one before 0.19). they say nothing to it. len: the kept one's bytes, 0 where the board does not give it back (0.19's
+   * first beta); crc: its CRC-32; day: drawn by day; here: made for home as it is now, so it is under the desk */
   async deskSize() {
     await this.send('OWLOS DESKPIC SIZE');
     const line = await this.expect('OWLOS DESKPIC SIZE ', 2000);
-    const [w, h, room, kept, grid] = (line ?? '').slice(19).split(' ').map(Number);
-    return w > 0 && h > 0 ? { w, h, room: room || 0, kept: kept === 1, grid: grid || 33 } : null;
+    const words = (line ?? '').slice(19).trim().split(' ');
+    const [w, h, room, kept, grid, , len, day, here] = words.map(Number);
+    return w > 0 && h > 0 ? { w, h, room: room || 0, kept: kept === 1, grid: grid || 33, crc: words[5] ?? '', len: len || 0, day: day === 1, here: here === 1 } : null;
+  }
+
+  /* the wallpaper the board keeps, d its deskSize: as deskPicture takes one. A line asked for at a time, so what the board
+   * says meanwhile comes between them, and one that came garbled is asked for again. on(bytes, of) at each, false: no more
+   * of it. It resolves to the picture, or null where it was stopped; it throws what went wrong */
+  async deskBack(d, on) {
+    const ask = async (what, starts, takes) => {
+      for (let t = 0; t < 6; t++) {
+        this.lines = this.lines.filter((l) => !l.startsWith(starts) && !l.startsWith('OWLOS ERR DESKPIC'));
+        await this.send(`OWLOS DESKPIC GET ${what}`);
+        const a = await this.expect([starts, 'OWLOS ERR DESKPIC'], 3000);
+        const got = a?.startsWith(starts) ? takes(a.slice(starts.length).split(' ')) : null;
+        if (got) {
+          return got;
+        }
+        if (this.ended) {
+          break;
+        }
+      }
+      throw new Error(`its ${what} did not come`);
+    };
+    const whole = (crc, b) => (b.length && crc32(b) === crc ? b : null);
+    const frame = new Uint8Array(d.len);
+    for (let at = 0; at < d.len;) {
+      const part = await ask(String(at), 'OWLOS DESKPIC PART ', ([from, crc, b]) => (Number(from) === at ? whole(crc, unbase64(b ?? '')) : null));
+      frame.set(part.subarray(0, d.len - at), at);
+      at += part.length;
+      if (on?.(at, d.len) === false) {
+        return null;
+      }
+    }
+    if (crc32(frame) !== d.crc) {
+      throw new Error('it came changed');
+    }
+    const cam = await ask('CAM', 'OWLOS DESKCAM ', ([crc, ...n]) => (n.length === 17 && crc32(this.encoder.encode(n.join(' '))) === crc ? n.map(Number) : null));
+    let grid = null;
+    for (let j = 0; j < (grid?.n ?? 1); j++) {
+      const row = await ask(`GND ${j}`, 'OWLOS DESKGND ', ([n, x0, z0, step, of, crc, b]) => {
+        const y = Number(of) === j ? whole(crc, unbase64(b ?? '')) : null;
+        return y?.length === Number(n) * 2 ? { n: Number(n), x0: Number(x0), z0: Number(z0), step: Number(step), y } : null;
+      });
+      grid ??= { ...row, y: new Int16Array(row.n * row.n) };
+      for (let i = 0; i < grid.n; i++) {
+        grid.y[j * grid.n + i] = row.y[2 * i] | row.y[2 * i + 1] << 8;
+      }
+    }
+    return { frame, w: d.w, h: d.h, day: d.day, m: cam.slice(0, 16), perKm: cam[16], grid };
+  }
+
+  hasDesk(d, p) {                                      // is p the one the board keeps
+    return crc32(p.frame) === d.crc;
   }
 
   /* a wallpaper to the board: p = { frame (the packed picture, map/js/deskpic.js), w, h, m (the camera that drew it,

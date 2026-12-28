@@ -74,7 +74,7 @@ static const char *const CHIP_NAME[2] = { "MAP", "WIFI SCAN" };
 
 static struct {
     int     ready;
-    box_t   win[WINS], chip[2], credit, look[BIGLS], gear, owlbox;
+    box_t   win[WINS], chip[2], credit, gear, owlbox;
     box_t   card, sw[UI_THEMES], pkey;                 /* the owl's card, its colours, its key for the windows */
     int     ox, oy, orr;                               /* the owl, up in the top line's middle */
     int     hx, hy;                                    /* home on the glass: the map's middle, the owl's old place */
@@ -157,14 +157,7 @@ static void lay(void)
     G.chip[1] = (box_t){ x0 + cw0 + gap, BH - uu(56), cw1, uu(30) };
     const int crw = font_gwidth(&FONT_SMALL, CREDIT) + uu(10);
     G.credit = (box_t){ (int)lroundf((float)BW / 2.0f - (float)crw / 2.0f), BH - uu(22), crw, uu(18) };
-    // the top right, from the edge in: the gear, the WiFi, the clock with the date under it, the switch
-    const int clock_left = BW - uu(82) - imx(font_gwidth(&FONT_MEDIUM, "00:00"), font_gwidth(&FONT_TINY, "00 DEC 0000"));
-    static const float WS[BIGLS] = { 36, 28, 28, 28 };
-    int bx = clock_left - uu(12) - (uu(WS[0]) + uu(WS[1]) + uu(WS[2]) + uu(WS[3]));
-    for (int k = 0; k < BIGLS; k++) {
-        G.look[k] = (box_t){ bx, uu(6), uu(WS[k]), uu(30) };
-        bx += uu(WS[k]);
-    }
+    // the top right, from the edge in: the gear, the WiFi, the clock with the date under it
     G.gear = (box_t){ BW - uu(44), uu(6), uu(36), uu(30) };
     const float r0 = (float)uu(60), r1 = sqrtf((float)(BW * BW + BH * BH)) * 0.62f;
     for (int i = 0; i < VIG_N; i++) {
@@ -209,6 +202,12 @@ void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, floa
     s_pic_day = day;
     s_pic_n++;
     s_pic = pic;
+}
+
+/* away from the home it was made for the desk has its own map, till home is back */
+int bigdesk_pictured(const ui_t *u)
+{
+    return s_pic != NULL && fabsf(s_pic_lat - u->cfg.lat) <= 1e-4f && fabsf(s_pic_lon - u->cfg.lon) <= 1e-4f;
 }
 
 /* --- the windows' glass over the picture, frosted: through it the light round about, not its edges, so the
@@ -722,7 +721,7 @@ void bigdesk_frame(ui_t *u)
         }
     }
 
-    // the switch: the real sun, or the day, the evening or the night it says
+    // SET's DESK MAP: the real sun, or the day, the evening or the night it says
     if (b->look == BIGL_DAY) {
         el = fmaxf(b->sky ? noon_el : 25.0f, 9.0f);
         az = 180.0f;
@@ -737,7 +736,6 @@ void bigdesk_frame(ui_t *u)
     b->az = az;
     sun_light(el, &b->day, &b->lamps, &b->stars, &b->glow);
     b->tw = 4.0f * b->day * (1.0f - b->day) * 0.75f;
-    b->phase = (uint8_t)(el > 6.0f ? BIGL_DAY : el > -6.0f ? BIGL_EVENING : BIGL_NIGHT);
 
     /* the map in this light, as the site's map goes between its two looks: by night roads amber by their rank, the
      * towns a warm glow, the water dark with its edge in light, the letters pale; by day the land green, the water
@@ -779,10 +777,7 @@ void bigdesk_frame(ui_t *u)
 #if RADAR_TUBE
     tint_keep(u);                                      // the picture in the board's colour, made again if either is another
 #endif
-    b->pic = s_pic;                                    // another home than its own: the desk's own map, till home is back
-    if (b->pic && (fabsf(s_pic_lat - u->cfg.lat) > 1e-4f || fabsf(s_pic_lon - u->cfg.lon) > 1e-4f)) {
-        b->pic = NULL;
-    }
+    b->pic = bigdesk_pictured(u) ? s_pic : NULL;
     b->pic_pal = b->pic ? pic_colours() : NULL;
     b->frost = b->pic ? pic_frost() : NULL;
 
@@ -1168,7 +1163,7 @@ static void d_map_planes(const ui_t *u, canvas_t *cv)
     }
 }
 
-/* --- the top line: home in capitals as the radar has it, the board's own words, the switch, the clock, the WiFi, the
+/* --- the top line: home in capitals as the radar has it, the board's own words, the clock, the WiFi, the
  * gear. SET YOUR HOME a lit button: it is to be pressed --- */
 /* home's distance from the camera: a plane or a ship there is drawn as on the flat map, nearer bigger */
 static float pic_home_w(const bigcam_t *c)
@@ -1549,85 +1544,6 @@ static box_t place_box(const ui_t *u)
     return (box_t){ uu(10), uu(6), tw(&FONT_MEDIUM, u->big.place, 0), uu(30) };
 }
 
-static void look_row(int y, int *xa, int *xb)          /* the switch's row y between its round corners */
-{
-    const int x0 = G.look[0].x, x1 = G.look[BIGLS - 1].x + G.look[BIGLS - 1].w, y0 = G.look[0].y, y1 = y0 + G.look[0].h;
-    const float R = (float)KEY_R, ry = (float)(y - y0), ty = (float)(y1 - 1 - y);
-    const float c = ry < R ? R - ry : ty < R ? R - ty : 0.0f;
-    if (c <= 0.0f) {
-        return;
-    }
-    const int in = (int)lroundf(R - sqrtf(fmaxf((R + 0.5f) * (R + 0.5f) - c * c, 0.0f)));
-    if (in > 0) {
-        *xa = imx(*xa, x0 + in);
-        *xb = imn(*xb, x1 - in);
-    }
-}
-
-static void look_fill(canvas_t *cv, int x, int y, int w, int h, uint32_t c, int a)
-{
-    for (int yy = y; yy < y + h; yy++) {
-        int xa = x, xb = x + w;
-        look_row(yy, &xa, &xb);
-        fill(cv, xa, yy, xb - xa, 1, c, a);
-    }
-}
-
-/* day or night where the clock is, as the site's map has it at its top right: AUTO, the sun, the sun on the horizon,
- * the moon in one row on one key, its corners round; the one picked filled and underlined,
- * and in AUTO the one the sun makes now marked with a line round it */
-static void d_look(const ui_t *u, canvas_t *cv)
-{
-    const bigdesk_t *b = &u->big;
-    const box_t *b0 = &G.look[0];
-    const int x0 = b0->x, x1 = G.look[BIGLS - 1].x + G.look[BIGLS - 1].w, y0 = b0->y, y1 = b0->y + b0->h;
-    if (!gfx_touches(cv, y0, y1)) return;
-    const box_t *mq = &G.look[BIGL_NIGHT];              // the moon's bite: the plate's own paint shows through it
-    const float bx = (float)mq->x + (float)mq->w / 2.0f - 0.5f + (float)uu(3.4f), by = (float)mq->y + (float)mq->h / 2.0f - (float)uu(1) - 0.5f - (float)uu(2.2f);
-    const uint32_t paint = big_round_glass(cv, x0, y0, x1 - x0, y1 - y0, KEY_R, 0, bx, by, 256u);
-    for (int k = 0; k < BIGLS; k++) {
-        const box_t *q = &G.look[k];
-        const int on = b->look == k;
-        if (on) {
-            look_fill(cv, q->x, q->y, q->w, q->h, C_PRIM, 61);
-            look_fill(cv, q->x, q->y + q->h - uu(2), q->w, uu(2), C_PRIM, 255);
-        }
-        if (b->look == BIGL_AUTO && k == b->phase) {
-            const box_t r = { q->x + 2, q->y + 2, q->w - 4, q->h - 4 };
-            rect_line(cv, &r, C_PRIM, 191);
-        }
-        if (k) fill(cv, q->x, q->y, 1, q->h, C_PRIM, 77);
-        const float cx = (float)q->x + (float)q->w / 2.0f - 0.5f, cy = (float)q->y + (float)q->h / 2.0f - (float)uu(1) - 0.5f;
-        const int a = on ? 255 : 179;
-        if (k == BIGL_AUTO) txt(cv, &FONT_TINY, "AUTO", cx + 0.5f, cy + (float)uu(4.5f), on ? C_FOCUS : C_DIM, a, T_CENTRE, T_BOLD);
-        else if (k == BIGL_DAY) {                      // the sun, as the site's icon
-            gfx_disc(cv, cx, cy, (float)uu(4), SUN_C, a);
-            for (int r = 0; r < 8; r++) {
-                const float t = (float)r * 0.785398f;
-                gfx_line(cv, cx + cosf(t) * uu(6.5f), cy + sinf(t) * uu(6.5f), cx + cosf(t) * uu(8.5f), cy + sinf(t) * uu(8.5f), lw(1.5f), SUN_C, a);
-            }
-        } else if (k == BIGL_EVENING) {                // the sun on the horizon, its rays up
-            const float hy = cy + (float)uu(3), r = (float)uu(4.5f);
-            float q2[24];
-            for (int i = 0; i < 12; i++) {             // its top half
-                const float t = 3.14159265f + (float)i / 11.0f * 3.14159265f;
-                q2[2 * i] = cx + cosf(t) * r;
-                q2[2 * i + 1] = hy + sinf(t) * r;
-            }
-            gfx_poly(cv, q2, 12, DUSK, a);
-            static const float RAY[5] = { -90, -135, -45, -170, -10 };
-            for (int i = 0; i < 5; i++) {
-                const float t = RAY[i] * D2R;
-                gfx_line(cv, cx + cosf(t) * uu(7), hy + sinf(t) * uu(7), cx + cosf(t) * uu(9), hy + sinf(t) * uu(9), lw(1.5f), DUSK, a);
-            }
-            gfx_line(cv, cx - (float)uu(10), hy + (float)uu(1), cx + (float)uu(10), hy + (float)uu(1), lw(1.5f), DUSK, a);
-        } else {                                       // the moon: a disc with a disc taken out of it
-            gfx_disc(cv, cx, cy, (float)uu(6), C_FOCUS, a);
-            gfx_disc(cv, cx + (float)uu(3.4f), cy - (float)uu(2.2f), (float)uu(5.4f), on ? blend(paint, C_PRIM, 61) & 0xFFFFFFu : paint, 255);
-        }
-    }
-}
-
 static void d_top(const ui_t *u, canvas_t *cv)
 {
     const bigdesk_t *b = &u->big;
@@ -1636,9 +1552,6 @@ static void d_top(const ui_t *u, canvas_t *cv)
     if (b->home_hint) chip(cv, &pb, b->place, 1, 256u, 0);
     else txt(cv, &FONT_MEDIUM, b->place, (float)pb.x, (float)uu(28), ink2(), 255, T_LEFT, T_SHADOW);
     gear(cv, &G.gear);
-    if (!b->pic) {                                     // over a picture no switch: it lights the desk's own map only
-        d_look(u, cv);
-    }
     // the board's own words on the place's baseline, the version and the board, the slash quieter; over a picture none,
     // the place and the clock are enough on it. the time up and the bytes in and out are ABOUT's
     float x = (float)(pb.x + pb.w + (b->home_hint ? uu(14) : uu(18)));
@@ -1654,8 +1567,7 @@ static void d_top(const ui_t *u, canvas_t *cv)
         const int on = k < b->bars;
         fill(cv, gx - uu(30) + k * uu(6), uu(28) - (k + 1) * uu(4), uu(4), (k + 1) * uu(4), on ? icon_ink() : C_QUIET, on ? 255 : 128);
     }
-    // the clock in the width the switch was laid out for: the UTC it says till the weather has home's zone goes on the
-    // date's line, in the year's place (on the clock's it ran into AUTO)
+    // the UTC the clock says till the weather has home's zone goes on the date's line, in the year's place
     char t[8], d[sizeof b->date + 4];
     const int utc = strstr(b->clock, "UTC") != NULL;
     snprintf(t, sizeof t, "%.5s", b->clock);
@@ -2368,11 +2280,6 @@ int bigdesk_hit(const ui_t *u, int x, int y)
     if (in(&G.owlbox, gx, gy, 0)) {                    // the owl: its card
         return HIT_DESK + DESK_H_HUB;
     }
-    for (int k = 0; k < BIGLS && !u->big.pic; k++) {   // the switch, where it is drawn: not over a picture
-        if (in(&G.look[k], gx, gy, 0) || (gy < G.look[k].y && in(&G.look[k], gx, gy + uu(6), 0))) {
-            return HIT_DESK + BIG_H_LOOK + k;
-        }
-    }
 #if UI_WIFI_PAGE
     if (u->big.home_hint) {                            // SET YOUR HOME: the home's keyboard
         const box_t pb = place_box(u);
@@ -2391,10 +2298,6 @@ int bigdesk_act(ui_t *u, int hit, ui_cmd_t *cmd)
         u->big.bare = (uint8_t)!u->big.bare;
         u->desk.card = 0;
         cmd->desk_bare = 1;                            // kept: the desk starts so again
-        return 1;
-    }
-    if (h >= BIG_H_LOOK && h < BIG_H_LOOK + BIGLS) {   // the day or night switch: the next background has it
-        u->big.look = (uint8_t)(h - BIG_H_LOOK);
         return 1;
     }
     return 0;

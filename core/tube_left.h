@@ -51,8 +51,9 @@ void skyleft_draw(const ui_t *u, canvas_t *cv);
 int  skyleft_marks(const ui_t *u, uint32_t now, mark_t *m, int most, int *n);        // 0: they are as they were
 
 /* the look: ramp its five colours (the dark, the glass, the quiet and the main one, white), colour which of the three,
- * light its lights' colours, 16 places of the dither by 1024. between the rounds */
-void left_look(const uint16_t (*light)[1024], const uint8_t (*ramp)[3], int colour, int digital);
+ * light its lights' colours, 16 places of the dither by 1024, as dark as the picture is: k of 256 (gfx.h gfx_k). between
+ * the rounds */
+void left_look(const uint16_t (*light)[1024], const uint8_t (*ramp)[3], int colour, int digital, int k);
 void left_theme(void);                 // the drawing has its colours from here on, till ui_frame sets the person's again
 
 /* a row of a strip into a still picture's, out. back: a bit for each LEFT_BIT pixels that are not as the other one's, was.

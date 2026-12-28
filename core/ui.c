@@ -100,6 +100,17 @@ const char *unit_name(int dist_unit)
     return N[dist_unit >= 0 && dist_unit < 3 ? dist_unit : 0];
 }
 
+float speed_in(int speed_unit, float kt)
+{
+    return speed_unit == SPEED_KMH ? kt * 1.852f : speed_unit == SPEED_MPH ? kt * 1.150779f : kt;
+}
+
+const char *speed_name(int speed_unit)
+{
+    static const char *const N[SPEED_UNITS] = { "KT", "KM/H", "MPH" };
+    return N[speed_unit >= 0 && speed_unit < SPEED_UNITS ? speed_unit : SPEED_KT];
+}
+
 #if RADAR_TUBE
 float map_px_km(float lat, int z) { return (float)(40075.017 * cos((double)lat * 3.14159265358979 / 180.0) / (256.0 * (double)(1u << z))); }
 float map_lens_km(float lat, int z) { return (float)MAP_LENS * map_px_km(lat, z); }
@@ -285,6 +296,12 @@ void fmt_height(const ui_t *u, int feet, char *buf, int sz)
     if (u->cfg.alt_unit == ALT_M) snprintf(buf, (size_t)sz, "%d", (int)lroundf((float)feet * 0.3048f));
     else if (feet >= 10000) snprintf(buf, (size_t)sz, "FL%03d", (feet + 50) / 100);
     else snprintf(buf, (size_t)sz, "%d", feet);
+}
+
+/* a speed in the chosen unit, with its name: 450 KT, 833 KM/H */
+void fmt_speed(const ui_t *u, float kt, char *buf, int sz)
+{
+    snprintf(buf, (size_t)sz, "%d %s", (int)lroundf(speed_in(u->opt.speed_unit, kt)), speed_name(u->opt.speed_unit));
 }
 
 /* height in the chosen unit. short form for labels: FL350 up high, 4200 down low */

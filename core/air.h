@@ -94,6 +94,7 @@ uint32_t air_time(int len, int ht, int rate, int mcs, int wide, int sgi, int mor
 /* the screen's task: the air */
 void air_begin(air_t *a, uint32_t now);
 void air_take(air_t *a, const air_visit_t *v, uint32_t now);
+void air_round(air_t *a);                                    /* once round the channels: a row of BUSY, the list in its new order */
 void air_tick(air_t *a, uint32_t now);                       /* each frame: the minute's graph, the ones gone quiet */
 const air_net_t *air_find(const air_t *a, uint16_t id);
 int   air_new(const air_t *a, const air_net_t *n, uint32_t now);   /* it came up in the last minute, the air known by then */

@@ -900,6 +900,9 @@ static void sea_reach(const fr_cfg_t *c, float *km_e, float *km_n)
 static void to_sea(void *ctx, const char *data, int len) { sea_read((sea_reader_t *)ctx, data, len); }
 
 static volatile int s_sea_tell;                        // a GET: the ships to the page again, at the fetch task's next pass
+static volatile int      s_air_tell;                   // WIFI SCAN: all it has heard to the page (air_step)
+static air_at_t          s_air_ask;                    // under s_lock: where the page's twin has its picture
+static volatile int      s_air_asked;
 static int page_there(void);
 
 /* the ships to the site's twin as the board has them, after each answer while a page is there (OWLOS SEA): each in
@@ -1177,6 +1180,15 @@ static volatile int      s_sel_again;                  // SKY ON: a page come ag
 static volatile int      s_mid_told = -1;              // the middle the page knows of (OWLOS MID): 1 round a plane followed,
 static float             s_mid_told_lat, s_mid_told_lon;   // 0 home, -1 tell it again
 static volatile int      s_wxpage_told = -1;           // the WEATHER look's page the page knows of, -1: tell it again (a GET)
+#if RADAR_TUBE
+/* the 7"'s windows' own (tube.h): as the screen has them, as the site wants them, as the page knows them */
+static tube_own_t        s_own;                        // under s_lock, from the first pass of the screen on
+static tube_own_t        s_own_ask;                    // under s_lock
+static volatile int      s_own_new;
+static volatile int      s_side_new;                   // the side's page is in it: the page waits for an answer
+static tube_own_t        s_own_told;                   // the screen task's
+static volatile int      s_side_tell;                  // a GET: OWLOS SIDE again
+#endif
 #if UI_DESK
 static volatile int      s_app_told = UI_APPS + 1;     // the app the page knows of (OWLOS APP), UI_APPS + 1: tell it again
 static volatile int      s_app_ask;                    // the page's twin opened one: 2 + ui_app_of's, 0 none
@@ -1234,7 +1246,7 @@ static void sky_out(void)
     char server[sizeof s_server];
     if (!page_there()) return;
     lock();
-    int n = s_sky.n, total = s_sky.total;
+    int n = s_sky.n, total = n ? s_sky.total : 0;       // none left: the last answer's count is not theirs
     snprintf(server, sizeof server, "%s", s_server);
     unlock();
     printf("OWLOS SKY BEGIN %s\n", server);
@@ -1495,12 +1507,15 @@ static void fetch_task(void *arg)
 #endif
         } else if (!up) {
             lock();
+            const int had = s_sky.n;
 #if RADAR_BIG
             sky_forget(&s_sky, now_ms());                 // no demo here: the last heard go when their time is up
 #endif
+            const int gone = s_sky.n < had;
             s_sky.status = SKY_CONNECTING;
             snprintf(s_sky.note, sizeof s_sky.note, "CONNECTING");
             unlock();
+            if (gone) sky_out();                          // the page's twin lets them go too
             every = 1000;
         } else if (refused) {
             static uint32_t said;
@@ -1567,10 +1582,11 @@ static void fetch_task(void *arg)
                 else snprintf(s_sky.note, sizeof s_sky.note, "%s NO ANSWER", fr24 ? "FR24" : FREE_NAME[server]);
             }
             s_http = status;
+            const int had = s_sky.n;
             sky_forget(&s_sky, now);
             int planes = s_sky.n;
             unlock();
-            if (n >= 0) sky_out();
+            if (n >= 0 || planes < had) sky_out();        // no answer, and some let go: the page's twin lets them go too
             if (!fr24 && n < 0) next = (server + 1) % FREE_SERVERS;   // that one failed: the next one next time
             else if (!fr24) next = server;
             ESP_LOGI(TAG, "%s: HTTP %d, %d bytes in %d ms, %d planes in it, %d kept, %d on the list, heap %u, at least %u since power on",
@@ -1690,7 +1706,7 @@ static void say_cfg(void)
     cfg_line(line, CFG_LINE, "OWLOS CFG {\"ssid\":\"%s\",\"nets\":[%s],\"lat\":%.5f,\"lon\":%.5f,\"place\":\"%s\",\"country\":\"%s\",\"src\":\"%s\",\"key\":%s,"
            "\"up\":%d,\"flip\":%d,\"theme\":%d,\"look\":%d,\"map\":%d,\"ground\":%d,\"watch\":\"%s\","
            "\"vectors\":%d,\"beam_step\":%d,\"clock\":%d,\"block\":%d,\"autopilot\":%d,\"lost\":%d,\"conflict\":%d,\"type\":%d,\"cards\":%d,"
-           "\"sweep\":%d,\"beam_speed\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
+           "\"sweep\":%d,\"beam_speed\":%d,\"speed_unit\":%d,\"frames\":%d,\"fl_lo\":%d,\"fl_hi\":%d,\"utc\":%u,"
            "\"led\":%d,\"led_level\":%d,\"led_hold\":%d,\"led_near\":%d,\"led_red\":%d,\"version\":\"%s\",\"newest\":\"%s\","
            "\"uptime\":%u,\"ran\":%u,\"reset\":\"%s\",\"screen\":%d,"
            "\"range\":%.2f,\"dist_unit\":%d,\"alt_unit\":%d,\"labels\":%d,\"help\":%d,\"bare\":%d,\"alerts\":%d,\"names\":%d%s%s%s}\n",
@@ -1698,7 +1714,7 @@ static void say_cfg(void)
            json_esc(s_cfg.place, place, sizeof place), json_esc(s_cfg.country, country, sizeof country),
            s_cfg.source == SRC_FR24 ? "fr24" : "free", s_sec.key[0] ? "true" : "false", s_cfg.up, s_cfg.flip,
            s_cfg.theme, s_cfg.look, s_cfg.map, s_cfg.ground, watch, s_opt.vectors, s_opt.beam_step, s_opt.clock,
-           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.beam_speed, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
+           s_opt.block, s_opt.autopilot, s_opt.lost, s_opt.conflict, s_opt.type, s_opt.cards, s_opt.sweep, s_opt.beam_speed, s_opt.speed_unit, s_opt.frames, s_opt.fl_lo, s_opt.fl_hi,
            (unsigned)net_utc(), led, s_light_cfg.level, s_light_cfg.hold,
            light_near_units(&s_light_cfg), light_red_gpio(&s_light_cfg), FLIGHT_VERSION, s_newest,
            (unsigned)(esp_timer_get_time() / 1000000), (unsigned)s_ran_s, s_reset, s_screen,   // uptime past 49.7 days too
@@ -1716,6 +1732,15 @@ static void say_cfg(void)
         else
             w = snprintf(line + n - 2, CFG_LINE - (n - 2), ",\"ships_home\":1}\n");
         if (w < 0 || (size_t)w >= CFG_LINE - (n - 2)) memcpy(line + n - 2, "}\n", 3);
+    }
+#endif
+#if RADAR_TUBE
+    const size_t m = line ? strlen(line) : 0;          // and the windows' own, the same way
+    if (m >= 2 && line[m - 2] == '}' && s_own.set.version) {
+        const size_t room = CFG_LINE - (m - 2);
+        const int w = tube_own_json(&s_own, line + m - 2, room);
+        if (w < 0 || (size_t)w + 3 > room) memcpy(line + m - 2, "}\n", 3);
+        else memcpy(line + m - 2 + w, "}\n", 3);
     }
 #endif
     unlock();
@@ -1858,6 +1883,7 @@ static int set_opt(const char *j, scope_opt_t *o)
     if (json_num(j, "fl_hi", &v) && v >= 0 && v <= SCOPE_FL_MAX) { o->fl_hi = (int16_t)v; opted = 1; }
     if (json_num(j, "sweep", &v) && v >= 0 && v < SWEEPS) { o->sweep = (uint8_t)v; opted = 1; }   // 0 FULL, 1 DIM, 2 OFF (issue #14)
     if (json_num(j, "beam_speed", &v) && v >= 0 && v < BEAM_SPEEDS) { o->beam_speed = (uint8_t)v; opted = 1; }   // 0 FAST, 1 MEDIUM, 2 SLOW
+    if (json_num(j, "speed_unit", &v) && v >= 0 && v < SPEED_UNITS) { o->speed_unit = (uint8_t)v; opted = 1; }   // 0 KT, 1 KM/H, 2 MPH
     return opted;
 }
 
@@ -1962,11 +1988,48 @@ static void shot(const char *arg)
 }
 #endif
 
+#if RADAR_TUBE
+// the site changes some of the windows' own: over what it asked before, if the screen has not taken that yet. s_lock held
+static tube_own_t *own_asked(void)
+{
+    if (!s_own_new) s_own_ask = s_own;
+    s_own_new = 1;
+    return &s_own_ask;
+}
+
+// those a SET names. one there is none of: as it is (tube_own_go), and a CFG says it back
+static void set_own(const char *j)
+{
+    double v;
+    lock();
+    if (!s_own.set.version) {                          // it starts: the screen has not said yet what they are
+        unlock();
+        return;
+    }
+    const int waits = s_own_new;
+    tube_own_t *o = own_asked();
+    const struct { const char *name; uint8_t *to; } NAMED[] = {
+        { "tube_look", &o->set.look }, { "tube_labels", &o->set.labels }, { "tube_lines", &o->set.lines }, { "tube_rings", &o->set.rings },
+        { "tube_beam", &o->set.speed }, { "tube_behind", &o->set.behind }, { "tube_away", &o->set.away }, { "sky_show", &o->set.sky_show },
+        { "map_ships", &o->map_ships }, { "map_light", &o->map_light },
+    };
+    int any = 0;
+    for (size_t i = 0; i < sizeof NAMED / sizeof NAMED[0]; i++)
+        if (json_num(j, NAMED[i].name, &v) && v >= 0 && v <= 255) { *NAMED[i].to = (uint8_t)v; any = 1; }
+    if (json_num(j, "dome_up", &v) && v >= 0 && v < 360) { o->dome_up = (int16_t)v; any = 1; }
+    s_own_new = waits || any;
+    unlock();
+}
+#endif
+
 static void on_line(const char *line)
 {
     if (!strncmp(line, "OWLOS HELLO", 11)) { say_ready(); return; }
     if (!strncmp(line, "OWLOS GET", 9)) {
         s_wxpage_told = -1;
+#if RADAR_TUBE
+        s_side_tell = 1;
+#endif
 #if UI_DESK
         s_app_told = UI_APPS + 1;                      // a page came: where the screen is, its lines, its ships
         s_net_tell = 1;
@@ -1976,6 +2039,7 @@ static void on_line(const char *line)
 #endif
 #if DESK_SQUARE
         s_sea_tell = 1;
+        s_air_tell = 1;
 #endif
         say_cfg();
 #if DISP_EPD
@@ -1989,6 +2053,41 @@ static void on_line(const char *line)
     if (!strncmp(line, "OWLOS APP ", 10)) {            // the site's twin opened the desk or an app: here too
         const int app = ui_app_of(line + 10, (int)strlen(line + 10));
         if (app < UI_APPS) s_app_ask = 2 + app;
+        return;
+    }
+#endif
+#if DESK_SQUARE
+    if (!strncmp(line, "OWLOS AIR AT ", 13)) {         // and turned WIFI SCAN's page, or picked a network
+        air_at_t at;
+        if (sscanf(line + 13, "%hu %hu %hu %hu", &at.page, &at.find, &at.ch, &at.id) != 4) return;
+        lock();
+        s_air_ask = at;
+        s_air_asked = 1;
+        unlock();
+        return;
+    }
+#endif
+#if RADAR_TUBE
+    if (!strncmp(line, "OWLOS SIDE ", 11)) {           // the site's twin turned the side's page: here too
+        const char *p = line + 11;
+        uint8_t page[4];
+        for (int i = 0; i < 4; i++) {
+            char *end;
+            const long v = strtol(p, &end, 10);
+            if (end == p || v < 0 || v > 254) return;  // cut short, or none of it: nothing
+            page[i] = (uint8_t)v;
+            p = end;
+        }
+        lock();
+        if (s_own.set.version) {                       // it starts: not yet
+            tube_set_t *s = &own_asked()->set;
+            s->page = page[0];                         // RADAR's and SHIPS', WEATHER's, WIFI SCAN's, SKY's
+            s->page_wx = page[1];
+            s->page_air = page[2];
+            s->page_sky = page[3];
+            s_side_new = 1;
+        }
+        unlock();
         return;
     }
 #endif
@@ -2086,6 +2185,10 @@ static void on_line(const char *line)
      * (the 2026-11-27 review), and from the heap only while a SET is read: static, they were the 2.8" CYD's heap
      * for good, which its map tiles need (2026-12-01). wiped before they go back, whatever way the SET ended */
     set_mem_t *m = calloc(1, sizeof *m);
+    for (int k = 0; !m && k < 48; k++) {               // a map being made and a handshake take the round C3's last bytes for
+        vTaskDelay(pdMS_TO_TICKS(50));                 // a second or two: waited for, but answered inside the site's three
+        m = calloc(1, sizeof *m);
+    }
     if (!m) {
         printf("OWLOS ERR no memory to read the settings in, send them again\n");
         return;
@@ -2135,6 +2238,9 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
         unlock();
         store_save_help((int)v);
     }
+#if RADAR_TUBE
+    set_own(j);
+#endif
     if (json_num(j, "wxpage", &v) && v >= 0 && v < WX_PAGES) {   // the weather's page, the dial or a graph
         lock();
         s_wxpage = (uint8_t)v;
@@ -2728,7 +2834,84 @@ static void screen_early(void)
 #define OVL_DESK_LAYER_MS 50
 #endif
 static uint32_t s_layer_at;
-static uint32_t s_page_at, s_page_ms;                  // when the last page drawn here was done, and how long it took
+static uint32_t s_page_at;                             // when a page was last drawn here, or looked at and left
+static uint32_t s_page_drawn;                          // when one was last drawn
+static uint32_t s_page_passes, s_page_skips, s_sig_off;    // for the 10 s log
+static ui_t    *s_sig[2];                              // the ui's state at the last draw and now, without the clock
+
+/* has anything a page shows changed since it was last drawn? the clock is cut to the cursor's blink */
+static int page_changed(void)
+{
+#if UI_DESK
+    /* the desk, SKY and WIFI SCAN live by the clock (a dash on its way, the stars twinkling, the columns rising):
+     * drawn again each look, and only the bands that came out different are sent */
+    if (s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR) return 1;
+#endif
+#if !DISP_JC8012
+    if (s_ui.view == VIEW_CAL || ui_set_live(&s_ui)) {     // and ALIGN's ring, the beam in SET's window
+        if (s_sig[0]) s_sig[0]->now = UINT32_MAX;      // no other page is the one drawn before it
+        return 1;
+    }
+#endif
+    for (int i = 0; i < 2; i++)
+        if (!s_sig[i] && !(s_sig[i] = heap_caps_calloc(1, sizeof(ui_t), MALLOC_CAP_SPIRAM))) return 1;
+    ui_t *n = s_sig[1];
+    memcpy(n, &s_ui, sizeof(ui_t));
+    n->now = (s_ui.now / 500u) & 1u;
+    n->beam = 0;
+    memset(n->prof, 0, sizeof n->prof);
+    memset(n->spot, 0, sizeof n->spot);                // where the radar draws the planes: made every pass, no page shows it
+    memset(n->order, 0, sizeof n->order);
+    n->n_order = 0;
+    n->turn_at = 0;                                    // the looks' turn, counted from now on any page
+#if !DISP_JC8012
+    /* a page is drawn whole here, 0.4 s on the 7": only what it shows counts. the cursor is the keyboard's alone, the
+     * time is in minutes, and the desk's own (its dashes, the owl's eyes) is on none of the pages */
+    if (s_ui.view != VIEW_KEYS) n->now = 0;
+    n->net.utc = s_ui.net.utc / 60u;
+    memset(&n->desk, 0, sizeof n->desk);
+    n->desk.ret = s_ui.desk.ret;
+    memset(&n->big, 0, sizeof n->big);                 // the desk's and the radar's own, the sun's way with each second:
+    memcpy(n->big.clock, s_ui.big.clock, sizeof n->big.clock);     // a page shows the time of it, no more
+    n->alarm_lit = 0;                                  // the side's lamp
+    if (!ui_set_owl(&s_ui)) n->alarm = 0;              // blinks with a plane near
+#endif
+    const uint8_t *a = (const uint8_t *)s_sig[0], *b = (const uint8_t *)n;
+    if (!memcmp(a, b, sizeof(ui_t))) return 0;
+    size_t i = 0;
+    while (a[i] == b[i]) i++;
+    s_sig_off = (uint32_t)i;                           // the first byte that changed, for the log: what keeps changing
+    s_sig[1] = s_sig[0];
+    s_sig[0] = n;
+    return 1;
+}
+
+#if RADAR_TUBE
+/* its two copies given back, 55 KB: the tube's apps want all but some 30 KB. kept for good, one look at SET and no app opened
+ * till a restart (2026-12-28). the next page makes them again */
+static void page_sig_give(void)
+{
+    for (int i = 0; i < 2; i++) {
+        free(s_sig[i]);
+        s_sig[i] = NULL;
+    }
+}
+#endif
+
+#if !DISP_JC8012
+/* is the page to be drawn? what it shows has changed, a finger went down or up, or another page is on the glass. and
+ * every two seconds, for what is not in the ui's state (the desk's picture under it). it was drawn over and over: SET
+ * took 94% of this core on the 7", and a tap waited for the picture under way, then for its own */
+static int page_due(uint32_t now, int poked)
+{
+    const int changed = page_changed();                // looked at each time: it keeps what the page is drawn from
+    s_page_passes++;
+    if (changed || poked || s_bg_view != s_ui.view || now - s_page_drawn >= 2000u) return 1;
+    s_page_skips++;
+    s_page_at = now;
+    return 0;
+}
+#endif
 #if DISP_JC8012
 /* (chipguyhere) a page (settings, keyboard, lists) is drawn only when the ui's state has changed, and
  * only the 16-row bands that came out different are sent, into the frame that is showing (nothing moves on
@@ -2756,9 +2939,7 @@ static uint32_t s_lat_n, s_lat_sum, s_lat_max, s_lat_wait; // from that to the p
 static uint32_t s_band_sum[PAGE_BANDS];                // each band as the frame showing has it
 static uint32_t s_band_gen = UINT32_MAX;
 static int      s_page_view = -1, s_page_down = -1;
-static uint32_t s_page_drawn;                          // when a page was last drawn
-static uint32_t s_page_sent, s_page_passes, s_page_skips, s_sig_off;   // for the 10 s log
-static ui_t    *s_sig[2];                              // the ui's state at the last draw and now, without the clock
+static uint32_t s_page_sent;                           // for the 10 s log
 
 static uint32_t band_sum(const uint32_t *p, size_t n)
 {
@@ -2768,35 +2949,6 @@ static uint32_t band_sum(const uint32_t *p, size_t n)
         b = (b + p[i + 1]) ^ (b >> 7);
     }
     return a ^ (b * 0x85EBCA6Bu);
-}
-
-/* has anything a page shows changed since it was last drawn? the clock is cut to the cursor's blink */
-static int page_changed(void)
-{
-#if UI_DESK
-    /* the desk, SKY and WIFI SCAN live by the clock (a dash on its way, the stars twinkling, the columns rising):
-     * drawn again each look, and only the bands that came out different are sent */
-    if (s_ui.view == VIEW_DESK || s_ui.view == VIEW_SKY || s_ui.view == VIEW_AIR) return 1;
-#endif
-    for (int i = 0; i < 2; i++)
-        if (!s_sig[i] && !(s_sig[i] = heap_caps_calloc(1, sizeof(ui_t), MALLOC_CAP_SPIRAM))) return 1;
-    ui_t *n = s_sig[1];
-    memcpy(n, &s_ui, sizeof(ui_t));
-    n->now = (s_ui.now / 500u) & 1u;
-    n->beam = 0;
-    memset(n->prof, 0, sizeof n->prof);
-    memset(n->spot, 0, sizeof n->spot);                // where the radar draws the planes: made every pass, no page shows it
-    memset(n->order, 0, sizeof n->order);
-    n->n_order = 0;
-    const uint8_t *a = (const uint8_t *)s_sig[0], *b = (const uint8_t *)n;
-    for (size_t i = 0; i < sizeof(ui_t); i++)
-        if (a[i] != b[i]) {
-            s_sig_off = (uint32_t)i;                   // the first byte that changed, for the log: what keeps changing
-            s_sig[1] = s_sig[0];
-            s_sig[0] = n;
-            return 1;
-        }
-    return 0;
 }
 
 /* (chipguyhere) a page that scrolls (lcd_jc8012.c: disp_scroll_*). while it is at rest its list is drawn
@@ -3180,7 +3332,6 @@ done:
     s_bg_us += (uint32_t)(esp_timer_get_time() - t0);
     s_bg_frames++;
     s_bg_busy = 0;
-    s_page_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
     s_page_at = s_page_drawn = (uint32_t)(esp_timer_get_time() / 1000);
 }
 #endif
@@ -3402,13 +3553,13 @@ static void frame_layered(uint32_t now)
     const int turning = !direct && s_ui.t_down && s_ui.t_turn == 1 && s_ui.t_moved;
     const uint32_t layer_ms = RADAR_BIG && s_ui.view == VIEW_DESK ? OVL_DESK_LAYER_MS : OVL_LAYER_MS;
     const int build = direct || turning || now - s_layer_at >= layer_ms;
-    /* a page drawn here leaves the core free after it for half as long as it took, and at least 50 ms:
-     * drawn back to back, the menus kept the core so busy its idle task never ran, and the watchdog
+    /* a page is looked at this long after the last look or drawing, and drawn only if what it shows changed. it leaves
+     * the core free meanwhile: drawn back to back, the menus kept it so busy its idle task never ran, and the watchdog
      * restarted the board */
-    uint32_t rest = s_page_ms / 2 > 50u ? s_page_ms / 2 : 50u;
 #if DISP_JC8012
-    rest = 30u;                                        // (chipguyhere) a look at the ui's state; drawn only if it changed
+    const uint32_t rest = 30u;
 #else
+    const uint32_t rest = 50u;
     static int s_page_down = -1;
 #endif
     /* (chipguyhere) a finger down or up is drawn at once, not after the rest: a key wants its answer.
@@ -3531,7 +3682,7 @@ drawn:
     if (draw_here) { busy_on(BUSY_PAGE); page_draw(now, poked); busy_off(BUSY_PAGE); }
     PS_MARK(PS_PAGE);
 #else
-    if (direct && !s_bg_busy && disp_bg_ready()) {
+    if (draw_here && page_due(now, poked)) {
         s_bg_busy = 1;                                 // the background task keeps off meanwhile
         s_page_down = s_ui.t_down;
         const int64_t t0 = esp_timer_get_time();
@@ -3553,8 +3704,7 @@ drawn:
         s_bg_us += (uint32_t)(esp_timer_get_time() - t0);
         s_bg_frames++;
         s_bg_busy = 0;
-        s_page_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
-        s_page_at = (uint32_t)(esp_timer_get_time() / 1000);
+        s_page_at = s_page_drawn = (uint32_t)(esp_timer_get_time() / 1000);
     }
 #endif
 }
@@ -3606,13 +3756,60 @@ static int paper_due(uint32_t now, int pressed)
  * no network's name */
 static air_t *s_air;
 
+/* and it goes to the site's twin as it was put together, while a page is there: the twin draws the same. a network goes by
+ * its number and its name, never by its address
+ *   OWLOS AIR NEW <ms since the first visit>, a ROW for each round kept, a NET for each network and a NOW: all of it, the
+ *             window opened or a page came. then after each visit a NET for each on its channel, and a NOW
+ *   OWLOS AIR ROW <how busy each of the 13 channels was, of 255>
+ *   OWLOS AIR NET <number> <channel> <side> <sec> <gen> <devices> <load> <level> <slow, both 0.1 dBm> <share, 0.001>
+ *             <found> <heard, both ms ago> <name>
+ *   OWLOS AIR NOW <the visit's channel> <1 the round's last> <frames> <the board's own network>, then of each channel
+ *             what is heard and how busy it is, 0.001, -1 not listened to yet
+ *   OWLOS AIR AT <page> <find> <channel> <number> where its picture is (ui.h air_at_t): the twin says it too */
+static void air_net_out(const air_net_t *n, uint32_t now)
+{
+    char name[sizeof n->ssid];
+    int k = 0;
+    for (; n->ssid[k]; k++) name[k] = (uint8_t)n->ssid[k] < 32 || n->ssid[k] == 127 ? '?' : n->ssid[k];
+    name[k] = 0;
+    printf("OWLOS AIR NET %d %d %d %d %d %d %d %ld %ld %ld %u %u %s\n", n->id, n->ch, n->side, n->sec, n->gen, n->devices, n->load,
+           lroundf(n->level * 10.0f), lroundf(n->slow * 10.0f), lroundf(n->share * 1000.0f), (unsigned)(now - n->first), (unsigned)(now - n->last), name);
+}
+
+static void air_now_out(const air_t *a, int last)
+{
+    char b[AIR_CH * 12 + 1];
+    int k = 0;
+    for (int c = 1; c <= AIR_CH; c++)
+        k += snprintf(b + k, sizeof b - (size_t)k, " %d %d", a->known[c] ? (int)(a->heard[c] * 1000.0f) : -1, (int)(a->busy[c] * 1000.0f));
+    const air_net_t *mine = air_mine(a);
+    printf("OWLOS AIR NOW %d %d %u %d%s\n", a->ch, last, (unsigned)a->frames, mine ? mine->id : 0, b);
+}
+
+static void air_all_out(const air_t *a, uint32_t now)
+{
+    printf("OWLOS AIR NEW %u\n", (unsigned)(now - a->began));
+    for (int r = a->rows; r > 0; r--) {
+        const uint8_t *row = a->row[(a->row_at + AIR_ROWS - r) % AIR_ROWS];
+        char b[AIR_CH * 4 + 1];
+        int k = 0;
+        for (int c = 1; c <= AIR_CH; c++) k += snprintf(b + k, sizeof b - (size_t)k, " %d", row[c]);
+        printf("OWLOS AIR ROW%s\n", b);
+    }
+    for (int i = 0; i < a->nets; i++) air_net_out(&a->net[i], now);
+    air_now_out(a, 0);
+}
+
 static void air_step(uint32_t now)
 {
     static uint32_t mine_at, said;
+    static uint8_t turn;
+    static air_at_t told;
     const int on = s_ui.view == VIEW_AIR;
     if (on && !s_air) {
         s_air = heap_caps_malloc(sizeof *s_air, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (s_air) air_begin(s_air, now);
+        s_air_tell = 1;
         mine_at = now - 2000u;
         said = now;
     }
@@ -3622,7 +3819,12 @@ static void air_step(uint32_t now)
         s_air = NULL;
     }
     s_ui.air = s_air;
-    if (!s_air) return;
+    if (!s_air) {
+        s_air_asked = 0;                               // the window is shut: its page is not asked for later
+        return;
+    }
+    const int there = page_there();
+    if (!there) s_air_tell = 1;
     if (now - mine_at >= 2000u) {
         mine_at = now;
         net_bssid(s_air->mine);
@@ -3630,10 +3832,41 @@ static void air_step(uint32_t now)
     const air_visit_t *v;
     while ((v = air_radio_next()) != NULL) {
         air_take(s_air, v, now);
+        if (there && !s_air_tell) {
+            /* the channel it stays on for the one picked (air_radio_stay): that one each time, the others there with every
+             * fourth. all of them each time was 6 KB/s in a busy house, and a board with no ring waits for the UART */
+            const air_net_t *picked = air_find(s_air, s_ui.air_sel);
+            const int stays = picked && picked->ch == v->ch && ++turn % 4;
+            for (int i = 0; i < s_air->nets; i++) {
+                const air_net_t *n = &s_air->net[i];
+                if (n->ch == v->ch && (!stays || n == picked)) air_net_out(n, now);
+            }
+            air_now_out(s_air, v->last);
+        }
         air_radio_taken();
     }
     air_tick(s_air, now);
+    const int asked = s_air_asked;
+    if (asked) {                                       // the twin's picture went to another page, or a network was picked there
+        lock();
+        told = s_air_ask;
+        s_air_asked = 0;
+        unlock();
+        air_at_go(&s_ui, &told);
+    }
+    const air_at_t at = air_at(&s_ui);
+    const int all = there && s_air_tell;
+    if (all) {
+        s_air_tell = 0;
+        air_all_out(s_air, now);
+    }
     const air_net_t *sel = air_find(s_air, s_ui.air_sel);
+    const int turned = memcmp(&at, &told, sizeof at) != 0;
+    if (all || (there && (turned || asked))) {         // asked: said back, the site sends one that got lost again
+        told = at;
+        if (sel && turned && !all) air_net_out(sel, now);   // heard from the next channel it may not have been said yet
+        printf("OWLOS AIR AT %d %d %d %d\n", at.page, at.find, at.ch, at.id);
+    }
     air_radio_stay(sel ? sel->ch : 0, s_ui.air_find);
     if (now - said >= 10000u) {
         said = now;
@@ -4170,6 +4403,28 @@ static void ui_task(void *arg)
             s_wxpage_new = 0;
             unlock();
         }
+#if RADAR_TUBE
+        {   // the windows' own: what the site asked for, then as they are, for a GET
+            tube_own_t own;
+            lock();
+            const int asked = s_own_new;
+            if (s_side_new) s_side_tell = 1;           // its page said back: the site sends one that got lost again
+            own = s_own_ask;
+            s_own_new = s_side_new = 0;
+            unlock();
+            if (asked) {
+                const int up = s_ui.dome_up;
+                s_own_told = own;                      // a setting asked is not said back, unless there is none of it
+                if (tube_own_go(&s_ui, &own, now)) xTaskNotifyGive(s_fetch);
+                if (s_ui.dome_up != up) store_save_dome_up(s_ui.dome_up);
+            }
+            tube_own(&s_ui, &own);
+            if (!page_there()) s_own_told = own;       // a page that comes asks
+            lock();
+            s_own = own;
+            unlock();
+        }
+#endif
         if (cmd.bare) {                                // the radar's three dots
             lock();
             s_bare = s_ui.bare;
@@ -4325,6 +4580,22 @@ static void ui_task(void *arg)
                 s_wxpage_told = s_ui.wx_page;
                 printf("OWLOS WXPAGE %d\n", s_wxpage_told);
             }
+#if RADAR_TUBE
+            tube_own_t own;
+            tube_own(&s_ui, &own);
+            const int differ = tube_own_differ(&own, &s_own_told);   // turned or set here: the page's twin too
+            if ((differ & TUBE_PAGES) || s_side_tell) {
+                s_side_tell = 0;
+                printf("OWLOS SIDE %d %d %d %d\n", own.set.page, own.set.page_wx, own.set.page_air, own.set.page_sky);
+            }
+            if (differ & TUBE_REST) {
+                lock();
+                s_own = own;
+                unlock();
+                say_cfg();
+            }
+            s_own_told = own;
+#endif
             if ((s_ui.view == VIEW_CAL) != s_align_told) {   // its screen waits for crosses: the page says so
                 s_align_told = s_ui.view == VIEW_CAL;
                 printf("OWLOS ALIGN %d\n", s_align_told);
@@ -4442,6 +4713,9 @@ static void ui_task(void *arg)
         air_step(now);                                 // WIFI SCAN's heard frames put together, before the frame shows them
 #endif
 #if RADAR_TUBE
+        if (tube_waits(&s_ui)) {                       // it asks for its memory now, and no page is drawn before it
+            page_sig_give();
+        }
         const int tube = tube_frame(&s_ui, now, s_bg_busy);
         if (tube < 0) s_bg_view = -1;                  // on the glass is none of the pages
         if (tube <= 0) frame_layered(now);
@@ -4634,7 +4908,7 @@ static void ui_task(void *arg)
                          (unsigned)s_lat_n, (unsigned)(s_lat_n ? s_lat_sum / s_lat_n : 0),
                          (unsigned)(s_lat_n ? s_lat_wait / s_lat_n : 0), (unsigned)s_lat_max, (unsigned)s_rects);
             s_rects = 0;
-            s_page_sent = s_page_passes = s_page_skips = 0;
+            s_page_sent = 0;
             s_lat_n = s_lat_sum = s_lat_max = s_lat_wait = 0;
             {
                 uint32_t gn, gl;
@@ -4646,7 +4920,12 @@ static void ui_task(void *arg)
                              (unsigned)gn, (unsigned)gl, disp_copier_ok() ? "" : ", THE GDMA COPIER IS GONE");
                 s_sc_renders = s_sc_render_us = s_sc_drags = s_sc_starts = s_sc_unready = 0;
             }
+#else
+            if (s_page_passes)
+                ESP_LOGI(TAG, "page: %u looks, %u with nothing changed, last change at byte %u of ui_t", (unsigned)s_page_passes,
+                         (unsigned)s_page_skips, (unsigned)s_sig_off);
 #endif
+            s_page_passes = s_page_skips = 0;
             if (!UI_TUBE(&s_ui)) {
                 ovl_stats_t os;
                 ovl_stats(&os, 1);

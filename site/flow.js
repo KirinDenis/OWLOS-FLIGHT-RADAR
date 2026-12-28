@@ -3,14 +3,12 @@
 // board's planes, and a touch on either side reaches the other.
 
 import { Link } from './link.js';
-import { detect, flash as writeFirmware } from './flasher.js';
 import { Shell } from './console/shell.js';
 import { CORE_COMMANDS, CORE_GROUPS } from './console/commands.js';
 import { Terminal } from './term.js';
 import { Desk } from './win.js';
 import { BoardPaths, BOARD_GROUPS, boardCommands } from './board-console.js';
 import { startStats, askHelp, helpAnswer, onHelp, reportFlash, reportCable } from './stats.js';
-import { startHistory } from './history.js';
 import { MapLink } from './map-link.js';
 import { unpackFrame } from './map/js/deskpic.js';
 import { keepDesk, keptDesk, forgetDesk } from './desk-kept.js';
@@ -81,11 +79,13 @@ const SWITCHES = { vectors: 'Vectors', clock: 'UTC clock', block: 'Data block', 
  * says them */
 const LOOK_WORDS = { radar: 'the planes round your home on a radar scope', map: 'a map, north up, home in the middle', classic: 'the same map in OpenStreetMap\'s colours', weather: 'the forecast and the weather now' };
 /* the console's words for the rest of the board's SET page, each list in the order the board numbers it: LABELS
- * (core/ui_pages.c: 0 ALL, 1 PICKED), DISTANCE and ALTITUDE (core/ui.h DIST_*, ALT_*), and the LED's events, how
- * bright and how long (core/light.h LIGHT_*) */
+ * (core/ui_pages.c: 0 ALL, 1 PICKED), DISTANCE, ALTITUDE and SPEED (core/ui.h DIST_*, ALT_*, SPEED_*), and the
+ * LED's events, how bright and how long (core/light.h LIGHT_*) */
 const LABELS = ['all', 'picked'];
 const DISTANCES = ['km', 'nm', 'mi'];
 const ALTITUDES = ['ft', 'm'];
+const SPEEDS = ['kt', 'kmh', 'mph'];                   // the planes' speed (0.19 on), the words WIND has
+const SPEEDS_SHOWN = ['KNOTS', 'KM/H', 'MPH'];         // as the board's own SET has them
 const LED_EVENTS = ['sos', 'range', 'takeoff', 'landing', 'near', 'nodata', 'weather'];
 const LED_LEVELS = ['low', 'mid', 'high'];
 const LED_HOLDS = ['touch', '10s', 'while'];
@@ -223,7 +223,7 @@ class Screen {
     this.canvas.className = 'screen';
     this.canvas.setAttribute('aria-label', "the radar's screen");
     this.finger = { down: 0, pressed: 0, x: 0, y: 0 };
-    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0, sweep: 0, frames: 0 };
+    this.opts = { vectors: 0, beam_step: 0, clock: 0, block: 0, autopilot: 0, lost: 0, conflict: 0, fl_lo: 0, fl_hi: 0, type: 0, cards: 0, sweep: 0, frames: 0, speed_unit: 0 };
     this.m = null;
     this.drawn = false;
     this.last = 0;
@@ -313,7 +313,7 @@ class Screen {
 
   setOpts() {
     const o = this.opts;
-    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards, o.sweep ?? 0, o.frames ?? 0);
+    this.m._twin_opt(o.vectors, o.beam_step, o.clock, o.block, o.autopilot, o.lost, o.conflict, o.fl_lo, o.fl_hi, o.type, o.cards, o.sweep ?? 0, o.frames ?? 0, o.speed_unit ?? 0);
   }
 
   /* one setting by its console word. false: no such thing */
@@ -343,6 +343,9 @@ class Screen {
       this.apply({ dist_unit: DISTANCES.indexOf(value) });
     } else if (name === 'altitude' && ALTITUDES.includes(value)) {
       this.apply({ alt_unit: ALTITUDES.indexOf(value) });
+    } else if (name === 'speed' && SPEEDS.includes(value) && this.opts.speed_unit !== undefined) {   // undefined: a board before 0.19
+      this.opts.speed_unit = SPEEDS.indexOf(value);
+      this.setOpts();
     } else if ((name === 'lowest' || name === 'highest') && this.opts.fl_lo !== undefined) {
       // a flight level, hundreds of feet, or all. taken as it is, as the board's USB SET takes it: cat config into
       // another board's config gives it both whichever comes first. the pane's - and + step as the board's own SET
@@ -365,6 +368,15 @@ class Screen {
     return this.m.UTF8ToString(this.m._twin_set_json());
   }
 
+  // the board took this line of setJson's. a twin of a version before it has no such word
+  setTaken(json) {
+    if (this.m._twin_set_taken) {
+      const line = this.m.stringToNewUTF8(json);
+      this.m._twin_set_taken(line);
+      this.m._free(line);
+    }
+  }
+
   /* what a board says of itself: how this screen shows it from now on */
   fromBoard(c) {
     this.home = { lat: c.lat, lon: c.lon, place: c.place, country: c.country };
@@ -376,7 +388,7 @@ class Screen {
     // a board before 0.16 (no alerts) has three looks. one flashed back from a beta can keep WEATHER's 3, which it draws as MAP
     const look = c.alerts === undefined && c.look >= LOOKS.indexOf('weather') ? LOOKS.indexOf('map') : c.look;
     this.apply({ range: c.range, up: c.up, theme: c.theme, look, map: c.map, ground: c.ground, dist_unit: c.dist_unit, alt_unit: c.alt_unit, labels: c.labels });
-    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards, sweep: c.sweep, frames: c.frames });   // type, cards, sweep: undefined on a board before 0.17, which has none; frames before 0.18.5
+    Object.assign(this.opts, { vectors: c.vectors, beam_step: c.beam_step, clock: c.clock, block: c.block, autopilot: c.autopilot, lost: c.lost, conflict: c.conflict, fl_lo: c.fl_lo, fl_hi: c.fl_hi, type: c.type, cards: c.cards, sweep: c.sweep, frames: c.frames, speed_unit: c.speed_unit });   // type, cards, sweep: undefined on a board before 0.17, which has none; frames before 0.18.5; speed_unit before 0.19
     this.setOpts();
     if (c.bare !== undefined) {                        // the radar without its panel: a board before 0.13 does not say
       this.m._twin_bare(c.bare);
@@ -388,6 +400,9 @@ class Screen {
       const cc = this.m.stringToNewUTF8(c.cc || '');
       this.m._twin_units(c.temp_unit, c.pressure_unit ?? 0, c.wind_unit ?? 0, c.rain_unit ?? 0, cc);
       this.m._free(cc);
+    }
+    if (c.tube_look !== undefined && this.m._twin_tube) {   // the 7"'s windows' own: a firmware before them does not say
+      this.m._twin_tube(this.now(), c.tube_look, c.tube_labels, c.tube_lines, c.tube_rings, c.tube_beam, c.tube_behind, c.tube_away, c.sky_show, c.dome_up, c.map_ships, c.map_light);
     }
     if ((c.ships_home !== undefined || c.ships_lat !== undefined) && this.m._twin_sea_at) {   // where SHIPS looks
       const place = this.m.stringToNewUTF8(c.ships_place || '');
@@ -435,6 +450,16 @@ class Screen {
   /* the app a tap here opened on the desk (TWIN_APP): its word for OWLOS APP */
   appWord() {
     return this.m?._twin_app_word ? this.m.UTF8ToString(this.m._twin_app_word()) : '';
+  }
+
+  /* the page of the 7"'s side in each of its windows (TWIN_SIDE): the numbers for OWLOS SIDE */
+  sidePages() {
+    return this.m?._twin_side_pages ? this.m.UTF8ToString(this.m._twin_side_pages()) : '';
+  }
+
+  /* where WIFI SCAN's picture is (TWIN_AIR): the numbers for OWLOS AIR AT */
+  airAt() {
+    return this.m?._twin_air_at ? this.m.UTF8ToString(this.m._twin_air_at()) : '';
   }
 
   /* the forecast for the WEATHER look: Open-Meteo asked as the board asks it, for home rounded to a tenth of a
@@ -492,6 +517,10 @@ class Screen {
       m._twin_follow(on ? 1 : 0, on ? lat : 0, on ? lon : 0);
     } else if (line.startsWith('OWLOS APP ') && m._twin_app) {
       held(line.slice(10).trim(), (at) => m._twin_app(at));
+    } else if (line.startsWith('OWLOS SIDE ') && m._twin_side) {     // the 7"'s side: the page each window has it on
+      held(line.slice(11), (at) => m._twin_side(this.now(), at));
+    } else if (line.startsWith('OWLOS AIR ') && m._twin_air) {       // WIFI SCAN: what the board hears
+      held(line.slice(10), (at) => m._twin_air(this.now(), at));
     } else if (line.startsWith('OWLOS FOCUS ') && m._twin_focus) {   // the e-paper's desk: the card its dial is on
       m._twin_focus(parseInt(line.slice(12), 10) || 0);
     } else if (line.startsWith('OWLOS NET ') && m._twin_net) {
@@ -649,6 +678,17 @@ function boardScreen(build, version) {
 /* --- what the page knows --- */
 
 const hero = new Screen('Twin');
+let heroComing = null;
+/* the demo's radar runs from when it is first wanted: 345 KB nobody waits for before. false: it did not come, the next
+ * one who wants it asks again */
+function heroUp() {
+  heroComing ??= hero.start().then(() => !!hero.m).catch((e) => {
+    console.warn('the radar did not start', e);
+    heroComing = null;
+    return false;
+  });
+  return heroComing;
+}
 const desk = new Desk($('desk'));
 /* the map's card of a thing picked and its weather's window, windows of this page: the map makes them here and lends
  * them what they show (map/js/main.js lendWins), a page of the same origin. At first over the map where the map has
@@ -1177,7 +1217,7 @@ function setOne(u, name, value) {
     return false;
   }
   if (u?.link) {
-    u.link.send(`OWLOS SET ${s.setJson()}`).catch((e) => console.warn(e));
+    u.link.keepSet(() => s.setJson(), (line) => s.setTaken(line)).catch((e) => console.warn(e));
   }
   drawPane(u);
   return true;
@@ -1203,6 +1243,7 @@ const FILES = {
       ...(u.screen.opts.frames !== undefined ? [`frames=${FRAMES[u.screen.opts.frames] ?? FRAMES[0]}`] : []),
       `map_up=${c.up || 'north'}`, `map=${c.map ? 'on' : 'off'}`, `ground=${c.ground ? 'on' : 'off'}`, `labels=${LABELS[c.labels] ?? LABELS[0]}`,
       `distance=${DISTANCES[c.dist_unit] ?? DISTANCES[0]}`, `altitude=${ALTITUDES[c.alt_unit] ?? ALTITUDES[0]}`,
+      ...(u.screen.opts.speed_unit !== undefined ? [`speed=${SPEEDS[u.screen.opts.speed_unit] ?? SPEEDS[0]}`] : []),
       ...(u.screen.opts.fl_lo !== undefined ? [`lowest=${u.screen.opts.fl_lo || 'all'}`, `highest=${u.screen.opts.fl_hi || 'all'}`] : []),
       ...(u.cfg?.led !== undefined ? [`led=${maskWords(u.cfg.led, LED_EVENTS)}`] : []),
       ...(u.cfg?.watch !== undefined ? [`watch=${u.cfg.watch.replaceAll(' ', '') || 'none'}`] : []),
@@ -1228,7 +1269,7 @@ const boardApi = {
     ...Object.entries(UNITS).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`)), ...WX_PAGES.map((p) => `wxpage=${p}`),
     ...Object.entries(TURNS).flatMap(([k, steps]) => steps.map((m) => `${k}=${m || 'off'}`)), 'led_screen=on', 'led_screen=off',
     'map_up=north', 'map=on', 'map=off', 'ground=on', 'ground=off', 'watch=none', 'led_test=on', 'touch=align', ...LABELS.map((v) => `labels=${v}`), ...DISTANCES.map((v) => `distance=${v}`),
-    ...ALTITUDES.map((v) => `altitude=${v}`), 'lowest=all', 'highest=all', 'led=all', 'led=none', ...LED_EVENTS.map((v) => `led=${v}`),
+    ...ALTITUDES.map((v) => `altitude=${v}`), ...SPEEDS.map((v) => `speed=${v}`), 'lowest=all', 'highest=all', 'led=all', 'led=none', ...LED_EVENTS.map((v) => `led=${v}`),
     ...Object.entries(OWN).flatMap(([name, n]) => n.words.map((w) => `${name}=${w}`))],
   set: setOne,
   async send(u, line) {
@@ -1459,6 +1500,9 @@ async function attach(link, port, who) {
     newScreen(u, who.version);                         // it runs another version than the radar it had here: that one's
   }
   await u.ready;
+  /* a page loaded again within the minute: the board still counts one there, and what it says after a GET (its window, the
+   * side's page, WIFI SCAN's networks) came before this link listens. told that nobody is there it keeps it for SKY ON */
+  await link.send('OWLOS SKY OFF');
   const c = await link.config();
   if (!c) {
     throw new Error('the board did not say what it has');
@@ -1469,7 +1513,7 @@ async function attach(link, port, who) {
   u.screen.fromBoard(c);
   u.screen.onChange = (what) => {
     if (what & 1) {
-      link.send(`OWLOS SET ${u.screen.setJson()}`).catch((e) => console.warn(e));
+      link.keepSet(() => u.screen.setJson(), (line) => u.screen.setTaken(line)).catch((e) => console.warn(e));
       /* the board says no CFG for a SET it was sent: the range zoomed here is the page's to know, and the map's (it
        * went as wide only after a reload). the rest stays as the board said it: an older board has fewer settings */
       const { range, dist_unit } = u.screen.cfg();
@@ -1494,9 +1538,16 @@ async function attach(link, port, who) {
     if (what & 8 && u.desk && word) {                  // the desk or an app opened here: on the board too, if it has the desk
       link.send(`OWLOS APP ${word}`).catch((e) => console.warn(e));
     }
+    const pages = u.screen.sidePages();
+    if (what & 16 && u.sided && pages) {               // PAGE pressed on the 7"'s twin: on the board too, if it says its own
+      link.keepPage('SIDE', () => u.screen.sidePages()).catch((e) => console.warn(e));
+    }
+    if (what & 32) {                                   // WIFI SCAN's page turned here, or a network picked: only a board that says what it hears
+      link.keepPage('AIR AT', () => u.screen.airAt()).catch((e) => console.warn(e));
+    }
   };
   link.onLine = (line) => {
-    if (line.includes('Brownout detector')) {
+    if (line.includes('Brownout detector') && !line.startsWith('OWLOS ')) {   // the chip's own word, not a network's name
       u.browned = Date.now();
       renderBar();
       showStates();
@@ -1504,7 +1555,7 @@ async function attach(link, port, who) {
     seaAndPick(u, line);
     if (line.startsWith('OWLOS CFG ')) {
       const now = cfgOf(line);                         // null: a line the UART garbled, the next GET brings it whole
-      if (now) {
+      if (now && link.setSaid()) {
         const moved = now.lat !== u.cfg?.lat || now.lon !== u.cfg?.lon;
         u.wifi = now.ssid || null;
         u.nets = now.nets ?? [];
@@ -1546,6 +1597,15 @@ async function attach(link, port, who) {
     } else if (line.startsWith('OWLOS NET ') || line.startsWith('OWLOS APP ')) {
       u.desk = true;                                   // a board with the desk: a tap on the twin's tiles opens them there too
       u.screen.take(line);
+    } else if (line.startsWith('OWLOS SIDE ')) {
+      u.sided = true;                                  // it keeps the side's page with its twin
+      if (link.pageSaid('SIDE')) {
+        u.screen.take(line);
+      }
+    } else if (line.startsWith('OWLOS AIR AT ')) {
+      if (link.pageSaid('AIR AT')) {
+        u.screen.take(line);
+      }
     } else if (line.startsWith('OWLOS READY')) {
       keyDone(u);                                      // a key it was printing went with the start
       /* the board started again on this cable (another colour order on the 5" CrowPanels, a crash): its planes and
@@ -1559,8 +1619,8 @@ async function attach(link, port, who) {
     }
     if (line.startsWith('OWLOS SKY') || line.startsWith('OWLOS SEA ')) {
       heard(port, line, 'sky');                        // in its PORT window, not in the console's log
-    } else if (!line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SHIP ') && !line.startsWith('OWLOS NET ')) {
-      say(line, 'board', port);                        // the ships one by one and the servers' lines every 5 s: neither
+    } else if (!line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SHIP ') && !line.startsWith('OWLOS NET ') && !line.startsWith('OWLOS AIR ')) {
+      say(line, 'board', port);                        // the ships one by one, the servers' lines every 5 s, the networks near: none of them
     }
   };
   link.onLost = () => {
@@ -1577,7 +1637,7 @@ async function attach(link, port, who) {
     }
     renderBar();
   };
-  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false });
+  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false, sided: false });
   fillPort(u);
   for (const v of app.units) {
     if (v !== u && v.port === port && !v.link) {
@@ -1592,8 +1652,11 @@ async function attach(link, port, who) {
   }
   link.attached = true;
   link.send('OWLOS SKY ON').catch((e) => console.warn(e));   // a send that fails is tried again below
+  let kept = Date.now();
   link.keep = setInterval(() => {
-    link.send('OWLOS SKY ON').catch((e) => console.warn(e));
+    const slept = Date.now() - kept > 50000;           // a tab put to sleep: the board lets a page go after a minute,
+    kept = Date.now();                                 // and what was changed on it since it said to nobody. asked for
+    link.send('OWLOS SKY ON').then(() => (slept ? link.send('OWLOS GET') : null)).catch((e) => console.warn(e));
   }, 30000);
   link.deskSize().then(async (d) => {                  // the big face's desk, or none: not waited for, the others say nothing
     if (u.link === link) {
@@ -1649,8 +1712,10 @@ async function tryOnce(port) {
   const link = new Link(port);
   let low = false;
   link.onLine = (line) => {                            // what a board says while it starts: `log` shows it
-    low = low || line.includes('Brownout detector');
-    say(line, 'board', port);
+    low = low || (line.includes('Brownout detector') && !line.startsWith('OWLOS '));
+    if (!line.startsWith('OWLOS AIR ')) {              // the networks near are not for the log
+      say(line, 'board', port);
+    }
   };
   link.onSent = (line) => heard(port, secretless(line), 'out');
   let who;
@@ -1754,6 +1819,7 @@ async function addBoard(wanted = null) {
       return;
     }
     say('no Flight Radar on it, asking the chip', 'dim');
+    const { detect } = await import('./flasher.js');   // esptool is a third of the page's code: only for who needs it
     const found = await detect(port, (t) => say(t, 'page', port));
     app.chip = found.chip;
     app.mac = found.mac;                               // a board on its chip's own USB comes back on a new port after flashing
@@ -1835,6 +1901,7 @@ async function flashing(port, build, name, erase, others, ver = newest) {
     <div class="flashing"><span id="what">Starting</span><b id="pct">0%</b></div><div class="bar"><i id="fill"></i></div>`);
   say(`flash ${ver}`, 'cmd');
   try {
+    const { flash: writeFirmware } = await import('./flasher.js');
     await writeFirmware(port, fwDir(build, ver), erase, (pct) => {
       app.busy.pct = pct;
       if ($('pct')) {
@@ -2259,6 +2326,7 @@ function secUnits(u, el) {
   el.innerHTML = [
     srow('DISTANCE', 'km, nautical miles or miles', DISTANCES.map((w, i) => sChip(w.toUpperCase(), `distance=${w}`, c.dist_unit === i)).join('')),
     srow('ALTITUDE', 'feet or metres', ALTITUDES.map((w, i) => sChip(w.toUpperCase(), `altitude=${w}`, c.alt_unit === i)).join('')),
+    u.screen.opts.speed_unit !== undefined ? srow('SPEED', 'knots, km/h or mph', SPEEDS.map((w, i) => sChip(SPEEDS_SHOWN[i], `speed=${w}`, u.screen.opts.speed_unit === i)).join('')) : '',
     ...Object.entries(UNITS).filter(([, n]) => g[n.key] !== undefined).map(([name, n]) => srow(n.title.toUpperCase(),
       name === 'temp' && g.cc ? `${UNIT_WORDS.temp} (${g.cc.toUpperCase()})` : UNIT_WORDS[name],
       n.words.map((w, i) => sChip(n.shown[i], `${name}=${w}`, g[n.key] === i)).join(''), n.words.length > 3)),
@@ -2884,6 +2952,9 @@ function boardWin(u) {
 async function showLive(u, { top = false, background = false } = {}) {
   if (u) {
     await u.ready;
+  } else if (!(await heroUp())) {
+    trouble('The radar did not load', 'Is the internet still there?', { again: () => showLive(null) });
+    return;
   }
   const wiz = desk.get('connect');
   const midway = background && !!wiz && !wiz.root.hidden && app.troubleFor !== u && app.port !== u?.port;
@@ -2990,6 +3061,7 @@ function inView(canvas) {
 let scene = null, sceneComing = null;              // scene.js and relief.js come when the window first opens
 
 function howWin() {
+  heroUp();                                            // it is on the board in the picture
   let w = desk.get('how');
   if (!w) {
     w = desk.make('how', 'How it works', { className: 'wide how', onClose: () => closeInfo() });   // a window of the page: dragged anywhere
@@ -3254,11 +3326,14 @@ fetch('version.json').then((r) => r.json()).then(async (v) => {
 }).catch((e) => console.warn(e));
 setInterval(showStates, 10000);                        // an answer that stopped coming shows by itself
 startStats(BOARDS, desk);                              // the boards out there, when our server answers: a window of its own
-startHistory(BOARDS, CHIP_NAME, desk);                 // how it grew: a window at the bottom, from CHANGES.md, fw/versions.json, history.txt
+/* how it grew: a window at the bottom, from CHANGES.md, fw/versions.json, history.txt. after all the rest has come */
+const grown = () => import('./history.js').then((m) => m.startHistory(BOARDS, CHIP_NAME, desk)).catch((e) => console.warn(e));
+const settled = () => ('requestIdleCallback' in window ? requestIdleCallback(grown, { timeout: 4000 }) : setTimeout(grown, 1500));
+if (document.readyState === 'complete') {
+  settled();
+} else {
+  addEventListener('load', settled, { once: true });
+}
 setInterval(() => reportCable(here().length), 5 * 60000);   // how many are on this page's cable, when allowed
-hero.start().then(() => {
-  requestAnimationFrame(tickAll);
-  return comeBack();
-}).catch((e) => {
-  console.warn('the radar did not start', e);
-});
+requestAnimationFrame(tickAll);
+twinsAsked.then(comeBack).catch((e) => console.warn(e));   // which versions' radars there are, then the boards

@@ -52,7 +52,7 @@ void list_draw(ui_t *u, canvas_t *cv)
             font_text_clip(&lc, &FONT_SMALL, LX(102), y + 6, p->type[0] ? p->type : "----", C_DIM, 235, 34);
             fmt_alt(u, p, buf, sizeof buf, 1);
             font_text(&lc, &FONT_SMALL, LX(140), y + 6, buf, col, 245);
-            snprintf(buf, sizeof buf, p->has_spd ? "%d KT" : "--", (int)lroundf(p->gs));
+            if (p->has_spd) fmt_speed(u, p->gs, buf, sizeof buf); else snprintf(buf, sizeof buf, "--");
             font_text(&lc, &FONT_SMALL, LX(190), y + 6, buf, C_PRIM, 235);
             float brg;
             fmt_dist(u, from_home(u, p, &brg), d, sizeof d);   // from home, a plane followed or not
@@ -81,7 +81,7 @@ void list_draw(ui_t *u, canvas_t *cv)
  * what it shows and where from, the units, the radar's own, the LED. the tabs are the bottom bar's buttons,
  * BACK the last --- */
 
-enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN,   /* the weather's units in WXU_* order */
+enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_SPEED, S_TEMP, S_PRES, S_WIND, S_RAIN,   /* the weather's units in WXU_* order */
        S_UP, S_FLIP, S_BACKLIGHT, S_NIGHT,
 #if RADAR_BL_GPIO6
        S_DIMMING,                                     /* the Waveshare 7's backlight mod (config.h) */
@@ -122,6 +122,7 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "WATCH",       "",                             UI_WIFI_PAGE ? K_BTN : K_INFO, T_DATA },   /* planes to follow */
     { "DISTANCE",    "km, nautical miles or miles",  K_BTN, T_UNITS },
     { "ALTITUDE",    "feet or metres",               K_BTN, T_UNITS },
+    { "SPEED",       "the planes': knots, km/h or mph", K_BTN, T_UNITS },
     /* the weather's units (ui.h TEMP_* ...): AUTO is home's country's own; the page's radar has no forecast */
     { "TEMPERATURE", "C or F, AUTO: home's country", K_BTN, RADAR_WEB ? -1 : T_UNITS },
     { "PRESSURE",    "hPa, mmHg at home's height, inHg", K_BTN, RADAR_WEB ? -1 : T_UNITS },
@@ -231,7 +232,7 @@ static const int8_t BT_ROWS[BTABS][BT_MAX] = {
       S_FLIP, S_THEME, S_TOUCH, -1 },
     { S_RANGE, S_UP, S_MAP, S_TURN_WX, S_TURN_LOOK, -1 },
     { S_GROUND, S_FL_LO, S_FL_HI, S_WATCH, -1 },
-    { S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN, -1 },
+    { S_DIST, S_ALT, S_SPEED, S_TEMP, S_PRES, S_WIND, S_RAIN, -1 },
     {
 #if UI_EVENTS
       S_LED_SOS, S_LED_RANGE, S_LED_UP, S_LED_DOWN, S_LED_NEAR, S_LED_NEAR_KM, S_LED_NODATA, S_LED_WEATHER,
@@ -254,7 +255,7 @@ static const int8_t BT_ROWS[BTABS][BT_MAX] = {
       S_FLIP, S_THEME, S_FRAMES, S_TOUCH, -1 },
     { S_RANGE, S_UP, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_SWEEP, S_BEAMSPD, S_BEAM, S_CLOCK, -1 },
     { S_LABELS, S_CARDS, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_LOST, S_CONFLICT, S_GROUND, S_FL_LO, S_FL_HI, S_WATCH, -1 },
-    { S_DIST, S_ALT, S_TEMP, S_PRES, S_WIND, S_RAIN, -1 },
+    { S_DIST, S_ALT, S_SPEED, S_TEMP, S_PRES, S_WIND, S_RAIN, -1 },
     {
 #if UI_EVENTS
       S_LED_SOS, S_LED_RANGE, S_LED_UP, S_LED_DOWN, S_LED_NEAR, S_LED_NEAR_KM, S_LED_NODATA, S_LED_WEATHER,
@@ -392,6 +393,7 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
     case S_GROUND: snprintf(b, (size_t)sz, c->ground ? "SHOW" : "HIDE"); break;
     case S_DIST:   snprintf(b, (size_t)sz, "%s", unit_name(c->dist_unit)); break;
     case S_ALT:    snprintf(b, (size_t)sz, c->alt_unit ? "M" : "FT"); break;
+    case S_SPEED:  snprintf(b, (size_t)sz, "%s", speed_name(u->opt.speed_unit)); break;
     case S_TEMP: case S_PRES: case S_WIND: case S_RAIN: wx_unit_text(u, WXU_TEMP + (i - S_TEMP), b, sz); break;
     case S_UP:     if (c->up) snprintf(b, (size_t)sz, "%03d\xC2\xB0", c->up); else snprintf(b, (size_t)sz, "NORTH"); break;
     case S_FLIP:   snprintf(b, (size_t)sz, c->flip ? "FLIPPED" : "NORMAL"); break;
@@ -728,6 +730,9 @@ static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
         ic(cv, cx - 8.0f, cy + 7.5f, cx + 8.0f, cy + 7.5f, c);
         ic(cv, cx, cy + 6.0f, cx, cy - 5.0f, P_VIOLET);
         gfx_tri(cv, cx, cy - 8.5f, cx - 3.5f, cy - 3.5f, cx + 3.5f, cy - 3.5f, P_VIOLET, 255);
+        return 1;
+    case S_SPEED:                                      // a speedometer
+        ic_gauge(cv, cx, cy, P_VIOLET);
         return 1;
     case S_TEMP:                                       // a thermometer
         ic(cv, cx - 2.2f, cy - 6.0f, cx - 2.2f, cy + 3.0f, c);
@@ -1206,6 +1211,7 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
         break;
     }
     case S_ALT:    c->alt_unit ^= 1; break;
+    case S_SPEED:  u->opt.speed_unit = (uint8_t)((u->opt.speed_unit + 1) % SPEED_UNITS); cmd->opt = 1; return;
     case S_TEMP: case S_PRES: case S_WIND: case S_RAIN:   // the next unit, AUTO after the last: its own setting, not fr_cfg_t
         wx_unit_next(u, WXU_TEMP + (i - S_TEMP));
         cmd->units = 1;
@@ -1575,6 +1581,9 @@ static int opt_word(const ui_t *u, int i, int k, char *b, int sz)
     case S_DIST:
         if (k >= 0 && k < 3) snprintf(b, (size_t)sz, "%s", unit_name(k));
         return 3;
+    case S_SPEED:
+        if (k >= 0 && k < SPEED_UNITS) snprintf(b, (size_t)sz, "%s", speed_name(k));
+        return SPEED_UNITS;
     case S_THEME:
         if (k >= 0 && k < UI_THEMES) snprintf(b, (size_t)sz, "%s", UI_THEME[k].name);
         return UI_THEMES;
@@ -2514,7 +2523,7 @@ static void scope_view(ui_t *u, canvas_t *cv)
     char a[16], b[16];
     if (u->opt.type && near->type[0]) snprintf(a, sizeof a, "%s", near->type);
     else fmt_alt(u, near, a, sizeof a, 1);
-    snprintf(b, sizeof b, near->has_spd ? "%d KT" : "--", (int)lroundf(near->gs));
+    if (near->has_spd) fmt_speed(u, near->gs, b, sizeof b); else snprintf(b, sizeof b, "--");
     txt(cv, &FONT_SMALL, near->flight[0] ? near->flight : near->reg, (float)(L.pic.x + uu(10)), base, C_FOCUS, 255, T_LEFT, T_BOLD);
     txt(cv, &FONT_SMALL, a, (float)L.pic.x + (float)L.pic.w * 0.44f, base, alt_colour(u, near), 255, T_LEFT, 0);
     txt(cv, &FONT_SMALL, b, (float)(L.pic.x + L.pic.w - uu(10)), base, C_DIM, 255, T_RIGHT, 0);
@@ -2675,6 +2684,9 @@ static void unit_value(const ui_t *u, int i, char *b, int sz)
     case S_ALT:
         if (p && p->has_alt) fmt_alt(u, p, b, sz, 0);
         break;
+    case S_SPEED:
+        if (p && p->has_spd) fmt_speed(u, p->gs, b, sz);
+        break;
     case S_TEMP:
         if (w) {
             if (wx_unit(u, WXU_TEMP) == TEMP_F) snprintf(b, (size_t)sz, "%.1f \xC2\xB0" "F", (double)((float)w->now_t10 * 0.18f + 32.0f));
@@ -2723,7 +2735,7 @@ static void units_view(ui_t *u, canvas_t *cv, int i)
     const plane_t *p = nearest(u);
     const char *fl = p ? (p->flight[0] ? p->flight : p->reg) : "";
     if (i == S_DIST) snprintf(what, sizeof what, p ? "TO %s" : "THE NEAREST PLANE", fl);
-    else if (i == S_ALT) snprintf(what, sizeof what, p ? "%s FLIES AT" : "THE NEAREST PLANE", fl);
+    else if (i == S_ALT || i == S_SPEED) snprintf(what, sizeof what, p ? "%s FLIES AT" : "THE NEAREST PLANE", fl);
     else if (i == S_RAIN) snprintf(what, sizeof what, "THIS HOUR");
     else snprintf(what, sizeof what, "AT HOME NOW");
     if (i >= S_TEMP && i <= S_RAIN) {
@@ -2732,7 +2744,7 @@ static void units_view(ui_t *u, canvas_t *cv, int i)
     }
     txt(cv, &FONT_TINY, what, mid, (float)(L.pic.y + uu(102)), C_DIM, 255, T_CENTRE, T_SPACED);
     int y = L.pic.y + uu(132);
-    for (int k = 0, j; (j = brow(BT_UNITS, k)) >= 0 && y <= L.pic.y + L.pic.h - uu(4); k++, y += uu(21)) {   // the six as they read now
+    for (int k = 0, j; (j = brow(BT_UNITS, k)) >= 0 && y <= L.pic.y + L.pic.h - uu(4); k++, y += uu(17)) {   // the seven as they read now
         if (!gfx_touches(cv, y - uu(14), y + uu(5))) continue;
         const int lit_up = j == i;
         unit_value(u, j, v, sizeof v);
@@ -3005,6 +3017,16 @@ static void under_draw(ui_t *u, canvas_t *cv, int i)
     for (int k = 0; k < n; k++) chip_w(cv, &b[k], w[k], opt_on(u, i, k, w[k]), pressing(u, hit[k]));
 }
 
+#if RADAR_OVERLAY
+int ui_set_live(const ui_t *u)
+{
+    const int t = bt_tab(u);
+    return u->view == VIEW_SETUP && (t == BT_RADAR || t == BT_PLANES) && u->opt.sweep != SWEEP_OFF;
+}
+
+int ui_set_owl(const ui_t *u) { return u->view == VIEW_SETUP && bt_tab(u) == BT_ALARM; }
+#endif
+
 static void window_draw(ui_t *u, canvas_t *cv, int t, int i)
 {
     plate(cv, &L.pv, BS_WIN_R, 0);
@@ -3150,7 +3172,7 @@ static int bigset_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
  * too, in its six tabs (BT_ROWS), with the board's own. a press goes through setup_act's switch, as on the old SET --- */
 #define TS_PAGES 3                                     /* the most a window has after the look's */
 static const int8_t TUBE_ROWS[ONS][TS_PAGES][SIDE_ASKS] = {       /* to the first -1. the planes' third: the side's lamp */
-    { { S_DIST, S_ALT, S_GROUND, S_FL_LO, S_FL_HI }, { S_WATCH, -1 },
+    { { S_DIST, S_ALT, S_SPEED, S_FL_LO, S_FL_HI }, { S_GROUND, S_WATCH, -1 },
       { S_LED_SOS, S_LED_RANGE, S_LED_NEAR_KM, S_LED_NODATA, S_LED_HOLD } },
     { { S_SHIPS, -1 }, { -1 }, { -1 } },
     { { S_RAIN, S_WX_STORM, S_WX_PRESSURE, S_WX_AIR, S_WX_RADIATION }, { -1 }, { -1 } },
@@ -3234,6 +3256,9 @@ void tube_set_page(const ui_t *u, int on, int page, side_set_t *s)
             break;
         case S_ALT:
             ask_pick(a, "ALTITUDE", "FEET", "METRES", "", c->alt_unit == ALT_M ? 2 : 1);
+            break;
+        case S_SPEED:
+            ask_pick(a, "SPEED", "KNOTS", "KM/H", "MPH", 1 << (u->opt.speed_unit < SPEED_UNITS ? u->opt.speed_unit : SPEED_KT));
             break;
         case S_GROUND:
             ask_pick(a, "ON THE GROUND", "SHOWN", "HIDDEN", "", c->ground ? 1 : 2);
@@ -3342,6 +3367,12 @@ void tube_set_press(ui_t *u, int on, int page, int row, int k, ui_cmd_t *cmd)
     case S_ALT:
         c->alt_unit = (uint8_t)(k ? ALT_M : ALT_FT);
         cmd->cfg = 1;
+        return;
+    case S_SPEED:
+        if (k >= 0 && k < SPEED_UNITS) {
+            u->opt.speed_unit = (uint8_t)k;
+            cmd->opt = 1;
+        }
         return;
     case S_GROUND:
         if ((k == 0) != (c->ground != 0)) {

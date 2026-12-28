@@ -25,6 +25,14 @@ static const char *TAG = "console";
 static console_line_fn s_fn;
 static SemaphoreHandle_t s_one;                        // one line at a time, whichever port it came on
 
+/* one core (the C3, the C5), or two the drawing and the TLS keep busy (the CYDs, no PSRAM): the screen's priority. under
+ * them it had what they left, and a SET was answered a second or more later, a few in a row on the C3 in ten */
+#if CONFIG_FREERTOS_UNICORE || !CONFIG_SPIRAM
+#define PRIO 5
+#else
+#define PRIO 3
+#endif
+
 typedef struct { char line[1024]; int n, drop; } line_t;   // drop: a line too long, thrown away up to its end
 
 /* a wipe the compiler keeps, each byte through a volatile pointer (main.c's wipe says why) */
@@ -114,7 +122,7 @@ void console_start(console_line_fn fn)
     s_fn = fn;
     s_one = xSemaphoreCreateMutex();
 #if CHIP_USB
-    xTaskCreate(usb_task, "console usb", 4096, NULL, 3, NULL);
+    xTaskCreate(usb_task, "console usb", 4096, NULL, PRIO, NULL);
 #endif
 #if CONFIG_ESP_CONSOLE_UART
     /* the receiving side, and a 4 KB ring for what goes out, which stdout now writes into: without it every
@@ -140,7 +148,7 @@ void console_start(console_line_fn fn)
     /* (chipguyhere) its stack in the PSRAM: no deadline, and with XIP from PSRAM nothing runs with the cache off */
     if (xTaskCreateWithCaps(uart_task, "console", 4096, NULL, 3, NULL, MALLOC_CAP_SPIRAM) != pdPASS)
 #endif
-    xTaskCreate(uart_task, "console", 4096, NULL, 3, NULL);
+    xTaskCreate(uart_task, "console", 4096, NULL, PRIO, NULL);
 #else
     /* the log goes to the chip's USB alone (the P4: the Tab5). UART0 was never started, and the
      * driver waiting for it to answer held the core till the watchdog bit */

@@ -47,6 +47,7 @@ export class Link {
     this.bytes = 0;                                    // all that came, lines or not
     this.attached = false;                             // a board of ours, sending its planes
     this.ended = false;                                // nothing more comes from the port
+    this.pages = {};                                   // keepPage's, by their word
   }
 
   async open() {
@@ -118,7 +119,7 @@ export class Link {
   }
 
   take(line) {
-    if (line.startsWith('OWLOS ') && !line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SKY')) {
+    if (line.startsWith('OWLOS ') && !line.startsWith('OWLOS PLANE') && !line.startsWith('OWLOS SKY') && !line.startsWith('OWLOS AIR')) {
       this.lines.push(line);
       if (this.lines.length > 64) {
         this.lines.shift();
@@ -173,8 +174,87 @@ export class Link {
    * answer to an earlier SET that nobody waited for is not taken for this one's */
   async sendSet(json, ms = 5000) {
     this.lines = this.lines.filter((l) => l !== 'OWLOS OK' && !l.startsWith('OWLOS ERR'));
-    await this.send(`OWLOS SET ${JSON.stringify(json)}`);
+    await this.send(`OWLOS SET ${typeof json === 'string' ? json : JSON.stringify(json)}`);
     return this.expect(['OWLOS OK', 'OWLOS ERR'], ms);
+  }
+
+  /* the radar's settings, all of them in one line, and the line again when the board did not take it. it is longer than
+   * the 128 bytes a board's UART holds, and a board writing a map tile to its flash reads nothing meanwhile: the line
+   * was lost or came cut short, about one in forty while maps were made, and the board stayed with the old setting.
+   * text gives the settings as they are when they go: a row of presses waits for the answer and goes as one, the last.
+   * not taken three times: the board is asked what it has, and the page shows that. asked too when it said its settings
+   * meanwhile (setSaid). took hears the line the board took */
+  async keepSet(text, took = null) {
+    this.setText = text;
+    if (this.setting) {
+      return;
+    }
+    this.setting = true;
+    try {
+      while (this.setText) {
+        const now = this.setText;
+        this.setText = null;
+        let taken = false;
+        for (let t = 0; t < 3 && !taken && !this.setText && !this.ended; t++) {
+          const line = now();
+          taken = await this.sendSet(line, 3000) === 'OWLOS OK';
+          if (taken) {
+            took?.(line);
+          }
+        }
+        if ((!taken || this.setHeld) && !this.setText && !this.ended) {
+          this.setHeld = false;
+          await this.send('OWLOS GET');
+        }
+      }
+    } finally {
+      this.setText = null;
+      this.setting = false;
+    }
+  }
+
+  /* the board said its settings. false: one pressed here is still on its way, and they may be from before it: shown, they
+   * put the twin back, and the press went out as the old value */
+  setSaid() {
+    this.setHeld = this.setting;
+    return !this.setting;
+  }
+
+  /* the page a twin was turned to (word SIDE, or AIR AT): the board says back where it then is, and with nothing said
+   * the line goes again, as keepSet's do. it went once, and a lost one left the page and the board apart */
+  async keepPage(word, text) {
+    const k = this.pages[word] ??= { text: null, busy: false, heard: null };
+    k.text = text;
+    if (k.busy) {
+      return;
+    }
+    k.busy = true;
+    try {
+      while (k.text) {
+        const now = k.text;
+        k.text = null;
+        let said = false;
+        for (let t = 0; t < 3 && !said && !k.text && !this.ended; t++) {
+          const answer = new Promise((r) => {
+            k.heard = r;
+            setTimeout(r, 1500, false);
+          });
+          await this.send(`OWLOS ${word} ${now()}`);
+          said = await answer;
+        }
+      }
+    } finally {
+      k.text = null;
+      k.busy = false;
+      k.heard = null;
+    }
+  }
+
+  /* the board said where it is. false: a newer turn here is still to go to it, and is not to be turned back */
+  pageSaid(word) {
+    const k = this.pages[word];
+    k?.heard?.(true);
+    return !k?.text;
   }
 
   /* who is on the cable: { version, build, mac }, build and mac only from 0.8 on. null: no Flight Radar */

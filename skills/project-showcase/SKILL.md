@@ -36,7 +36,7 @@ code, not seen run), **docs** (read), **reasoned** (worked out, not checked). A 
 - [narrated-video](../narrated-video/SKILL.md), a skill of its own: the voice, the music and effects (where to get
   them, which synthesizer), the mix and a generic ffmpeg assembly, as learned on the 0.17 and 0.18 films.
 - [references/release-film.md](references/release-film.md): the film from scenario to MP4, as the 0.16 release
-  film was made.
+  film was made; the 0.19 film, one drawn take, and why it held people; the readme's moving picture.
 - [references/release-post-and-replies.md](references/release-post-and-replies.md): the post that goes with the
   film, the reply to a question, the words to use and the ones to avoid.
 - [references/git-tower-embed.md](references/git-tower-embed.md): a board project's own Git Tower on its site, as a

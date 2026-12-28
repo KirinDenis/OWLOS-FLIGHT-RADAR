@@ -593,7 +593,7 @@ static void grid_frame(ui_t *u);
 
 /* a label's second line: the height (with TYPE the plane's type), and what the radar's options add to
  * it, the way a real data block goes: FL280, up or down, >350 where the autopilot is taking it, 45 for
- * 450 knots. on every look with planes: up to 0.16 the maps showed the height alone, and an owner took
+ * 450 knots (tens of SET's SPEED). on every look with planes: up to 0.16 the maps showed the height alone, and an owner took
  * the options for lost there (issue #14). LOST PLANES stays the radar's. cv NULL: only how wide it comes out */
 static int data_line(const ui_t *u, canvas_t *cv, int x, int y, const plane_t *p, const label_ink_t *ink)
 {
@@ -617,7 +617,7 @@ static int data_line(const ui_t *u, canvas_t *cv, int x, int y, const plane_t *p
         w += 1 + hud_width(s);
     }
     if (u->opt.block && p->has_spd) {
-        snprintf(s, sizeof s, "%d", (int)lroundf(p->gs / 10.0f));
+        snprintf(s, sizeof s, "%d", (int)lroundf(speed_in(u->opt.speed_unit, p->gs) / 10.0f));
         if (cv) hud_text(cv, x + w + 4, y, s, ink->dim, 230);
         w += 4 + hud_width(s);
     }
@@ -2187,20 +2187,24 @@ static void panel_plane(ui_t *u, canvas_t *cv, const plane_t *p)
         y = panel_row(cv, y, "A/P", buf, C_PRIM);
     }
     if (p->has_spd) {
-        snprintf(buf, sizeof buf, "%d KT", (int)lroundf(p->gs));
+        fmt_speed(u, p->gs, buf, sizeof buf);
         y = panel_row(cv, y, "GS", buf, C_PRIM);
         snprintf(buf, sizeof buf, "%03d\xC2\xB0", (int)lroundf(p->track) % 360);
         y = panel_row(cv, y, "TRK", buf, C_PRIM);
     }
     if (p->ias || p->mach) {
         b2[0] = 0;
-        if (p->ias) snprintf(b2, sizeof b2, "%u ", (unsigned)p->ias);
+        if (p->ias) snprintf(b2, sizeof b2, "%d ", (int)lroundf(speed_in(u->opt.speed_unit, (float)p->ias)));
         if (p->mach) snprintf(buf, sizeof buf, "%sM.%02u", b2, (unsigned)(p->mach + 5) / 10u);
-        else snprintf(buf, sizeof buf, "%sKT", b2);
+        else snprintf(buf, sizeof buf, "%s%s", b2, speed_name(u->opt.speed_unit));
         y = panel_row(cv, y, "IAS", buf, C_PRIM);
     }
     if (p->wind_dir) {
-        snprintf(buf, sizeof buf, "%03u\xC2\xB0 %u KT", (unsigned)p->wind_dir, (unsigned)p->wind_kt);
+        fmt_speed(u, (float)p->wind_kt, b2, sizeof b2);
+        snprintf(buf, sizeof buf, "%03u\xC2\xB0 %s", (unsigned)p->wind_dir, b2);
+        if (font_width(PANEL_WIDE ? &FONT_MEDIUM : &FONT_SMALL, buf) > TX2 - TX - PROW_KEY) {
+            *strrchr(buf, ' ') = 0;                    // KM/H does not fit there: GS says the unit
+        }
         y = panel_row(cv, y, "WIND", buf, C_PRIM);
     }
     float brg;
@@ -2245,7 +2249,9 @@ static void round_card(ui_t *u, canvas_t *cv, const plane_t *p)
     }
     float brg;
     fmt_dist(u, from_home(u, p, &brg), d, sizeof d);
-    snprintf(buf, sizeof buf, "%d KT  %s %s", (int)lroundf(p->gs), d, compass8(brg));
+    char v[12];
+    fmt_speed(u, p->gs, v, sizeof v);
+    snprintf(buf, sizeof buf, "%s  %s %s", v, d, compass8(brg));
     micro_text(cv, x + 6, y + 45, buf, C_PRIM, 240, 1);
 }
 

@@ -645,14 +645,16 @@ static void draw_pick_card(ui_t *u, canvas_t *cv)
     const pbox_t b = pick_card();
     if (!p || !gfx_touches(cv, b.y, b.y + b.h)) return;
     frame_box(cv, b, 2);
-    char t[48], a[16], d[16];
+    char t[56], a[16], d[16], v[16];
     int x = b.x + 7 + font_text(cv, &FONT_PAPER_L, b.x + 7, b.y + 3, plane_name(p), P_BLACK, 255);
     snprintf(t, sizeof t, "%s%s", p->type[0] ? p->type : kind_name(p->kind), watched(u, p) ? "  WATCHED" : "");
     font_text_clip(cv, &FONT_PAPER_S, x + 6, b.y + 10, t, P_BLACK, 255, b.x + b.w - x - 12);
     fmt_alt(u, p, a, sizeof a, 1);
     fmt_dist(u, from_home(u, p, NULL), d, sizeof d);
-    if (p->has_spd) snprintf(t, sizeof t, "%s  %d KT  %s", a, (int)lroundf(p->gs), d);
+    fmt_speed(u, p->gs, v, sizeof v);
+    if (p->has_spd) snprintf(t, sizeof t, "%s  %s  %s", a, v, d);
     else snprintf(t, sizeof t, "%s  %s", a, d);
+    if (p->has_spd && font_width(&FONT_PAPER_M, t) > b.w - 14) snprintf(t, sizeof t, "%s %s %s", a, v, d);   // KM/H is wide: closer
     font_text_clip(cv, &FONT_PAPER_M, b.x + 7, b.y + 26, t, P_BLACK, 255, b.w - 14);
     if (emergency(p)) snprintf(t, sizeof t, "%04u %s", (unsigned)p->squawk,
                                p->squawk == 7500 ? "HIJACK" : p->squawk == 7600 ? "RADIO LOST" : "EMERGENCY");

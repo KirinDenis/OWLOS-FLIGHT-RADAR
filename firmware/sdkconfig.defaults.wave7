@@ -9,3 +9,6 @@ CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
 # only ever a TLS client: no server's code. its code is run from the PSRAM (XIP), a page of 64 KB each, and the tube
 # needs all that is left: the server's 6 KB kept the code past a page
 CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+# the server's certificate is checked in the handshake as before, but not kept after it (as on the boards without PSRAM): two
+# connections are kept open, and an app of the tube leaves some 30 KB for them and for the map's tiles
+# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set

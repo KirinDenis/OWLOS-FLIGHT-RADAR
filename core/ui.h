@@ -30,6 +30,7 @@ enum { SRC_FREE, SRC_FR24 };                       /* where the planes come from
 enum { FREE_ADSB_LOL, FREE_ADSB_FI, FREE_SERVERS };           /* open, no key: airplanes.live and adsb.one closed to strangers */
 enum { DIST_KM, DIST_NM, DIST_MI };
 enum { ALT_FT, ALT_M };
+enum { SPEED_KT, SPEED_KMH, SPEED_MPH, SPEED_UNITS };
 /* the beam over the ground, the flat map, the map in its own colours, the next 24 hours' weather on the dial */
 enum { LOOK_RADAR, LOOK_MAP, LOOK_CLASSIC, LOOK_WEATHER, LOOKS };
 /* the WEATHER look's pages, a tap on the dial or the graph (or BOOT) to the next: the day on the dial, the
@@ -106,6 +107,8 @@ typedef struct {
     uint8_t  frames;       /* SET's FRAMES, the desk boards' buttons and the screen's corners: 0 GLOW, their cuts
                             * burning as 0.18 came; 1 PLAIN, thin lines as up to 0.17 (issue #21) */
     uint8_t  beam_speed;   /* SET's BEAM SPEED, BEAM_*: how long the beam takes to go round (ui_int.h beam_turn_ms) */
+    uint8_t  speed_unit;   /* SET's SPEED, SPEED_*: what a plane's speed is said in, knots till set, wherever ALTITUDE's metres
+                            * go. the instruments, the 7"'s labels and the ships keep their knots, as their feet */
 } scope_opt_t;
 enum { BEAM_FAST, BEAM_MEDIUM, BEAM_SLOW, BEAM_SPEEDS };   /* BEAM SPEED: 6 s a turn as up to 0.19, 12, 20 */
 enum { SWEEP_FULL, SWEEP_DIM, SWEEP_OFF, SWEEP_MEDIUM, SWEEP_CLASSIC, SWEEPS };   /* the last two the big face's: FULL elsewhere */
@@ -128,6 +131,8 @@ int   map_zoom_fits(float lat, int z, float unit); /* a range there is */
 #endif
 float unit_km(int dist_unit);                      /* km in one of DIST_* */
 const char *unit_name(int dist_unit);              /* KM, NM or MI */
+float speed_in(int speed_unit, float kt);          /* knots in one of SPEED_* */
+const char *speed_name(int speed_unit);            /* KT, KM/H or MPH */
 
 /* a network the board heard when it looked round */
 typedef struct {
@@ -567,6 +572,10 @@ void ui_scrolled(ui_t *u, int s);
 /* (chipguyhere) what the page shows pressed under the finger (a button, a row), 0 nothing: the scope
  * under a finger is not a press (it turns or zooms) */
 int  ui_pressed(const ui_t *u);
+#if RADAR_BIG
+int  ui_set_live(const ui_t *u);       // SET is up with the small radar in its window, its beam turning (ui_pages.c)
+int  ui_set_owl(const ui_t *u);        // or with the owl, in the colour of the alarm that lights now
+#endif
 #endif
 #if RADAR_OVERLAY
 /* the boards that put the moving things over the frame as the panel is fed (config.h): ui_strip
@@ -611,6 +620,7 @@ void bigdesk_picture(const uint32_t *pic, const uint32_t *frost, float lat, floa
 int  bigdesk_frost_size(void);
 void bigdesk_frost(const uint32_t *pic, uint32_t *frost);
 int bigdesk_fits(int w, int h);
+void bigdesk_thumb_give(void);                         /* SET's small picture of it: its memory given back (the 7"'s tube) */
 /* the camera the picture was drawn with, the browser's three.js (deskpic.c), so the planes stand on it where they are: a
  * point of the scene, x km east and z km south of home, y up in the site's heights (site/map/js/map.js shown), goes
  * onto the glass by m. under the planes the ground's heights, a grid round home. NULL: no planes on the picture */
@@ -665,6 +675,11 @@ void ui_start_calibration(ui_t *u);
 int  ui_app_now(const ui_t *u);                     /* -1 the desk, 0.. an app, UI_APPS none of them (a settings page) */
 const char *ui_app_word(int app);                   /* DESK, RADAR, SKY, WEATHER, SHIPS, SCAN, MAP; "" none */
 int  ui_app_of(const char *word, int len);          /* back from the word, UI_APPS: not one */
+/* WIFI SCAN's page (AIRP_*), the network picked on it (0 none), looked for or not, WAVES' channel (0 none): the board and the
+ * site's twin keep them the same (OWLOS AIR AT) */
+typedef struct { uint16_t page, find, ch, id; } air_at_t;
+air_at_t air_at(const ui_t *u);
+void air_at_go(ui_t *u, const air_at_t *at);
 void ui_app_go(ui_t *u, ui_cmd_t *cmd, int app);    /* the desk or an app, as a tap on its tile. there already: nothing */
 /* where the board starts: the app it was on (issue #21, and the desk's rule from its first day: the radar picked, the
  * board restarted, the radar again). 0 the desk, 1 + the app, START_PANEL added while its panel is out (the nearest

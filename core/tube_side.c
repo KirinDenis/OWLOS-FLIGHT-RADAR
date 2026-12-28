@@ -423,7 +423,7 @@ void side_card(const side_env_t *e, const side_card_t *s)
         snprintf(t, sizeof t, "%d", s->p.kt);
     }
     text(646, 228, t, &FONT_SIDE_M, BRIGHT);
-    text(646, 250, "KNOTS", &FONT_SIDE_S, DIM);
+    text(646, 250, s->fast, &FONT_SIDE_S, DIM);
     far_text(t, sizeof t, s->p.far10);
     text_r(R + 1, 228, t, &FONT_SIDE_M, BRIGHT);
     text_r(R, 250, s->far, &FONT_SIDE_S, DIM);

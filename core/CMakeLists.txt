@@ -25,3 +25,9 @@ idf_component_register(SRCS "sky.c" "sea.c" "demo.c" "gfx.c" "font.c" "ui.c" "ui
 # Open-Meteo answer (read as NAN) went on as a number: a weather code of 2147483647, a thunderstorm warning
 # from nothing (the review of 2026-12-02). the PC preview and the twin had no fast-math and never showed it
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -ffast-math -fno-finite-math-only)
+# the 7" (15) runs its code from the PSRAM in pages of 64 KB, and one page more leaves its apps no memory
+# (firmware/CMakeLists.txt). SET, the lists and the keyboard for size, a third less code: the drawing they call
+# (gfx.c, the fonts) stays for speed
+if(RADAR_DISPLAY EQUAL 15)
+    set_source_files_properties("ui_pages.c" PROPERTIES COMPILE_OPTIONS "-Os")
+endif()

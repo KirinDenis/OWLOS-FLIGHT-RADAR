@@ -79,3 +79,17 @@ Before the film is given to the maintainer:
 Then the maintainer watches and listens. Their words about the film become numbers in the scripts (mix.md and
 effects.md keep the ones that came before), and the film is made again by the same command. Give one path, the newest
 film; remove older copies so nobody posts the wrong one.
+
+## Checks a machine can do that ears did [measured, 2026-12-26]
+
+- **Hear every line back.** Run a speech recognizer over each finished WAV (the one built into Windows is enough) and
+  compare its words with the script. It found a name said wrong and a word swallowed at a join. It mishears made-up
+  names: read its misses, do not count them.
+- **Count the frames of every rendered piece** before joining: `ffprobe -count_frames`. A renderer that stopped at frame
+  611 of 720 leaves a film that looks right and drifts from its voice.
+- **Read the QR code off a finished frame**, after the encoder, not off its source.
+- **Speech at one level across lines**: take each line's 90th percentile of 100 ms steps, not its mean (pauses fool the
+  mean). -13.5 dB for all lines, the music at -37 in the speech.
+- **NaN is silence.** One negative number under `Math.Pow` in a made-up instrument gave NaN, and the reverb after it
+  kept it: everything from that moment on was silent, with no error. Check every buffer for NaN, and that its last
+  second is not empty.

@@ -7,3 +7,6 @@ CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 # no PSRAM: the server's certificate is checked in the handshake as before, but not kept after it, while the answer
 # is read. a connection held 13 KB, and on the desk's MAP the answers had 43 KB for everything
 # CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set
+# the cable is read while the flash is written too: a map tile kept there stops all code in flash for 20 ms at a time, the
+# UART holds 11 ms of what comes, and a long SET of the site's was lost whole. IRAM it takes, the heap's memory it does not
+CONFIG_UART_ISR_IN_IRAM=y

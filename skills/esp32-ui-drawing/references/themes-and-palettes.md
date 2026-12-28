@@ -323,6 +323,9 @@ with no bands and a pixel costs one read. The whole of it cut down for the 2.8" 
 a chart and four demos: [decomposition/tube-look](../../../decomposition/tube-look/README.md), `core/look.c` (the ramps
 and the table) and `core/light.h` (the inks) (P: built for the CYD, run and checked on the PC and in the browser).
 
+Since then the three are the 7"'s only colours, for the whole board: a colour a window looked scattered (M). Each is
+named after what it is (a lamp, a film's glow), never after a person.
+
 ## The ground
 
 No page sits on flat black. `draw_background` gives a vertical gradient `bg0` to `bg1` (a colour a row, `s_bgrow`), a

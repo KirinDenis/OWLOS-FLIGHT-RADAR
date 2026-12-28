@@ -353,6 +353,7 @@ void fmt_label(const ui_t *u, const plane_t *p, char *buf, int sz);   /* the lab
 const char *airline_name(const char *flight);        /* DLH4AB: LUFTHANSA; NULL none known (airlines.c) */
 void fmt_height(const ui_t *u, int feet, char *buf, int sz);   /* in short: FL350, 4200, or metres */
 void fmt_dist(const ui_t *u, float km, char *buf, int sz);
+void fmt_speed(const ui_t *u, float kt, char *buf, int sz);    /* in SET's SPEED, with its name: 450 KT */
 void sky_status(const ui_t *u, char *buf, int sz, int *bad);   /* where the planes come from and how fresh (ui_scope.c) */
 const char *compass8(float deg);
 

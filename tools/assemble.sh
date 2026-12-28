@@ -29,5 +29,5 @@ sed -i "s|@VERSION@|$VER, local|g" "$OUT/index.html" "$OUT/previous/index.html"
 ls "$OUT/fw"
 if [ "${1:-}" = "--test" ]; then
   cp tools/fakeserial.js "$OUT/"
-  sed 's|<script src="radar/twin.js"></script>|<script src="fakeserial.js"></script>\n<script src="radar/twin.js"></script>|' "$OUT/index.html" > "$OUT/test.html"
+  sed 's|<script type="module" src="flow.js"></script>|<script src="fakeserial.js"></script>\n&|' "$OUT/index.html" > "$OUT/test.html"
 fi

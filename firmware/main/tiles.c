@@ -271,6 +271,9 @@ int tiles_fetch(const tile_id_t *t, int n)
                 h = NULL;
             }
             if (!h) {
+#if RADAR_TUBE
+                net_let_go();                          // the planes' connections: under an open app a tile found no 17 KB beside them
+#endif
                 esp_http_client_config_t c = {
                     .url = url,
                     .crt_bundle_attach = esp_crt_bundle_attach,

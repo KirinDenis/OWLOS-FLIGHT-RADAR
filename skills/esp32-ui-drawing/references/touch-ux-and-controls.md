@@ -260,6 +260,17 @@ another chip (Tab5) have none: the pages do not say "PRESS BOOT" there.
   owner liked 0.17's thin lines better, others like the glow. An option, as the colour themes are (SET FRAMES, GLOW or
   PLAIN): one global read where the frames are drawn (`FRAMES_PLAIN`, set in `ui_frame` as `TH` is), not a second
   path in every widget.
+- **Units belong where one looks (M, feedback).** An owner looked for the kilometres on the page that shows the speed,
+  not on a settings page, and did not find them. The switch for a unit stands beside the number it changes. And KT, MPH,
+  HPA mean nothing to a newcomer: a name over the knob (SPEED, PRESSURE) says what they are.
+- **The view and its settings go together (M, feedback).** With the weather on the screen and the radar's settings under
+  it people got lost. Another view brings its own settings page, and opening a view's settings brings the view.
+- **A button that does something says what goes where (M, feedback).** WALLPAPER was not understood, "3D MAP TO BOARD"
+  was. Views and switches keep their short names.
+- **A finger drops out for a moment (M, 7").** A held finger was read as lifted now and then: a lift counts only after
+  90 ms without a touch.
+- **A dangerous or long thing asks first, then goes back where it came from (M).** The touch alignment: START, six
+  seconds to say no, and then the settings page again, not the start screen.
 - **Turning the screen breaks the touch (P).** A screen mounted upside down is one MADCTL bit, and the alignment must
   turn with it or every tap lands mirrored: `a = -a, b = -b, c = W-1-c` and the same for y, no new crosses needed.
 - **Small targets next to each other (M, feedback).** On FusionEdge's screen on the 2.8" CYD, taps missed the volume

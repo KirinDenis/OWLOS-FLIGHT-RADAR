@@ -37,7 +37,7 @@ enum { ON_PLANES, ON_SHIPS, ON_WEATHER, ON_AIR, ON_SKY, ONS };
 
 enum { SH_JET, SH_PROPELLER, SH_HULL, SH_BUOY, SHAPES };          // the silhouettes: side_env_t sdf
 
-/* head: degrees on the screen; alt, far10 (tenths) in the units their part says: FEET or METRES, NM, KM or MI. a ship: alt
+/* head: degrees on the screen; alt, kt, far10 (tenths) in the units their part says: FEET or METRES, KNOTS, KM/H or MPH, NM, KM or MI. a ship: alt
  * is its length, 0 not said, and kt the tenths of its knots */
 typedef struct { char flight[24]; char what[28]; int alt, kt, far10, head; uint8_t shape, hue, ship; } side_plane_t;
 
@@ -45,7 +45,7 @@ typedef struct { char flight[24]; char what[28]; int alt, kt, far10, head; uint8
 /* hh -1: no clock yet; say: 12 PLANES, NO WIFI. lamp: an alarm's word, its lamp in the say's place while it lasts; rgb: its
  * colour in the digital look, 0 0 0 the look's own */
 typedef struct { int gen, pressed, hh, mm; char say[12], place[26], lamp[8]; uint8_t rgb[3]; } side_status_t;
-typedef struct { int gen, have, picked; char high[8], far[4]; side_plane_t p; } side_card_t;
+typedef struct { int gen, have, picked; char high[8], fast[8], far[4]; side_plane_t p; } side_card_t;
 typedef struct { int gen, pressed, n, lit; char high[8], far[4], via[36]; side_plane_t p[3]; } side_list_t;   // via: whose the facts are
 typedef struct { int gen, page, pages, set, pressed, range, less, more; char far[4], word[10]; int which, of; } side_keys_t;     // pages: PAGE's lamps, page the lit one; word: the rocker's in place of a range, which of so many
 /* SET's page: a question a row, its answers on keys. PICK: up to four, a lamp under each taken (lit, a bit a key); STEP: a

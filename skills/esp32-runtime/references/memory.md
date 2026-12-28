@@ -60,6 +60,9 @@ The same chip as the 2.8" with twice the pixels. This board is where every memor
 - Flight Radar 0.16.2 soak: lowest heap 11.2 KB (5.7 KB on the build before the map-word change), but 7 WiFi
   drops in that run, so not a clean comparison [measured]. Its WiFi on the bench is weak, see
   [network.md](network.md).
+- Flight Radar 0.19, a night of 13 hours with 40 KB usually free: 192 bytes at the least, and one restart by a crash after
+  4 hours [measured]. Its log was not recorded, so the want of memory is the likely cause and not a proven one. The kept
+  certificate (below) was turned off for it: 13.7 KB at the least ten seconds after a start, where it was 8.9 KB [measured].
 - Strips of 16 rows, 30 KB [computed].
 
 ### Other classic ESP32 firmware
@@ -84,6 +87,12 @@ The same chip as the 2.8" with twice the pixels. This board is where every memor
   about 133 KB free, 112 KB at the least. Handshakes still fail now and then with 110 KB free, so that is not the
   RAM [docs, FORK-NOTES.md].
 - The Tab5 and the 5" boards keep the map's 190 KB picture in PSRAM: their internal RAM has no room for it.
+
+An S3 with code in the PSRAM pays for every 64 KB of code and constants out of the PSRAM heap:
+[psram-code-pages.md](psram-code-pages.md) [measured on the 7"]. With its radar up the 7" has 41 KB of internal RAM
+free, 32 at the least, and 30 to 55 KB of PSRAM; what freed the most there: big statics moved to the PSRAM
+(`EXT_RAM_BSS_ATTR`), flash read 4 KB at a time, map tiles unpacked inside the buffer of the picture being made instead
+of one of their own (180 KB).
 
 ## The largest block and the lowest point
 
@@ -181,6 +190,7 @@ In `sdkconfig.defaults`:
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y            # TX and RX buffers exist only while used
 CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y  # config freed after the handshake
 CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT=y      # the CA freed after the handshake
+# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set   # checked in the handshake as before, not kept after it
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=5     # default 10, 1.6 KB each: 8 KB back
 CONFIG_ESP_WIFI_RX_BA_WIN=5
 # CONFIG_ESP_WIFI_IRAM_OPT is not set      # about 36 KB of IRAM comes free
@@ -194,6 +204,13 @@ slower in a way anyone noticed.
 **What TLS needs.** There is no measured peak on record. What is on record: the code keeps 48 KB in reserve
 before it lets the second core take memory, and the lowest points seen with all of it running were 10 KB and less.
 So a handshake fits, with not much to spare. It also runs on the caller's stack: the fetch task has 12 KB.
+
+**One record wants one piece.** With the dynamic buffers a server's record is taken whole: up to 16,749 bytes in one
+piece, whatever the size of your read [measured]. Refused, the log says `Dynamic Impl: alloc(16749 bytes) failed` and
+`read error :-0x7F00`, and a map tile comes cut short with HTTP 200. On the 7" S3 an open app left 27 to 41 KB of PSRAM,
+and beside two kept connections only 1 to 4 of 8 to 13 new tiles came in a round. Two changes cured it: the planes' kept
+connections are closed before the first tile is asked for, and the certificate is not kept. Then 52 new tiles at four
+ranges came with none broken [measured]. Close a kept connection you can make again rather than hold a reserve.
 
 **When it fails**, in order:
 

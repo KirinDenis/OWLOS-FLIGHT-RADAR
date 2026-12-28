@@ -154,6 +154,11 @@ if (now / 1000u - s_ran_kept >= 60u) {     // a reset from here on knows how lon
 The README tells a stranger the same: press READ WHAT IT HAS on the site, and "if opening the port restarted it,
 the run before is the one that stood still".
 
+**A count of restarts.** "Try three times, then stop" needs a number that lives through a restart. RTC memory
+(`RTC_NOINIT_ATTR`) does on most boards. On the Waveshare 7" (S3, octal PSRAM, code in PSRAM) it did not [measured]:
+after `esp_restart()` (`rst:0xc`) the start hung till the RTC watchdog (`rst:0x10`), which clears that memory and the
+reason. A key in NVS, taken away on the first good start, works everywhere. Test it with a build that is made to fail.
+
 A reset reason of `power on` with a short `ran` on a board nobody touched is power trouble, not software. A long
 `ran` and `task watchdog` is a slow leak or a rare state. A crash every few minutes wants a dump.
 

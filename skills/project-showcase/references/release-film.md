@@ -101,7 +101,39 @@ under the voice, a linear loudness pass): all of that, with a generic assembly s
 - The end: H.264 crf 18, AAC 160k, `+faststart`; the first frame written out as a PNG and its average brightness
   printed (`signalstats` YAVG: about 44 for a full frame here, black is about 16).
 
-## 8. Before handing it over
+## 8. The 0.19 film: one drawn take, and why it held people
+
+2026-12-26, 2 minutes 47, no slides, no photographs, no beats with a dip to black between them. The maintainer watched
+it twice without looking away and called it the form to keep [measured on one watcher, and on the likes of the film
+before it]. What made it:
+
+- **The first 5 seconds take hold.** A picture that already moves on frame 0, music under it from the start, and a thing
+  gone just as it is understood.
+- **Then silence, and the biggest picture unfolds** (the map of the site). The change from full to quiet does more than
+  any effect.
+- **One take of 30 s to open**: one thing stands still in the middle (the project's owl), the world changes round it.
+- **The thing itself is in the picture nearly all the time.** A watcher of the film before had written "great, but where
+  are the boards?". A board's body drawn round its live screen answers that; no slide with a screen cut out of it.
+- **Drawn, not photographed.** The boards turn over and show their backs with the chip, drawn from the real ones. "Even
+  cooler than photos", and nobody's picture had to be asked for.
+- **Lists are for the eyes.** 26 boards on a wall for three seconds, not read aloud; sizes in the picture, not in the
+  voice.
+- It says what is different, not what there is: each kind of board has a face made for it (round, classic, paper, big),
+  then how the big one is used, then the page and the cable, then where to get it.
+- The end: the picture of the beginning, the address, a QR code read back from a finished frame with a program before it
+  goes out.
+
+Kinds of things people take for one another stand apart: the 10" board has another chip than the 7" and a line of its
+own.
+
+## 9. The readme's moving picture
+
+A GIF of 960 x 540, 12 s, 5.9 MB, looping with no seam: the site's map in the middle, four boards round it, each on its
+cable; a light runs down one cable and that board opens another page. It carries **no version number**, so it does not
+grow old, a new alt text, and a click opens the site. GitHub shows it as it is, light and dark [measured in Chromium].
+Its first frame became the picture a link to the site shows in a chat.
+
+## 10. Before handing it over
 
 - Look at a contact sheet of every beat's middle frame: wrong labels, a dated toast, a private name on a map all
   show there.

@@ -41,5 +41,14 @@ void tube_tiles(int most, int refused);   // the fetch task: the map's tiles the
  * whenever they are on the screen without it; the lens has the same */
 const map_t *tube_map(void);
 int  tube_map_asks(void);              // 1, once: it wants tiles there are not, the fetch task is to look
+/* what the windows keep for themselves, as it stands: their SETs, the side's pages and where it is away, the way SKY faces, the
+ * planes or the ships on MAP, dark or light. the board and its twin on the site keep them the same: OWLOS SIDE has the pages,
+ * GET and SET the rest (main.c) */
+typedef struct { tube_set_t set; int16_t dome_up; uint8_t map_ships, map_light; } tube_own_t;
+enum { TUBE_PAGES = 1, TUBE_REST = 2 };
+void tube_own(const ui_t *u, tube_own_t *o);
+int  tube_own_go(ui_t *u, const tube_own_t *o, uint32_t t);           // 1: the planes or the ships are to be asked for. a value there is none of: as it was
+int  tube_own_differ(const tube_own_t *a, const tube_own_t *b);       // TUBE_*
+int  tube_own_json(const tube_own_t *o, char *b, size_t room);        // the rest, by their names in GET and SET, a comma first
 void tube_log(void);                   // its counters, for the 10 s log
 #endif

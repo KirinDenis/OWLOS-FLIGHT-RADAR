@@ -31,6 +31,20 @@ copy with a fake board (`fake-board-testing.md`).
 - **Footer**: `Firmware @VERSION@` (the stable's text), the repo, credits, and "Looking for the page you know, with
   every firmware version and the full guide? Previous page."
 
+Since 0.19 (2026-12-27) the page opens with half the download [measured]:
+
+- **What draws all the time starts closed.** The turning tower of the project's history is a bar to click; the map of
+  boards stays. Another picture that nobody asked for costs a slow PC its fan.
+- **What few need comes late.** The flasher (a third of the page's code) is `import()`ed when somebody flashes, the
+  history after the rest, a board's twin when that board is there.
+- **`<link rel="modulepreload">` for every module of the map's page**, or the browser finds them one after the other.
+- **A link to the site shows a picture** in a chat: `og:title`, `og:description`, `og:url`, `og:image` with the whole
+  address, its width and height, a JPG of 960x540. An SVG icon for the tab.
+- **A short address of your own is a redirect to the page, not the page's new home.** A 302 (browsers remember a 301 for
+  good) from any server you have. Moving a GitHub Pages site to a name of your own makes the old address answer 301, and
+  a firmware that takes only a 200 for `version.json` stops hearing of updates; the ports a browser allowed and what the
+  page keeps belong to the address, too [docs, reasoned].
+
 What the page remembers, in the browser only:
 
 - `localStorage` `owlos.boards`: each board known, by MAC: its name, build, zoom and USB chip. They come back as

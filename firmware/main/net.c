@@ -430,15 +430,27 @@ static esp_err_t on_http(esp_http_client_event_t *e)
     return ESP_OK;
 }
 
+static void keep_none(void)
+{
+    for (int i = 0; i < KEEP_N; i++) {
+        if (s_keep[i].h) {
+            esp_http_client_cleanup(s_keep[i].h);
+            s_keep[i].h = NULL;
+        }
+    }
+}
+
+#if RADAR_TUBE
+void net_let_go(void) { keep_none(); }
+#endif
+
 void net_get_stats(uint32_t *reused, uint32_t *fresh) { *reused = s_reused; *fresh = s_fresh; s_reused = s_fresh = 0; }
 
 static int get_raw(const char *url, const char *bearer, net_sink_fn sink, void *ctx, int *status)
 {
     *status = 0;
     if (!s_up) {
-        for (int i = 0; i < KEEP_N; i++) {
-            if (s_keep[i].h) { esp_http_client_cleanup(s_keep[i].h); s_keep[i].h = NULL; }
-        }
+        keep_none();
         return -1;
     }
     char host[48] = "";                                 // all 48 copied below, the end after the name too

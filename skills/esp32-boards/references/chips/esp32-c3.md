@@ -64,8 +64,9 @@ went 3 to 4 fps -> 6 to 7 (measured, 0.16.1). The planes' float smoothing in 0.1
 The C3's own USB on 18 and 19. The ESP32 Web Flasher's tests ran a C3 on its native USB (measured there). ESP-IDF 5.5
 sends the log to UART0 and to USB-Serial-JTAG as a secondary output by default
 (`CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y`, built), on the S3 and C5 as well. The round
-CrowPanel uses 18 and 19 for its rotary encoder by Elecrow's wiki, so its USB-C is most likely a bridge to UART0: the
-notes disagree, see ../boards/gc9a01.md. The port list's VID settles it on the desk (1A86 or 303A).
+CrowPanel uses 18 and 19 for its rotary encoder by Elecrow's wiki, and its USB-C is a CH340 on UART0 (measured: VID 1A86
+in the port list, 2026-12-27). The port list's VID tells it for any board: 303A is the chip's own USB, 1A86 a CH340 or
+CH343, 10C4 a CP210x.
 
 ## Strapping
 

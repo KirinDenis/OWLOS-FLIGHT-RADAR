@@ -316,6 +316,13 @@ version here is IDF 5.5.
 - Changes on the screen are "use it now, save it a little later", not one write per finger move. A drag to zoom
   would write hundreds of times.
 - A setting from the console is saved at once, in the handler, before OK.
+- **One write that does not fit breaks the small ones after it** [measured, 2026-12-24]. A test had kept a blob of 8,340
+  bytes long ago; a new one of that size got `ESP_ERR_NVS_NOT_ENOUGH_SPACE`, and from then to the next restart no
+  setting reached the flash either: the board came back as it had been. A start cleans the broken write up. So: look at
+  every `nvs_set_*` and `nvs_commit` for its answer and log it, keep big test data out of the settings' NVS or take it
+  away after, and ask `nvs_get_stats` now and then (168 of 756 entries used once it was gone).
+- **Opening an app may save it.** Where the last look is kept, a test that opens apps has changed the owner's start
+  screen. Read it before, put it back after.
 - 0x6000 of NVS is 6 pages. A 600 byte key, the blobs of about 100 bytes, four networks of 98 bytes and the
   one-byte keys fit with room (reasoned from the sizes).
 
@@ -332,3 +339,9 @@ Settings kept in a filesystem partition go with anything that writes that partit
 And never in the source: a WiFi password in a config header ends up in the public history. Seen in an older
 project: a station password committed in a config header, still in git history after it was taken out. That is
 the other reason settings go over the cable.
+
+## A backup read back
+
+A backup of the settings (the board's GET as JSON) written by PowerShell 5.1 begins with a byte order mark, and
+`JSON.parse` in node stops at it: "Unexpected token". Take it off first: `text.replace(/^\uFEFF/, '')` [measured].
+Compare two backups by the names of the fields that differ, never by printing them: they hold the home and the network.

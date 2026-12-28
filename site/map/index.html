@@ -5,6 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OWLOS Flight Radar: the map</title>
 <link rel="stylesheet" href="wins.css">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<!-- three.js r170 as npm publishes it, minified (build/three.module.min.js of three 0.170.0) -->
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
+<!-- all that js/main.js brings in, asked for at once: else each file is found only when the one before it has come -->
+<link rel="modulepreload" href="vendor/three/three.module.min.js">
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/post.js">
+<link rel="modulepreload" href="js/camera.js">
+<link rel="modulepreload" href="js/map.js">
+<link rel="modulepreload" href="js/deskpic.js">
+<link rel="modulepreload" href="js/things.js">
+<link rel="modulepreload" href="js/fleet.js">
+<link rel="modulepreload" href="js/alerts.js">
+<link rel="modulepreload" href="js/heavens.js">
+<link rel="modulepreload" href="js/weather.js">
+<link rel="modulepreload" href="js/wxscene.js">
+<link rel="modulepreload" href="js/wxhud.js">
+<link rel="modulepreload" href="js/wxdial.js">
+<link rel="modulepreload" href="js/gauges/panel.js">
+<link rel="modulepreload" href="js/gauges/glass.js">
+<link rel="modulepreload" href="js/gauges/adi.js">
+<link rel="modulepreload" href="js/gauges/alt.js">
+<link rel="modulepreload" href="js/gauges/drums.js">
+<link rel="modulepreload" href="js/gauges/air.js">
+<link rel="modulepreload" href="js/gauges/asi.js">
+<link rel="modulepreload" href="js/gauges/hdg.js">
+<link rel="modulepreload" href="js/gauges/vsi.js">
+<link rel="modulepreload" href="js/gauges/lamps.js">
 <style>
   :root { --night: #050e22; --wire: #5ce1ff; --radio: #ffb848; --high: #eaf7ff; --dim: #7f95ad; --mono: "Cascadia Mono", Consolas, monospace; --sos: #ff3b3b; --close: #ffe14a; }
   * { box-sizing: border-box; }
@@ -227,8 +255,6 @@
     #alerts { bottom: 112px; }                       /* over the map's buttons, two lines on a phone */
   }
 </style>
-<!-- three.js r170 as npm publishes it, minified (build/three.module.min.js of three 0.170.0) -->
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 </head>
 <body>
 <section id="hero" aria-label="The planes and ships round home, on a night map">

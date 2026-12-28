@@ -500,7 +500,8 @@ export async function startHistory(BOARDS, CHIP_NAME, desk) {
     return `${TOWER_PAGE}?${q.toString().replace(/%2F/g, '/').replace(/%3A/g, ':')}`;
   }
   /* one window of the page's own windows, docked here at the bottom: its maximize button opens it over the whole
-   * page, its minimize puts it in the corner's tray, and closed it leaves a line to bring it back */
+   * page, its minimize puts it in the corner's tray. it starts closed, and closed it is a bar to click: the tower is a
+   * 3D picture that keeps the graphics card busy, so it comes for those who ask for it */
   const grid = section.querySelector('.historygrid');
   const reopen = document.getElementById('histopen');
   const shownNow = () => visible && !win.root.hidden;
@@ -527,9 +528,9 @@ export async function startHistory(BOARDS, CHIP_NAME, desk) {
   });
   win.body.append(grid);
   reopen.addEventListener('click', () => {
-    reopen.hidden = true;
-    win.show(reopen);
+    win.show(reopen);                                  // out of the bar, so the bar goes only after it, in onFront
     win.front();
+    section.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' });   // it opens past the screen's edge
   });
   const towerBox = document.getElementById('histtower');
   const forkBox = document.getElementById('histforks');
@@ -616,7 +617,7 @@ export async function startHistory(BOARDS, CHIP_NAME, desk) {
   });
 
   section.hidden = false;
-  win.show();
+  reopen.hidden = false;
   draw(n - 1);
   say(n - 1);
   show(view);

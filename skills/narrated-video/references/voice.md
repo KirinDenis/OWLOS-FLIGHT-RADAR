@@ -102,3 +102,9 @@ The agent cannot hear the voice. What it can check: every file exists and has a 
 characters a second at speed 1.15, 14.5 to 17.6 [measured on the 0.18 film's 17 beats]), no sentence is too long, the phonemes are right.
 Then the maintainer hears the film. A long sentence in a local voice keeps its right length while its sounds turn to
 mush [measured with Piper], so the length alone never proves a line is good.
+
+## Pauses inside a line, and one at a time
+
+- Kokoro hardly pauses at a comma or a dash. Where the picture needs a breath ("and then... the map"), say the pieces as
+  lines of their own and lay them with the gap you want [measured].
+- One synthesizer process at a time: two at once took more memory than the PC had and both came out slower [measured].

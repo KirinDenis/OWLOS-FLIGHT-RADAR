@@ -282,14 +282,17 @@ void air_take(air_t *a, const air_visit_t *v, uint32_t now)
         n->last = now;
     }
     weigh(a);
-    if (v->last) {                                     // once round: a row of BUSY, and the list in its new order
-        for (int c = 1; c <= AIR_CH; c++) a->row[a->row_at][c] = (uint8_t)lroundf(a->busy[c] * 255.0f);
-        a->row_at = (uint8_t)((a->row_at + 1) % AIR_ROWS);
-        if (a->rows < AIR_ROWS) a->rows++;
-        a->rounds++;
-        sort(a);
-    }
+    if (v->last) air_round(a);
     a->ch = v->ch;
+}
+
+void air_round(air_t *a)
+{
+    for (int c = 1; c <= AIR_CH; c++) a->row[a->row_at][c] = (uint8_t)lroundf(a->busy[c] * 255.0f);
+    a->row_at = (uint8_t)((a->row_at + 1) % AIR_ROWS);
+    if (a->rows < AIR_ROWS) a->rows++;
+    a->rounds++;
+    sort(a);
 }
 
 void air_tick(air_t *a, uint32_t now)

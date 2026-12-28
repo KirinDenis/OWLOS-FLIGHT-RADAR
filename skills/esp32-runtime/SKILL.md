@@ -5,7 +5,7 @@ description: Keeping ESP-IDF 5.5 firmware with a screen alive on ESP32, ESP32-C3
 
 # Keeping the firmware alive
 
-What was learnt keeping these firmwares running: OWLOS Flight Radar (the newest and the largest: 19 builds, read it
+What was learnt keeping these firmwares running: OWLOS Flight Radar (the newest and the largest: 27 builds, read it
 first), OWLOS WiFi Radar, OWLOS Thermo Relay, OWLOS Air Quality UI, and the no-PSRAM port of FusionEdge, an internet
 radio. All but FusionEdge are ESP-IDF 5.5, plain C, no Arduino, one screen drawn in strips. This file is the map: the
 decisions, the numbers, the stories in a line. The copyable detail is in `references/`.
@@ -18,6 +18,9 @@ decisions, the numbers, the stories in a line. The copyable detail is in `refere
   queue, the watchdog stories with code, the second core, the USB console, the e-paper loop, clock wraps.
 - [references/memory.md](references/memory.md): what is left on each board, allocators, strip arithmetic, TLS and
   the AES, PSRAM per board group, the inflater, FusionEdge's no-PSRAM traps.
+- [references/psram-code-pages.md](references/psram-code-pages.md): boards that run their code from the PSRAM: it is
+  taken in pages of 64 KB, how to count them after a build, what wins bytes back, and an eight-byte gap that restarts
+  for ever.
 - [references/network.md](references/network.md): station, several networks, reconnect, scan, promiscuous mode,
   HTTPS, keep-alive, the fetch loop and its timings, SNTP and time.
 - [references/storage.md](references/storage.md): NVS rules and keys, versioned blobs, the slot ring, the tile ring,
@@ -28,7 +31,7 @@ decisions, the numbers, the stories in a line. The copyable detail is in `refere
   board, bench rigs, flashing as a regression test, what needs a person.
 - [references/bench-rigs.md](references/bench-rigs.md): debugging a board over its serial port, the order of a
   bench session, and each rig of `files/bench/` (settings, looks, logs, soak, e-paper) with what it found.
-- [references/traps.md](references/traps.md): about 120 traps: symptom, cause, fix.
+- [references/traps.md](references/traps.md): about 135 traps: symptom, cause, fix.
 - `references/code/`: whole files to copy, as they were on 2026-11-04: `net.c`, `tiles.c`, `histstore.c`,
   `png_decode.c` (the older 4 KB-piece version, see memory.md), `radio.c`, `i2c_bus.c`. `net.c`'s auth threshold
   is the old WEP one: take network.md's WPA2-first lines in its place.

@@ -64,6 +64,24 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
   first, so after the update the beam goes round half as fast as up to 0.18, till FAST is picked. On every board
   with a beam; the 7"'s own radar has BEAM in its app's SET. GET and SET call it `beam_speed`: 0 FAST, 1 MEDIUM, 2
   SLOW. The site's settings do not have it.
+- SET, UNITS, SPEED: a plane's speed, and the wind it measures, in knots, km/h or mph. It was in knots alone, beside
+  heights in metres. Knots at first, on every board: the label, the list, the plane's card. The instruments keep
+  their knots and feet, the ships their knots. GET and SET call it `speed_unit`: 0 knots, 1 km/h, 2 mph.
+  The site's settings have it under UNITS too, and its console: `set speed=kmh`.
+- On the Waveshare 7 the first 0.19 beta opened no app after a look at the gear's SET, SCREEN: NOT ENOUGH MEMORY, till
+  a restart. SET's small picture of the desk kept its memory for good; now it gives it back when an app opens. The
+  version stays 0.19: a 7" with the beta takes this by being flashed again.
+- The Waveshare 7 and its twin on the site keep the same page on the side: PAGE pressed on one turns the other
+  (`OWLOS SIDE`). The same for what each window's SET has, the side put away and the way SKY faces: GET and SET call
+  them `tube_look`, `tube_labels`, `tube_lines`, `tube_rings`, `tube_beam`, `tube_behind`, `tube_away`, `sky_show`,
+  `dome_up`, `map_ships` and `map_light`.
+- WIFI SCAN on a board's twin shows what the board itself hears, the networks and how busy each channel is, and its page
+  and the network picked go together too (`OWLOS AIR`): between the board and the page only, as all on the cable is.
+  BUSY's front row is the channels' last round, all of it at once, and stands still till the next. On the Waveshare 7
+  the columns' shades no longer ripple: its two cores, a strip each, took one's colours for the other's.
+- The site opens with half the download. The radar in the page starts when it is asked for, the flasher and the
+  history of versions come after the rest, and the map's files are asked for all at once. A link to the site shows a
+  picture of it in a chat, and its tab has the owl.
 - Every board has a screen twin of its own on the site, built with its firmware, so the picture beside a board is
   its own pages; a board on an older version gets the twin of that version. The 7"'s twin runs the 7"'s own tube.
   The radar in a page, `/radar/`, is now the big face. The board list shows a picture of each kind of screen.
@@ -90,6 +108,23 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
 - An answer broken off on the way now closes its connection and counts as no answer. Kept as a good one, the next
   question on it could crash the 7". The boards with the moving layer: the Waveshare 7 and 7B, the JC8012 and the
   5" CrowPanels.
+- A setting pressed on the site is no longer lost on its way. The radar's settings go to the board as one long line,
+  and a board writing a map tile to its flash reads nothing from the cable for a moment: now and then the line came cut
+  short or not at all, and the board stayed as it was. Now the site waits for the board's word and sends the line again
+  when it did not take it, whatever version the board runs. The boards with a plain ESP32 read the cable while they
+  write, too. Run on five boards.
+- The boards with one core or without PSRAM answer the site's settings at once. Seven presses in a row took the round
+  ESP32-C3 16 seconds, now 3; the 2.8" and the 3.5" CYD took two seconds for one while a map was made, now a tenth.
+- When the planes' server gives no answer, the planes a board lets go after half a minute leave its twin and the site's
+  map too. They stayed there till the next answer.
+- On the Waveshare 7 a LOOK picked just before another app opens is kept. It went back to the one before.
+- On the Waveshare 7 the map of a new place comes whole. With RADAR or MAP open the memory left was too short for a tile's
+  answer, 17 KB in one piece, and each round of tiles stopped after a few. Now the planes' connections are closed before
+  the tiles are asked for, and a server's certificate is not kept once it was checked. 52 new tiles at four ranges came
+  with none broken. And the desk's map of a new place is made once: after an app was left it was begun and given up
+  again and again.
+- The round 1.28" boards do not keep the certificate either, for more free memory. One was down to 192 bytes in a night
+  and started again by itself, once in 13 hours.
 
 ## 0.18.5 (beta)
 

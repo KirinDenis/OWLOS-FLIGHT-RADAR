@@ -6,7 +6,7 @@ description: ESP32 boards with a screen and the chips under them - classic ESP32
 # ESP32 boards: the chips, every board we know, how to port one
 
 The general part and the index. Every chip and every board has a file of its own under references/. Learned in OWLOS
-Flight Radar (the newest, 19 builds: start there), OWLOS WiFi Radar, OWLOS Thermo Relay, OWLOS Air Quality UI, ESP32 Web
+Flight Radar (the newest, 27 builds: start there), OWLOS WiFi Radar, OWLOS Thermo Relay, OWLOS Air Quality UI, ESP32 Web
 Flasher and FusionEdge, their BOARDS-WANTED.md, FORK-NOTES.md and notes, plus ESP-IDF 5.5's own headers and docs.
 
 Sibling skills: esp32-lcd-touch has the panels, buses and touch chips (start-ups, MADCTL, strips, DMA); esp32-flash-and-
@@ -71,7 +71,8 @@ Flight Radar's builds, by `RADAR_DISPLAY` number (core/config.h; WiFi Radar uses
 - 12 [tab5](references/boards/tab5.md): M5Stack Tab5 5", P4, MIPI-DSI 1280x720. Run by its contributor.
 - 13 [esp4827s043](references/boards/esp4827s043.md): ESP32-4827S043C 4.3", S3, RGB 480x272. Built, experimental.
 - 14 [crow70](references/boards/crow70.md): Elecrow CrowPanel 7.0" plain, S3, RGB 800x480. Built, experimental.
-- 15 [wave7](references/boards/wave7.md): Waveshare ESP32-S3-Touch-LCD-7, RGB 800x480. Run by its contributor.
+- 15 [wave7](references/boards/wave7.md): Waveshare ESP32-S3-Touch-LCD-7, RGB 800x480. Run here, and by its
+  contributor.
 - 16 [wave7b](references/boards/wave7b.md): Waveshare ESP32-S3-Touch-LCD-7B, RGB 1024x600. Run by its contributor.
 - 17 [jc8012](references/boards/jc8012.md): Guition JC8012P4A1C 10.1", P4, MIPI-DSI 1280x800. Run by its contributor.
 - 18 [crow50](references/boards/crow50.md): Elecrow CrowPanel 5.0" plain, S3, RGB 800x480. Built, experimental.
@@ -122,7 +123,7 @@ Shared references:
   ESP32 with no PSRAM draws in strips and has about 25 to 70 KB of heap with WiFi and TLS.
 - A 480x320 screen on a classic ESP32 costs real work to fit (the 3.5" runs at the edge of its memory with a map).
 - A frame buffer, a bigger glass, or anything that keeps TLS open for good: an S3 with PSRAM. The RGB boards are where
-  internal RAM, not PSRAM, runs out. Of the S3 boards only the e-paper has run here.
+  internal RAM, not PSRAM, runs out. Of the S3 boards the e-paper and the Waveshare 7 have run here.
 - A round glass: the C3 CrowPanel, measured; one core, so mind task priorities.
 - 5 GHz WiFi: the C5. Its two boards are built, not run here.
 - A tablet-sized glass: a P4 with MIPI-DSI. Its WiFi is a C6 and its builds depend on the component registry.

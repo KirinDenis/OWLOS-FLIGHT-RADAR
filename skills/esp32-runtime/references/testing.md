@@ -202,6 +202,28 @@ site itself.
 - Work in a copy of the site served on its own port; the shim never goes in the repository.
 - Afterwards take the fake MAC out of the page's local storage, reset the window size, stop the server.
 
+**The page against real boards.** An agent's browser cannot press the port picker, but it can have a `navigator.serial`
+whose ports are the real boards of the PC, over a small WebSocket bridge. Five boards were driven so on 2026-12-27,
+every setting turned, compared and put back [measured]: esp32-flash-and-settings, `real-boards-in-the-page.md`.
+
+## The glass before the theory
+
+For a fault that shows only on the board [measured, FR]:
+
+1. Take the same piece of the screen twice from the board itself (a console line that sends a rectangle of pixels as
+   hex) and compare to the exact colour. Two pictures of a thing that stands still must be the same.
+2. Different pixels while the data is the same: the drawing races, or the feed does. Look for statics written by a
+   strip, for late fills, for a frame drawn while it is shown.
+3. The same pixels and still wrong to the eye: the design, or the panel.
+4. Only then change something, one thing, and take the two pictures again.
+
+A picture from the board shows only the layer it is read from: what a moving layer adds over the panel's feed is not in
+it, so an empty scope in such a picture is no fault. A picture read row by row while things move shows them torn.
+
+**Data as it really comes.** A made-up sky, sea or radio band is steadier and smaller than a real one. Write down what
+the board gets for a few minutes (numbers only, no names), and feed that to the PC build. Real answers showed what no
+made-up one had: 70 ships at one pier, a clipper 512 m long, a channel whose load swings 17 to 76 % between two looks.
+
 ## The bench: flashing as a regression test
 
 For a change that touches the board. A rig, not a person. The rigs themselves, one by one, with the console's
@@ -234,6 +256,9 @@ if ($ok -ne 3) { exit 1 }
   fault once that way [measured]. An older guard that checked less let a wrong port through, and only esptool's
   chip check stopped it. Identify a port by MAC every time; for a MAC you do not know, ask `OWLOS HELLO` first: the
   board says its version, build and MAC. Never hard-code a port number in a skill.
+- **Build from the shell the build was made for.** A `.BAT` started from Git Bash said "'idf.py' is not recognized",
+  left the old `.bin`, and the next line flashed it [measured]. Look inside the `.bin` for a word that is new in this
+  build.
 - **Count 3 of 3** `Hash of data verified`: bootloader, partition table, app.
 - **460800**, not 921600: CH340 reads fail at the higher speed [measured].
 - **Back up before you write** a board with something of value: `read_flash` of the whole chip, restored after.

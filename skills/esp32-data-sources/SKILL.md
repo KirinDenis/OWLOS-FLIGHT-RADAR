@@ -64,6 +64,12 @@ Web services, one file each:
   [measured]
 - [osm-tiles.md](references/apis/osm-tiles.md): OpenStreetMap's tiles, fetched into flash; the tile policy point by point.
   [measured]
+- [open-waters-ais.md](references/apis/open-waters-ais.md): ships round a place, no key: a big port is 460 KB, read as
+  it streams. [measured]
+- [hyg-stars.md](references/apis/hyg-stars.md): stars, constellations, sun, moon and planets with no network: the HYG
+  table and Schlyter's sums. [measured]
+- [terrain-tiles.md](references/apis/terrain-tiles.md): heights as PNG tiles for a 3D map in the page, and their
+  needles. [measured]
 - [overpass.md](references/apis/overpass.md): tried for place names, refused; never for names. [measured]
 - [vrs-standing-data.md](references/apis/vrs-standing-data.md), [adsbdb.md](references/apis/adsbdb.md): routes without FR24,
   researched and declined. [docs, measured]
@@ -78,6 +84,9 @@ Web services, one file each:
 - [openweathermap.md](references/apis/openweathermap.md), [lastfm.md](references/apis/lastfm.md),
   [musicbrainz.md](references/apis/musicbrainz.md), [cover-art-archive.md](references/apis/cover-art-archive.md): FusionEdge's
   own sources, read from its code. [docs]
+
+[references/sources-and-their-terms.md](references/sources-and-their-terms.md): what each source allows, those we use
+and some twenty we looked at: free, with care, never to be shipped. [docs]
 
 Sensors, one file each: [ccs811.md](references/sensors/ccs811.md), [ads1015.md](references/sensors/ads1015.md),
 [mq135.md](references/sensors/mq135.md), [mq7.md](references/sensors/mq7.md),
@@ -176,6 +185,8 @@ PC that cuts a recorded answer at every byte: [decomposition/data-from-the-web](
 - OSM tiles: only what the view shows, kept in flash, missing ones asked again every 15 s; a round stops at the first silent
   server, 403 or 429.
 - `version.json` every 12 hours (30 minutes after a miss); the stats report every 10 minutes, opt-in; NTP once, then it keeps itself.
+- Open Waters AIS: every 30 s while the ships are on the screen, 90 s by a big port, 10 minutes where there are none.
+- Refused by a tile server or Nominatim: a minute, then twice as long each time, half an hour at most.
 - Work out a daily budget from credits when a service counts them: `interval = 86400 * cost / credits` (`references/apis/opensky.md`).
 
 ## Caching
@@ -284,10 +295,12 @@ Symptom, cause, fix. The rest are in each file's own Traps.
 
 ## Talked over, not built
 
-Ideas met in the work, none called from a board: METAR (aviationweather.gov) and CAPE, SondeHub balloons, ISS passes, Germany's
-Autobahn API, Finland's Digitraffic trains, AIS ships, DWD, Blitzortung lightning (its terms to be read first), places with
-opening hours from OSM, worldwide traffic with the person's own key. Live streams want a PSRAM-only firmware. A server of the
-project's own that gathers open radiation networks. Read each one's terms before the first request.
+Ideas met in the work, none called from a board: METAR (aviationweather.gov) and CAPE, SondeHub balloons, ISS passes,
+Germany's Autobahn API, Finland's Digitraffic trains, DWD, Blitzortung lightning (its terms to be read first), places
+with opening hours from OSM, worldwide traffic with the person's own key. Live streams want a PSRAM-only firmware. A
+server of the project's own that gathers open radiation networks. Read each one's terms before the first request; what
+we read is in references/sources-and-their-terms.md. AIS ships were on this list and are built since 0.18:
+references/apis/open-waters-ais.md.
 
 ## Where it came from
 

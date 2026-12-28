@@ -5,7 +5,7 @@ description: How an ESP32 screen firmware on ESP-IDF 5.x in plain C drives its p
 
 # ESP32 screens and touch on ESP-IDF
 
-What the OWLOS screen firmwares learned about the glass: OWLOS Flight Radar (the newest, 19 builds on SPI, RGB,
+What the OWLOS screen firmwares learned about the glass: OWLOS Flight Radar (the newest, 27 builds on SPI, RGB,
 MIPI-DSI and e-paper boards), OWLOS WiFi Radar, OWLOS Thermo Relay, OWLOS Air Quality UI, and the display options of
 FusionEdge (an internet radio firmware on some of the same boards). ESP-IDF 5.5, plain C, no Arduino, no LVGL. The
 SPI, RGB and e-paper boards download nothing at build; the P4 boards fetch Espressif's components, and three boards

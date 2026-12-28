@@ -492,6 +492,8 @@ On the big screens the desk can lie on a 3D map of home, drawn on the site and s
   millimetres or inches. AUTO, the first, is what home's country uses: Fahrenheit, inHg, mph and inches
   in the US, mph in the UK, mmHg in the lands that kept it, m/s in the north and the east. The site's
   UNITS tab has them too.
+- **SPEED** there says a plane's speed, and the wind it measures, in knots, km/h or mph: in the label, the list and its
+  card, on every board. Knots at first. The instruments keep their knots and feet, the ships their knots.
 - The site shows WEATHER as the board does, on its screen of the board and in the demo without one.
   The page asks Open-Meteo for the same forecast itself, from the browser, and only while that look is
   up. The board's settings there have the look and the page that is up under VIEW, the warnings under
@@ -544,7 +546,7 @@ On the big screens the desk can lie on a 3D map of home, drawn on the site and s
   - **TYPE**: the label says the plane's type, `B738`, where it says the height; a plane that has not said its
     type keeps its height there. Its colour says the height either way.
   - **DATA BLOCK**: the label says climbing or coming down, and the speed in tens of knots, as a
-    controller's data block does: `37` is 370 kt.
+    controller's data block does: `37` is 370 kt. With SPEED in km/h or mph, tens of those.
   - **AUTOPILOT**: the label says the height set on the autopilot, when the plane sends it: `FL280>350`.
   - **VECTORS**: a line ahead of each plane, its length says how fast.
   - **SWEEP**: the beam as bright as ever (FULL), DIM, or OFF, the ground then lit evenly. Not on e-paper,
@@ -836,8 +838,8 @@ the way a shell works on files, and a line typed there acts on the live board at
   MAC when two are alike. `use NAME` shows one, `use all` all of them.
 - `set NAME=VALUE ...` on the board on show, `--board NAME` on another, `--all` on every one: theme, look,
   range, map_up, map, names, labels, cards, frames, flip, backlight, night, dimming, touch, wxpage, wx_for,
-  look_for, source, server, ground, watch, count_me, alerts, distance, altitude, temp, pressure, wind, rain,
-  lowest, highest, type, block, autopilot, vectors, sweep, beam_step, clock, lost, conflict, led, led_near,
+  look_for, source, server, ground, watch, count_me, alerts, distance, altitude, speed, temp, pressure, wind,
+  rain, lowest, highest, type, block, autopilot, vectors, sweep, beam_step, clock, lost, conflict, led, led_near,
   led_screen, led_level, led_hold, led_test, led_red. As many at once as you like: `set look=radar theme=amber
   backlight=25 --all`, `set wx_for=1 look_for=3`, `set lowest=100 highest=all led=sos,near led_near=5`
   (a height as a flight level, hundreds of feet), `set map_up=90 watch=BAW123,G-EUPT` (commas, no spaces;
@@ -871,7 +873,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
 - `OWLOS GET` is answered with `OWLOS CFG {...}`: the network's name, `nets` (all it remembers, names only;
   `OWLOS SET {"forget":"name"}` takes one out), home (`lat`, `lon`, `place`, `country`), `src`, whether a
   `key` is stored, `up`, `flip`, `theme`, `look`, `map`, `ground`, `watch`, `vectors`, `beam_step`, `clock`,
-  `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `beam_speed`, `frames`, `fl_lo`, `fl_hi`, `utc` (seconds since
+  `block`, `autopilot`, `lost`, `conflict`, `type`, `cards`, `sweep`, `beam_speed`, `speed_unit`, `frames`, `fl_lo`, `fl_hi`, `utc` (seconds since
   1970, 0 not known), `led`, `led_level`, `led_hold`, `led_near`, `led_red`, `version`, `newest` (the
   site's, `""` not heard yet), `uptime` and `ran` in seconds, `reset`, `help` (counted on the map of boards:
   0 never asked, 1 yes, 2 no), `bare` (1 the radar and the weather without their panel), `alerts` (the
@@ -881,15 +883,15 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   country by its two letters (`""` not known yet), `server` (FREE SERVER: 0 adsb.lol, 1 adsb.fi), `touch` (1
   where TOUCH aligns the screen; both 0.18.1 on), where SHIPS looks on the boards with the desktop,
   `ships_home` 1 or `ships_lat`, `ships_lon`, `ships_place` and `ships_country`, `backlight` and `night`
-  where the light turns down, `bl_pwm` on the Waveshare 7, and `screen` on the 2.8" boards. Never the
-  password, never the key.
+  where the light turns down, `bl_pwm` on the Waveshare 7, the windows' own settings there (`tube_look` to
+  `map_light`, as in SET), and `screen` on the 2.8" boards. Never the password, never the key.
 - `OWLOS SET {...}` with any of `ssid`, `pass`, `key`, `lat`, `lon`, `place`, `country`, `src` (`free` or
   `fr24`), `up` (degrees), `flip`, `theme` (0 to 4; 0 to 2 on the Waveshare 7), `look` (0 radar, 1 map, 2 classic, 3 weather), `wxpage`
   (the weather's page: 0 the dial, 1 the pressure, 2 the temperature; not kept), `map`, `ground` (1 planes
   on the ground shown, 0 hidden), `vectors`, `beam_step`, `clock`, `block`, `autopilot`, `lost`, `conflict`,
   `type` (each 1 on, 0 off), `cards` (1 CLEAR, the map seen through the cards under the writing, 0 SOLID),
   `sweep` (the radar's beam: 0 FULL, 1 DIM, 2 OFF; on the big screens 0 is SOFT, 3 MEDIUM, 4 CLASSIC), `beam_speed`
-  (once round: 0 FAST 6 s, 1 MEDIUM 12 s, 2 SLOW 20 s; 0.19 on), `frames` (0 GLOW, 1 PLAIN; 0.18.5 on), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
+  (once round: 0 FAST 6 s, 1 MEDIUM 12 s, 2 SLOW 20 s; 0.19 on), `speed_unit` (the planes': 0 knots, 1 km/h, 2 mph), `frames` (0 GLOW, 1 PLAIN; 0.18.5 on), `fl_lo`, `fl_hi` (flight levels, 0 no limit), `watch`
   (`"EZY12AB, G-EUPT"`, `""` empties it), `led` (what lights it, added up: 1 SOS, 2 in range, 4 take-off, 8
   landing, 16 any near, 32 no data, 64 weather), `led_near` (1, 2, 5 or 10 of the distance unit),
   `led_level` (0 low, 1 mid, 2 high), `led_hold` (0 till touched, 1 10 s, 2 while it lasts), `led_red` (4 or
@@ -903,7 +905,12 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   (1 km/h, 2 m/s, 3 mph, 4 knots), `rain_unit` (1 mm, 2 inches), `ships_home` (1: SHIPS looks round home) or
   `ships_lat` and `ships_lon` with `ships_place` and `ships_country` (round that point), `backlight` (0
   100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 2%), `night` (0 off, else a step as `backlight`), `bl_pwm` (the
-  Waveshare 7 with the backlight mod only: 1 it dims by PWM on GPIO 6, 0 off), `screen` (0 v1, 1 v2, 2 v3;
+  Waveshare 7 with the backlight mod only: 1 it dims by PWM on GPIO 6, 0 off), on the Waveshare 7 what its
+  windows' SETs have, `tube_look` (0 CLASSIC, 1 DIGITAL, 2 SOFT), `tube_labels`, `tube_lines`, `tube_rings` (1
+  shown), `tube_beam` (0 SLOW, 1 MEDIUM, 2 FAST), `tube_behind` (the ships behind the planes: 0 none, 1 faint, 2
+  clear), `tube_away` (where the side is away, added up: 1 RADAR, 2 SHIPS, 4 MAP, 8 WEATHER, 16 WIFI SCAN, 32
+  SKY), `sky_show` (1 names, 2 figures, 4 rings), `dome_up` (the direction at the top of SKY's dome, degrees),
+  `map_ships` (1 the ships on MAP, 0 the planes) and `map_light` (1 MAP opens light), `screen` (0 v1, 1 v2, 2 v3;
   on the 3.2" CYD, the NM-CYD-C5, the ZLX-ESP32-2, the CrowPanel Advance and the 5" boards 0 RGB, 1 BGR).
   What is left out stays as it is. Answered with `OWLOS OK` or `OWLOS ERR <why>`.
 - The big screens take the site's 3D map of home in `OWLOS DESKPIC` lines, each one answered:

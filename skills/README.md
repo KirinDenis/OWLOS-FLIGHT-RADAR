@@ -1,7 +1,7 @@
 # ESP32 skills: an Open Skills collection
 
 What we learned building ESP32 firmwares with a screen, given away so that people and their own AI agents start
-where we stopped. It comes from OWLOS Flight Radar (19 builds, from a 1.28" round ESP32-C3 to a 10.1" ESP32-P4),
+where we stopped. It comes from OWLOS Flight Radar (27 builds, from a 1.28" round ESP32-C3 to a 10.1" ESP32-P4),
 OWLOS WiFi Radar, OWLOS Thermo Relay, OWLOS Air Quality UI, ESP32 Web Flasher and FusionEdge.
 
 The code of those projects is open. These skills are the part that is usually lost: why a pin was picked, which
@@ -94,7 +94,7 @@ Kept so they are not lost. None of them is a decision.
   buttons that are console lines, or a whole HTML look), written by the person's own AI through a chat with their
   own key or over MCP; then a fork whose Actions build their own firmware (github-fork-build-publish). Free models
   for the pages, stronger ones for firmware C. Every action that deletes, flashes or changes a setup waits for the
-  person's Yes; a WiFi password or a key is never readable. Planned for 0.17.
+  person's Yes; a WiFi password or a key is never readable.
 - Routes for the free networks: the open route data looked up by callsign for the one plane tapped, shown only when
   the plane flies along it (esp32-data-sources, apis/vrs-standing-data.md). Asked twice by people.
 - A portal for ESP32 firmware, ours and other people's: the board in the centre (find yours or plug it in, see what

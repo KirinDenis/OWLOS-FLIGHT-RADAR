@@ -252,12 +252,14 @@ async function reliefOf(px0, py0, w, zoom) {
   await Promise.all(jobs);
   const px = cx.getImageData(0, 0, cw, ch).data, m = new Float32Array(cw * ch);
   for (let i = 0; i < cw * ch; i++) {
-    m[i] = tiles ? px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768 : 0;
+    // where a tile did not come the canvas is empty, and nothing at all would read as 32 km under the sea
+    m[i] = px[i * 4 + 3] ? px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768 : 0;
   }
   despike(m, cw, ch);
   // the sea's floor: zoom 11's tiles have the sea as 0, zoom 10's still have its depths (measured off Monaco: nothing
   // below 0 at 11, down to -2206 m at 10). where the map has sea, zoom 10's depth goes under it, for the day map's blues;
-  // the land stays zoom 11's. the mesh shows no depths (shown() takes 0 for them), only the colours do
+  // the land stays zoom 11's, but for a tile of it that did not come: zoom 10's, coarser. the mesh shows no depths
+  // (shown() takes 0 for them), only the colours do
   let sea = false;
   for (let i = 0; i < cw * ch && tiles; i++) {
     if (m[i] <= 0) {
@@ -284,7 +286,7 @@ async function reliefOf(px0, py0, w, zoom) {
     await Promise.all(deep);
     if (got) {
       const sp = sc.getImageData(0, 0, sw, sh).data;
-      const at = (j) => sp[j * 4] * 256 + sp[j * 4 + 1] + sp[j * 4 + 2] / 256 - 32768;
+      const at = (j) => (sp[j * 4 + 3] ? sp[j * 4] * 256 + sp[j * 4 + 1] + sp[j * 4 + 2] / 256 - 32768 : 0);
       for (let y = 0; y < ch; y++) {
         for (let x = 0; x < cw; x++) {
           const i = y * cw + x;
@@ -296,7 +298,7 @@ async function reliefOf(px0, py0, w, zoom) {
           const v = Math.min(sh - 1.001, Math.max(0, (ty0 * 256 + y + 0.5) / 2 - sy0 * 256 - 0.5));
           const ui = Math.floor(u), vi = Math.floor(v), fu = u - ui, fv = v - vi, j = vi * sw + ui;
           const d = (at(j) * (1 - fu) + at(j + 1) * fu) * (1 - fv) + (at(j + sw) * (1 - fu) + at(j + sw + 1) * fu) * fv;
-          if (d < 0) {
+          if (d < 0 || !px[i * 4 + 3]) {
             m[i] = d;
           }
         }

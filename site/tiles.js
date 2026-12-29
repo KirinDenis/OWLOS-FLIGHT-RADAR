@@ -27,7 +27,7 @@ const spot = (el) => { const r = el.getBoundingClientRect(); return { x: r.left 
 /* a board in the list. it has what a window of the desk has (win.js), as far as the page asks a board's */
 class Tile {
   constructor(tiles, id, title, { onFront = () => {}, onClose = () => {}, source = () => ({}) }) {
-    Object.assign(this, { tiles, id, onFront, onClose, source, maxed: false, open: false, kind: null, panel: null, stage: null, making: null, awake: null, frame: '', glass: null });
+    Object.assign(this, { tiles, id, onFront, onClose, source, maxed: false, open: false, quiet: false, kind: null, panel: null, stage: null, making: null, awake: null, frame: '', glass: null });
     this.root = document.createElement('section');
     this.root.className = 'b';
     this.root.hidden = true;
@@ -36,6 +36,9 @@ class Tile {
     this.body = this.root.querySelector('.bbody');
     this.setTitle(title);
     this.root.addEventListener('pointerdown', () => this.front(), true);
+    for (const name of ['pointerdown', 'keydown']) {   // one that came by itself (quiet): a hand is on it now
+      this.root.addEventListener(name, () => { this.quiet = false; }, true);
+    }
     this.root.addEventListener('pointerenter', () => {   // it may be opened in a moment
       if (this.panel && !this.open) {
         P.paintAhead(this.panel.fixed);
@@ -235,6 +238,11 @@ export class Tiles {
     return [...this.all.values()].filter((t) => !t.root.hidden);
   }
 
+  // is there room for a panel round a picture
+  get roomy() {
+    return wide() >= LEAST;
+  }
+
   pair(all = wide()) {
     return this.choice.two && all >= ROOM;
   }
@@ -398,8 +406,12 @@ export class Tiles {
     this.sight(t);
   }
 
-  // so far down that all of the open board is on the page, or if it is taller, its lower end
+  // so far down that all of the open board is on the page, or if it is taller, its lower end. one nobody asked for
+  // (quiet) leaves the page where it is
   sight(t) {
+    if (t.quiet) {
+      return;
+    }
     const rigged = t.open && t.panel;
     const r = (rigged ? t.stage : t.root).getBoundingClientRect();
     const end = rigged ? r.top + this.k * HIGH : Math.min(r.bottom, r.top + innerHeight);   // where it will end: the bay may still be on its way

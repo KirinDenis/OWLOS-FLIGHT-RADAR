@@ -811,6 +811,7 @@ const hero = new Screen('Twin9');                      // the demo is the 7", wi
 hero.themes = THEMES_TUBE;
 let heroSky = null;                                    // its made-up planes and ships (cockpit/demo.js)
 let heroComing = null;
+let demoCame = false;                                  // it is on the page because it came by itself (demoComes)
 /* the demo's radar runs from when it is first wanted: nobody waits for it before. false: it did not come, the next
  * one who wants it asks again */
 function heroUp() {
@@ -3269,6 +3270,10 @@ async function showLive(u, { top = false, background = false } = {}) {
     trouble('The radar did not load', 'Is the internet still there?', { again: () => showLive(null) });
     return;
   }
+  if (u && demoCame) {                                 // a board of their own: the demo that came by itself goes
+    demoCame = false;
+    winOf(null)?.hide();
+  }
   const wiz = desk.get('connect');
   const midway = background && !!wiz && !wiz.root.hidden && app.troubleFor !== u && app.port !== u?.port;
   if (!midway) {
@@ -3292,6 +3297,42 @@ async function showLive(u, { top = false, background = false } = {}) {
     scrollTo({ top: 0, behavior: 'smooth' });
   } else {
     w.root.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+/* the demo with its panel out: the link's press */
+async function tryDemo() {
+  demoCame = false;
+  await showLive(null);
+  const w = winOf(null);
+  if (!w || w.root.hidden || !boards.roomy) {          // a narrow page: its picture alone, SETTINGS is under it
+    return;
+  }
+  w.quiet = false;
+  if (w.open) {
+    boards.sight(w);
+  } else {
+    await boards.turn(w, true);
+  }
+}
+
+/* and by itself, for a visitor with no board: behind a link nobody found it. after the map, and the page stays where it
+ * is. not while a board is being connected */
+async function demoComes() {
+  const wanted = () => !app.units.length && !app.busy && (desk.get('connect')?.root.hidden ?? true) && (winOf(null)?.root.hidden ?? true);
+  if (!wanted() || !(await heroUp()) || !wanted()) {
+    return;
+  }
+  demoCame = true;
+  const w = boardWin(null);
+  w.quiet = true;
+  app.view = 'demo';
+  w.show();
+  fillBoard(null);
+  renderBar();
+  desk.layout();
+  if (boards.roomy) {
+    await boards.turn(w, true);
   }
 }
 
@@ -3612,9 +3653,7 @@ async function comeBack() {
   setInterval(lookForReturns, 3000);
 }
 
-$('try').addEventListener('click', () => {
-  showLive(null);
-});
+$('try').addEventListener('click', tryDemo);
 if ('serial' in navigator) {
   $('connect').addEventListener('click', () => addBoard());
 } else {
@@ -3641,12 +3680,24 @@ setInterval(showStates, 10000);                        // an answer that stopped
 startStats(BOARDS, desk);                              // the boards out there, when our server answers: a window of its own
 /* how it grew: a window at the bottom, from CHANGES.md, fw/versions.json, history.txt. after all the rest has come */
 const grown = () => import('./history.js').then((m) => m.startHistory(BOARDS, CHIP_NAME, desk)).catch((e) => console.warn(e));
-const settled = () => ('requestIdleCallback' in window ? requestIdleCallback(grown, { timeout: 4000 }) : setTimeout(grown, 1500));
-if (document.readyState === 'complete') {
-  settled();
-} else {
-  addEventListener('load', settled, { once: true });
+const loaded = new Promise((done) => {
+  if (document.readyState === 'complete') {
+    done();
+  } else {
+    addEventListener('load', done, { once: true });
+  }
+});
+async function settled() {
+  await loaded;
+  await new Promise((go) => {
+    if ('requestIdleCallback' in window) {
+      requestIdleCallback(go, { timeout: 4000 });
+    } else {
+      setTimeout(go, 1500);
+    }
+  });
 }
+settled().then(grown);
 setInterval(() => reportCable(here().length), 5 * 60000);   // how many are on this page's cable, when allowed
 requestAnimationFrame(tickAll);
-twinsAsked.then(comeBack).catch((e) => console.warn(e));   // which versions' radars there are, then the boards
+twinsAsked.then(comeBack).then(settled).then(demoComes).catch((e) => console.warn(e));   // which versions' radars there are, then the boards, or the demo

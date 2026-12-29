@@ -85,6 +85,8 @@
   /* the map on top (map/, a page of its own in a frame: its styles and keys stay its own): home, its planes and ships;
      the whole window when it asks (map-link.js), Esc bringing it back */
   .skymap { position: relative; height: clamp(420px, 72vh, 820px); background: #03081a; }
+  /* the panel under the words shows its upper edge on the first screen: 284 of the 394 are the words */
+  @media (min-width: 980px) { .skymap { height: clamp(420px, min(72vh, 100vh - 394px), 820px); } }
   .skymap iframe { display: block; width: 100%; height: 100%; border: 0; }
   /* the whole window under the bar (its board chips and CONSOLE stay), and the console a drawer over the map's foot; the
      other windows wait under it */

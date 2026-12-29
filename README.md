@@ -2,19 +2,24 @@
 
 [![The site and four boards on its USB cables, a 1.28" round one, a yellow CYD, the 4.2" e-paper and a 7", each with a face of its own](shots/promo.gif)](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/)
 
-**Flash it from the browser: [kirindenis.github.io/OWLOS-FLIGHT-RADAR](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/)**
-
-**Try it in your browser: [the radar in a page](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/radar/)**, a demo sky, or your own board's planes over the USB cable.
-
-Questions, ideas, a photo of your board: [our group on Facebook](https://www.facebook.com/groups/OWLOS).
-
-Help from your own AI: give [`START-WITH-AI.md`](START-WITH-AI.md) to ChatGPT, Claude or any other, and say in
-your own words what you want. It takes you through it one step at a time.
+**Flash it or try it in your browser: [kirindenis.github.io/OWLOS-FLIGHT-RADAR](https://kirindenis.github.io/OWLOS-FLIGHT-RADAR/)**, a demo sky with no board, or your own board's planes over the USB cable.
 
 The planes around your home on a small ESP32 board with a screen. Each plane is a silhouette turned the
 way it flies, coloured by its height, with a trail behind it. Tap one for its callsign, type, height and
 speed. The planes come from the free community ADS-B networks, or from Flightradar24 if you have a key.
 The map under them comes from OpenStreetMap.
+
+<p>
+  <a href="https://www.youtube.com/watch?v=L4e01HyDhBU"><img src="shots/video.jpg" width="54%" alt="The film of 0.19 on YouTube: a face of its own for every screen"></a>
+  <a href="https://github.com/KirinDenis/OWLOS-FLIGHT-RADAR-BOOK"><img src="shots/manual.png" width="43%" alt="The manual, its first page: the radar on the 7 inch board as a line drawing, and the contents"></a>
+</p>
+
+- **Watch**: [the film of 0.19](https://www.youtube.com/watch?v=L4e01HyDhBU), under three minutes.
+- **Read**: [the manual](https://github.com/KirinDenis/OWLOS-FLIGHT-RADAR-BOOK), a book with drawings for the 7" Waveshare: the radar itself, and its
+  dashboard on the site.
+- **Talk to us**: [our group on Facebook](https://www.facebook.com/groups/OWLOS), for questions, ideas and a photo of your board.
+- **Ask your own AI**: give [`START-WITH-AI.md`](START-WITH-AI.md) to ChatGPT, Claude or any other, and say in
+  your own words what you want. It takes you through it one step at a time.
 
 **An Open Skills project.** Next to the code we give away the skills that built it, in [`skills/`](skills/):
 the chips and every board, one file each, the panels, buses and touch chips, the graphics, the memory and
@@ -308,6 +313,8 @@ The 5.79" e-paper, the RPi LCD and the 1.9" board start on the radar.
 New in 0.19, on the 5" and 7" boards on the RGB bus: the CrowPanel Advance 5.0, the CrowPanel 5" and 7", the Guition
 JC8048W550 and the Waveshare 7 and 7B. Their pages are drawn in their own pixels, not the 3.5" layout made bigger.
 Run on a Waveshare 7; on the others seen only as the site draws their screens.
+The Waveshare 7 has [a book of its own](https://github.com/KirinDenis/OWLOS-FLIGHT-RADAR-BOOK/blob/main/7in/OWLOS-FLIGHT-RADAR-7IN.pdf): every window drawn, and what all the
+figures mean.
 
 - **The desk** is the map of home, the owl standing on home, and four windows of glass round it: RADAR, a small
   scope and the three nearest planes; WEATHER, the next 24 hours on a dial, FEELS, WIND and PRESSURE; SKY, the sky's
@@ -603,7 +610,8 @@ needles for the settings and for what the board says.
 - **Several boards** are tiles under the map. An open one takes the whole width and the others go under it; five can
   be open at once.
 - The 2.8", 3.2" and 3.5" boards on the 2.8"'s and the 3.5"'s layout, the Waveshare 7, the round 1.28" ones and the
-  4.2" e-paper have a panel. Try it without a board shows the 7"'s.
+  4.2" e-paper have a panel. With no board connected the page opens the 7"'s by itself, with a demo sky.
+- Every switch and dial of the 7"'s, window by window, is in [its book](https://github.com/KirinDenis/OWLOS-FLIGHT-RADAR-BOOK/blob/main/7in/OWLOS-FLIGHT-RADAR-7IN-DASHBOARD.pdf).
 
 ### No WiFi yet: the demo
 

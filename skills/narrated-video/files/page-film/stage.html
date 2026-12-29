@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>the stage</title>
+<script src="/__film/clock.js"></script>
+<script src="/__film/config.js"></script>
+<script src="/__film/layout.js"></script>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0a1020; color: #eef6ff; font-family: "Segoe UI", system-ui, sans-serif; }
+  #back { position: absolute; inset: 0; background: radial-gradient(1200px 900px at 18% 46%, #17264a 0, #0c1428 55%, #070c1a 100%); }
+  #name { position: absolute; left: 56px; top: 54px; font-size: 22px; letter-spacing: 3px; color: #6fdcff; }
+  #title { position: absolute; left: 56px; top: 92px; width: 610px; font-size: 50px; font-weight: 700; line-height: 1.12; }
+  #line { position: absolute; left: 56px; top: 838px; width: 610px; font-size: 29px; line-height: 1.42; color: #cfe0f4; }
+  #line b { color: #ffbe5c; font-weight: 600; }
+  #device { position: absolute; padding: 14px; border-radius: 14px; background: #101a30; box-shadow: 0 0 0 2px #35507c, 0 20px 50px #0008; }
+  #device canvas { display: block; background: #000; }
+  #window { position: absolute; border-radius: 12px; overflow: hidden; background: #0f1830; box-shadow: 0 24px 70px #000a, 0 0 0 1px #35507c; }
+  #bar { display: flex; align-items: center; gap: 9px; padding-left: 16px; background: #16223e; }
+  #bar i { width: 11px; height: 11px; border-radius: 50%; background: #3d5684; }
+  #bar span { margin-left: 12px; padding: 4px 18px; border-radius: 14px; background: #0a1226; font-size: 16px; color: #a9c4e0; min-width: 330px; }
+  #view { position: relative; overflow: hidden; background: #fff; }
+  #page { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
+  /* what lies over the page must let the mouse through, also while it cannot be seen */
+  #over, #finger, #end, #arrow { pointer-events: none; }
+  #over, #end { position: absolute; inset: 0; }
+  #arrow { position: absolute; left: 0; top: 0; width: 44px; height: 54px; filter: drop-shadow(0 4px 6px #000b); }
+  #finger { position: absolute; width: 62px; height: 62px; border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle, #fff9 0, #fff5 55%, #fff0 100%); border: 2px solid #fffb; box-sizing: border-box; }
+  .ring { position: absolute; border-radius: 50%; border: 3px solid #ffbe5c; transform: translate(-50%, -50%); }
+</style>
+</head>
+<body>
+<div id="back"></div>
+<div id="name"></div>
+<div id="title"></div>
+<div id="device"><canvas></canvas></div>
+<div id="window">
+  <div id="bar"><i></i><i></i><i></i><span></span></div>
+  <div id="view"><iframe id="page"></iframe></div>
+</div>
+<div id="line"></div>
+<div id="over"></div>
+<div id="finger"></div>
+<svg id="arrow" viewBox="0 0 22 27"><path d="M2 1.5 2 20.5 6.8 16.2 10 23.6 13.6 22 10.4 14.9 16.8 14.6Z" fill="#fff" stroke="#0b1430" stroke-width="1.5" stroke-linejoin="round"/></svg>
+<div id="end"></div>
+<script>
+const clock = window.__film;
+const $ = (id) => document.getElementById(id);
+const size = FILM.page;
+
+// what the stage shows now. the director changes these, a picture at a time
+const now = window.now = {
+  cx: size.w / 2, cy: size.h / 2, z: fitZoom(size),    // the camera on the page
+  px: 1400, py: 1140, arrow: 1,                        // the mouse, in the film's pixels
+  finger: 0, fx: 0, fy: 0, press: 0,                   // a finger on the device's screen, 0 to 1 across and down
+  window: 1, device: 1, words: 1, end: 0,              // how much is seen of each
+  name: FILM.name, title: '', line: '',
+};
+
+function lay(id, box) {
+  $(id).style.left = `${box.x}px`;
+  $(id).style.top = `${box.y}px`;
+  $(id).style.width = `${box.w}px`;
+  $(id).style.height = `${box.h}px`;
+}
+lay('window', LAYOUT.window);
+$('bar').style.height = `${LAYOUT.window.bar}px`;
+$('bar').lastElementChild.textContent = FILM.address;
+$('view').style.height = `${LAYOUT.window.h - LAYOUT.window.bar}px`;
+$('page').style.width = `${size.w}px`;
+$('page').style.height = `${size.h}px`;
+
+// the device's screen: a canvas of the page, shown again beside it
+function deviceCanvas() {
+  try {
+    return FILM.device ? $('page').contentDocument.querySelector(FILM.device) : null;
+  } catch (e) {
+    return null;
+  }
+}
+function deviceBox() {
+  const from = deviceCanvas();
+  const w = LAYOUT.device.w;
+  const h = from && from.width ? Math.round(w * from.height / from.width) : Math.round(w * 0.6);
+  return { x: LAYOUT.device.x, y: Math.round(LAYOUT.device.y - h / 2), w, h };
+}
+function paintDevice() {
+  const from = deviceCanvas();
+  $('device').style.opacity = from ? now.device : 0;
+  if (!from || !from.width) {
+    return;
+  }
+  const box = deviceBox();
+  const to = $('device').firstElementChild;
+  $('device').style.left = `${box.x - 14}px`;
+  $('device').style.top = `${box.y - 14}px`;
+  if (to.width !== box.w || to.height !== box.h) {
+    to.width = box.w;
+    to.height = box.h;
+  }
+  const g = to.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(from, 0, 0, box.w, box.h);
+}
+
+window.paint = () => {
+  const [x, y] = cameraShift(size, now);
+  $('page').style.transform = `translate(${x}px, ${y}px) scale(${now.z})`;
+  $('arrow').style.transform = `translate(${now.px - 4}px, ${now.py - 3}px)`;
+  $('arrow').style.opacity = now.arrow;
+  const box = deviceBox();
+  $('finger').style.left = `${box.x + now.fx * box.w}px`;
+  $('finger').style.top = `${box.y + now.fy * box.h}px`;
+  $('finger').style.width = $('finger').style.height = `${62 - 14 * now.press}px`;
+  $('finger').style.opacity = now.finger;
+  $('window').style.opacity = now.window;
+  $('end').style.opacity = now.end;
+  for (const id of ['name', 'title', 'line']) {
+    if ($(id).__said !== now[id]) {
+      $(id).__said = now[id];
+      $(id).innerHTML = now[id];
+    }
+    $(id).style.opacity = now.words;
+  }
+  paintDevice();
+};
+
+// a ring where something is pressed
+window.ring = (x, y) => {
+  const ring = document.createElement('div');
+  ring.className = 'ring';
+  ring.style.left = `${x}px`;
+  ring.style.top = `${y}px`;
+  $('over').append(ring);
+  const grow = ring.animate([{ width: '14px', height: '14px', opacity: 1 }, { width: '86px', height: '86px', opacity: 0 }], { duration: 520, easing: 'ease-out', fill: 'forwards' });
+  grow.onfinish = () => ring.remove();
+};
+window.ringOnDevice = () => {
+  const box = deviceBox();
+  window.ring(box.x + now.fx * box.w, box.y + now.fy * box.h);
+};
+
+// the director's two handles: the time stopped where it is, and one picture further
+window.stopTime = () => {
+  clock.t = clock.now();
+  clock.stepped = true;
+  clock.log.length = 0;
+  window.paint();
+  return clock.t;
+};
+window.stepTo = (t, change) => {
+  clock.t = t;
+  Object.assign(now, change);
+  clock.tick();
+  window.paint();
+};
+window.paint();
+</script>
+</body>
+</html>

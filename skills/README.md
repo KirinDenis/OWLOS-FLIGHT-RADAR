@@ -66,7 +66,8 @@ descriptions, opens the `SKILL.md` that fits the job, and then only the referenc
 - [narrated-video](narrated-video/SKILL.md): a narrated film with no microphone and no editor: which local voice
   to choose (Kokoro), where to download music and effects and what their licences allow, which free synthesizer to make
   them in, and one generic ffmpeg script that lays it all out from the voice's lengths, ducks the music under the
-  voice, limits, normalises, captions and encodes. The levels that worked and why. Not tied to ESP32.
+  voice, limits, normalises, captions and encodes. The levels that worked and why. The voice program itself, and
+  scripts that film a live web page with a real mouse and a camera, for a video manual. Not tied to ESP32.
 
 ## Decomposition
 

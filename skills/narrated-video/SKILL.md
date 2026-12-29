@@ -1,6 +1,6 @@
 ---
 name: narrated-video
-description: How to make a narrated film (a release film, a promo, a tutorial) with no microphone and no video editor. A scenario approved first; the voice by a local text-to-speech model (which one to choose, and why Kokoro); music and sound effects downloaded under free licences (where, and what each licence allows) or made in a free synthesizer (which one to choose); and one generic ffmpeg script that lays the voice out, sets every time from the voice's own lengths, ducks the music under the voice, limits, normalises to -14 LUFS, writes captions and encodes. Learned on the OWLOS Flight Radar release films, with the levels that worked and why. Use when a film needs a voice, music, effects, a mix or an ffmpeg assembly, when a mix sounds wrong (music too loud, pumping, loud transitions), or when a slow zoom shakes. Not tied to ESP32.
+description: How to make a narrated film (a release film, a promo, a tutorial, a video manual) with no microphone and no video editor. A scenario approved first; the voice by a local text-to-speech model, its program included; music and effects under free licences or made in a free synthesizer; an ffmpeg script that sets every time from the voice's lengths, ducks the music, normalises to -14 LUFS, writes captions and encodes; and a set of scripts that film a live web page a picture at a time, with a real mouse, a camera, a device's screen beside it and every click heard at its picture. Learned on the OWLOS Flight Radar films, with the levels that worked and why. Use when a film needs a voice, music, effects, a mix or an ffmpeg assembly, when a web page or a device's dashboard must be shown at work in a video, when a mix sounds wrong (music too loud, pumping), or when a slow zoom shakes. Not tied to ESP32.
 ---
 
 # A narrated film, made from files
@@ -10,8 +10,8 @@ the effects) and media (slides, clips, voice WAVs, a music file, effect WAVs), a
 Change a line of the scenario, read that line again, run the script: every time after it moves, and the music, the
 effects and the captions move with it.
 
-It was learned on the OWLOS Flight Radar release films (0.12 to 0.18): what is said here about levels, voices and
-traps was met there. The script in `files/` belongs to no film: the film is its folder.
+It was learned on the OWLOS Flight Radar films (the release films from 0.12 on, the video manual of its dashboard):
+what is said here about levels, voices and traps was met there. The script in `files/` belongs to no film: the film is its folder.
 
 How sure each fact is, as in every skill of this collection: **measured** (seen or heard happen here), **built** (in
 the code, not checked by itself), **docs** (read), **reasoned** (worked out, not tried). The maintainer's ear is a
@@ -21,6 +21,7 @@ measurement too: when the maintainer said what was wrong, the fix is a number, a
 
 1. **The scenario**, beat by beat, approved before anything is made ([scenario.md](references/scenario.md)).
 2. **The picture**: a slide a beat, a clip on it or alone ([picture-and-assembly.md](references/picture-and-assembly.md)).
+   A web page at work, with a mouse and a camera, goes another way from here on: [live-page.md](references/live-page.md).
 3. **The voice**: one WAV a beat, with a local text-to-speech; which one to choose ([voice.md](references/voice.md)).
 4. **The clock**: every beat's length comes from its voice; `assemble.sh` computes every time from those lengths and
    prints where the sections start.
@@ -63,12 +64,15 @@ measurement too: when the maintainer said what was wrong, the fix is a number, a
 
 - `files/assemble.sh`: the film from its folder. The formats of the folder's files are at its top: `script.txt`,
   `subs.txt`, `beats.txt` (lead, tail, transition), `cues.txt` (effects), `places.txt` (a clip's room on its slide).
-- `files/voice.sh`: a WAV a line of `script.txt` with your Kokoro program (voice.md says how to make it); `SLOW="01"`
+- `files/say/`: the voice program, C#, a line of text in and a WAV out (voice.md says how to build it).
+- `files/voice.sh`: a WAV a line of `script.txt` with that program; `SLOW="01"`
   for a slower title, `ONLY="02 05"` for some lines, `PHONEMES=1` to see what the voice will make of every line.
 - `files/measure.sh` and `files/peaks.awk`: the mix measured against itself: the voice over the music in speech, the
   music in the pauses, each effect's loudest moment.
 - `files/srt.awk`: the captions.
 - `files/example/`: a three-beat film's text files, to copy and change.
+- `files/page-film/`: a live page filmed a picture at a time: `shoot.js` takes the pictures, `finish.sh` makes the film,
+  `qr-read.js` reads a QR code off the finished file. `example/` in it is a small page and its film, to run first.
 
 ## The tools
 
@@ -77,6 +81,7 @@ measurement too: when the maintainer said what was wrong, the fix is a number, a
   `FFMPEG` and `FFPROBE` from the environment, or find them on the PATH.
 - bash with awk (Git Bash on Windows here).
 - The .NET 9 SDK and the NuGet package KokoroSharp.CPU for the voice (voice.md).
+- For a live page: Node 22 or newer with nothing installed into it, and Edge or Chrome (live-page.md).
 - For music and effects: a free synthesizer and a free music program, or downloads (music.md, effects.md).
 
 Related: project-showcase (the release as a whole: slides, the board's screens drawn by its own code, the post),

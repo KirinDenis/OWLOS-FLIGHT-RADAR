@@ -1,0 +1,11 @@
+{
+  "site": "site",
+  "page": "/index.html",
+  "address": "lamp.example.com",
+  "name": "A LAMP / ITS PAGE",
+  "size": { "w": 1400, "h": 1058 },
+  "device": "#glass",
+  "start": "2026-01-15T18:05:00Z",
+  "timezone": "UTC",
+  "replace": { "/sound.js": "sound-log.js" }
+}

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A lamp</title>
+<style>
+  body { margin: 0; font: 20px/1.5 system-ui, sans-serif; background: #f4f1ea; color: #22303c; }
+  main { width: 900px; margin: 60px auto; }
+  h1 { font-size: 44px; margin: 0 0 24px; }
+  section { display: flex; gap: 48px; padding: 32px; border-radius: 18px; background: #fff; box-shadow: 0 6px 24px #0002; }
+  canvas { width: 480px; height: 288px; border-radius: 12px; background: #000; }
+  #track { position: relative; width: 14px; height: 260px; margin: 10px 24px; border-radius: 7px; background: #cfd6dd; }
+  #knob { position: absolute; left: -21px; width: 56px; height: 30px; border-radius: 8px; background: #22303c; cursor: grab; touch-action: none; }
+  #knob:hover { background: #3b5266; }
+  button { font: inherit; padding: 10px 26px; border: 0; border-radius: 10px; background: #d9e0e6; transition: background 0.25s; }
+  button:hover { background: #c3ced8; }
+  button.on { background: #ffb72e; }
+  input { font: inherit; padding: 9px 14px; border: 2px solid #cfd6dd; border-radius: 10px; }
+  p { display: flex; gap: 14px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>A lamp, set from a page</h1>
+  <section>
+    <canvas id="glass" width="800" height="480"></canvas>
+    <div>LIGHT<div id="track"><div id="knob"></div></div></div>
+    <div>POWER<p><button id="power" class="on">ON</button></p></div>
+  </section>
+  <p>Its name <input id="name" maxlength="12"> <button id="save">SAVE</button> <span id="told"></span></p>
+</main>
+<script type="module">
+import { play } from './sound.js';
+const $ = (id) => document.getElementById(id);
+const lamp = { light: 1, on: true, name: 'Lamp', shown: 1 };
+
+function place() {
+  $('knob').style.top = `${(1 - lamp.light) * 230}px`;
+}
+lamp.set = (values) => {
+  Object.assign(lamp, values);
+  place();
+};
+$('knob').addEventListener('pointerdown', (e) => {
+  $('knob').setPointerCapture(e.pointerId);
+  play('click');
+});
+$('knob').addEventListener('pointermove', (e) => {
+  if ($('knob').hasPointerCapture(e.pointerId)) {
+    const track = $('track').getBoundingClientRect();
+    lamp.set({ light: 1 - Math.min(1, Math.max(0, (e.clientY - track.top - 15) / 230)) });
+  }
+});
+$('power').addEventListener('click', () => {
+  lamp.on = !lamp.on;
+  $('power').textContent = lamp.on ? 'ON' : 'OFF';
+  $('power').classList.toggle('on', lamp.on);
+  play('click', 0.3);
+});
+$('save').addEventListener('click', () => {
+  play('click', -0.3);
+  $('told').textContent = 'sending...';
+  setTimeout(() => {
+    lamp.name = $('name').value || 'Lamp';
+    $('told').textContent = 'saved';
+  }, 400);
+});
+
+function draw(t) {
+  const g = $('glass').getContext('2d');
+  lamp.shown += ((lamp.on ? lamp.light : 0) - lamp.shown) * 0.2;
+  const glow = lamp.shown * (0.97 + 0.03 * Math.sin(t / 300));
+  g.fillStyle = '#05070c';
+  g.fillRect(0, 0, 800, 480);
+  const light = g.createRadialGradient(400, 210, 10, 400, 210, 330);
+  light.addColorStop(0, `rgba(255, 214, 120, ${glow})`);
+  light.addColorStop(0.35, `rgba(255, 170, 50, ${0.5 * glow})`);
+  light.addColorStop(1, 'rgba(255, 150, 30, 0)');
+  g.fillStyle = light;
+  g.fillRect(0, 0, 800, 480);
+  g.fillStyle = '#e8eef5';
+  g.font = '600 44px system-ui, sans-serif';
+  g.fillText(lamp.name, 32, 446);
+  g.textAlign = 'right';
+  g.fillText(new Date().toISOString().slice(11, 19), 768, 446);
+  g.textAlign = 'left';
+  requestAnimationFrame(draw);
+}
+place();
+requestAnimationFrame(draw);
+window.lamp = lamp;
+</script>
+</body>
+</html>

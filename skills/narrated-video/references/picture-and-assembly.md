@@ -84,6 +84,8 @@ with `lead` 0 for that beat, so its voice starts with its picture. Things met ma
 
 ## A page recorded frame by frame
 
+The whole way, with the scripts, is in [live-page.md](live-page.md). What follows is what the map film added to it.
+
 The map film was recorded from the site itself: a script set the page's clock to the film's time, drew a frame, saved
 it, and went on. What made that work [built, the map film, 2026-12-16]:
 

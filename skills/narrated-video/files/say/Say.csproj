@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- the voice as a small program of its own: a line of text in, a WAV out. KokoroSharp is MIT and brings a dictionary
+       for the stresses (voice.md says why that matters); the model's weights, about 310 MB, are fetched on the first
+       run and lie beside the program afterwards -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="KokoroSharp.CPU" Version="0.8.4" />
+  </ItemGroup>
+
+</Project>

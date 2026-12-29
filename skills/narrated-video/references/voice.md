@@ -23,12 +23,15 @@ a word falls, not the model: an engine that phonemises with espeak-ng keeps espe
 sounds like [measured: natives heard wrong stresses from Piper with espeak-ng; misaki fixed them]. Version 0.8.4 with
 .NET 9 made the radar films [measured].
 
-Make a small console program of your own, one line of text in and one WAV out:
+The program is `files/say/`: a line of text in, a WAV out. Build it into a folder of its own, not in the collection
+(the weights come to lie beside it) [measured, .NET SDK 9.0.309, Windows]:
 
 ```bash
-dotnet new console -n Say
-cd Say
-dotnet add package KokoroSharp.CPU --version 0.8.4
+cp -r files/say ~/say && cd ~/say
+dotnet build -c Release -o exe
+echo "Hello, this is a lamp." | ./exe/Say --speed 1.15 -o hello.wav     # the first run fetches about 310 MB
+./exe/Say --phonemes "the AND gate"                                     # what will be spoken; no weights needed
+./exe/Say --list                                                        # the voices there are
 ```
 
 What it calls, in this order, with the usings `KokoroSharp`, `KokoroSharp.Core` and `KokoroSharp.Processing`
@@ -38,8 +41,8 @@ What it calls, in this order, with the usings `KokoroSharp`, `KokoroSharp.Core` 
    `Path.GetFullPath` (the first trap below says why).
 2. `KokoroWavSynthesizer.LoadModel(KModel.float32, null)`: loads the weights, and fetches them the first time.
    `KokoroWavSynthesizer.IsDownloaded(KModel.float32)` says whether that is about to happen.
-3. `KokoroVoiceManager.GetVoice("am_michael")`: the voice. `KokoroVoiceManager.LoadVoicesFromPath(...)` and
-   `KokoroVoiceManager.Voices` list them all.
+3. `KokoroVoiceManager.LoadVoicesFromPath(...)`, then the one named "am_michael" out of `KokoroVoiceManager.Voices`.
+   `GetVoice` with a name that is not there throws "Sequence contains no matching element" [measured].
 4. A `KokoroTTSPipelineConfig`: `Speed` (1.15 here), and `SecondsOfPauseBetweenProperSegments = new
    PauseAfterSegmentStrategy(0.10f, 0.16f, 0.16f, 0.16f, 0.16f, 0.10f)`, shorter pauses after a sentence, as the
    assembly leaves its own room between beats.
@@ -48,8 +51,8 @@ What it calls, in this order, with the usings `KokoroSharp`, `KokoroSharp.Core` 
 6. To see what the g2p will make of a line without reading it: `Tokenizer.Phonemize(text, "en-us", true)`, printed
    with `Console.OutputEncoding = Encoding.UTF8`, or the IPA comes out as question marks.
 
-Take the text on stdin and the rest as arguments: `--voice`, `--speed`, `-o file.wav`, `--phonemes "text"`.
-`files/voice.sh` calls it that way: `KS=path/to/Say`.
+`files/voice.sh` calls it for every line of a film: `KS=~/say/exe/Say`. Another voice program works there too, when it
+takes the text on stdin and `--voice`, `--speed`, `-o file.wav` and `--phonemes "text"`.
 
 The traps [measured]:
 

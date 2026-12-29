@@ -1,11 +1,14 @@
 /* the desk's picture on the big face (0.19): the site's 3D map of home as the browser draws it, packed there (format
  * 0x03: a palette of at most 255 colours, then the pixels' numbers in LZ4 blocks of 4096; site/map/js/deskpic.js),
  * sent on the console a line at a time, each answered so the sender waits for it:
- *   OWLOS DESKPIC SIZE               what the desk wants                   OWLOS DESKPIC SIZE w h room kept n
+ *   OWLOS DESKPIC SIZE               what the desk wants                   OWLOS DESKPIC SIZE w h room kept n crc len day here
  *   OWLOS DESKPIC BEGIN w h bytes    room for it                           OWLOS DESKPIC OK 0
  *   OWLOS DESKPIC at crc <base64>    the part from byte at, its CRC-32      OWLOS DESKPIC OK <bytes so far>
  *   OWLOS DESKPIC END                unpacked, under the desk               OWLOS DESKPIC SHOWN <ms> <PSRAM free KB>
  *   OWLOS DESKPIC OFF                the desk's own map again, none kept    OWLOS DESKPIC OFF
+ *   OWLOS DESKPIC GET at             the kept one back, a part a time      OWLOS DESKPIC PART at crc <base64>
+ *   OWLOS DESKPIC GET CAM            its camera                            OWLOS DESKCAM, as it is sent here
+ *   OWLOS DESKPIC GET GND j          its ground's row j                    OWLOS DESKGND, as it is sent here
  *   OWLOS DESKPIC SHOTS 1|0          a test's: its planes on the background too, for OWLOS SHOT
  * and after it the camera it was drawn with, so the planes can be put on it (ui.h bigcam_t):
  *   OWLOS DESKCAM crc m0 .. m15 k    projection times view, three.js's; k the scene's units a km (the site's perKm:
@@ -18,7 +21,8 @@
  * an error is OWLOS ERR DESKPIC and why; a part that came short or changed (the UART drops bytes while the tiles are
  * written to the flash), or not the one wanted next, is OWLOS ERR DESKPIC AT <bytes so far>: the sender goes on from
  * there. the CRC is zlib's (hex). room: the most a packed frame may be to be kept, 0 none; kept: 1 if one is; n: the
- * most points a side the ground's grid may have (BIGCAM_N).
+ * most points a side the ground's grid may have (BIGCAM_N). crc, len, day: the kept one's, 0 none; here: 1 if it was made
+ * for home as it is now. by them a page that has not sent it knows it has it not, and asks for it for its twin.
  * it is kept in the tiles' partition, its last sectors (tiles.c tiles_desk_room): DESK_HEAD with the camera and a
  * header, written last so a picture cut short is never taken for one, the packed frame after it. at power on it goes
  * under the desk again if home is still the one it was made for, and the desk shows it only while home is that one.
@@ -48,6 +52,7 @@ static const char *TAG = "deskpic";
 #define BLOCK  4096                                     /* the pixels' numbers an LZ4 block, as deskpic.js packs them */
 #define MOST   (1024 * 1024)                            /* a packed frame bigger than this is not a picture of ours */
 #define SECTOR 4096u
+#define GIVES  720u                                     /* the picture's bytes a line, given back: 960 of base64 */
 #define MAGIC  0x43495044u                              /* "DPIC" */
 
 static uint8_t  *s_in;                                  /* the packed frame as it comes, or as it is read back */
@@ -248,6 +253,70 @@ static int kept_now(void)
     return p && esp_partition_read(p, off, &magic, sizeof magic) == ESP_OK && magic == MAGIC;
 }
 
+/* the kept one's header, if it is whole: what is given back is read from the flash by it */
+static const kept_t *kept_whole(void)
+{
+    return s_kept.magic == MAGIC && s_kept.cam.n >= 2 && s_kept.cam.n <= BIGCAM_N && kept_now() ? &s_kept : NULL;
+}
+
+static uint8_t s_part[800];                             /* a console line's base64 is at most 760 bytes */
+static CORE_BIG char s_said[1024];                      /* a part given back, in base64; the camera's numbers */
+
+/* n bytes of s_part after head, with their CRC-32, as the site sends them */
+static void say_part(const char *head, uint32_t n)
+{
+    size_t got = 0;
+    if (mbedtls_base64_encode((unsigned char *)s_said, sizeof s_said, &got, s_part, n)) {
+        say_err("a part too long");
+        return;
+    }
+    printf("%s %08lx %s\n", head, (unsigned long)esp_rom_crc32_le(0, s_part, n), s_said);
+}
+
+/* GET at, GET CAM, GET GND j: the picture and its camera go back the way they came */
+static void give(const char *a)
+{
+    const kept_t *k = kept_whole();
+    uint32_t off = 0, size = 0;
+    const esp_partition_t *p = tiles_desk_room(&off, &size);
+    char head[112];
+    if (!k || !p) {
+        say_err("none is kept");
+        return;
+    }
+    if (!strcmp(a, "CAM")) {
+        int n = 0;
+        for (int i = 0; i <= 16; i++) {
+            n += snprintf(s_said + n, sizeof s_said - (size_t)n, "%s%.9g", i ? " " : "", (double)(i < 16 ? k->cam.m[i] : k->cam.per_km));
+        }
+        printf("OWLOS DESKCAM %08lx %s\n", (unsigned long)esp_rom_crc32_le(0, (const uint8_t *)s_said, (uint32_t)n), s_said);
+        return;
+    }
+    if (!strncmp(a, "GND ", 4)) {
+        const int j = atoi(a + 4), n = k->cam.n;
+        if (j < 0 || j >= n) {
+            say_err("no such row");
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            const uint16_t y = (uint16_t)k->cam.y[j * n + i];
+            s_part[2 * i] = (uint8_t)y;
+            s_part[2 * i + 1] = (uint8_t)(y >> 8);
+        }
+        snprintf(head, sizeof head, "OWLOS DESKGND %d %.9g %.9g %.9g %d", n, (double)k->cam.x0, (double)k->cam.z0, (double)k->cam.step, j);
+        say_part(head, (uint32_t)n * 2);
+        return;
+    }
+    const uint32_t at = (uint32_t)strtoul(a, NULL, 10);
+    const uint32_t n = at >= k->len ? 0 : k->len - at < GIVES ? k->len - at : GIVES;
+    if (!n || esp_partition_read(p, off + DESK_HEAD + at, s_part, n) != ESP_OK) {
+        say_err("no such part");
+        return;
+    }
+    snprintf(head, sizeof head, "OWLOS DESKPIC PART %lu", (unsigned long)at);
+    say_part(head, n);
+}
+
 /* OFF: none at the next power on either. the magic cleared where it is, as tiles_drop does (a 1 bit may go to 0) */
 static void forget(void)
 {
@@ -421,7 +490,16 @@ int deskpic_line(const char *line)
     if (!strcmp(a, " SIZE")) {
         uint32_t off = 0, size = 0;
         const esp_partition_t *p = tiles_desk_room(&off, &size);
-        printf("OWLOS DESKPIC SIZE %d %d %u %d %d\n", GFX_PW, GFX_PH, p ? (unsigned)(size - DESK_HEAD) : 0u, kept_now(), BIGCAM_N);
+        const kept_t *k = kept_whole();
+        float lat = 0.0f, lon = 0.0f;
+        main_home(&lat, &lon);
+        printf("OWLOS DESKPIC SIZE %d %d %u %d %d %08lx %lu %d %d\n", GFX_PW, GFX_PH, p ? (unsigned)(size - DESK_HEAD) : 0u, kept_now(), BIGCAM_N,
+               k ? (unsigned long)k->crc : 0ul, k ? (unsigned long)k->len : 0ul, k && k->day == 1,
+               k && fabsf(lat - k->lat) <= 1e-4f && fabsf(lon - k->lon) <= 1e-4f);
+        return 1;
+    }
+    if (!strncmp(a, " GET ", 5)) {
+        give(a + 5);
         return 1;
     }
     if (!strncmp(a, " BEGIN ", 7)) {
@@ -478,10 +556,9 @@ int deskpic_line(const char *line)
         say_err("a part wants at crc base64");
         return 1;
     }
-    static uint8_t part[800];                          // a console line's base64 is at most 760 bytes
     size_t got = 0;
-    const int bad = at != s_got || mbedtls_base64_decode(part, sizeof part, &got, (const unsigned char *)e + 1, strlen(e + 1)) ||
-                    esp_rom_crc32_le(0, part, (uint32_t)got) != (uint32_t)crc;
+    const int bad = at != s_got || mbedtls_base64_decode(s_part, sizeof s_part, &got, (const unsigned char *)e + 1, strlen(e + 1)) ||
+                    esp_rom_crc32_le(0, s_part, (uint32_t)got) != (uint32_t)crc;
     if (bad) {
         printf("OWLOS ERR DESKPIC AT %u\n", (unsigned)s_got);
         return 1;
@@ -490,7 +567,7 @@ int deskpic_line(const char *line)
         say_err("more than BEGIN said");
         return 1;
     }
-    memcpy(s_in + s_got, part, got);
+    memcpy(s_in + s_got, s_part, got);
     s_got += got;
     printf("OWLOS DESKPIC OK %u\n", (unsigned)s_got);
     return 1;

@@ -13,6 +13,7 @@
  * them. a tap here that opens another app, the page tells the board
  * the 7" (RADAR_TUBE) has its tube: its RADAR, its SHIPS and the apps' pages are drawn by firmware/main/tube.c itself,
  * on the board web/tube_web.c makes of the page, and the page fetches its map's tiles
+ * the site's panel of controls round the picture (site/cockpit/) turns and asks it too: at the end of this file
  */
 #include <emscripten.h>
 #include <math.h>
@@ -24,6 +25,8 @@
 #include "demo.h"
 #include "map.h"
 #include "wx_parse.h"
+#include "astro.h"
+#include "sun.h"
 #if RADAR_EPAPER
 #include "paper.h"
 #endif
@@ -47,7 +50,11 @@ static int        s_changed;                           /* what a finger here cha
 static uint32_t   s_sel_told;                          /* the picked plane the board knows of */
 static uint8_t    s_picked_told;                       /* and the picks by a hand here it was told of (ui_t.picked) */
 
-enum { TWIN_CFG = 1, TWIN_SEL = 2, TWIN_PAGE = 4, TWIN_APP = 8, TWIN_SIDE = 16, TWIN_AIR = 32 };
+enum { TWIN_CFG = 1, TWIN_SEL = 2, TWIN_PAGE = 4, TWIN_APP = 8, TWIN_SIDE = 16, TWIN_AIR = 32, TWIN_SHIP = 64 };
+#if RADAR_BIG
+enum { DESK_BARE = 1, DESK_LIGHT = 2 };
+static int        s_desk_here;                         /* which of the big desk's own were changed here since the board said them */
+#endif
 #if RADAR_TUBE
 static tube_own_t s_own_told;                          /* the windows' own as the board said them, or was told of them */
 static int        s_own_here;                          /* one of them but the pages was changed here since the board said them */
@@ -66,6 +73,8 @@ static int        s_sea_cur = -1;                      /* the one shown, -1 none
 static sea_reader_t s_srd;
 static int        s_ships;                             /* in the answer coming in */
 static uint8_t    s_sea_demo;
+static uint32_t   s_ship;                              /* the ship picked, a hand's here or the board's: its line may not be here yet */
+static uint32_t   s_ship_shown;                        /* the one picked as the last picture left it */
 #endif
 static uint32_t   s_utc;                               /* the page's UTC seconds, the last frame's */
 static uint8_t    s_page_told;                         /* the WEATHER look's page the board was told */
@@ -74,6 +83,15 @@ static uint32_t   s_strip[GFX_PW * STRIP];
 static uint32_t   s_rgba[GFX_PW * GFX_PH];             /* bytes R G B A, what a canvas wants */
 #if RADAR_EPAPER
 static uint8_t    s_paper[PAPER_STRIDE * GFX_H];       /* the e-paper's 4 greys, 2 bits a pixel, as epd.c gets them */
+static uint8_t    s_glass[PAPER_STRIDE * GFX_H];       /* and what stands on the glass (twin_print) */
+static uint8_t    s_keys[4];                           /* keys pressed, their third of the strip to be printed black first */
+static int        s_keys_n, s_keys_shown;
+static uint32_t   s_seen_at, s_whole_at;               /* when it was last looked at, and printed whole. 0 never */
+enum { PRINT_NONE, PRINT_TOP, PRINT_WHOLE };
+#define PAPER_LOOK_MS  5000u                           /* epd.c disp_frame_ms */
+#define PAPER_WHOLE_MS (10u * 60000u)                  /* FULL_EVERY_US, FULL_GAP_US and GREY_DEBT_MAX of it */
+#define PAPER_GAP_MS   (3u * 60000u)
+#define PAPER_DEBT     8000
 #endif
 
 static map_t      s_map;
@@ -173,6 +191,43 @@ static void sea_demo(uint32_t now)
 }
 #endif
 
+#if DESK_SQUARE
+static void ship_go(uint32_t mmsi)                     // this one from now on, 0 none
+{
+#if RADAR_TUBE
+    tube_ship_pick(&s_ui, mmsi);
+#else
+    s_ui.sea_sel = mmsi;
+#endif
+}
+
+// picked or let go since the last picture, by anything but the picture itself: that lets go of one it has no ship for
+static void ship_since(void)
+{
+    if (s_ui.sea_sel != s_ship_shown) {
+        s_ship = s_ship_shown = s_ui.sea_sel;
+    }
+}
+
+static void ship_hand(uint32_t was)                    // after a finger or a key here: the board is to be told
+{
+    if (s_ui.sea_sel != was) {
+        ship_since();
+        s_changed |= TWIN_SHIP;
+    }
+}
+
+// before a picture: the board's ship, once its line is here (it says its pick before its ships, and only the nearest of them)
+static void ship_here(void)
+{
+    ship_since();
+    if (s_board && s_ship && !s_ui.sea_sel && SEA_ON(&s_ui)) {
+        s_ui.sea_sel = s_ship;
+        ship_go(sea_picked(&s_ui) ? s_ship : 0);
+    }
+}
+#endif
+
 /* what changed here that the board is to be told: the plane picked, the app open */
 static void told(void)
 {
@@ -248,6 +303,9 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
     memset(&cmd, 0, sizeof cmd);
     s_sky.keep = s_ui.sel;                             // the picked plane stays on the list, however far: the board's too
     s_ui.snap = s_sky;
+#if DESK_SQUARE
+    const uint32_t ship = s_ui.sea_sel;
+#endif
     int tube_took = 0;                                 // the 7"'s tube has the finger first, as on the board (main.c)
 #if RADAR_TUBE
     tube_took = tube_touch(&s_ui, &cmd, down, x, y, now);
@@ -255,9 +313,16 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
     if (!RADAR_EPAPER && !tube_took) {                 // the e-paper has keys, not a touch: a finger does nothing there
         ui_touch(&s_ui, down, x * GFX_W / GFX_PW, y * GFX_H / GFX_PH, 0, 0, now, &cmd);
     }
-    if (cmd.cfg || cmd.opt || cmd.bare || cmd.names) {
+    if (cmd.cfg || cmd.opt || cmd.bare || cmd.names || cmd.desk_bare || cmd.desk_light) {
         s_changed |= TWIN_CFG;
     }
+#if RADAR_BIG
+    s_desk_here |= (cmd.desk_bare ? DESK_BARE : 0) | (cmd.desk_light ? DESK_LIGHT : 0);
+#endif
+#if DESK_SQUARE
+    ship_hand(ship);
+    ship_here();
+#endif
     if (s_ui.wx_page != s_page_told) {                 // a tap on the dial or the graph turned the page: the board too
         s_page_told = s_ui.wx_page;
         s_changed |= TWIN_PAGE;
@@ -269,12 +334,16 @@ EMSCRIPTEN_KEEPALIVE uint8_t *twin_frame(uint32_t now, uint32_t utc, int down, i
         return (uint8_t *)s_rgba;
     }
     if (tube_frame(&s_ui, now, 0) > 0) {               // the tube drew it, all of the glass (main.c: no layers then)
+        s_ship_shown = s_ui.sea_sel;
         told();
         panel_rgba(tube_web_picture());
         return (uint8_t *)s_rgba;
     }
 #endif
     ui_frame(&s_ui, now);
+#if DESK_SQUARE
+    s_ship_shown = s_ui.sea_sel;
+#endif
     told();
     for (int y0 = 0; y0 < GFX_PH; y0 += STRIP) {
         canvas_t cv = { s_strip, y0, y0 + STRIP <= GFX_PH ? STRIP : GFX_PH - y0, 0 };
@@ -316,14 +385,13 @@ EMSCRIPTEN_KEEPALIVE void twin_board(int on)
         sky_home(&s_sky, s_ui.cfg.lat, s_ui.cfg.lon);
 #if DESK_SQUARE
         s_air_said = 0;
+        s_ui.sea = NULL;                               // its ships, or the made-up ones
+        s_sea_cur = -1;
+        s_ui.sea_sel = s_ship = s_ship_shown = 0;
 #endif
     }
 #if UI_DESK
     memset(s_ui.net.src, 0, sizeof s_ui.net.src);      // the desk's lines are the board's, or none
-#endif
-#if DESK_SQUARE
-    s_ui.sea = NULL;                                   // its ships, or the made-up ones
-    s_sea_cur = -1;
 #endif
     if (!on) {                                         // the demo again, and it says so
         fr_cfg_t c = s_ui.cfg;
@@ -738,6 +806,14 @@ EMSCRIPTEN_KEEPALIVE int twin_changed(void)
     return c;
 }
 
+#if RADAR_BIG
+static const char *desk_says(char *b, size_t room, int which)   // one of the big desk's own, as SET has it
+{
+    snprintf(b, room, "\"%s\":%d", which == DESK_BARE ? "desk_bare" : "desk_light", which == DESK_BARE ? s_ui.big.bare : s_ui.big.look);
+    return b;
+}
+#endif
+
 // the same settings the other way: the JSON for OWLOS SET
 EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
 {
@@ -750,8 +826,17 @@ EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
              c->up, c->theme, c->look, c->map, c->ground, (double)c->range, c->dist_unit, c->alt_unit, c->labels,
              o->vectors, o->beam_step, o->clock, o->block, o->autopilot, o->lost, o->conflict, o->type, o->cards, o->sweep,
              o->frames, o->fl_lo, o->fl_hi, s_ui.bare, s_ui.names, o->speed_unit);
+#if RADAR_BIG
+    char one[24];                                      // each only when it was changed here: one just changed on the board would be put back
+    if (s_desk_here & DESK_BARE) {
+        snprintf(b + strlen(b) - 1, sizeof b - strlen(b) + 1, ",%s}", desk_says(one, sizeof one, DESK_BARE));
+    }
+    if (s_desk_here & DESK_LIGHT) {
+        snprintf(b + strlen(b) - 1, sizeof b - strlen(b) + 1, ",%s}", desk_says(one, sizeof one, DESK_LIGHT));
+    }
+#endif
 #if RADAR_TUBE
-    if (s_own_here) {                                  // else none of them: one just changed on the board would be put back
+    if (s_own_here) {                                  // the same with these
         const size_t n = strlen(b) - 1;                // over its }
         tube_own_t own;
         tube_own(&s_ui, &own);
@@ -762,10 +847,19 @@ EMSCRIPTEN_KEEPALIVE const char *twin_set_json(void)
     return b;
 }
 
-/* the board took this line of twin_set_json's: the windows' own as they are now were in it, so the next line leaves them
- * out again. one changed since is not in it, and goes with the next */
+/* the board took this line of twin_set_json's: the windows' and the desk's own as they are now were in it, so the next line
+ * leaves them out again. one changed since is not in it, and goes with the next */
 EMSCRIPTEN_KEEPALIVE void twin_set_taken(const char *json)
 {
+#if RADAR_BIG
+    char one[24];
+    if (strstr(json, desk_says(one, sizeof one, DESK_BARE))) {
+        s_desk_here &= ~DESK_BARE;
+    }
+    if (strstr(json, desk_says(one, sizeof one, DESK_LIGHT))) {
+        s_desk_here &= ~DESK_LIGHT;
+    }
+#endif
 #if RADAR_TUBE
     char b[320];
     tube_own_t own;
@@ -774,9 +868,8 @@ EMSCRIPTEN_KEEPALIVE void twin_set_taken(const char *json)
     if (w > 0 && w < (int)sizeof b && strstr(json, b)) {
         s_own_here = 0;
     }
-#else
-    (void)json;
 #endif
+    (void)json;
 }
 
 // the map's names on the dark looks, NAMES_* (core/ui.h), as the board keeps them: SET's MAP NAMES, the console
@@ -791,6 +884,32 @@ EMSCRIPTEN_KEEPALIVE void twin_bare(int bare)
     if (!s_ui.t_down) {
         s_ui.bare = (uint8_t)(bare == 1);
     }
+}
+
+// the big desk without its windows (a tap on its map), as the board keeps it. a finger on the page wins, as above
+EMSCRIPTEN_KEEPALIVE void twin_desk_bare(int bare)
+{
+#if RADAR_BIG
+    if (!s_ui.t_down) {
+        s_ui.big.bare = (uint8_t)(bare == 1);
+        s_desk_here &= ~DESK_BARE;
+    }
+#else
+    (void)bare;
+#endif
+}
+
+// the light on the big desk's own map (SET's DESK MAP, core/ui.h BIGL_*), as the board keeps it. a finger wins, as above
+EMSCRIPTEN_KEEPALIVE void twin_desk_light(int light)
+{
+#if RADAR_BIG
+    if (!s_ui.t_down && light >= 0 && light < BIGLS) {
+        s_ui.big.look = (uint8_t)light;
+        s_desk_here &= ~DESK_LIGHT;
+    }
+#else
+    (void)light;
+#endif
 }
 
 /* --- the weather: the board's units, home's country and the warnings it shows, as it says them (OWLOS GET);
@@ -1089,3 +1208,283 @@ EMSCRIPTEN_KEEPALIVE void twin_desk_camera(const float *m, double per_km, int n,
     (void)y;
 #endif
 }
+
+/* --- the panel of controls the site puts round the picture (site/cockpit/): what it asks besides. what a hand on it sets
+ * the page tells the board itself, so none of it counts as changed here --- */
+
+/* what the settings (twin_set_json) do not say of its windows: the app it is on, whether MAP is light and has the ships on it,
+ * the ship picked, the light on the big desk's map and whether its little windows are out. the 7": its windows' own, its side out or not, the way SKY faces, what lights its side, the units, the
+ * flights it watches. the e-paper: what it prints and gathers, what its keys mean. a twin that says {} has no windows */
+EMSCRIPTEN_KEEPALIVE const char *twin_panel(uint32_t now)
+{
+    static char b[960];
+    int n = snprintf(b, sizeof b, "{");
+#if UI_DESK
+    n += snprintf(b + n, sizeof b - (size_t)n, "\"app\":\"%s\",\"light\":%d", ui_app_word(ui_app_now(&s_ui)), s_ui.map_light);
+#endif
+#if DESK_SQUARE
+    n += snprintf(b + n, sizeof b - (size_t)n, ",\"ship\":%u", (unsigned)s_ui.sea_sel);
+#if RADAR_BIG
+    n += snprintf(b + n, sizeof b - (size_t)n, ",\"desk\":%d,\"tiles\":%d,\"pictured\":%d", s_ui.big.look, !s_ui.big.bare, bigdesk_pictured(&s_ui));
+#endif
+#if RADAR_TUBE
+    n += snprintf(b + n, sizeof b - (size_t)n, ",\"ships\":%d", s_ui.map_ships);
+#else
+    n += snprintf(b + n, sizeof b - (size_t)n, ",\"ships\":%d", s_ui.sea_on != 0);
+#endif
+#endif
+#if RADAR_TUBE
+    tube_own_t own;
+    tube_own(&s_ui, &own);
+    int lamp = 0;
+    for (int i = 0; i < LIGHT_EVENTS; i++) {
+        lamp |= (s_ui.light.on[i] != 0) << i;
+    }
+    n += snprintf(b + n, sizeof b - (size_t)n,
+                  ",\"look\":%d,\"labels\":%d,\"lines\":%d,\"rings\":%d,\"beam\":%d,\"behind\":%d,\"away\":%d,\"bit\":%d,\"sky\":%d,\"dome\":%d,"
+                  "\"lamp\":%d,\"near\":%d,\"hold\":%d,\"alerts\":%d,\"wxpage\":%d,\"units\":[%d,%d,%d,%d]",
+                  own.set.look, own.set.labels, own.set.lines, own.set.rings, own.set.speed, own.set.behind, own.set.away, tube_side_bit(),
+                  own.set.sky_show, own.dome_up, lamp, s_ui.light.near, s_ui.light.hold, s_ui.alerts, s_ui.wx_page,
+                  s_ui.units.temp, s_ui.units.pres, s_ui.units.wind, s_ui.units.rain);
+#endif
+#if RADAR_EPAPER
+    n += snprintf(b + n, sizeof b - (size_t)n, ",\"page\":%d,\"waits\":%d,\"seen\":%u,\"whole\":%u,\"keys\":[", s_ui.wx_page,
+                  s_keys_n + (s_ui.pend_kind != 0), (unsigned)(now - s_seen_at), (unsigned)(now - s_whole_at));
+    for (int i = 0; i < 5; i++) {
+        n += snprintf(b + n, sizeof b - (size_t)n, "%s\"%s\"", i ? "," : "", paper_key_word(&s_ui, i));
+    }
+    n += snprintf(b + n, sizeof b - (size_t)n, "]");
+#else
+    (void)now;
+#endif
+#if RADAR_TUBE || RADAR_EPAPER
+    n += snprintf(b + n, sizeof b - (size_t)n, ",\"watch\":[");
+    for (int i = 0; i < s_ui.watch.n && n < (int)sizeof b - 40; i++) {
+        n += snprintf(b + n, sizeof b - (size_t)n, "%s\"%s\"", i ? "," : "", s_ui.watch.w[i].id);
+    }
+    n += snprintf(b + n, sizeof b - (size_t)n, "]");
+#endif
+    snprintf(b + n, sizeof b - (size_t)n, "}");
+    return b;
+}
+
+#if DESK_SQUARE
+// a ship, as picked on SHIPS, on the panel or on the board (OWLOS SEASEL). 0: let go
+EMSCRIPTEN_KEEPALIVE void twin_ship(uint32_t mmsi)
+{
+    ship_go(mmsi);
+    s_ship = s_ship_shown = mmsi;
+}
+
+// and the one picked here (TWIN_SHIP), or on the board with its line not here yet
+EMSCRIPTEN_KEEPALIVE uint32_t twin_ship_now(void)
+{
+    ship_since();
+    return s_ship;
+}
+#endif
+
+/* what its WIFI SCAN has heard: how busy each channel is, per cent, -1 not listened to yet; how many networks there are, the
+ * channel of the board's own and the quietest one, 0 not known. no network's name goes out this way */
+EMSCRIPTEN_KEEPALIVE const char *twin_air_now(void)
+{
+    static char b[160];
+    int n = snprintf(b, sizeof b, "{\"busy\":[");
+#if DESK_SQUARE
+    const air_t *a = &s_air;
+    for (int c = 1; c <= AIR_CH; c++) {
+        n += snprintf(b + n, sizeof b - (size_t)n, "%s%d", c > 1 ? "," : "", a->known[c] ? (int)(a->busy[c] * 100.0f + 0.5f) : -1);
+    }
+    const air_net_t *mine = air_mine(a);
+    snprintf(b + n, sizeof b - (size_t)n, "],\"nets\":%d,\"mine\":%d,\"quiet\":%d}", a->nets, mine ? mine->ch : 0, air_quietest(a));
+#else
+    snprintf(b + n, sizeof b - (size_t)n, "],\"nets\":0,\"mine\":0,\"quiet\":0}");
+#endif
+    return b;
+}
+
+#if RADAR_TUBE || RADAR_EPAPER
+// WATCH, as the board has it
+EMSCRIPTEN_KEEPALIVE void twin_watch(const char *list) { watch_set(&s_ui.watch, list); }
+#endif
+
+#if RADAR_TUBE
+/* what lights the side's lamp: a bit an event (light.h LIGHT_*), near 0..3 as HOW NEAR's steps, how long it stays */
+EMSCRIPTEN_KEEPALIVE void twin_light(int events, int near, int hold)
+{
+    for (int i = 0; i < LIGHT_EVENTS; i++) {
+        s_ui.light.on[i] = (uint8_t)(events >> i & 1);
+    }
+    s_ui.light.near = (uint8_t)near;
+    s_ui.light.hold = (uint8_t)hold;
+}
+#endif
+
+/* the sky over home now, by the board's own astronomy: how high the sun is, the moon's phase, and in how many seconds each
+ * of the two next rises and sets. 0: not today */
+EMSCRIPTEN_KEEPALIVE const char *twin_heavens(uint32_t utc)
+{
+    static char b[200];
+    const float lat = s_ui.cfg.lat, lon = s_ui.cfg.lon;
+    float high, az;
+    sun_place(lat, lon, utc, &high, &az);
+    const double d = astro_day(utc);
+    astro_body_t sun, moon;
+    astro_body(AST_SUN, d, &sun);
+    astro_body(AST_MOON, d, &moon);
+    snprintf(b, sizeof b, "{\"sun\":%.2f,\"phase\":%.4f,\"rise\":%d,\"set\":%d,\"moonrise\":%d,\"moonset\":%d}",
+             (double)high, (double)astro_moon_phase(&sun, &moon),
+             (int)astro_cross(AST_SUN, utc, lat, lon, -0.833f, 1), (int)astro_cross(AST_SUN, utc, lat, lon, -0.833f, 0),
+             (int)astro_cross(AST_MOON, utc, lat, lon, 0.125f, 1), (int)astro_cross(AST_MOON, utc, lat, lon, 0.125f, 0));
+    return b;
+}
+
+#if RADAR_EPAPER
+/* --- the e-paper as it prints: looked at when a key or a setting came and every 5 s, printed only where it differs, whole
+ * now and then. the board's own steps (firmware/main/main.c paper_due and its loop, epd.c disp_frame_end) --- */
+
+static int look_due(uint32_t now, int pressed)
+{
+    static uint32_t at;                                // when something was pressed: looked at a quarter of a second after it
+    if (pressed) {
+        at = now | 1u;
+    }
+    if (at && now - at >= 250u) {
+        at = 0;
+        s_seen_at = now;
+        return 1;
+    }
+    if (!s_seen_at || now - s_seen_at >= PAPER_LOOK_MS) {
+        s_seen_at = now | 1u;
+        return 1;
+    }
+    return 0;
+}
+
+static void key_did(const ui_cmd_t *cmd)
+{
+    if (cmd->cfg || cmd->opt || cmd->bare || cmd->names || cmd->watch) {
+        s_changed |= TWIN_CFG;
+    }
+}
+
+// what the panel does with the new picture: nothing, only the black and the white that moved, or all of it with its greys
+static int printed(uint32_t now)
+{
+    static uint8_t top[sizeof s_glass];
+    int flips = 0, debt = 0;
+    for (size_t i = 0; i < sizeof s_glass; i++) {
+        uint8_t a = s_paper[i], b = s_glass[i], out = 0;
+        for (int k = 0; k < 4; k++, a <<= 2, b <<= 2) {
+            const int want = a >> 6, has = b >> 6, flip = (want >= 2) != (has >= 2), after = flip ? (want >= 2 ? 3 : 0) : has;
+            flips += flip;
+            debt += after != want;
+            out = (uint8_t)(out << 2 | after);
+        }
+        top[i] = out;
+    }
+    if (!s_whole_at || paper_new_sheet || now - s_whole_at >= PAPER_WHOLE_MS || (debt > PAPER_DEBT && now - s_whole_at >= PAPER_GAP_MS)) {
+        paper_new_sheet = 0;
+        memcpy(s_glass, s_paper, sizeof s_glass);
+        s_whole_at = now | 1u;
+        return PRINT_WHOLE;
+    }
+    if (!flips) {
+        return PRINT_NONE;
+    }
+    memcpy(s_glass, top, sizeof s_glass);
+    return PRINT_TOP;
+}
+
+// a key (ui.h KEY_*), as if pressed on the board: the page of a radar with no board on it
+EMSCRIPTEN_KEEPALIVE void twin_key(int key, uint32_t now)
+{
+    ui_cmd_t cmd;
+    memset(&cmd, 0, sizeof cmd);
+    if (!ui_key_pend(&s_ui, key, now, &cmd)) {
+        if (s_keys_n < (int)sizeof s_keys) {
+            s_keys[s_keys_n++] = (uint8_t)key;
+        }
+        s_keys_shown = 0;
+        ui_key_wait(&s_ui, key);
+    }
+    look_due(now, 1);
+    key_did(&cmd);
+}
+
+// something was set: looked at in a quarter of a second, not in five
+EMSCRIPTEN_KEEPALIVE void twin_due(uint32_t now) { look_due(now, 1); }
+
+/* what the board does between two prints. 0 nothing, 1 it prints what moved, 2 all of it: the picture then by twin_glass */
+EMSCRIPTEN_KEEPALIVE int twin_print(uint32_t now, uint32_t utc)
+{
+    ui_cmd_t cmd;
+    memset(&cmd, 0, sizeof cmd);
+    if (!s_board && now - s_answered >= ANSWER_MS) {
+        answer(now);
+    }
+    sea_demo(now);
+    const uint32_t ship = s_ui.sea_sel;
+    if (s_keys_n && s_keys_shown) {                    // their third was printed black: now what they ask for
+        for (int i = 0; i < s_keys_n; i++) {
+            ui_key(&s_ui, s_keys[i], &cmd);
+        }
+        s_keys_n = s_keys_shown = 0;
+        paper_new_sheet = 1;
+        look_due(now, 1);
+    }
+    if (ui_pend_due(&s_ui, now)) {
+        ui_pend_take(&s_ui, &cmd);
+        look_due(now, 1);
+    }
+    key_did(&cmd);
+    ship_hand(ship);
+    if (s_ui.wx_page != s_page_told) {
+        s_page_told = s_ui.wx_page;
+        s_changed |= TWIN_PAGE;
+    }
+    told();
+    if (!look_due(now, 0)) {
+        return PRINT_NONE;
+    }
+    s_ui.net.utc = utc;
+    s_utc = utc;
+    s_ui.net.fetched = s_answered;
+    s_ui.air = s_air_said && s_ui.view == VIEW_AIR ? &s_air : NULL;
+    if (s_ui.air) {
+        air_tick(&s_air, now);
+    }
+    s_sky.keep = s_ui.sel;
+    s_ui.snap = s_sky;
+    ship_here();
+    ui_frame(&s_ui, now);
+    s_ship_shown = s_ui.sea_sel;
+    told();
+    if (paper_hold) {
+        look_due(now, 1);
+    }
+    if ((paper_hold && s_whole_at) || paper_still) {   // the first sheet does not wait for its map: the glass is empty
+        return PRINT_NONE;
+    }
+    for (int y0 = 0; y0 < GFX_PH; y0 += STRIP) {
+        canvas_t cv = { s_strip, y0, y0 + STRIP <= GFX_PH ? STRIP : GFX_PH - y0, 0 };
+        ui_strip(&s_ui, &cv);
+        paper_pack(&cv, s_paper);
+    }
+    s_keys_shown = s_keys_n != 0;
+    return printed(now);
+}
+
+// the glass after the last print, in the bytes a canvas wants
+EMSCRIPTEN_KEEPALIVE uint8_t *twin_glass(void)
+{
+    for (int y = 0; y < GFX_PH; y++) {
+        const uint8_t *row = s_glass + y * PAPER_STRIDE;
+        for (int x = 0; x < GFX_PW; x++) {
+            const uint32_t g = PAPER_LEVEL[row[x >> 2] >> (6 - 2 * (x & 3)) & 3];
+            s_rgba[y * GFX_PW + x] = 0xFF000000u | g << 16 | g << 8 | g;
+        }
+    }
+    return (uint8_t *)s_rgba;
+}
+#endif

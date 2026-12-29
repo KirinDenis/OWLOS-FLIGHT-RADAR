@@ -205,6 +205,7 @@ typedef struct {
     uint8_t ships;         /* SET's SHIPS AT: ui_t.home_text is where, as for home. "": round home again */
     uint8_t dome_up;       /* SKY's dome turned: keep ui_t.dome_up */
     uint8_t desk_bare;     /* the big desk's HIDE PANELS: keep ui_t.big.bare */
+    uint8_t desk_light;    /* the big desk's light, SET's DESK MAP: keep ui_t.big.look */
 } ui_cmd_t;
 
 #define TRAIL_GAP INT16_MIN       /* a trail point off the scope: the trail breaks there */
@@ -237,7 +238,7 @@ typedef struct {
 /* the big face's desk (ui_bigdesk.c): what it shows this frame, worked out once by bigdesk_frame, read by the strips. in
  * ui_t and not in the file's own: the boards with the moving layer draw the desk's background on the other core from
  * a copy of ui_t, while the next frame is worked out */
-enum { BIGL_AUTO, BIGL_DAY, BIGL_EVENING, BIGL_NIGHT, BIGLS };   /* the switch beside the clock, the site's map's */
+enum { BIGL_AUTO, BIGL_DAY, BIGL_EVENING, BIGL_NIGHT, BIGLS };   /* SET's DESK MAP: the light on the desk's own map */
 #define BIG_NEAR  3
 #define BIG_STARS 80
 #define BIG_LINES 40
@@ -261,14 +262,13 @@ typedef struct {
 } bigplane_t;
 #define BIG_CARD_ROWS 7                /* the owl's card's rows, as ui_desk.c's CARD_ROWS */
 typedef struct {
-    uint8_t  look;                 /* BIGL_*: what the switch says. not kept over a restart yet: AUTO at power on */
-    uint8_t  phase;                /* the light now: BIGL_DAY, BIGL_EVENING or BIGL_NIGHT */
+    uint8_t  look;                 /* BIGL_*: SET's DESK MAP */
     uint8_t  sky;                  /* the clock is known, and so the sun, the moon and the stars */
     uint8_t  bars, blink, home_hint, map;   /* the WiFi's bars; the owl's eyes shut; still the first home; a map to show */
-    float    el, az;               /* the sun from home, degrees, as the switch has it (DAY its noon, NIGHT half past ten) */
+    float    el, az;               /* the sun from home, degrees, as DESK MAP has it (DAY its noon, NIGHT half past ten) */
     float    day, lamps, stars, glow, tw;   /* what it does to the desk: the day's look, the roads' lights, the stars, the low
                                        sun's warmth, the dusk's blue (as the site's map has them) */
-    float    sky_el, sky_az, sky_day, sky_glow, sky_stars;   /* the real sun's, whatever the switch says: SKY's dome */
+    float    sky_el, sky_az, sky_day, sky_glow, sky_stars;   /* the real sun's, whatever DESK MAP says: SKY's dome */
     float    moon_el, moon_az, moon_ph;
     uint8_t  moon_lit;             /* percent */
     uint32_t pal[16], shore;       /* the map's kinds in this light (map.h M_*), and where the water meets the land */
@@ -430,6 +430,9 @@ typedef struct {
     uint8_t  backlight;    /* the screen's light, a step of UI_BACKLIGHTS, 0 the brightest. SET's BACKLIGHT, the firmware keeps it */
     uint8_t  night;        /* SET's NIGHT: 0 off, else the step the light goes down to while the sun is down at home */
     uint8_t  bl_pwm;       /* SET's DIMMING, the Waveshare 7's mod: the light dims by PWM on GPIO 6 (config.h RADAR_BL_GPIO6) */
+#if RADAR_DIM_PICTURE
+    uint16_t dim_k;        /* else the picture is drawn darker, k of 256 (gfx.h gfx_k). here a page sees that it changed */
+#endif
     /* the WiFi page and its keyboard. the keyboard types the home and the watch list too */
     int      wifi_scroll;
     char     wifi_ssid[33];

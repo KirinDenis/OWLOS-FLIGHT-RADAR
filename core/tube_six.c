@@ -172,7 +172,7 @@ static void ball_tables(void)
         const float t = by < 0 ? clampf((by + span) / span, 0, 1) : clampf(by / span, 0, 1);
         const uint32_t c = by < 0 ? (t < 0.62f ? mixc(sky[0], sky[1], t / 0.62f) : mixc(sky[1], sky[2], (t - 0.62f) / 0.38f))
                                   : (t < 0.4f ? mixc(earth[0], earth[1], t * 2.5f) : mixc(earth[1], earth[2], (t - 0.4f) / 0.6f));
-        S.by[i] = mixc(c, m(HIGH), cover(hl - fabsf(by)));
+        S.by[i] = mixc(gfx_by(c, dial6.k), m(HIGH), cover(hl - fabsf(by)));      // neither goes by m or o: as dark as the picture is here
         S.lat[i][0] = S.lat[i][1] = 0;
         for (int l = 0; l < 6; l++) {                  // the pitch ladder: 5 short, 10 and 20 long
             const float k = cover(hl - fabsf(by + (float)LAT[l] * ppd));

@@ -223,6 +223,9 @@
  * PWM on GPIO 6, the duty the light (lcd_wave7.c). off until set on the board (SET, VIEW, DIMMING) or by SET bl_pwm: without the mod GPIO 6 is
  * the J8 connector's sensor input, and a sensor plugged in there would fight it */
 #define RADAR_BL_GPIO6 (RADAR_DISPLAY == DISPLAY_WAVE7_800x480)
+/* and without the wire the picture itself is drawn darker: every colour on its way to the glass by gfx.h gfx_k, as SET's
+ * BACKLIGHT and NIGHT have it. the light behind the glass stays on, so its black gets no darker */
+#define RADAR_DIM_PICTURE (RADAR_DISPLAY == DISPLAY_WAVE7_800x480)
 
 /* WIFI SCAN listens to the air through the chip's own radio (firmware/main/air_radio.c). the P4 boards' WiFi is an
  * ESP32-C6 beside the P4, reached through ESP-Hosted, which passes no listening on: there the app says it cannot */

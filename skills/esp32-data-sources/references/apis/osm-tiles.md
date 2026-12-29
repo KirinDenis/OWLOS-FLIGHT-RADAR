@@ -72,6 +72,19 @@ maps-on-a-small-screen.md, "Peaks that look like motorways".
 Not-whole maps on the bench came from tiles that "came broken" over weak WiFi: at -84 dBm 3 of 112 maps, at -85 dBm 9 of 113, on
 the round C3 at -92 dBm 34 of 52 with 7 WiFi drops. Idle, every map was whole. [measured]
 
+## When the range is changed again before the tiles are here
+
+Seen on the 7" over weak WiFi, about 1.1 s a tile, 16 tiles a view: "it loads a strip of the map and no more". No tile had
+failed. Three things together [measured]:
+
+- The board finished the tiles of a range already left, then began the new one. Now the fetch asks between two tiles
+  whether another range is wanted, and stops.
+- Nothing showed until the last tile was in. Now what has come is put on the map every 2 s.
+- The planes, the weather and the ships were asked between two parts of the map, up to 10 s. Now the rest of the map goes
+  before the weather and the ships.
+
+The same switches of range on the same board and WiFi: the whole map 12 s after a change instead of 22, and 7 s instead of 17.
+
 ## The tile usage policy, and where the board stands
 
 Read 2026-11-04 from `operations.osmfoundation.org/policies/tiles/`. [docs]

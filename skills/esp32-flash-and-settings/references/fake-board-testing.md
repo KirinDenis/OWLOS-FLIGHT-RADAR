@@ -139,7 +139,7 @@ What it is for:
 - **The live screen of a board on the cable**: the board sends its planes as `OWLOS PLANE {json}` lines in the
   free networks' own words, so the twin reads them with the same `sky_read` the board uses and no CORS question
   comes up. A tap on either side goes to the other (`OWLOS SET`, `OWLOS PICK`, `OWLOS APP`; back: `OWLOS CFG`,
-  `OWLOS SEL`, `OWLOS WXPAGE`, `OWLOS APP`). State is kept in step, not lockstep, and neither side echoes. A
+  `OWLOS SEL`, `OWLOS WXPAGE`, `OWLOS APP`), and a picked ship either way (`OWLOS SEASEL`). State is kept in step, not lockstep, and neither side echoes. A
   board with a desktop sends what its tiles show (`OWLOS NET`, `OWLOS SEA`, `usb-console.md`); a twin starts on
   the radar and goes where the board says, so a board of a version before that keeps a twin of its own version.
 - **A test of the page's board path with no board**: the twin plus a fake port is the whole page.

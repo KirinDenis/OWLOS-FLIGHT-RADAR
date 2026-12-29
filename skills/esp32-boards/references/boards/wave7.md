@@ -90,6 +90,25 @@ dimmer is measured on the board, not picked by the eye's halving, nor guessed ag
 an owner's flash and a day); a floor that is one driver's goes in that board's driver, not in the steps every board
 shares.
 
+## Dimmer without any mod: the picture drawn darker (0.19, run here 2026-12-28)
+
+The stock light cannot be turned down, so the picture is: every colour times one factor k of 256. SET's DIMMING says
+PICTURE (`bl_pwm` 0) or GPIO 6 (the mod); `RADAR_DIM_PICTURE`, `gfx_k`, the board's settings line says `dim_pic`.
+
+- The factor for a step of p percent: `k = 256 * (0.2 + 0.8 * (p / 100)^0.6)`. 50% is 186, 25% is 140, 10% is 103. A
+  plain p / 100 leaves thin grey letters unreadable long before the eye calls the screen dark.
+- **Scale before the dither, not after**: 8-bit colour times k, then down to 565. After it, the dark steps show as bands.
+- Where the picture comes from tables, put k into the tables (light ramps, hues, dials, the map's paper) and make them
+  again once, as another colour is. The frame then costs the same: 21.3 ms a picture at 10% and at 100% [measured].
+- The planes and the beam go over the picture on their own way to the glass: they need the factor too.
+- One thing is always missed. Here the horizon ball kept 222 of 255 at 10%, its colours went past both helpers. The test
+  that found it: draw every page at 100% and at 10%, no pixel may be brighter than the step allows. Then the same on
+  the board, from its own frame [measured: nine screens, none over by more than a dither step].
+- What it is not: the light behind the glass stays on, so black glows a little in a dark room, and no power is saved
+  [reasoned].
+- After a change the beam is slower for about 25 s (11 pictures a second, 17 before): the pace takes the few late
+  pictures for a trend [measured].
+
 ## board.h
 
 ```c

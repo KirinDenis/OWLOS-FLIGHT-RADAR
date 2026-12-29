@@ -86,6 +86,9 @@ enum { S_RANGE, S_GROUND, S_WATCH, S_DIST, S_ALT, S_SPEED, S_TEMP, S_PRES, S_WIN
 #if RADAR_BL_GPIO6
        S_DIMMING,                                     /* the Waveshare 7's backlight mod (config.h) */
 #endif
+#if RADAR_BIG
+       S_DESKMAP,                                     /* the light on the big desk's own map (ui.h BIGL_*) */
+#endif
        S_LABELS, S_THEME, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_CARDS, S_FRAMES,
        S_FL_LO, S_FL_HI, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_SWEEP, S_BEAMSPD, S_BEAM, S_CLOCK, S_LOST, S_CONFLICT,
        S_SOURCE, S_SERVER, S_HOME,
@@ -134,7 +137,10 @@ static const struct { const char *label, *desc; int kind, tab; } ROWS[S_ROWS] = 
     { "BACKLIGHT",   "how bright the screen is",     K_BTN, RADAR_HAS_DIM && !RADAR_WEB ? T_VIEW : -1 },
     { "NIGHT",       "dimmer from dusk till dawn",   K_BTN, RADAR_HAS_DIM && !RADAR_WEB ? T_VIEW : -1 },
 #if RADAR_BL_GPIO6
-    { "DIMMING",     "needs the GPIO 6 backlight mod", K_BTN, T_VIEW },   /* issue #15: on/off till set */
+    { "DIMMING",     "the picture, or a GPIO 6 mod", K_BTN, RADAR_WEB ? -1 : T_VIEW },     /* issue #15's wire. the twin has no light */
+#endif
+#if RADAR_BIG
+    { "DESK MAP",    "day or night, AUTO by the sun", K_BTN, T_VIEW },
 #endif
     { "LABELS",      "names beside the planes",      K_BTN, T_VIEW },
 #if RADAR_TUBE
@@ -229,7 +235,7 @@ static const int8_t BT_ROWS[BTABS][BT_MAX] = {
 #if RADAR_BL_GPIO6
       S_DIMMING,
 #endif
-      S_FLIP, S_THEME, S_TOUCH, -1 },
+      S_DESKMAP, S_FLIP, S_THEME, S_TOUCH, -1 },
     { S_RANGE, S_UP, S_MAP, S_TURN_WX, S_TURN_LOOK, -1 },
     { S_GROUND, S_FL_LO, S_FL_HI, S_WATCH, -1 },
     { S_DIST, S_ALT, S_SPEED, S_TEMP, S_PRES, S_WIND, S_RAIN, -1 },
@@ -252,7 +258,7 @@ static const int8_t BT_ROWS[BTABS][BT_MAX] = {
 #if RADAR_BL_GPIO6
       S_DIMMING,
 #endif
-      S_FLIP, S_THEME, S_FRAMES, S_TOUCH, -1 },
+      S_DESKMAP, S_FLIP, S_THEME, S_FRAMES, S_TOUCH, -1 },
     { S_RANGE, S_UP, S_LOOK, S_TURN_WX, S_TURN_LOOK, S_MAP, S_NAMES, S_SWEEP, S_BEAMSPD, S_BEAM, S_CLOCK, -1 },
     { S_LABELS, S_CARDS, S_TYPE, S_BLOCK, S_AUTOPILOT, S_VECTORS, S_LOST, S_CONFLICT, S_GROUND, S_FL_LO, S_FL_HI, S_WATCH, -1 },
     { S_DIST, S_ALT, S_SPEED, S_TEMP, S_PRES, S_WIND, S_RAIN, -1 },
@@ -384,6 +390,10 @@ static int led_event(int i)
  * touch began it at once and the crosses took the taps after it */
 static int touch_asked(const ui_t *u) { return RADAR_BIG && u->cal_ask && u->now - u->cal_ask < 6000u; }
 
+#if RADAR_BIG
+static const char *const DESKMAP_NAME[BIGLS] = { "AUTO", "DAY", "DUSK", "NIGHT" };
+#endif
+
 static void value_text(const ui_t *u, int i, char *b, int sz)
 {
     const fr_cfg_t *c = &u->cfg;
@@ -403,7 +413,10 @@ static void value_text(const ui_t *u, int i, char *b, int sz)
         else snprintf(b, (size_t)sz, "OFF");
         break;
 #if RADAR_BL_GPIO6
-    case S_DIMMING: snprintf(b, (size_t)sz, u->bl_pwm ? "GPIO 6" : "OFF"); break;
+    case S_DIMMING: snprintf(b, (size_t)sz, u->bl_pwm ? "GPIO 6" : "PICTURE"); break;
+#endif
+#if RADAR_BIG
+    case S_DESKMAP: snprintf(b, (size_t)sz, "%s", DESKMAP_NAME[u->big.look % BIGLS]); break;
 #endif
     case S_LABELS: snprintf(b, (size_t)sz, c->labels ? "PICKED" : "ALL"); break;
     case S_THEME:  snprintf(b, (size_t)sz, "%s", UI_THEME[u->theme].name); break;
@@ -659,6 +672,13 @@ static int row_icon(const ui_t *u, canvas_t *cv, int i, float cx, float cy)
     case S_DIMMING:                                    // a sun half out
         ic_sun(cv, cx, cy, P_AMBER, 4);
         ic(cv, cx - 8.0f, cy + 8.0f, cx + 8.0f, cy - 8.0f, c);
+        return 1;
+#endif
+#if RADAR_BIG
+    case S_DESKMAP:                                    // the glass, the sun and the moon on it
+        ic_box(cv, cx - 8.0f, cy - 6.0f, cx + 8.0f, cy + 6.0f, c);
+        gfx_disc(cv, cx - 3.5f, cy, 2.4f, P_AMBER, 255);
+        gfx_disc(cv, cx + 3.5f, cy, 2.4f, P_VIOLET, 255);
         return 1;
 #endif
     case S_LABELS:                                     // a plane, its line, its card
@@ -1233,7 +1253,13 @@ void setup_act(ui_t *u, int hit, int longp, ui_cmd_t *cmd)
     case S_DIMMING:                                    // the mod's PWM on GPIO 6, or the expander's on and off alone
         u->bl_pwm ^= 1;
         cmd->bl_pwm = 1;
-        toast(u, u->bl_pwm ? "DIMMING ON GPIO 6" : "DIMMING OFF");
+        toast(u, u->bl_pwm ? "DIMMING ON GPIO 6" : "DIMMING THE PICTURE");
+        return;
+#endif
+#if RADAR_BIG
+    case S_DESKMAP:                                    // the desk's next background has it
+        u->big.look = (uint8_t)((u->big.look + 1) % BIGLS);
+        cmd->desk_light = 1;
         return;
 #endif
     case S_LABELS: c->labels ^= 1; break;
@@ -1549,7 +1575,10 @@ static int opt_word(const ui_t *u, int i, int k, char *b, int sz)
     case S_FRAMES: { static const char *const W[2] = { "GLOW", "PLAIN" }; w = W; break; }
     case S_SOURCE: { static const char *const W[2] = { "FREE", "FR24" }; w = W; break; }
 #if RADAR_BL_GPIO6
-    case S_DIMMING: { static const char *const W[2] = { "GPIO 6", "OFF" }; w = W; break; }
+    case S_DIMMING: { static const char *const W[2] = { "GPIO 6", "PICTURE" }; w = W; break; }
+#endif
+#if RADAR_BIG
+    case S_DESKMAP: w = DESKMAP_NAME; n = BIGLS; break;
 #endif
     case S_NAMES:  { static const char *const W[3] = { "SOFT", "THIN", "BOLD" }; w = W; n = 3; break; }
     case S_SWEEP:  { static const char *const W[4] = { "OFF", "SOFT", "MEDIUM", "CLASSIC" }; w = W; n = 4; break; }
@@ -1702,7 +1731,11 @@ static void summary(const ui_t *u, int t, char *b, int sz)
     case BT_SCREEN:
         value_text(u, S_THEME, x, sizeof x);
         value_text(u, S_BACKLIGHT, y, sizeof y);
-        snprintf(b, (size_t)sz, "%s %s", x, y);
+        if (RADAR_WEB) {                               // the twin has no light of its own
+            snprintf(b, (size_t)sz, "%s", x);
+        } else {
+            snprintf(b, (size_t)sz, "%s %s", x, y);
+        }
         break;
     case BT_RADAR:
         value_text(u, S_RANGE, x, sizeof x);
@@ -2615,11 +2648,16 @@ static void screen_view(ui_t *u, canvas_t *cv, int i)
             gfx_line(cv, (float)(x + uu(40)), y1, (float)(x + uu(40)), y0, l, c, 255);
             gfx_line(cv, (float)(x + uu(40)), y0, (float)(x + w - uu(6)), y0, l, c, 255);
         }
-        txt(cv, &FONT_SMALL, u->bl_pwm ? "GPIO 6: ANY STEP" : "ON OR OFF ONLY", mid, (float)(below + uu(66)), C_FOCUS, 255, T_CENTRE, 0);
-        txt(cv, &FONT_TINY, "THE BACKLIGHT MOD", mid, (float)(below + uu(84)), C_QUIET, 255, T_CENTRE, T_SPACED);
+        txt(cv, &FONT_SMALL, u->bl_pwm ? "GPIO 6: THE LIGHT" : "THE PICTURE DARKER", mid, (float)(below + uu(66)), C_FOCUS, 255, T_CENTRE, 0);
+        txt(cv, &FONT_TINY, u->bl_pwm ? "THE BACKLIGHT MOD" : "NO MOD NEEDED", mid, (float)(below + uu(84)), C_QUIET, 255, T_CENTRE, T_SPACED);
         break;
     }
 #endif
+    case S_DESKMAP:                                    // the light on the desk's own map: a 3D map from the site has its own
+        txt(cv, &FONT_MEDIUM, v, mid, (float)(below + uu(22)), C_FOCUS, 255, T_CENTRE, 0);
+        txt(cv, &FONT_TINY, u->big.look == BIGL_AUTO ? "AS THE SUN STANDS AT HOME" : "WHATEVER THE HOUR", mid, (float)(below + uu(44)), C_DIM, 255, T_CENTRE, T_SPACED);
+        if (bigdesk_pictured(u)) txt(cv, &FONT_TINY, "THE 3D MAP HAS ITS OWN", mid, (float)(below + uu(62)), C_LOW, 255, T_CENTRE, T_SPACED);
+        break;
     case S_FLIP:
         txt(cv, &FONT_MEDIUM, v, mid, (float)(below + uu(22)), C_FOCUS, 255, T_CENTRE, 0);
         txt(cv, &FONT_TINY, u->cfg.flip ? "FOR A GLASS HUNG UPSIDE DOWN" : "AS IT CAME", mid, (float)(below + uu(44)), C_DIM, 255, T_CENTRE, T_SPACED);

@@ -669,6 +669,7 @@ void ovl_build_begin(const ovl_beam_t *b)
 static inline uint32_t to_word_d(uint32_t p, unsigned d)
 {
     const unsigned a = p >> 24;
+    if (gfx_k < 256u) p = gfx_by(p, gfx_k);           // what is under is as dark already: how much shows through stays
     unsigned r = (((p >> 16) & 255) + (d >> 1)) >> 3, g = (((p >> 8) & 255) + (d >> 2)) >> 2, b = ((p & 255) + (d >> 1)) >> 3;
     if (r > 31) r = 31;
     if (g > 63) g = 63;
@@ -1182,6 +1183,7 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
 {
     M->on = b->on && b->turn_ms;
     if (!M->on) return;
+    const unsigned dk = gfx_k;                         // the picture drawn darker (gfx.h): the beam's light and the glass with it
     M->ang0 = ang;
 #if RADAR_OVERLAY_COLS
     M->cx = b->cy;
@@ -1199,7 +1201,8 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
     M->ang = ang;
     const float step = 90.0f / LEVELS;
     M->fade = b->fade > 0 && b->fade < 8 ? b->fade : 0;
-    const unsigned gr = (b->glass >> 19) & 31u, gg = (b->glass >> 10) & 63u, gb = (b->glass >> 3) & 31u;
+    const uint32_t glass = gfx_by(b->glass, dk);
+    const unsigned gr = (glass >> 19) & 31u, gg = (glass >> 10) & 63u, gb = (glass >> 3) & 31u;
     fade_setup(M, M->fade);
     const int nlev = LEVELS + M->nfar;
 #if RADAR_OVERLAY_COLS
@@ -1268,7 +1271,7 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
     const unsigned tk = b->bright == 2 ? 200u : b->bright == 1 ? 150u : 80u, ek = b->bright == 2 ? 255u : b->bright == 1 ? 235u : 190u;
     for (int k = 0; k < LEVELS; k++) {                 // ui_scope.c's trail: 80 f^2 at the step's middle
         unsigned behind = (unsigned)((k * 2 + 1) * 256 / (2 * LEVELS)), f = 256 - behind;
-        M->tadd[k] = spread_scaled(b->prim, tk * f * f >> 16);
+        M->tadd[k] = spread_scaled(b->prim, (tk * f * f >> 16) * dk >> 8);
     }
     /* SWEEP MEDIUM and CLASSIC: the scope as a phosphor (fe_at, fade_setup), in eighths (fade8_span: shifts, no multiply).
      * towards the glass, not to black: the glass stays, what is on it goes */
@@ -1309,7 +1312,7 @@ static BEAM_ATTR void beam_frame(beam_t *M, const ovl_beam_t *b, float ang)
         int cov = i * 16 + 8;
         if (cov > 333) cov = 333;
         const unsigned e = (ek * (unsigned)cov) >> 8;
-        M->eadd[i] = spread_scaled(b->focus, e > 256u ? 256u : e);
+        M->eadd[i] = spread_scaled(b->focus, (e > 256u ? 256u : e) * dk >> 8);
     }
 }
 

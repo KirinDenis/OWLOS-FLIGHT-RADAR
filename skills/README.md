@@ -60,6 +60,9 @@ descriptions, opens the `SKILL.md` that fits the job, and then only the referenc
   site (a tower of time in WebGL, the code growing as in Gource, a dial of versions), the release film made from
   the firmware's own drawing code, filming a page frame by frame in a hidden browser, the release post and replies
   to questions. Not tied to ESP32.
+- [browser-instrument-panel](browser-instrument-panel/SKILL.md): a device's settings in a web page as real-looking
+  hardware: toggles, knobs, lamps, needles under glass, by day and by night, with recorded sounds, in three.js and fast
+  on a weak PC. The scheme first. Not tied to ESP32.
 - [narrated-video](narrated-video/SKILL.md): a narrated film with no microphone and no editor: which local voice
   to choose (Kokoro), where to download music and effects and what their licences allow, which free synthesizer to make
   them in, and one generic ffmpeg script that lays it all out from the voice's lengths, ducks the music under the

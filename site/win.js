@@ -190,14 +190,43 @@ class Win {
 }
 
 export class Desk {
-  constructor(el) {
+  /* map: what stands at the page's top, the windows over it keep to its foot */
+  constructor(el, map) {
     this.el = el;
+    this.map = map;
     this.z = 10;
     this.wins = new Map();
     this.tray = document.createElement('div');         // the minimized ones, in the corner
     this.tray.id = 'tray';
     document.body.append(this.tray);
     addEventListener('resize', () => this.layout());
+    this.far = this.fromMap();
+    new ResizeObserver(() => this.stay()).observe(document.body);
+  }
+
+  fromMap() {
+    return this.el.getBoundingClientRect().top - this.map.getBoundingClientRect().bottom;
+  }
+
+  /* what stands between the map and the desk grew or went, a board's tile opened: the desk itself moves with it, a window
+   * that lies higher than the desk, over the map, stays where it is over the map. not under the map's whole window: the
+   * desk is back in its place after it */
+  stay() {
+    if (document.body.classList.contains('mapfull')) {
+      return;
+    }
+    const by = this.fromMap() - this.far;
+    if (Math.abs(by) < 1) {
+      return;
+    }
+    this.far += by;
+    for (const w of this.wins.values()) {
+      if (w.at?.y < 0 && !w.docked) {
+        w.at.y -= by;
+        w.place();
+      }
+    }
+    requestAnimationFrame(() => this.layout());
   }
 
   flat() {

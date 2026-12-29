@@ -140,9 +140,9 @@ enum {
     HIT_WXPAGE = 30,               /* the WEATHER look's dial or graph: its next page */
     HIT_LOOK_BACK = 31,            /* the look's button, its left half: the look before. HIT_LOOK, the right half: the next */
     HIT_ROW = 40,                  /* + list row */
-    HIT_SDEC = 100, HIT_SINC = 160, HIT_SBTN = 220,  /* setup rows: 60 at most (S_ROWS, ui_pages.c) */
-    HIT_NET = 280,                 /* + a network on the WiFi page */
-    HIT_KEY = 300                  /* + a key of the keyboard */
+    HIT_SDEC = 100, HIT_SINC = 172, HIT_SBTN = 244,  /* setup rows: 72 at most (S_ROWS, ui_pages.c) */
+    HIT_NET = 316,                 /* + a network on the WiFi page */
+    HIT_KEY = 340                  /* + a key of the keyboard, 40 of them: under HIT_DESK */
 };
 
 // which of the panel's buttons x is on: of two (BTN2_W), the second and third's numbers; or of three
@@ -156,6 +156,11 @@ static inline int btn_hit(int x, int two)
  * a keyboard and the RPi LCD has no touch: the site sends the WiFi there */
 #ifndef RADAR_WEB
 #define RADAR_WEB 0                                    /* web/: the screen in a page, the board has the WiFi */
+#endif
+#if RADAR_WEB && RADAR_EPAPER
+/* what the board's keys mean now, as the strip at the glass's edge says it: 0 MENU, 1 the dial up, 2 pressed, 3 down, 4 EXIT.
+ * "" nothing. the site's panel says it beside its own keys (web/twin.c) */
+const char *paper_key_word(const ui_t *u, int key);
 #endif
 #define UI_WIFI_PAGE (RADAR_HAS_TOUCH && !RADAR_ROUND && !RADAR_WEB)
 /* the LED's events lit on the screen (ui_t.alarm): every board's own screen but paper, whose picture cannot
@@ -690,7 +695,8 @@ void bigdesk_frame(ui_t *u);                         /* once a frame, at the end
 void bigdesk_draw(ui_t *u, canvas_t *cv);            /* a strip: the background's layer, or all of the desk */
 void bigdesk_top(ui_t *u, canvas_t *cv);             /* a strip of its moving layer (RADAR_OVERLAY) */
 int  bigdesk_hit(const ui_t *u, int x, int y);       /* x, y the layout's, as the touch has them */
-int  bigdesk_act(ui_t *u, int hit, ui_cmd_t *cmd);   /* 1: one of its own, done (the day and night switch, the panels) */
+int  bigdesk_act(ui_t *u, int hit, ui_cmd_t *cmd);   /* 1: one of its own, done (the panels away, or back) */
+int  bigdesk_pictured(const ui_t *u);                  /* 1: a kept picture of this home is under the desk, not its own map */
 int  bigdesk_frost_ground(const ui_t *u, canvas_t *cv);   /* SET's ground: the desk's picture frosted. 0: none */
 uint32_t bigdesk_glass_op(void);                       /* the windows' glass over the picture, of 256: darker over a day's */
 int  bigdesk_thumb(const ui_t *u, canvas_t *cv, int x, int y, int s, int r);   /* SET's SCREEN tab: the picture small */
@@ -699,7 +705,6 @@ void bigdesk_aim(int app, float *dx, float *dy);     /* which way the owl looks 
 #if RADAR_OVERLAY
 void bigdesk_top_info(const ui_t *u, ui_top_t *t);
 #endif
-#define BIG_H_LOOK 50                                /* + BIGL_*: the switch, HIT_DESK + it */
 /* ui_desk.c's apps (A_*) and taps (H_*) the big desk answers with: the same numbers, ui_desk.c checks they are */
 enum { DESK_A_RADAR, DESK_A_SKY, DESK_A_WEATHER, DESK_A_SHIPS, DESK_A_SCAN, DESK_A_MAP };
 #define DESK_H_APP  0

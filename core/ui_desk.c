@@ -88,9 +88,9 @@ enum { ST_OK, ST_SLOW, ST_FAIL, ST_NOWIFI, ST_STANDBY, ST_IDLE, ST_NONE, ST_BOAR
 enum { DC_NONE, DC_HUB, DC_SUN, DC_MOON, DC_UP };
 enum { H_APP = 0, H_HUB = 10, H_GEAR = 11, H_HOME = 12, H_SUN = 31, H_MOON = 32, H_GOLD = 33, H_CARD = 40, H_THEME = 41 };   /* H_THEME + the colours' number */
 #if RADAR_BIG
-_Static_assert(DESK_H_APP == H_APP && DESK_H_GEAR == H_GEAR && DESK_H_HOME == H_HOME && BIG_H_LOOK > H_THEME + 8 &&
-               HIT_DESK + BIG_H_LOOK + BIGLS <= HIT_DESK_HOME, "ui_int.h DESK_H_* are the desk's H_*");
-_Static_assert(DESK_H_HUB == H_HUB && DESK_H_CARD == H_CARD && DESK_H_THEME == H_THEME && BIG_H_PANELS >= BIG_H_LOOK + BIGLS &&
+_Static_assert(DESK_H_APP == H_APP && DESK_H_GEAR == H_GEAR && DESK_H_HOME == H_HOME,
+               "ui_int.h DESK_H_* are the desk's H_*");
+_Static_assert(DESK_H_HUB == H_HUB && DESK_H_CARD == H_CARD && DESK_H_THEME == H_THEME && BIG_H_PANELS > H_THEME + 8 &&
                BIG_H_MAP > BIG_H_PANELS && HIT_DESK_MAP < HIT_DESK_HOME, "ui_int.h DESK_H_* are the desk's H_*: the owl's card's too");
 #endif
 

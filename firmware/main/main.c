@@ -97,7 +97,10 @@ static volatile int      s_sea_at_new;     // the site or the fetch task changed
 static uint8_t           s_map_light;      // the desk's MAP light or dark: store_load_map_light. the screen task's
 static int16_t           s_dome_up;        // SKY's dome turned this far: store_load_dome_up. the screen task's
 #if RADAR_BIG
-static uint8_t           s_desk_bare;      // the big desk's HIDE PANELS: store_load_desk_bare. the screen task's
+static uint8_t           s_desk_bare;      // the big desk's HIDE PANELS: store_load_desk_bare. under s_lock
+static volatile int      s_desk_bare_new;  // the site changed it: the screen takes it
+static uint8_t           s_desk_light;     // SET's DESK MAP, BIGL_*: store_load_desk_light. under s_lock
+static volatile int      s_desk_light_new; // the site changed it: the screen takes it
 #endif
 static int               s_start;          // the app it starts in (core/ui.h ui_start_now): store_load_start. the screen task's
 #define START_SETTLE_MS 3000               /* kept once it has stayed this long: an app passed through is not written */
@@ -325,7 +328,7 @@ static void map_service(const fr_cfg_t *c)
 #endif
     if (!same) map_plan(&s_plan, c->lat, c->lon, kpx, w, h, disc);   // a retry asks for the same tiles again
     s_map_try = now_ms();
-    int kept = tiles_fetch(s_plan.tiles, s_plan.ntiles);      // the missing ones, when the WiFi is up
+    int kept = tiles_fetch(s_plan.tiles, s_plan.ntiles, NULL);   // the missing ones, when the WiFi is up
     uint32_t low_fetch = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
     if (same && kept <= s_map_read) return;                   // nothing new to show
     /* a new range or turn with none of its tiles here yet: the map shown stays, the scope scales it by
@@ -705,6 +708,7 @@ static volatile int      s_names_new;      // the site changed it: the screen ta
 /* the weather and the look taking turns, SET's WEATHER FOR and LOOK FOR or the site: minutes (core/ui.c ui_turn) */
 static uint8_t           s_turn_wx, s_turn_look;   // store_load_turns. under s_lock
 static volatile int      s_turns_new;      // the site changed them: the screen takes them
+static volatile int      s_turns_again;    // a hand is at work on the site: they are counted from now on, as after a finger
 /* SET's ON SCREEN or the site's led_screen: the LED's events light the screen too (core/ui.h screen_alarm) */
 static uint8_t           s_screen_alarm = 1;   // store_load_screen_alarm. under s_lock
 static volatile int      s_screen_alarm_new;   // the site changed it: the screen takes it
@@ -900,6 +904,7 @@ static void sea_reach(const fr_cfg_t *c, float *km_e, float *km_n)
 static void to_sea(void *ctx, const char *data, int len) { sea_read((sea_reader_t *)ctx, data, len); }
 
 static volatile int s_sea_tell;                        // a GET: the ships to the page again, at the fetch task's next pass
+static volatile uint32_t s_ship_told;                  // the picked ship the page knows of (OWLOS SEASEL), 0 none
 static volatile int      s_air_tell;                   // WIFI SCAN: all it has heard to the page (air_step)
 static air_at_t          s_air_ask;                    // under s_lock: where the page's twin has its picture
 static volatile int      s_air_asked;
@@ -930,7 +935,7 @@ static void sea_out(void)
         for (int k = 0; here && n > TELL && k < s_sea[s_sea_cur].n; k++) nearer += s_sea[s_sea_cur].v[k].dist < v.dist;
         unlock();
         if (!here) break;
-        if (nearer >= TELL) continue;
+        if (nearer >= TELL && v.mmsi != s_ship_told) continue;   // and the picked one, however far
         if (sea_feature_json(line, sizeof line, &v, now, utc) > 0) printf("OWLOS SHIP %s\n", line);
     }
     printf("OWLOS SEA END %d\n", n);
@@ -1177,6 +1182,11 @@ static int               s_key_n, s_key_shown;         // how many; the picture 
 static volatile int      s_pick_new;
 static uint32_t          s_sel_told;                   // the picked plane the page knows of
 static volatile int      s_sel_again;                  // SKY ON: a page come again (a reload) knows none, told it as the middle
+#if DESK_SQUARE
+static volatile uint32_t s_ship_ask;                   // OWLOS SEASEL from the page: the ship picked there, by its radio's number
+static volatile int      s_ship_new;
+static volatile int      s_ship_tell;                  // a GET, or one asked for: said again
+#endif
 static volatile int      s_mid_told = -1;              // the middle the page knows of (OWLOS MID): 1 round a plane followed,
 static float             s_mid_told_lat, s_mid_told_lon;   // 0 home, -1 tell it again
 static volatile int      s_wxpage_told = -1;           // the WEATHER look's page the page knows of, -1: tell it again (a GET)
@@ -1602,6 +1612,10 @@ static void fetch_task(void *arg)
             update_check();
             s_fp = FP_ALIVE;
             alive_report();
+#if RADAR_TUBE
+            s_fp = FP_MAP;
+            tube_tiles(99, refused);                   // the rest of the map before the weather and the ships: they took up to 10 s more
+#endif
             s_fp = FP_OTHER;
             wx_service(&c);
 #if RADAR_TUBE
@@ -1630,7 +1644,7 @@ static void fetch_task(void *arg)
         unlock();
 #if RADAR_TUBE
         s_fp = FP_MAP;
-        tube_tiles(99, refused);
+        tube_tiles(99, refused);                       // and what was asked for in the meantime
 #endif
         s_fp = FP_IDLE;
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(every)); // a new setting cuts the wait short
@@ -1675,7 +1689,7 @@ static void say_cfg(void)
      * waited ~90 ms at 115200 baud for every GET and every step of a held + (the 2026-11-27 review).
      * the line itself from the heap while it is said: static, its 2 KB were the 2.8" CYD's heap for good,
      * which its map tiles need (2026-12-01). no memory for it: printed under the lock, as up to 0.16 */
-    static char ssid[70], place[84], country[68], watch[WATCH_TEXT], dim[80], units[112], turns[96], nets[NETS_KEPT * 72];
+    static char ssid[70], place[84], country[68], watch[WATCH_TEXT], dim[80], units[112], turns[112], nets[NETS_KEPT * 72];
     char *line = malloc(CFG_LINE);
     if (s_say) xSemaphoreTake(s_say, portMAX_DELAY);
     lock();
@@ -1684,6 +1698,10 @@ static void say_cfg(void)
     /* FREE SERVER, and 1 where TOUCH aligns the screen (the site's TOUCH row asks it with "touch":1). 0.18.1 on */
     const int nu = (int)strlen(turns);
     snprintf(turns + nu, sizeof turns - (size_t)nu, ",\"server\":%d,\"touch\":%d", s_cfg.server < FREE_SERVERS ? s_cfg.server : 0, RADAR_HAS_TOUCH);
+#if RADAR_BIG
+    const int nb = (int)strlen(turns);                 // the desk's windows put away, the light on its map: the page's twin has them so too
+    snprintf(turns + nb, sizeof turns - (size_t)nb, ",\"desk_bare\":%d,\"desk_light\":%d", s_desk_bare, s_desk_light);
+#endif
     dim[0] = 0;
 #if RADAR_HAS_DIM
     /* only where the light turns down: the site shows them then. backlights: how many steps this firmware has, so the
@@ -1691,7 +1709,8 @@ static void say_cfg(void)
     snprintf(dim, sizeof dim, ",\"backlight\":%d,\"night\":%d,\"backlights\":%d", s_backlight, s_night, UI_BACKLIGHTS);
 #endif
 #if RADAR_BL_GPIO6
-    snprintf(dim + strlen(dim), sizeof dim - strlen(dim), ",\"bl_pwm\":%d", s_bl_pwm);   // the Waveshare 7's mod: dims on GPIO 6
+    /* the Waveshare 7's mod: dims on GPIO 6. dim_pic: without it the picture is drawn darker (0.19's first beta did not) */
+    snprintf(dim + strlen(dim), sizeof dim - strlen(dim), ",\"bl_pwm\":%d,\"dim_pic\":%d", s_bl_pwm, RADAR_DIM_PICTURE);
 #endif
     /* the weather's units, 0 each home's country's own, and that country's two letters ("" not known yet): the site
      * shows what AUTO is. made here, not in the printf: its arguments are what fills the console's stack */
@@ -2040,6 +2059,7 @@ static void on_line(const char *line)
 #if DESK_SQUARE
         s_sea_tell = 1;
         s_air_tell = 1;
+        s_ship_tell = 1;
 #endif
         say_cfg();
 #if DISP_EPD
@@ -2057,6 +2077,11 @@ static void on_line(const char *line)
     }
 #endif
 #if DESK_SQUARE
+    if (!strncmp(line, "OWLOS SEASEL ", 13)) {         // or picked a ship, 0: let go
+        s_ship_ask = (uint32_t)strtoul(line + 13, NULL, 10);
+        s_ship_new = 1;
+        return;
+    }
     if (!strncmp(line, "OWLOS AIR AT ", 13)) {         // and turned WIFI SCAN's page, or picked a network
         air_at_t at;
         if (sscanf(line + 13, "%hu %hu %hu %hu", &at.page, &at.find, &at.ch, &at.id) != 4) return;
@@ -2207,6 +2232,7 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
     unlock();
     double v;
     int wifi = 0;
+    s_turns_again = 1;
     const int ssid_got = json_str(j, "ssid", sec->ssid, sizeof sec->ssid);
     const int pass_got = json_str(j, "pass", sec->pass, sizeof sec->pass);
     if (ssid_got || pass_got) wifi = 1;
@@ -2254,6 +2280,22 @@ static void on_set(const char *j, secrets_t *sec, nets_t *nets)
         unlock();
         store_save_bare((int)v);
     }
+#if RADAR_BIG
+    if (json_num(j, "desk_bare", &v) && (v == 0 || v == 1) && (uint8_t)v != s_desk_bare) {   // the desk's windows away or back
+        lock();
+        s_desk_bare = (uint8_t)v;
+        s_desk_bare_new = 1;
+        unlock();
+        store_save_desk_bare((int)v);
+    }
+    if (json_num(j, "desk_light", &v) && v >= 0 && v < BIGLS && (uint8_t)v != s_desk_light) {   // the light on its own map
+        lock();
+        s_desk_light = (uint8_t)v;
+        s_desk_light_new = 1;
+        unlock();
+        store_save_desk_light((int)v);
+    }
+#endif
 #if RADAR_HAS_DIM
     if (json_num(j, "backlight", &v) && v >= 0 && v < UI_BACKLIGHTS) {   // the screen's light, from the site
         lock();
@@ -3989,6 +4031,7 @@ static void ui_task(void *arg)
     s_ui.map_light = s_map_light;                      // and the map light or dark
 #if RADAR_BIG
     s_ui.big.bare = s_desk_bare;                       // the big desk's windows put away, as they were left
+    s_ui.big.look = s_desk_light;                      // and the light on its map
 #endif
 #endif
 #if DESK_SQUARE
@@ -4199,6 +4242,21 @@ static void ui_task(void *arg)
             s_app_told = ui_app_now(&s_ui);            // the page knows it: it asked
         }
 #endif
+#if DESK_SQUARE
+        if (s_ship_new && !s_app_ask) {                // after the window it was picked in, which comes first
+            s_ship_new = 0;
+            const uint32_t ship = s_ui.sea_on ? s_ship_ask : 0;
+#if RADAR_TUBE
+            tube_ship_pick(&s_ui, ship);
+#else
+            s_ui.sea_sel = ship;
+#endif
+            s_ship_tell = 1;                           // said back: the site sends one that got lost again
+#if DISP_EPD
+            paper_due(now, 1);
+#endif
+        }
+#endif
         if (s_turns_new) {                             // the site's: the weather's turns
             lock();
             s_ui.turn_wx = s_turn_wx;
@@ -4212,7 +4270,9 @@ static void ui_task(void *arg)
             s_screen_alarm_new = 0;
             unlock();
         }
-        if (ui_turn(&s_ui, now, finger || ev || key, &cmd)) {   // the weather came by itself, or the look again
+        const int again = s_turns_again;
+        s_turns_again = 0;
+        if (ui_turn(&s_ui, now, finger || ev || key || again, &cmd)) {   // the weather came by itself, or the look again
             ESP_LOGI(TAG, "the look turned by itself: %d", s_ui.cfg.look);
 #if DISP_EPD
             disp_full_next();                          // a whole new sheet, as a key's look
@@ -4518,9 +4578,30 @@ static void ui_task(void *arg)
             ESP_LOGI(TAG, "sky: the dome turned, %d at its top", s_ui.dome_up);
         }
 #if RADAR_BIG
-        if (cmd.desk_bare) {                           // the big desk's panels put away or back (the owl's card)
+        if (s_desk_bare_new) {                         // the site's
+            lock();
+            s_ui.big.bare = s_desk_bare;
+            s_desk_bare_new = 0;
+            unlock();
+        }
+        if (cmd.desk_bare) {                           // the big desk's panels put away or back (the owl's card, the map)
+            lock();
+            s_desk_bare = s_ui.big.bare;
+            unlock();
             store_save_desk_bare(s_ui.big.bare);
             ESP_LOGI(TAG, "desk: the panels %s", s_ui.big.bare ? "put away" : "back");
+        }
+        if (s_desk_light_new) {                        // the light on its map, the site's
+            lock();
+            s_ui.big.look = s_desk_light;
+            s_desk_light_new = 0;
+            unlock();
+        }
+        if (cmd.desk_light) {                          // SET's DESK MAP
+            lock();
+            s_desk_light = s_ui.big.look;
+            unlock();
+            store_save_desk_light(s_ui.big.look);
         }
 #endif
 #endif
@@ -4562,7 +4643,7 @@ static void ui_task(void *arg)
         }
         if (page_there()) {                            // and what a finger did here goes there
             if (cmd.cfg || cmd.opt || cmd.help || cmd.bare || cmd.backlight || cmd.night || cmd.alerts || cmd.units || cmd.names ||
-                cmd.turns || cmd.screen_alarm || cmd.bl_pwm)
+                cmd.turns || cmd.screen_alarm || cmd.bl_pwm || cmd.desk_bare || cmd.desk_light)
                 say_cfg();
             if (s_ui.sel != s_sel_told || (s_sel_again && s_ui.sel)) {   // picked or let go, or one picked and a page
                 s_sel_told = s_ui.sel;                 // that may know none (SKY ON): before the middle round it, MID
@@ -4606,6 +4687,13 @@ static void ui_task(void *arg)
                 s_app_told = app;
                 if (app < UI_APPS) printf("OWLOS APP %s\n", ui_app_word(app));
             }
+#if DESK_SQUARE
+            if (s_ui.sea_sel != s_ship_told || s_ship_tell) {   // a ship picked here or let go. after its window: opening one lets go
+                s_ship_tell = 0;
+                s_ship_told = s_ui.sea_sel;
+                printf("OWLOS SEASEL %u\n", (unsigned)s_ship_told);
+            }
+#endif
 #if DISP_EPD
             if (s_ui.desk.focus != s_focus_told) {     // the desk's card the dial is on: the page's twin frames the same one
                 s_focus_told = s_ui.desk.focus;
@@ -4830,6 +4918,17 @@ static void ui_task(void *arg)
         int light_to = ui_backlight_pct(s_ui.backlight);
         if (dark && s_ui.night && ui_backlight_pct(s_ui.night) < light_to) light_to = ui_backlight_pct(s_ui.night);
         if (!RADAR_HAS_DIM) light_to = 100;
+#if RADAR_DIM_PICTURE
+        /* no wire to GPIO 6: the light is on, the picture itself is drawn that much darker, from the next frame on. at once,
+         * not 10% a frame: the tube makes its colours again for each */
+        const int k = s_ui.bl_pwm ? 256 : gfx_k_of(light_to);
+        if (k != s_ui.dim_k) {
+            s_ui.dim_k = (uint16_t)k;
+            gfx_k = (uint16_t)k;
+            ESP_LOGI(TAG, "the picture drawn at %d of 256", k);
+        }
+        if (!s_ui.bl_pwm) light_to = 100;
+#endif
         if (light != light_to) {
             if (RADAR_DISPLAY == DISPLAY_WAVE7B_1024x600) light = light_to;
             else if (light < light_to) light = light + 10 < light_to ? light + 10 : light_to;
@@ -5043,6 +5142,7 @@ void app_main(void)
     s_dome_up = (int16_t)store_load_dome_up();
 #if RADAR_BIG
     s_desk_bare = (uint8_t)store_load_desk_bare();
+    s_desk_light = (uint8_t)store_load_desk_light();
 #endif
     s_start = store_load_start();
     const int light = store_load_map_light();          // never kept: CLASSIC left up was the light map

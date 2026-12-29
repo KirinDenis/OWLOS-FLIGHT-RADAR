@@ -338,8 +338,9 @@ uint8_t *tiles_copy(const tile_id_t *t, uint8_t *room, uint32_t size, uint32_t *
     return to;
 }
 
-int tiles_fetch(const tile_id_t *t, int n)
+int tiles_fetch(const tile_id_t *t, int n, int (*next)(int got))
 {
+    (void)next;                        // nothing is waited for here
     const uint32_t now = ms_now();
     int kept = 0;
     for (int k = 0; k < n; k++) {

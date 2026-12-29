@@ -19,13 +19,13 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
   with SUNSET and SUNRISE; SHIPS, a scope of the ships round home with how many there are, how many move and the
   nearest. A tap on a window opens its app over the whole screen, MAP and WIFI SCAN are keys at the foot, and the
   house brings the desk back. The top line has the place (SET YOUR HOME till there is one), the clock and the
-  date, the WiFi and the gear. Over the board's own map AUTO, the sun, the sunset and the moon set the map's
-  light; after a restart it is AUTO again. Till the weather has said home's time zone the clock is UTC, and the
-  date line says so. The owl's card, THIS BOARD, says how the board is doing, as on the small desks, and has the
+  date, the WiFi and the gear. The board's own map is light by day and dark by night, by
+  the sun over home; SET, SCREEN, DESK MAP keeps it at DAY, DUSK or NIGHT (`desk_light`). Till the weather has said
+  home's time zone the clock is UTC, and the date line says so. The owl's card, THIS BOARD, says how the board is doing, as on the small desks, and has the
   colours and HIDE PANELS. SET has six tabs there: SCREEN, RADAR, PLANES, UNITS, ALARM and DATA. The 4.3" 480x272
   boards and the P4 boards keep 0.18's desktop.
 - A tap on the desk's map, where there is no window or key, hides the windows, and another brings them back. The
-  board keeps it, as HIDE PANELS.
+  board keeps it, as HIDE PANELS, and the board and its twin on the site go together: GET and SET call it `desk_bare`.
 - By day the desk's windows are frosted glass, as paper: light, a soft shadow under each, their words dark, and as
   much of the map seen through them as by night. Their rounds are the day's sky, with dark lines. By night dark
   glass with light words. The day is the 3D map's own when one was sent, else the light of the board's map. Run on
@@ -40,7 +40,8 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
   room is packed again in fewer colours. It is kept in the last part of the board's tile cache (256 KB on the 7"),
   which keeps that many fewer map tiles: on its first start 0.19 lets go of the tiles that were there. It is shown
   only while home is the one it was made for, and TAKE IT OFF THE BOARD gives the board its own map again. The
-  site keeps the last one sent to a board and shows it under the board's twin. Run on a 7".
+  board's twin on the site has it too: a browser that did not send it takes it from the board, once, 177 KB in half
+  a minute, and keeps it. Run on a 7".
 - On the CrowPanels, the JC8048W550 and the 7B the radar stands as tall as the screen, with a side: the planes
   seen from the side by their heights, a strip for each near plane, and a picked plane's six instruments. SWEEP
   has SOFT, MEDIUM and CLASSIC there, and OFF: a plane glows as the beam passes it and fades before the beam comes
@@ -71,6 +72,17 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
 - On the Waveshare 7 the first 0.19 beta opened no app after a look at the gear's SET, SCREEN: NOT ENOUGH MEMORY, till
   a restart. SET's small picture of the desk kept its memory for good; now it gives it back when an app opens. The
   version stays 0.19: a 7" with the beta takes this by being flashed again.
+- The Waveshare 7 dims with nothing soldered. Its light only turns on and off, so BACKLIGHT and NIGHT draw the
+  picture itself darker: the map, the beam, the planes, the instruments and the desk. The light behind stays on, so
+  black glows a little. SET, SCREEN, DIMMING says PICTURE; GPIO 6 is for a board with the backlight mod, as before,
+  and dims the light itself. GET says `dim_pic` where the firmware can.
+- On the Waveshare 7 a new range or place on RADAR and MAP has its map sooner: the tiles of a range already left are
+  no longer waited for, the map shows what has come every 2 seconds, and the rest of it comes before the weather and
+  the ships. Where a tile has not come yet the map is the last range's, larger or smaller: on slow WiFi there were holes
+  the shape of the tiles in it.
+- On the Waveshare 7 it is seen that the WiFi is gone: after 10 seconds without it every window has NO WIFI on a lit plate
+  over its picture and in the corner of its side, and the planes are half as bright, as they only go on the way they went.
+  It was one of the quiet words in the corner, and not there in SKY and WIFI SCAN.
 - The Waveshare 7 and its twin on the site keep the same page on the side: PAGE pressed on one turns the other
   (`OWLOS SIDE`). The same for what each window's SET has, the side put away and the way SKY faces: GET and SET call
   them `tube_look`, `tube_labels`, `tube_lines`, `tube_rings`, `tube_beam`, `tube_behind`, `tube_away`, `sky_show`,
@@ -79,6 +91,21 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
   and the network picked go together too (`OWLOS AIR`): between the board and the page only, as all on the cable is.
   BUSY's front row is the channels' last round, all of it at once, and stands still till the next. On the Waveshare 7
   the columns' shades no longer ripple: its two cores, a strip each, took one's colours for the other's.
+- On the site a board's SETTINGS is an aircraft's panel round its screen: toggles, knobs, levers, lamps and needles,
+  with the board's own screen, live, in the middle. A switch turned there turns the setting on the board, one changed
+  on the board turns its switch. The panel under the screen is always the one of the window on it, with all that works
+  there; a setting several windows share is on each of their panels, and they turn as one. Keys bring out what is the
+  whole board's, SCREEN, UNITS, ALARM, DATA and BOARD, the picked plane or ship, and the first of them, with the
+  window's own name on it, the window's panel again. A ship picked on the panel, on the picture or on the board is
+  picked on all three, as a plane is. Needles and lamps show what the board says: the WiFi, the memory, the frames,
+  the alerts, the weather, a picked plane's instruments, the nearest planes and ships, how busy each WiFi channel is.
+  Day or night, four colours, sounds on or off, and one or two boards across on a wide screen: the browser remembers
+  them. For the 2.8", 3.2" and 3.5" boards, the Waveshare 7, the round 1.28" ones and the 4.2" e-paper, from 0.19 on;
+  the others, and a narrow window, keep the list of settings beside the picture. While a hand works there the weather
+  and the look do not take turns: they are counted from the last change on.
+- The boards on the site are tiles under the map, no longer windows to drag about: an open one takes the whole width
+  and the others go under it. The windows of the map, a plane's card and the weather, are dragged as before. Try it
+  without a board shows the 7" now. FLASH AGAIN is under SETTINGS, BOARD.
 - The site opens with half the download. The radar in the page starts when it is asked for, the flasher and the
   history of versions come after the rest, and the map's files are asked for all at once. A link to the site shows a
   picture of it in a chat, and its tab has the owl.

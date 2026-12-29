@@ -251,7 +251,7 @@ static int w_end(writer_t *w, const tile_id_t *t)
 #define NO_MOST_MS  1800000u
 static uint32_t s_no_ms, s_no_at;                      // the wait (0: none) and when it began
 
-int tiles_fetch(const tile_id_t *t, int n)
+int tiles_fetch(const tile_id_t *t, int n, int (*next)(int got))
 {
     if (!s_part || !net_up()) return 0;
     static char url[96], buf[1024];
@@ -260,6 +260,7 @@ int tiles_fetch(const tile_id_t *t, int n)
     int got = 0, fresh = 0, stop = s_no_ms && now - s_no_at < s_no_ms;   // refused a while ago: the kept ones counted
     for (int k = 0; k < n; k++) {
         if (tiles_have(&t[k])) { got++; continue; }
+        if (next && !next(got)) break;
         if (stop || is_big(&t[k]) || !map_url(&t[k], url, sizeof url)) continue;   // after a stop the rest are counted, not asked for
         int status = 0, whole = 0, big = 0;
         for (int attempt = 0; attempt < 2; attempt++) {    // the server may have closed the kept connection

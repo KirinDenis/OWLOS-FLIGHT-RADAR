@@ -107,6 +107,7 @@ Two more pairs came with 0.19, so that a page turned on one side turns on the ot
 ```
 both   OWLOS SIDE <a> <b> <c> <d>   the page of the side panel in each of four apps (the 7" only)
 both   OWLOS AIR AT <page> <find> <channel> <number>   where the WiFi scanner's picture stands
+both   OWLOS SEASEL <mmsi>          the ship picked, by its radio's number, 0: none. since 2026-12-29
 board  OWLOS AIR NEW|ROW|NET|NOW ..  what the scanner hears, while a page is there: a network by a number and its name,
                                     never by its address. the names are the neighbours': no script prints or keeps them
 ```
@@ -114,6 +115,18 @@ board  OWLOS AIR NEW|ROW|NET|NOW ..  what the scanner hears, while a page is the
 The board says SIDE and AIR AT back, with where it then is, since 2026-12-27 (SIDE in 20 to 50 ms on the 7", measured). They
 went once and without an answer before, and a lost one left the page and the board on different pages for good. **Every
 line that changes something wants an answer**, a short one too.
+
+SEASEL goes the same way, and three things about it hold for any pick. The board says it **after** its APP line: opening a
+window lets the pick go, so said before it the pick was lost at once. The page gets the board's pick before it has the
+ships, and only the nearest 24 of them: a picture that has no ship for the pick shows none, but does not tell the board to
+let go; it is shown when its line comes (tested with a fake board). And the board takes a pick only after the window that
+came before it on the cable is open. The page sends it only to a board that has said SEASEL itself, so an older one is not
+asked three times for an answer it does not have.
+
+**The page's line has a setting of a window only when it was changed on the page.** The twin's settings go as one line, and
+a value just changed on the board, its CFG still on the way, was put back by the next touch on the twin. The marks go when
+the board takes the line, or says the value itself. Then nothing else may read that value out of the line: the panel's own
+switch did, and stood still until it got the value from the twin's state (2026-12-29, tested).
 
 GET and SET got `beam_speed` (0 fast, 1 medium, 2 slow), `speed_unit` (0 knots, 1 km/h, 2 mph), and on the 7" what its
 windows' own settings hold (`tube_look`, `tube_labels`, `tube_lines`, `tube_rings`, `tube_beam`, `tube_behind`,
@@ -356,7 +369,7 @@ can pick a port, but a port the browser allowed before comes back with `navigato
   **one** line with the last state, not as ten. Until then the page sent and forgot, and one long line in forty was
   lost. In 428 presses on five boards afterwards 3 lines were sent again and none was lost (measured). Not taken three
   times, it asks GET, so the page shows what the board has and not what was pressed.
-- `keepPage(word, text)`, the same for SIDE and AIR AT: 1.5 s for the board's line, three times at most, a row of
+- `keepPage(word, text)`, the same for SIDE, AIR AT and SEASEL: 1.5 s for the board's line, three times at most, a row of
   turns as one. While a newer turn waits to go, what the board says of the older one is not shown: the picture would
   jump back and forth (tested with a fake board that loses two lines).
 - `close()`: SKY OFF if the board was sending planes, every write done or dropped, the reader cancelled within

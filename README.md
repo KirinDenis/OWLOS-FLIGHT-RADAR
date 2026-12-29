@@ -67,8 +67,9 @@ on a PC and in a web page.
   on the touch screen itself, or from the site over the USB cable.
 - It knows its version and finds out by itself when the site has a newer one: a small note on the
   screen opens ABOUT, with a QR code to the site. What changed in each version: [CHANGES.md](CHANGES.md).
-- The site runs your boards over the USB cable: each board's screen live in the page, every setting, and
-  a console where one line sets a look, a home or the light on all of them at once.
+- The site runs your boards over the USB cable: each board's screen live in the page, [an aircraft's
+  panel](#the-panel-round-a-board) round it for its settings, and a console where one line sets a look, a home or
+  the light on all of them at once.
 - The map pictures are downloaded once and kept in the board's flash: a range it has shown comes back
   at once, even without WiFi.
 
@@ -158,11 +159,13 @@ on a PC and in a web page.
   Brought in by Michael Caldwell-Waller (chipguyhere) from
   the fork [chipguyhere/OWLOS-FLIGHT-RADAR-7-7B](https://github.com/chipguyhere/OWLOS-FLIGHT-RADAR-7-7B),
   and run on one there and here. Its BOOT button
-  is a line of the panel, so the firmware does not read it. Its light only turns on and off, unless the
-  board has the backlight mod an owner described in issue #15: a wire from GPIO 6 (the J8 connector's
+  is a line of the panel, so the firmware does not read it. Its light only turns on and off, so from 0.19
+  BACKLIGHT and NIGHT draw the picture itself darker: every colour on its way to the glass, nothing to
+  solder. The light behind stays on, so black glows a little, as at 100%. A board with the backlight mod an
+  owner described in issue #15 dims the light itself: a wire from GPIO 6 (the J8 connector's
   sensor pin) to the feedback test point of the backlight driver, nothing taken off. With the mod, SET,
-  VIEW, DIMMING, GPIO 6 makes BACKLIGHT and NIGHT dim it, down to 5%: under that its backlight driver
-  goes out, so its 2% is as light as 5%. Leave it off without the mod: a sensor on J8 would fight it.
+  SCREEN, DIMMING, GPIO 6 makes BACKLIGHT and NIGHT dim it, down to 5%: under that its backlight driver
+  goes out, so its 2% is as light as 5%. Leave it on PICTURE without the mod: a sensor on J8 would fight it.
 - **7" Waveshare ESP32-S3-Touch-LCD-7B**: the same board with a 1024x600 panel, the moving layer too. From 0.19
   [the big face](#the-big-screens), its pages laid out as on the 800x480 boards, scaled to its width; its MAP
   keeps the layout 15/8 as big, the writing 4/5 of its size. Brought in by Michael Caldwell-Waller, who runs it on
@@ -198,10 +201,10 @@ on a PC and in a web page.
    missing. Won't connect? Hold BOOT while you plug it in.
 5. Boards with touch ask once for 5 crosses to be pressed, so the touch knows where the screen is: with a
    fingernail or a stylus on a resistive screen, a finger on a capacitive one.
-6. An update: plug it in with the site open, then UPDATE in the bar or FLASH AGAIN in its window, with no
+6. An update: plug it in with the site open, then UPDATE in the bar, or FLASH in its SETTINGS, BOARD, with no
    erase: the board keeps its WiFi, home, watch list and the rest.
-7. Flashed another board's firmware by mistake, and its screen stays dark? In its window on the site:
-   SETTINGS, BOARD, then CHANGE IT under Current firmware on board, and pick the board you have.
+7. Flashed another board's firmware by mistake, and its screen stays dark? Under its picture on the site:
+   SETTINGS, BOARD, then CHANGE IT beside Current firmware on board, and pick the board you have.
 8. The site keeps every version from 0.2 on. The newest went wrong on your board? The Previous page,
    linked from the site's first page, has a list to pick an older one and a card for every board whose FLASH
    flashes it; `previous/?v=0.17` picks one from a link. Before 0.18.5 the boards that came after 0.10 had
@@ -215,11 +218,11 @@ The site keeps the stable version and, when there is one, a beta beside it: the 
 may still go wrong. A board on the stable never hears of a beta by itself. You pick it, and you can go back.
 
 - **A new board**: CONNECT A DEVICE, STABLE or BETA in the Version row, and Erase ticked.
-- **A board already flashed**, with any version: plug it in, and in its window on the site SETTINGS, BOARD,
-  Version, BETA, then FLASH. Its WiFi, home and settings stay.
+- **A board already flashed**, with any version: plug it in, and under its picture on the site SETTINGS, BOARD,
+  the version to BETA, then FLASH. Its WiFi, home and settings stay.
 - **On the beta** the board sees the next beta by itself and shows NEW VERSION, as a board on the stable
   does for the next stable.
-- **Back to the stable**: the same row, STABLE, then FLASH. Your settings stay.
+- **Back to the stable**: the same place, STABLE, then FLASH. Your settings stay.
 - **A board new in the beta** has no stable version yet: the site flashes it the beta, with no row to
   pick, and it follows the betas till the stable has it too.
 - **From the console**: `flash` writes the version the board follows, `flash --board NAME` one board of
@@ -312,13 +315,12 @@ Run on a Waveshare 7; on the others seen only as the site draws their screens.
   Each window says where its news comes from. **Tap a window** and its app opens over the whole screen. **MAP** and
   **WIFI SCAN** are keys at the foot, **the house** brings the desk back.
 - **The top line**: the place (SET YOUR HOME till there is one), the clock and the date, the WiFi and **the gear**
-  for SET. Till the weather has said home's time zone the clock is UTC, and the date line says so. Over the board's
-  own map **AUTO**, **the sun**, **the sunset** and **the moon** set the map's light; after a restart it is AUTO
-  again.
+  for SET. Till the weather has said home's time zone the clock is UTC, and the date line says so.
 - **Tap the map** where there is no window or key, and the windows go; another tap brings them back. **The owl**
   opens its card, THIS BOARD, with the colours and **HIDE PANELS**, which does the same. The board keeps it.
 - **By day** the windows are frosted glass with dark words, their rounds the day's sky; **by night** dark glass with
-  light words. The day is the map's light, or the 3D map's own when one was sent.
+  light words. The day is the map's light, or the 3D map's own when one was sent. The board's own map goes by the
+  sun over home; **SET, SCREEN, DESK MAP** keeps it at DAY, DUSK or NIGHT.
 - **The radar** on the CrowPanels, the JC8048W550 and the 7B stands as tall as the screen, with a side: the planes
   seen from the side by their heights, a strip for each near plane, and a picked plane's six instruments. **SWEEP**
   has OFF, SOFT, MEDIUM and CLASSIC there: a plane glows as the beam passes it and fades before the beam comes round
@@ -570,11 +572,38 @@ On the big screens the desk can lie on a 3D map of home, drawn on the site and s
   ground speed, track, airspeed and Mach, the wind where it is, distance, squawk. Not every plane sends all
   of it, and Flightradar24's data has none of what the plane says of itself.
 - **Tap a button** to change it, **minus and plus** for numbers. Drag to see the rest.
-- The site's **SETTINGS**, beside a board's picture, has the same tabs and rows with the same words, and
-  **BOARD**: its name, its version and CHANGE IT. FREE SERVER and TOUCH are there from 0.18.1 on. The line
-  above the tabs finds a setting by its name or by the words under it, in every tab at once; a setting found
-  is changed right there. With the window made big, every tab stands side by side and the picture keeps its
-  size. Each click is a `set` line in the site's console.
+- The site's **SETTINGS**, under a board's picture, brings out [the panel](#the-panel-round-a-board). A board with no
+  panel, one on a version before 0.19, and a window narrower than 980 pixels have the same tabs and rows as SET
+  beside the picture, with the same words, and **BOARD**: its name, its version and CHANGE IT. The line above the
+  tabs finds a setting by its name or by the words under it, in every tab at once; a setting found is changed right
+  there. Each click is a `set` line in the site's console.
+
+### The panel round a board
+
+On the site SETTINGS brings an aircraft's panel out round the board's screen: switches, knobs, levers, lamps and
+needles for the settings and for what the board says.
+
+- **The screen in the middle** is the board's own, live. A touch on it reaches the board, a switch on the panel turns
+  the setting on the board, and one changed on the board turns its switch here.
+- **Always there**: the warning lamps and the WiFi's needle on the left, WINDOW and the light on the right.
+- **The panel under the screen** is always the one of the window on it: turn WINDOW, or touch the board, and the
+  panel goes with it. All on it works in that window. What several windows share, as RANGE, stands at the same place
+  on each, and they turn as one.
+- **The row of keys**: the first has the name of the window on the screen, RADAR or WEATHER, and is the way back to its
+  panel. SCREEN, UNITS, ALARM, DATA and BOARD are the whole board's and stay out while the windows change. PICKED is the
+  instruments of the plane or ship you picked; a round board has them round its glass all the time. **Find a setting**
+  brings out the panel it is on, its window with it, and shows it.
+- **What a switch does** is said when the mouse rests on it. Drag a knob or a lever, or click beside it. Tab and the
+  arrow keys work the panel too.
+- **DATA** has the WiFi, the home and the watch list to type, and SEND. **BOARD** has the board's memory, frames and
+  clock, the version, STABLE or BETA, and FLASH and FORGET under red covers: lift the cover, then press. In the line
+  over it are CHANGE IT, for a board flashed as another one, and RENAME.
+- **The line over the first open board** has four colours, NIGHT, SOUND and, in a window 1700 pixels wide or more,
+  2 ACROSS: two open boards side by side. The browser remembers them.
+- **Several boards** are tiles under the map. An open one takes the whole width and the others go under it; five can
+  be open at once.
+- The 2.8", 3.2" and 3.5" boards on the 2.8"'s and the 3.5"'s layout, the Waveshare 7, the round 1.28" ones and the
+  4.2" e-paper have a panel. Try it without a board shows the 7"'s.
 
 ### No WiFi yet: the demo
 
@@ -659,7 +688,7 @@ On the big screens the desk can lie on a 3D map of home, drawn on the site and s
   next to the page). When the site's is newer, a small **NEW VERSION** note shows: in the panel's title
   over the radar (NEW and the number on the 2.8"), under the town's name over the map and over the radar
   without its panel, under home on the round glass. A tap on it opens ABOUT. Nothing else changes.
-- To update: plug it into a computer with the site open, then UPDATE in the bar or FLASH AGAIN in its window.
+- To update: plug it into a computer with the site open, then UPDATE in the bar, or FLASH in its SETTINGS, BOARD.
 
 ![The radar with the NEW VERSION note in the panel's title](shots/guide/news.png)
 
@@ -905,7 +934,7 @@ The site talks to the board over the USB cable at 115200 baud, a line each way. 
   (1 km/h, 2 m/s, 3 mph, 4 knots), `rain_unit` (1 mm, 2 inches), `ships_home` (1: SHIPS looks round home) or
   `ships_lat` and `ships_lon` with `ships_place` and `ships_country` (round that point), `backlight` (0
   100%, 1 50%, 2 25%, 3 10%, 4 5%, 5 2%), `night` (0 off, else a step as `backlight`), `bl_pwm` (the
-  Waveshare 7 with the backlight mod only: 1 it dims by PWM on GPIO 6, 0 off), on the Waveshare 7 what its
+  Waveshare 7: 1 the backlight mod, it dims by PWM on GPIO 6, 0 the picture is drawn darker), on the Waveshare 7 what its
   windows' SETs have, `tube_look` (0 CLASSIC, 1 DIGITAL, 2 SOFT), `tube_labels`, `tube_lines`, `tube_rings` (1
   shown), `tube_beam` (0 SLOW, 1 MEDIUM, 2 FAST), `tube_behind` (the ships behind the planes: 0 none, 1 faint, 2
   clear), `tube_away` (where the side is away, added up: 1 RADAR, 2 SHIPS, 4 MAP, 8 WEATHER, 16 WIFI SCAN, 32

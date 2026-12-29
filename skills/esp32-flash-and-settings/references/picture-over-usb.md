@@ -63,3 +63,20 @@ board  OWLOS DESKPIC SHOWN <ms> <PSRAM free>   then KEPT bytes, or NOT KEPT why
 ## Name the button by what it does
 
 It was called WALLPAPER first. Nobody knew what pressing it did. "3D MAP TO BOARD" says what goes and where.
+
+## And back again
+
+A browser remembers a picture it sent only for its own address. On another computer, or on a copy of the site at another
+port, the twin showed the old desk while the board had the new one, and its owner took it for an old version [seen]. So the
+board gives the picture back:
+
+- Its answer about the size also says the kept picture's CRC, its length, and whether it is for home as it is now. The page
+  compares the CRC with what it has, and asks only when it is another or none.
+- The page asks for one part at a time, 720 bytes each, and the board answers with the place, the CRC and the base64. What
+  the board says in between comes through, and a garbled part is asked for again.
+- The camera and the ground's rows go back in the same lines they came in. Floats are printed with nine digits, so they are
+  the same number again.
+
+180,868 bytes with 97 rows of ground took 32 seconds at 115200 [measured on a 7" ESP32-S3]. The second time the page
+opened it asked for nothing. The board drew 34 frames a second before, 17 to 18 while the picture went out and 19 after; the
+window on its screen had changed in between, so how much of that is the cable's is not known [measured once].

@@ -230,3 +230,18 @@ void gfx_arc(canvas_t *cv, float cx, float cy, float r, float deg0, float deg1, 
 
 // dither strip to RGB565, high byte first like the SPI panels want, low first for the RGB bus
 void gfx_pack565(const canvas_t *cv, uint16_t *out);
+
+/* the picture drawn darker, where the light does not turn down (config.h RADAR_DIM_PICTURE): how bright it is, of 256, set
+ * between two frames. before the dither: its steps in the dark stay smooth */
+#if RADAR_DIM_PICTURE
+extern uint16_t gfx_k;
+#else
+#define gfx_k 256u
+#endif
+static inline uint32_t gfx_by(uint32_t c, uint32_t k)              // 0x00RRGGBB by k of 256. the top byte comes out 0
+{
+    return (((c & 0xFF00FFu) * k + 0x800080u) >> 8 & 0xFF00FFu) | (((c & 0x00FF00u) * k + 0x008000u) >> 8 & 0x00FF00u);
+}
+/* the light's percent as the picture's: the glass shows a colour by about its power of 2.2, so half the light is 0.73 of
+ * the colour. never under 0.2, what is written stays readable. the site dims its twins by the same (site/cockpit) */
+int gfx_k_of(int percent);

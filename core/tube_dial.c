@@ -465,11 +465,12 @@ int still6(const side_env_t *e, const six_t *s, int lit, int rows)
         card_once((float)dial6_at(0).rad);
     }
     const uint16_t mark = e->col[0][700];
-    const int look = dial6.whose != s || dial6.hue != e->hue || dial6.mark != mark;
+    const int look = dial6.whose != s || dial6.hue != e->hue || dial6.mark != mark || dial6.k != (uint32_t)e->k;
     if (look || dial6.lit != lit) {
         dial6.whose = s;
         dial6.hue = e->hue;
         dial6.mark = mark;
+        dial6.k = (uint32_t)e->k;
         dial6.lit = lit;
         dial6.rows = 0;
         dial6.own = e->hue != NULL;

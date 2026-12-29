@@ -163,6 +163,22 @@ tables once took the 1.5 KB the 3.5"'s tile reader needed (0 of 6 tiles in MAP e
 6 rows to give it back, the weather's tables are freed when its look goes, and a map for a screen that does not show
 it is no news (M). The reader's own memory work is in osm-tiles.md.
 
+## A new range before its tiles are there
+
+On weak WiFi (about -83 dBm) the 10 to 16 tiles of a new range took a 7" 6 to 10 seconds, and not all of them came
+[measured]. The map was made as soon as one tile of the new zoom was there, and wiped the last one: what was seen were
+pieces the shape of tiles.
+
+- **Stretch the last map over the new range first**, then decode each tile over it. The kinds are 4 bits a pixel in one
+  buffer: they can be scaled in place, with no second one, if the rows and pixels are walked from the side that is not read
+  again [built]. A step closer it is coarse but whole; a step out it is a small picture in the middle, bare round it.
+- Leave the copied names out of the stretched map: letters twice the size read as a fault.
+- Never let a change of colours wait for a tile. Dark and light are the same kinds in other colours, so they are drawn from
+  what is there, WiFi or not.
+- Another place wipes it: there the last map is a lie.
+- Test it with ranges never opened before, switching the look while tiles come. At a range already kept all is whole and the
+  fault cannot be seen.
+
 ## Peaks that look like motorways
 
 OpenStreetMap's standard style draws a mountain top as a small brown triangle (about #d08f55), and matching colours

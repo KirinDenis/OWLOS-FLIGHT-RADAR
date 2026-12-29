@@ -1,11 +1,15 @@
-// The cockpit of the 1.28" round: its screen is a round instrument, so it stands in the panel as one, the picked plane's
-// own six round it, as a pilot has them. So there is no FLIGHT to slide out: it is always there. No light to dim and no LED on this board: what a
-// CYD's light says, here the rim of the glass says.
-import { DECK as CYD, LINKS as TIES, PLATES, toggle, rocker, title, key } from './deck.js';
+// The cockpit of the 1.28" round: its screen is a round instrument, so it stands in the panel as one, the picked plane's own
+// six round it, as a pilot has them, all the time: nothing has to slide out for it. No light to dim and no LED on this board:
+// what a CYD's light says, here the rim of the glass says.
+import { ONE, PANELS, says, stand as board, LINKS as TIES, SETTINGS as ALL, toggle, rocker, title } from './deck.js';
+import { moved, chooser, fewer, nearest, time, measures, inTurn, heavens, stars, tiles, LINKS as SAME } from './deckwin.js';
+import { far, up, mapIs, mapped, planes, dress, radar, maplight } from './deck28.js';
+import { PLATES } from './plates.js';
 
-const of = (bay, ...ids) => CYD[bay].filter((c) => ids.includes(c.id));
-const moved = (c, x, more) => ({ ...c, x, ...more });
-const by = (id) => CYD.flight.find((c) => c.id === id);
+export const WINDOWS = ['RADAR', 'MAP', 'WEATHER', 'SKY', 'DESK'];
+export const HOME = { RADAR: 'radar', MAP: 'map', CLASSIC: 'maplight', WEATHER: 'meteo', SKY: 'sky', DESK: 'desk' };
+
+const by = (id) => PANELS.flight.find((c) => c.id === id);
 
 // two plates in the stand, each with a bite where the round glass is
 const WIDE = 92;
@@ -35,89 +39,82 @@ const right = [
   { ...LETTERS, id: 'f_reg', x: 24, y: 155, n: 6, name: 'REGISTRATION', dx: 3, says: 'its own number, painted on its tail' },
 ];
 
+// beside them all, what they are measured in
 const hands = [
-  ...CYD.hands.filter((c) => !['map', 'labels', 'backlight'].includes(c.id)),
-  toggle('sweep', 15, 134, 'SWEEP', ['FULL', 'DIM', 'OFF'], 'sweep', 'the radar\'s beam'),
-  moved(of('hands', 'map')[0], 45),
-  moved(of('hands', 'labels')[0], 71),
+  ...chooser(WINDOWS, 'what is on the glass: one of its windows, or the desk they stand on. The panel under it goes along'),
+  title('MEASURED IN', 5, 83, 82),
+  toggle('distance', 17, 124, 'DISTANCE', ['KM', 'NM', 'MI'], 'distance', 'kilometres, nautical miles or miles'),
+  rocker('altitude', 42, 124, 'ALTITUDE', ['FEET', 'METRES'], 'altitude', 'feet or metres'),
+  toggle('f_speed_unit', 66, 124, 'SPEED', ['KNOTS', 'KM/H', 'MPH'], 'speed', 'knots, kilometres an hour or miles an hour'),
 ];
 
-const PANELS = [
-  ['view', 'VIEW', 'the picture: which way is up, its colours, how it is mounted'],
-  ['planes', 'PLANES', 'which planes and what is said of them'],
-  ['meteo', 'METEO', 'the weather at home on its instruments, each with its units beside it'],
-  ['alarm', 'ALARM', 'what the alerts light up for'],
-  ['data', 'DATA', 'WiFi, home, the planes to watch, the servers'],
-  ['board', 'BOARD', 'its health, its firmware'],
-];
-const pick = [
-  ...PANELS.map(([to, name, says], i) => key(`to_${to}`, 28 + 48 * i, 16.2, name, '', says, { to })),
-  key('close', 440, 16.2, 'CLOSE', '', 'the settings go away, the board stays', { shut: true }),
-];
-
-const gauge = (c, x, r) => ({ ...c, x, r });
+// its map turns as its scope does, so MAP IS stands behind the planes
+const map = [...mapIs(297), ...nearest(352, 453, { FLIGHT: 7, HEIGHT: 5, AWAY: 4 })];
 const bays = {
-  view: [
-    ...CYD.view.filter((c) => c.id !== 'night' && c.text !== 'NIGHT'),
-    title('GLASS', 402, 453),
-    moved(of('board', 'flip')[0], 416),
-    moved(of('board', 'touch')[0], 442, { says: 'align the touch' }),
+  /* --- a window's: all of what works in it, and nothing else --- */
+  radar,
+  map: [...far, ...up, ...mapped, ...planes, ...map],
+  maplight: maplight(...up, ...map),
+  meteo: PANELS.meteo,
+  sky: [...heavens(8), ...stars(233), ...dress],
+  desk: [...tiles(8, WINDOWS.filter((w) => w !== 'DESK')), ...nearest(110, 268), ...time(274, 319, 21), ...dress],
+
+  /* --- the whole board's --- */
+  screen: [
+    ...inTurn(8, 'RADAR or MAP'),
+    title('THE GLASS', 216, 319),
+    moved(ONE.flip, 245),
+    moved(ONE.touch, 292, { says: 'align the touch' }),
+    ...dress,
   ],
-  planes: [
-    ...CYD.planes.filter((c) => !['sweep', 'beam_step'].includes(c.id) && c.text !== 'BEAM'),
-    title('SPEED', 372, 412),
-    moved(by('f_speed_unit'), 388, { name: 'IN', words: ['KNOTS', 'KM/H', 'MPH'], says: 'knots, kilometres an hour or miles an hour, on the board\'s glass and on the dial beside it' }),
-    title('BEAM', 420, 453),
-    moved(of('planes', 'beam_step')[0], 436.5),
-  ],
-  meteo: CYD.meteo,
+  units: measures,
   alarm: [
     title('LIGHT UP FOR', 8, 190),
-    ...of('led', 'arm0', 'arm1', 'arm2', 'arm3', 'arm4', 'arm5', 'arm6').map((c) => ({ ...c, says: 'the alert of that name lights, here and round the rim of the glass' })),
+    ...[0, 1, 2, 3, 4, 5, 6].map((i) => ({ ...ONE[`arm${i}`], says: 'the alert of that name lights, here and round the rim of the glass' })),
     title('WEATHER WARNS OF', 8, 190, 60.5),
-    ...of('led', 'warn0', 'warn1', 'warn2', 'warn3'),
+    ...[0, 1, 2, 3].map((i) => ONE[`warn${i}`]),
     title('NEAR IS', 202, 262),
-    ...of('led', 'led_near', 'near_unit'),
+    ONE.led_near,
+    ONE.near_unit,
     title('ON THE GLASS', 274, 384),
     rocker('led_screen', 298, 62, 'THE RIM', ['ON', 'OFF'], 'led_screen', 'the rim of the glass lights in the alert\'s own colour'),
-    toggle('led_hold', 343, 62, 'HOW LONG', ['TILL TOUCHED', '10 S', 'WHILE IT LASTS'], 'led_hold', 'how long an alert stays lit'),
+    moved(ONE.led_hold, 343),
     title('TEST', 396, 453),
-    { kind: 'push', id: 'test', x: 424.5, y: 62, name: 'HOLD', set: '', says: 'every alert of this cockpit lights while it is held: a dead lamp is seen at once' },
+    { ...ONE.test, set: '', says: 'every alert of this cockpit lights while it is held: a dead lamp is seen at once' },
   ],
-  data: CYD.data.map((c) => (c.id === 'typing' ? { ...c, h: 66, lines: c.lines.filter(([n]) => n !== 'SHIPS AT'), set: 'ssid pass home watch forget', says: 'the four things that take letters: on your own keyboard, seen in the window' } : c)),
+  data: PANELS.data.map((c) => (c.id === 'typing' ? { ...c, h: 66, lines: c.lines.filter(([n]) => n !== 'SHIPS AT'), set: 'ssid pass home watch forget', says: 'the four things that take letters: on your own keyboard, seen in the window' } : c)),
   board: [
     title('THIS BOARD', 8, 72),
-    { ...of('board', 'hours')[0], x: 40, rows: [['NAME', 'ROUND', ''], ['VERSION', '0.19', ''], ['HOURS', '00088', '']] },
+    { ...ONE.hours, x: 40, rows: [['NAME', 'ROUND', ''], ['VERSION', '0.19', ''], ['HOURS', '00088', '']] },
     title('MEMORY', 82, 150),
-    gauge(of('board', 'memory')[0], 116, 31),
+    moved(ONE.memory, 116, { r: 31 }),
     title('FRAMES', 160, 228),
-    gauge(of('board', 'fps')[0], 194, 31),
-    title('TIME, UTC', 238, 342),
-    gauge(of('board', 'utc')[0], 272, 31),
-    moved(of('board', 'clock')[0], 324),
-    title('FIRMWARE', 352, 453),
-    moved(of('board', 'version')[0], 368),
-    moved(of('board', 'flash')[0], 401),
-    moved(of('board', 'forget')[0], 436),
+    moved(ONE.fps, 194, { r: 31 }),
+    ...time(238, 306, 31),
+    title('FIRMWARE', 316, 453),
+    moved(ONE.version, 338),
+    moved(ONE.flash, 380),
+    moved(ONE.forget, 424),
   ],
 };
 
-export const DECK = { says: CYD.says, stand: [{ ...CYD.stand[0], says: 'the live twin of the 1.28" round, the same as without the settings: its touch works too' }], left, right, hands, pick, ...bays };
+export const DECK = { says, stand: [{ ...board, says: 'the live twin of the 1.28" round, the same as without the settings: its touch works too' }], left, right, hands, pick: fewer(), ...bays };
 export const BAYS = Object.keys(bays);
 export const FREE = 74;                                // KB, about what a C3 has left with the radar on it
 
-const gone = new Set(['night', 'f_speed_unit', 'altitude', 'version']);
 export const LINKS = [
-  ...TIES.filter(([from, to]) => !gone.has(from) && !to.includes('to_flight')),
-  ['radar', ['to_planes'], 'PLANES brings the planes back to the glass'],
+  ...TIES.filter(([from]) => !['night', 'altitude', 'distance', 'f_speed_unit'].includes(from)),
+  ...SAME,
+  ['range', ['to_here'], 'one for RADAR and MAP'],
+  ['names', ['map'], 'turned, it puts MAP in: the names are the map\'s'],
+  ['cards', ['map'], 'turned, it puts MAP in: a card is seen over a map'],
+  ['beam_step', ['sweep'], 'put in, it lights the beam if that was OFF'],
+  ['distance', ['range', 'near_unit', 'f_from'], 'RANGE, NEAR IS and how far the plane is are counted in it'],
   ['altitude', ['f_alt', 'f_climb'], 'ALTITUDE and CLIMB change their scales with it'],
   ['f_speed_unit', ['f_speed'], 'the dial\'s scale and the plane\'s card on the glass change together'],
-  ['distance', ['f_from'], 'how far the plane is, is counted in it'],
   ['twin', ['f_name', 'f_type', 'f_reg', 'f_squawk', 'f_speed', 'f_horizon', 'f_alt', 'f_heading', 'f_from', 'f_climb'], 'a plane picked on the glass: the instruments round it are that plane\'s'],
   ['led_screen', ['twin'], 'the rim lights with an alert, only while this is ON'],
-  ['version', ['flash'], 'FLASH writes the version this switch is at'],
 ];
 
-export const SETTINGS = ['look', 'wxpage', 'wx_for', 'look_for', 'theme', 'range', 'map_up', 'map', 'names', 'labels', 'cards', 'frames', 'flip', 'touch',
-  'distance', 'altitude', 'speed', 'temp', 'pressure', 'wind', 'rain', 'lowest', 'highest', 'type', 'block', 'autopilot', 'vectors', 'sweep', 'beam_step', 'clock', 'lost', 'conflict',
-  'led', 'led_near', 'led_screen', 'led_hold', 'ssid', 'pass', 'forget', 'home', 'source', 'server', 'ground', 'watch', 'count_me', 'alerts', 'name', 'version', 'flash', 'forget_board'];
+export const SETTINGS = [...ALL, 'theme', 'map_look', 'names', 'labels', 'cards', 'frames', 'type', 'block', 'autopilot', 'vectors', 'sweep', 'beam_step', 'clock', 'lost', 'conflict',
+  'led', 'led_near', 'led_screen', 'led_hold', 'touch'];

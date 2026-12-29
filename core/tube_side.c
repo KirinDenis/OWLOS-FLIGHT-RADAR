@@ -1,6 +1,7 @@
 /* the side of the radar's page: the light it is drawn in, the time, the plane found, the keys. see tube_side.h, tube_ink.h */
 #include "tube_side.h"
 #if RADAR_TUBE
+#include "light.h"
 #include "tube_ink.h"
 #include "tube_six.h"
 #include <math.h>
@@ -198,6 +199,38 @@ void side_tab(const side_env_t *e, uint32_t *px, int w, int h, int x0, int y0, i
     }
 }
 
+void side_plate(uint16_t *px, int w, int h, const char *t, int k)
+{
+    uint8_t rgb[3];
+    light_screen_rgb(LIGHT_NODATA, rgb);
+    const font_t *f = &FONT_SIDE_S;
+    const int x0 = (w - wide(t, f)) / 2, adv = f->glyphs[1].adv, n = (int)strlen(t);
+    int top = h, end = 0;                              // the letters' own ink in the middle, not their line
+    for (int i = 0; i < n; i++) {
+        const glyph_t *g = glyph(f, t[i]);
+        if (g && g->h) {
+            top = g->yo < top ? g->yo : top;
+            end = g->yo + g->h > end ? g->yo + g->h : end;
+        }
+    }
+    const int y0 = (h - (end - top)) / 2 - top;
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            const int i = x < x0 ? n : (x - x0) / adv, edge = x < 3 || y < 3 || x >= w - 3 || y >= h - 3;
+            const glyph_t *g = i < n ? glyph(f, t[i]) : NULL;
+            const int c = g ? x - x0 - i * adv - g->xo : -1, r = g ? y - y0 - g->yo : -1;
+            int ink = 0;
+            if (g && (unsigned)c < g->w && (unsigned)r < g->h) {
+                const uint8_t b = f->bitmap[g->off + (uint32_t)(r * ((g->w + 1) / 2) + (c >> 1))];
+                ink = c & 1 ? b & 15 : b >> 4;
+            }
+            const int lit = edge ? 14 : (256 - 40 * y / h) * (15 - ink) / 15;        // lit from above, as the keys are
+            const int cr = rgb[0] * lit / 256 * k / 256, cg = rgb[1] * lit / 256 * k / 256, cb = rgb[2] * lit / 256 * k / 256;
+            px[y * w + x] = (uint16_t)((cr >> 3) << 11 | (cg >> 2) << 5 | cb >> 3);
+        }
+    }
+}
+
 uint32_t lamp_colour(const side_env_t *e, int l)       // a light's colour in full, 0xRRGGBB: the mean of the dither's square
 {
     uint32_t r = 8, g = 8, b = 8;
@@ -362,9 +395,12 @@ void side_status(const side_env_t *e, const side_status_t *s)
     text(L, 68, t, f, TEXT);
     // the planes beside the place, or over it where its name is long. an alarm: its lamp and word in their place
     const char *say = s->lamp[0] ? s->lamp : s->say;
-    const int sw = wide(say, &FONT_SIDE_S), lamp = s->lamp[0] ? 14 : 0;
-    const int sy = L + wide(t, f) + 12 > 706 - sw - lamp ? 41 : 68, lx = 706 - sw - 10, ly = sy - 6;
-    text_r(706, sy, say, &FONT_SIDE_S, lamp ? BRIGHT : DIM);
+    const int sw = wide(say, &FONT_SIDE_S), lamp = s->lamp[0] ? 14 : 0, off = s->off && !lamp ? 8 : 0;
+    const int sy = L + wide(t, f) + 12 > 706 - sw - lamp - off ? 41 : 68, lx = 706 - sw - 10, ly = sy - 6;
+    if (off) {                                         // dark on a lit plate: in the quiet words' ink nobody saw it
+        face(706 - sw - off, sy - 17, sw + 2 * off - 2, 23, 1, 1, 1);
+    }
+    text_r(706, sy, say, &FONT_SIDE_S, lamp ? BRIGHT : off ? ink_on(1) : DIM);
     if (lamp) {
         disc((float)lx, (float)ly, 4.0f, BRIGHT);
     }

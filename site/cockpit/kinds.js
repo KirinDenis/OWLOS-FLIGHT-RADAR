@@ -222,7 +222,7 @@ export const KINDS = {
     make(me) {
       const isIn = (i) => (me.c.words ? 1 - i : i);
       const g = kit.breakerOf();
-      const j = at(kit.jewelOf('green'), 0, 15.5);     // a lamp over it: in is on, and it is seen from afar
+      const j = at(kit.jewelOf(NAMES[me.c.color] ?? 'green'), 0, 15.5);     // a lamp over it: in is on, and it is seen from afar
       j.scale.setScalar(0.55);
       me.cut = j.userData.glass;
       const l = me.lamp();
@@ -309,12 +309,13 @@ export const KINDS = {
       me.sInner = me.spring(me.degInner(me.inner), 2600, 66, (v) => { g.userData.inner.rotation.z = -v * RAD; }, 0.02);
       me.put = (i) => { me.at = i; me.sOuter.aim = me.degOuter(i); };
       me.putInner = (i) => { me.inner = i; me.sInner.aim = me.degInner(i); };
+      me.toldInner = (i) => { me.putInner(i); me.sound('knob'); me.byInner = true; me.told(); me.byInner = false; };
     },
     hand(me, dx, dy) {
       const r = Math.hypot(dx, dy);
       const { c } = me;
       if (r < 10.6 || (r > 18 && r < 28.8)) {
-        const put = (i) => { if (i !== me.inner) { me.putInner(within(i, 0, c.inner.length - 1)); me.sound('knob'); me.told(); } };
+        const put = (i) => { if (i !== me.inner) { me.toldInner(within(i, 0, c.inner.length - 1)); } };
         put.at = () => me.inner;
         return knobHand(me, dx, dy, 17, 10, 23, me.degInner, c.inner.length, 300 / c.inner.length, put, me.sInner);
       }
@@ -322,7 +323,7 @@ export const KINDS = {
       put.at = () => me.at;
       return knobHand(me, dx, dy, 5, 17.4, 36, me.degOuter, c.steps.length, 300 / c.steps.length, put, me.sOuter);
     },
-    wheel: (me, d, dx, dy) => (Math.hypot(dx, dy) < 10.6 ? (me.putInner(within(me.inner + d, 0, me.c.inner.length - 1)), me.sound('knob'), me.told()) : me.set(within(me.at + d, 0, me.c.steps.length - 1), 'knob')),
+    wheel: (me, d, dx, dy) => (Math.hypot(dx, dy) < 10.6 ? me.toldInner(within(me.inner + d, 0, me.c.inner.length - 1)) : me.set(within(me.at + d, 0, me.c.steps.length - 1), 'knob')),
     drags: true,
   },
 

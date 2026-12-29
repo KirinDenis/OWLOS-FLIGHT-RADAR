@@ -1,21 +1,42 @@
-// The settings of a board that has windows and not only looks: the window on its screen and the panel under it go together,
-// a plane or a ship picked there brings its instruments. The 7", the 3.5" CYD and the e-paper are made of it.
-import { Cockpit } from './cockpit.js';
+// The settings of a board: which panel is under its picture. It is always the one of the window on the screen, whoever turned
+// that: the knob here, one of its keys, a finger on the board. settle() keeps it so. A plane or a ship picked there brings its
+// instruments. Every board's settings are made of this.
+import { Cockpit, RAD, ON } from './cockpit.js';
 
-const RAD = Math.PI / 180;
-// the panel that belongs to what is on the screen, if the board's cockpit has it; VIEW, ALARM, DATA and BOARD go with any
-const OWN = { PLANES: 'planes', SHIPS: 'ship', WEATHER: 'meteo', SKY: 'sky' };
-export const BOUND = { planes: 'PLANES', flight: 'PLANES', ship: 'SHIPS', meteo: 'WEATHER', sky: 'SKY' };
+// a window that has two panels says so under another name (HOME in its deck): the light map, the desk with a 3D map on it
+const FORMS = { CLASSIC: 'MAP', DESK3D: 'DESK' };
+const LIGHT_MAP = 2;                                   // core/ui.h LOOK_CLASSIC, the dark one is 1
+const PICKED = { flight: 'PLANES', ship: 'SHIPS' };    // whose instruments go with what is on the screen
+const TURNS = ['RADAR', 'MAP', 'SHIPS'];               // these and the weather take turns, the others do not
+const REST_MS = 600;                                   // the search takes the board to another window when the typing rests
+const KM = [1, 1.852, 1.609];
+const clock = (s, shift) => new Date((s + shift) * 1000).toISOString().slice(11, 16);
+const STILL = [1, 5, 6];                               // at anchor, moored, aground: not under way, however she swings (core/sea.c)
 
 export class CockpitW extends Cockpit {
-  // what the twin says of its windows: { app, ships, ship }
-  win(cfg = this.cfg) {
-    return cfg.win;
+  /* --- which panel --- */
+
+  // the window that panel is of; none, it is the whole board's or a picked plane's
+  windowOf(bay) {
+    const { HOME } = this.deck;
+    const word = Object.keys(HOME).find((k) => HOME[k] === bay);
+    return FORMS[word] ?? word;
+  }
+
+  // the panel of the window on the screen. Over it there may be SETUP or the keyboard: it is still that one's
+  own() {
+    const { HOME, WINDOWS } = this.deck;
+    const app = WINDOWS[this.step('window')];
+    return HOME[this.form(app)] ?? HOME[app];
+  }
+
+  form(app) {
+    return app === 'MAP' && this.cfg.look === LIGHT_MAP ? 'CLASSIC' : app;
   }
 
   // whose window it is: MAP has the planes or the ships on it
   about(cfg = this.cfg) {
-    const { app, ships } = this.win(cfg);
+    const { app, ships } = cfg.win;
     return app === 'MAP' ? (ships ? 'SHIPS' : 'PLANES') : app === 'RADAR' ? 'PLANES' : app;
   }
 
@@ -23,102 +44,329 @@ export class CockpitW extends Cockpit {
   // its ships since the page was opened, and MAP may have the ships on it by now
   back() {
     const { planes = 'RADAR' } = this;
-    return planes === 'MAP' && this.win().ships ? 'RADAR' : planes;
+    return planes === 'MAP' && this.cfg.win.ships ? 'RADAR' : planes;
   }
 
+  first() {
+    return this.own();
+  }
+
+  leads(to) {
+    return to === 'here' ? this.own() : to === 'picked' ? (this.about() === 'SHIPS' ? 'ship' : 'flight') : to;
+  }
+
+  // the window went on: its panel comes. The instruments of a plane stay only over planes, a ship's over ships
+  settle() {
+    const { bay } = this;
+    if (bay && ((this.windowOf(bay) && bay !== this.own()) || (bay in PICKED && PICKED[bay] !== this.about()))) {
+      this.open(this.own());
+    }
+    this.name();
+  }
+
+  // the two words on the row of keys: the window, and who is picked. NONE: its panel is out, and there is nobody to pick
+  name() {
+    const { sky, sea, cfg, pick } = this;
+    const ships = this.about() === 'SHIPS';
+    const p = ships ? sea.ships.find((s) => s.mmsi === cfg.win.ship) : this.about() === 'PLANES' && sky.planes.find((o) => o.icao === this.twin.picked());
+    const who = p ? (ships ? p.name || 'NO NAME' : p.flight || p.reg || p.icao.toString(16)) : this.bay in PICKED ? 'NONE' : '';
+    const says = { here: this.deck.WINDOWS[this.step('window')], picked: who };
+    for (const [id, text] of Object.entries(says)) {
+      if (this.named?.[id] !== text) {
+        pick.by[id]?.show({ text: text.toUpperCase() });
+      }
+    }
+    this.named = says;
+    this.staying();
+  }
+
+  // the double knob of SCREEN in words, and which of the two is on the screen
+  staying() {
+    const p = this.bays.screen;
+    if (!p) {
+      return;
+    }
+    const { at, inner, c } = p.by.turns;
+    const { app } = this.cfg.win;
+    const says = { stay_wx: at ? `${c.steps[at]} MIN` : 'OFF', stay_win: at ? `${c.inner[inner]} MIN` : 'ALWAYS' };
+    for (const [id, text] of Object.entries(says)) {
+      if (this.stays?.[id] !== text) {
+        p.by[id].show({ text });
+      }
+    }
+    this.stays = says;
+    p.by.now_wx.put(app === 'WEATHER' ? 1 : 0);
+    p.by.now_win.put(TURNS.includes(app) ? 1 : 0);
+  }
+
+  open(name) {
+    super.open(name);
+    this.name();
+  }
+
+  // a key of the row, or the search: a panel with somebody's instruments brings the window with them, and somebody
   press(name) {
     const { twin, sea } = this;
-    this.came = false;
     this.before = null;
-    const want = BOUND[name];
+    const want = PICKED[name];
     if (want && this.about() !== want) {
-      this.aside = this.bay;
       twin.app(want === 'PLANES' ? this.back() : want);
       this.read(twin.cfg());
     }
     if (name === 'flight' && !twin.picked()) {
       twin.m._twin_pick(this.nearest()?.icao ?? 0);
-      twin.due?.();
+      twin.due();
       this.sel = twin.picked();
       this.before = this.bay;
-      this.came = true;
     }
-    if (name === 'ship' && !this.win().ship) {         // the nearest that moves
+    if (name === 'ship' && !this.cfg.win.ship) {       // the nearest that moves
       const s = sea.ships.filter((k) => k.sog > 1).reduce((a, b) => (a && Math.hypot(a.x, a.y) <= Math.hypot(b.x, b.y) ? a : b), sea.ships[0]);
       twin.m._twin_ship(s?.mmsi ?? 0);
-      twin.due?.();
+      twin.due();
       this.ship = s?.mmsi ?? 0;
       this.before = this.bay;
-      this.came = true;
     }
     this.open(name);
   }
 
-  heard(cfg) {
-    const was = this.about();
-    this.read(cfg);
-    const now = this.about();
-    if (now === was || !this.bay) {
-      return;
+  // the window on the screen, by a hand here: its panel comes, whatever was out
+  turnTo(word) {
+    this.twin.app(word);
+    this.read(this.twin.cfg());
+    if (this.bay) {
+      this.open(this.own());
     }
-    const own = this.D[OWN[now]] && OWN[now];
-    if (own && own !== 'planes') {                     // the weather, the sky, the ships: each brings its panel
-      if (!BOUND[this.bay]) {
-        this.aside = this.bay;
-      }
-      this.open(own);
-    } else if (own && BOUND[this.bay] && BOUND[this.bay] !== 'PLANES') {
-      this.open(this.aside && !BOUND[this.aside] ? this.aside : 'planes');
+  }
+
+  heard(cfg) {
+    this.read(cfg);
+    this.settle();
+  }
+
+  // a finger on its screen, or its keys, turned something the twin does not tell by itself
+  felt() {
+    if (this.twin.m && this.twin.moved()) {
+      this.heard(this.twin.cfg());
+      this.after();
     }
   }
 
   doze() {
     super.doze();
-    if (this.cable && this.twin.m && this.twin.moved()) {
-      this.heard(this.twin.cfg());
-      this.after();
+    if (this.cable) {
+      this.felt();
     }
   }
 
   tell(now) {
-    if (this.twin.m && this.twin.moved()) {            // its SET, its keys: a finger on the screen
-      this.heard(this.twin.cfg());
-      this.after();
-    }
+    this.felt();
     super.tell(now);
-    const { ship } = this.win();
-    if (ship !== this.ship) {                          // a ship picked on the screen: her instruments come by themselves
+    const { ship } = this.cfg.win;
+    if (ship !== this.ship) {                          // a ship picked on the screen, or let go
       this.ship = ship;
-      this.boarded(ship);
+      this.brings('ship', !!ship);
+    }
+    if (!now) {                                        // at once is while a panel comes out: it is the right one
+      this.settle();
     }
   }
 
-  boarded(ship) {
-    if (ship && this.bay !== 'ship') {
+  chosen() {
+    this.brings('flight', !!this.sel);
+  }
+
+  brings(name, picked) {
+    if (picked && this.bay && this.bay !== name && this.about() === PICKED[name]) {
       this.before = this.bay;
-      this.came = true;
-      this.open('ship');
-    } else if (!ship && this.came && this.bay === 'ship') {
-      this.came = false;
-      this.open(this.before);
+      this.open(name);
+    } else if (!picked && this.bay === name) {
+      const { before } = this;
+      this.open(before && !this.windowOf(before) && !(before in PICKED) ? before : this.own());
     }
   }
+
+  /* --- the search: the panels that can be out now first, then another window's, and the board goes to it --- */
+
+  handy(list) {
+    const now = [this.bay, this.own(), ...list.filter((b) => !this.windowOf(b) && !(b in PICKED))];
+    return [...new Set(now.filter((b) => list.includes(b)))];
+  }
+
+  // of MAP's two panels the one it has now, if it has what is looked for; else the dark map's, that has the most
+  can(list) {
+    const light = this.own() === 'maplight' && list.includes('maplight');
+    return list.filter((b) => b !== (light ? 'map' : 'maplight'));
+  }
+
+  look(text) {
+    clearTimeout(this.rests);
+    super.look(text);
+  }
+
+  // which panel has the best of it, and is it to come at once
+  best(worth) {
+    const can = this.can(this.deck.BAYS.filter((b) => worth(b) > 0));
+    const top = (list) => list.reduce((a, b) => (a && worth(a) >= worth(b) ? a : b), null);
+    const now = top(this.handy(can));
+    const other = top(can);
+    if (other && (!now || (worth(now) < 100 && worth(other) >= 100))) {   // a hundred: the word is in its name, not only in what it says
+      this.rests = setTimeout(() => this.bring(other), REST_MS);
+      return null;
+    }
+    return now;
+  }
+
+  // a panel, its window with it, on the board too
+  bring(name) {
+    const app = this.windowOf(name);
+    if (app || name in PICKED) {
+      this.hand();
+      if (app) {
+        this.turnTo(app);
+        if (name === 'map' && this.own() === 'maplight' && !this.found?.maplight) {   // what only the dark map has
+          this.dress(0);
+        }
+        this.open(this.own());
+      } else {
+        this.press(name);
+      }
+      this.after(this.control('window'));
+    } else {
+      this.open(name);
+    }
+    this.mark();
+  }
+
+  // Enter: the next panel that has some
+  lookOn() {
+    clearTimeout(this.rests);
+    const some = this.can(this.deck.BAYS.filter((b) => this.found?.[b]));
+    if (some.length) {
+      this.bring(some[(some.indexOf(this.bay) + 1) % some.length]);
+    }
+  }
+
+  /* --- what a hand did --- */
+
+  // MAP dark or light: two looks of the same window
+  dress(light) {
+    this.twin.set({ look: light ? LIGHT_MAP : LIGHT_MAP - 1 });
+    this.heard(this.twin.cfg());
+  }
+
+  onset(o) {
+    const { id } = o.c;
+    if (id === 'window') {
+      this.turnTo(this.deck.WINDOWS[o.at]);
+      this.on.over?.(o);
+    } else if (id === 'map_light') {
+      this.dress(o.at);
+      this.on.over?.(o);
+    } else {
+      super.onset(o);
+      if (id === 'turns') {
+        this.staying();
+      }
+    }
+  }
+
+  onact(o, v) {
+    const { id, opens } = o.c;
+    if (opens) {                                       // a tile of the desk
+      this.turnTo(opens);
+    } else if (id === 'watched') {                     // where they are typed
+      this.press('data');
+      setTimeout(() => this.bays.data.fields.querySelectorAll('input')[4].focus({ preventScroll: true }), 60);   // after the press has taken the focus away
+    } else {
+      super.onact(o, v);
+    }
+  }
+
+  /* --- what the board says --- */
+
+  read(cfg) {
+    super.read(cfg);
+    this.windowed(cfg);
+  }
+
+  windowed(cfg) {
+    const { app } = cfg.win;
+    if (this.about(cfg) === 'PLANES') {
+      this.planes = app;                               // the one to come back to
+    }
+    const at = this.deck.WINDOWS.indexOf(app);
+    if (at >= 0) {                                     // over a window there may be SETUP or the keyboard: the knob stays
+      this.each('window').forEach((o) => o.go(at));
+    }
+    if (this.deck.HOME.CLASSIC) {
+      this.each('map_light').forEach((o) => o.go(cfg.look === LIGHT_MAP ? 1 : 0));
+    }
+  }
+
+  // its two lights stand side by side: the green lamp is under the one the board goes by now
+  dim() {
+    if (this.of('backlight')) {
+      const night = this.night() && this.step('night') > 0 && this.percent('night') <= this.percent('backlight');
+      for (const [id, counts] of [['backlight', !night], ['night', night]]) {
+        const o = this.control(id);
+        if (o && o.counts !== counts) {
+          o.counts = counts;
+          o.wake();
+        }
+      }
+    }
+    super.dim();
+  }
+
+  /* --- the needles --- */
 
   needles(every, plane) {
     super.needles(every, plane);
-    if (this.bay === 'ship') {
-      const { ships } = this.sea;
-      this.sail(ships.find((s) => s.mmsi === this.win().ship) ?? ships[0]);
+    const { by } = this.bays[this.bay] ?? {};
+    if (!by) {
+      return;
     }
+    const { twin, sky, sea, cfg } = this;
+    by.utc?.show(Date.now());
+    if (this.bay === 'ship') {
+      this.sail(sea.ships.find((s) => s.mmsi === cfg.win.ship) ?? sea.ships[0]);
+    }
+    if (by.sun && every(8)) {
+      this.heavens(by, twin.heavens());
+    }
+    if (by.watched && every(4)) {
+      by.watched.show({ list: cfg.win.watch.map((id) => [id, this.is(id)]) });
+    }
+    if (by.nearest && every(4)) {
+      const { heads } = by.nearest.c;
+      by.nearest.show({ list: sky.planes.filter((p) => !p.ground).sort((a, b) => sky.far(a) - sky.far(b)).map((p) => heads.map((h) => this.row(p)[h])) });
+    }
+    if (by.near_ships && every(4)) {
+      const far = (s) => Math.hypot(s.x, s.y);
+      by.near_ships.show({ list: [...sea.ships].sort((a, b) => far(a) - far(b)).map((s) => [(s.name || 'NO NAME').toUpperCase(), s.sog.toFixed(1).padStart(4), (far(s) / KM[cfg.dist_unit]).toFixed(1).padStart(4)]) });
+    }
+    if (by.fleet && every(4)) {
+      const go = sea.ships.filter((s) => s.sog >= 0.5 && !STILL.includes(s.nav)).length;
+      [sea.ships.length, go, sea.ships.length - go].forEach((n, i) => by.fleet.rows[i](String(n)));
+    }
+    if (by.heard && every(4)) {
+      this.air(by, twin.air());
+    }
+  }
+
+  // a plane in words, by the heads of the columns
+  row(p) {
+    const { sky, cfg } = this;
+    const high = cfg.alt_unit ? String(Math.round(p.alt * 0.3048)) : p.alt >= 10000 ? `FL${String(Math.round(p.alt / 100)).padStart(3, '0')}` : String(Math.round(p.alt));
+    return { FLIGHT: p.flight, TYPE: p.type, HEIGHT: high.padStart(5), AWAY: (sky.far(p) / KM[cfg.dist_unit]).toFixed(1).padStart(4) };
   }
 
   sail(s) {
     s ??= { x: 0, y: 0, sog: 0, head: 0, course: 0, draught: 0, length: 0, beam: 0, nav: -1 };
     const by = this.bays.ship.by;
-    const far = Math.hypot(s.x, s.y) / 1.852;         // ships are told in knots and nautical miles whatever the planes have
     by.s_speed.read({ v: s.sog });
     by.s_heading.show({ v: s.head, set: s.course });
-    by.s_from.show({ from: Math.atan2(s.x, s.y) / RAD + 180, speed: far, gusts: false });    // the arrow points at her
+    by.s_from.show({ from: Math.atan2(s.x, s.y) / RAD + 180, speed: Math.min(99, Math.hypot(s.x, s.y) / KM[this.cfg.dist_unit]), gusts: false });    // the arrow points at her
     by.s_draught.show({ v: s.draught / 15 });
     const [long, wide, deep] = by.s_size.rows;
     long(String(s.length));
@@ -129,6 +377,32 @@ export class CockpitW extends Cockpit {
     }
   }
 
+  // the sky over home, and is it a night to look at it
+  heavens(by, h) {
+    const shift = this.wx?.shift ?? 0;
+    const now = Math.floor(Date.now() / 1000);
+    by.sun.read({ v: h.sun });
+    by.moon.show({ phase: h.phase });
+    by.rises.rows.forEach((say, i) => { const s = [h.rise, h.set, h.moonrise, h.moonset][i]; say(s ? clock(now + s, shift) : '  -  '); });
+    by.clouds.show({ v: (this.wx?.cloud ?? 0) / 100 });
+    if (by.st_dark) {
+      const thin = 1 - Math.cos(2 * Math.PI * h.phase) < 0.4;                                      // less than a fifth of her is lit
+      const up = h.moonset && (!h.moonrise || h.moonset < h.moonrise);                             // she goes down before she comes up: she is there
+      by.st_dark.go(h.sun < -12 ? 1 : 0);
+      by.st_clear.go(this.wx && (this.wx.cloud ?? 100) < 33 ? 1 : 0);
+      by.st_moon.go(thin || !up ? 1 : 0);
+    }
+  }
+
+  // the WiFi round the board, as WIFI SCAN has it
+  air(by, a) {
+    a.busy.forEach((v, i) => by[`ch${i + 1}`].show({ v: Math.max(0, v) / 100 }));
+    const [nets, mine, quiet] = by.heard.rows;
+    nets(String(a.nets));
+    mine(String(a.mine));
+    quiet(String(a.quiet));
+  }
+
   // a flight on the list, and what is known of it
   is(id) {
     const { sky } = this;
@@ -136,3 +410,5 @@ export class CockpitW extends Cockpit {
     return !p ? 'LOOKING' : p.ground ? 'LANDED' : sky.far(p) < this.km ? 'IN RANGE' : 'FLYING';
   }
 }
+
+export { ON, RAD };

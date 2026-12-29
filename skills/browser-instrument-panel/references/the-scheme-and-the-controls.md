@@ -52,6 +52,11 @@ People like them for no reason they can name [verdict].
 
 ## Where things belong
 
+- **A double knob needs its values beside it, in words.** Two knobs on one axis were not understood at all, and loved once
+  they were [seen]. Beside it now, for each half: a name, a small lit window with its value (3 MIN, OFF, ALWAYS) and a lamp
+  for the half that is at work. The small one turned while the big one is OFF turns the big one on: no half does nothing.
+- **A lamp has the colour of what it tells of.** A row of seven alerts with seven green lamps said only on and off; with each
+  alert's own colour, the same as its lit word and the board's LED, the row reads in the dark [built].
 - **The unit's switch stands beside the number**: KM, NM, MI in the title of the range knob; metres and feet by the
   altimeter. On a page called UNITS the owner of the project himself did not find them [verdict].
 - **A name over every knob of units.** KM/H, M/S, KT, HPA alone mean nothing to many.
@@ -116,3 +121,17 @@ Dark letters did not say why, and a lit UNAVAILABLE beside the switch raised mor
   only when the typing rests.
 - **Test it with a random hand**: any key, any control that is out, the board changing its window in between. After each rest
   the panel is the window's, twins of a control agree, and the board has what the panel shows.
+
+### The same rule on five kinds of board
+
+- **One store of controls, one of blocks, a short list for each board.** A control's words, values and setting are written once;
+  a block (the range, the map's switches, the planes') says where they stand; a board's file only says which blocks each window
+  has and from which millimetre [built]. The first board's panel, made again from the blocks, came out equal line by line: a
+  dump of both lists compared is the proof.
+- **What a window cannot do leaves a place. Fill it with an instrument, not a switch**: the nearest planes in falling letters,
+  ships in sight, a clock. A control that is missing on one window and is there on the next stands at its own place still, so
+  the hand does not look for it.
+- **Ask of each list, before any browser**: has every setting of the board a place, does nothing lie over another, does every
+  tie name what is there. Forty lines of script, a second to run.
+- **Run all the tests on every kind.** The search worked on four boards and died on the fifth: a field in that board's class had
+  the name of a method below it [measured]. Look for such pairs with a script when classes are stacked.

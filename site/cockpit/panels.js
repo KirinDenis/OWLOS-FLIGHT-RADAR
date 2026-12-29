@@ -2,7 +2,7 @@
 // what it has drawn is put on the plate's own canvas and stays there. So a plate that slides out costs nothing, a switch
 // that moves costs its own few square centimetres, and ten boards need no more of the graphics card than one.
 import * as THREE from '../map/vendor/three/three.module.min.js';
-import { W, PLATES } from './deck.js';
+import { W, PLATES } from './plates.js';
 import { STYLES, look } from './styles.js';
 import { Cuts, Paint, skinTexture, SKIN_SIZE } from './engrave.js';
 import { mat, stamp, screwOf } from './kit.js';

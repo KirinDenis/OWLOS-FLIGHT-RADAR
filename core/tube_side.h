@@ -43,8 +43,8 @@ typedef struct { char flight[24]; char what[28]; int alt, kt, far10, head; uint8
 
 /* what each part shows: a part is drawn again when its own struct changed. all fields set, the rest 0 */
 /* hh -1: no clock yet; say: 12 PLANES, NO WIFI. lamp: an alarm's word, its lamp in the say's place while it lasts; rgb: its
- * colour in the digital look, 0 0 0 the look's own */
-typedef struct { int gen, pressed, hh, mm; char say[12], place[26], lamp[8]; uint8_t rgb[3]; } side_status_t;
+ * colour in the digital look, 0 0 0 the look's own. off: the say is that something is gone, on a lit plate */
+typedef struct { int gen, pressed, hh, mm; char say[12], place[26], lamp[8]; uint8_t rgb[3], off; } side_status_t;
 typedef struct { int gen, have, picked; char high[8], fast[8], far[4]; side_plane_t p; } side_card_t;
 typedef struct { int gen, pressed, n, lit; char high[8], far[4], via[36]; side_plane_t p[3]; } side_list_t;   // via: whose the facts are
 typedef struct { int gen, page, pages, set, pressed, range, less, more; char far[4], word[10]; int which, of; } side_keys_t;     // pages: PAGE's lamps, page the lit one; word: the rocker's in place of a range, which of so many
@@ -182,6 +182,7 @@ void side_begin(void *room, void *six); // NULL: they are gone
  * its top left at x0 y0 of the glass (the dither's place). a pixel its colour | how much of it is over the picture, of 32,
  * << 16. on: pressed */
 void side_tab(const side_env_t *e, uint32_t *px, int w, int h, int x0, int y0, int on);
+void side_plate(uint16_t *px, int w, int h, const char *t, int k);        // a word on a plate lit amber, a dark edge round it, w x h; k: of 256, how bright
 int  side_hit(int x, int y, int page, const side_set_t *set);       // the key under a finger, wider than it looks; page: PG_*, set: SET's as drawn
 void side_status(const side_env_t *e, const side_status_t *s);
 void side_keys(const side_env_t *e, const side_keys_t *s);

@@ -124,15 +124,6 @@ export class Twin {
     return this.screen.appWord();
   }
 
-  // the 3.5"'s: what the desk calls MAP is two there, the dark one and the one in OpenStreetMap's colours
-  open(word) {
-    if (word === 'MAP' || word === 'CLASSIC') {
-      this.m._twin_map_app(word === 'CLASSIC' ? 1 : 0);
-    } else {
-      this.app(word);
-    }
-  }
-
   // the 7"'s windows' own: the look, what is shown, the beam, what is behind, the dome, whose map it is
   window(change) {
     const t = { ...this.more(), ...change };
@@ -162,6 +153,11 @@ export class Twin {
 
   heavens() {
     return JSON.parse(this.m.UTF8ToString(this.m._twin_heavens(Math.floor(Date.now() / 1000))));
+  }
+
+  // what its WIFI SCAN has heard
+  air() {
+    return JSON.parse(this.m.UTF8ToString(this.m._twin_air_now()));
   }
 
   /* --- the e-paper's keys and its printer --- */

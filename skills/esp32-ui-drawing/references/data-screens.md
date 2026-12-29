@@ -49,6 +49,13 @@ screen can have.
   `NO MEMORY FOR THE DIAL`.
 - No source for a value at all (the radiation dose for most homes): the row shows something real instead (the sun's
   next rise or set) until a source exists, never an empty or made-up number.
+- **The network gone is not a small word in a corner.** A grey NO WIFI among the other words of the side was missed by the
+  board's owner, who saw a still map and took it for a fault [seen]. Now, after 10 s without WiFi, every window has a lit
+  amber plate with dark letters low over its picture, the corner's word is dark on a lit face too, and what only goes on by
+  dead reckoning is half as bright. It goes by itself when the network is back [built, seen on the glass]. 10 s, for a short
+  drop is not news.
+- To see such a state on the real glass, build once with the condition made true every other 20 s, look, put the source back
+  and build again: the image must be the same bytes as before [measured].
 - A sensor missing: what was tried, which part to plug in, on which pins.
 - A board left on a table: no fake map, a check of how much of the change is explained by moving.
 - An untested board: said in the README, built, not run here.

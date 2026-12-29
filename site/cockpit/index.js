@@ -7,7 +7,7 @@ const OF = {
   round: ['gc9a01', '2424s012c', 'wave128'],
   paper: ['epd400'],
 };
-const MADE = { cyd28: ['deck', 'cockpit', 'Cockpit'], cyd35: ['deck35', 'cockpit35', 'Cockpit35'], wave7: ['deck7', 'cockpit7', 'Cockpit7'], round: ['deckround', 'cockpitround', 'CockpitRound'], paper: ['deckpaper', 'cockpitpaper', 'CockpitPaper'] };
+const MADE = { cyd28: ['deck28', 'cockpitcyd', 'CockpitCyd'], cyd35: ['deck35', 'cockpitcyd', 'CockpitCyd'], wave7: ['deck7', 'cockpit7', 'Cockpit7'], round: ['deckround', 'cockpitround', 'CockpitRound'], paper: ['deckpaper', 'cockpitpaper', 'CockpitPaper'] };
 
 export const kindOf = (build) => Object.keys(OF).find((kind) => OF[kind].includes(build)) ?? null;
 

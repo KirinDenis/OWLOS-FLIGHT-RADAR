@@ -15,7 +15,7 @@ const SRC = ['free', 'fr24'];
 const same = (...ids) => Object.fromEntries(ids.map((id) => [id, id]));
 const SETS = {
   ...same('backlight', 'night', 'server', 'flip', 'screen', 'led_red', 'led_near', 'led_hold', 'led_level', 'led_screen', 'names', 'frames', 'sweep', 'cards', 'type', 'block', 'autopilot', 'vectors', 'conflict', 'lost', 'beam_step', 'clock'),
-  temp: 'temp_unit', pressure: 'pressure_unit', wind: 'wind_unit', rain: 'rain_unit', source: 'src', count_me: 'help', dimming: 'bl_pwm', turns: 'wx_for', f_speed_unit: 'speed_unit', f_speed_in: 'speed_unit',
+  temp: 'temp_unit', pressure: 'pressure_unit', wind: 'wind_unit', rain: 'rain_unit', source: 'src', count_me: 'help', dimming: 'bl_pwm', turns: 'wx_for', f_speed_unit: 'speed_unit',
   highest: 'fl_hi', lowest: 'fl_lo', arm0: 'led', arm1: 'led', arm2: 'led', arm3: 'led', arm4: 'led', arm5: 'led', arm6: 'led', warn0: 'alerts', warn1: 'alerts', warn2: 'alerts', warn3: 'alerts',
 };
 // the 7"'s windows have their own
@@ -98,7 +98,7 @@ export class Cable {
     u.cable = this;
     this.sky = new Air();
     this.sea = new Water(this.sky);
-    this.state = { dbm: null, lost: false, asking: false, answer: 0, in: 0, storm: false, inrange: false, takeoff: false, landing: false };
+    this.state = { dbm: null, lost: false, asking: false, sailing: false, answer: 0, in: 0, storm: false, inrange: false, takeoff: false, landing: false };
     this.heard = performance.now();
   }
 
@@ -248,6 +248,9 @@ export class Cable {
     } else if (line.startsWith('OWLOS SKY END')) {
       this.sky.take(u.sky);
       this.news(now);
+    } else if (line.startsWith('OWLOS SEA BEGIN')) {
+      state.sailing = true;
+      setTimeout(() => { state.sailing = false; }, 700);
     } else if (line.startsWith('OWLOS SEA END')) {
       this.sea.take(u.sea ?? []);
     } else if (line.startsWith('OWLOS NET ')) {
@@ -368,8 +371,8 @@ export class Cable {
     }
     let what = 0;                                      // web/twin.c TWIN_*: as if a finger had done it, and the page sends it its own way
     if (now.app !== was.app && u.desk) {
-      u.screen.onChange?.(8);                          // first the window: it brings its look along, but for the one that is a look of MAP
-      if (now.look !== CLASSIC) {
+      u.screen.onChange?.(8);                          // first the window: it brings its look along, but for MAP's two. Of those the 7" says its own (map_light)
+      if (now.look !== CLASSIC && (now.app !== 'MAP' || now.tube_look !== undefined)) {
         delete change.look;
       }
     }

@@ -78,7 +78,11 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
   and dims the light itself. GET says `dim_pic` where the firmware can.
 - On the Waveshare 7 a new range or place on RADAR and MAP has its map sooner: the tiles of a range already left are
   no longer waited for, the map shows what has come every 2 seconds, and the rest of it comes before the weather and
-  the ships.
+  the ships. Where a tile has not come yet the map is the last range's, larger or smaller: on slow WiFi there were holes
+  the shape of the tiles in it.
+- On the Waveshare 7 it is seen that the WiFi is gone: after 10 seconds without it every window has NO WIFI on a lit plate
+  over its picture and in the corner of its side, and the planes are half as bright, as they only go on the way they went.
+  It was one of the quiet words in the corner, and not there in SKY and WIFI SCAN.
 - The Waveshare 7 and its twin on the site keep the same page on the side: PAGE pressed on one turns the other
   (`OWLOS SIDE`). The same for what each window's SET has, the side put away and the way SKY faces: GET and SET call
   them `tube_look`, `tube_labels`, `tube_lines`, `tube_rings`, `tube_beam`, `tube_behind`, `tube_away`, `sky_show`,
@@ -89,12 +93,12 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
   the columns' shades no longer ripple: its two cores, a strip each, took one's colours for the other's.
 - On the site a board's SETTINGS is an aircraft's panel round its screen: toggles, knobs, levers, lamps and needles,
   with the board's own screen, live, in the middle. A switch turned there turns the setting on the board, one changed
-  on the board turns its switch. A row of keys brings out one panel at a time, VIEW, PLANES, METEO, DATA, BOARD and
-  the rest, and the look and its panel go together. On the Waveshare 7 the panel is always the one of the window on the
-  screen, with all that works in it; a setting several windows share is on each of their panels, and they turn as one.
-  Needles and lamps show what the board says: the WiFi, the memory,
-  the frames, the alerts, the weather and a picked plane's instruments. Day or night, four colours, sounds on or off,
-  and one or two boards across on a wide screen: the browser remembers them. For the 2.8", 3.2" and 3.5" boards, the
+  on the board turns its switch. The panel under the screen is always the one of the window on it, with all that works
+  there; a setting several windows share is on each of their panels, and they turn as one. Keys bring out the picked
+  plane or ship and what is the whole board's: SCREEN, UNITS, ALARM, DATA and BOARD. Needles and lamps show what the
+  board says: the WiFi, the memory, the frames, the alerts, the weather, a picked plane's instruments, the nearest
+  planes and ships, how busy each WiFi channel is. Day or night, four colours, sounds on or off, and one or two boards
+  across on a wide screen: the browser remembers them. For the 2.8", 3.2" and 3.5" boards, the
   Waveshare 7, the round 1.28" ones and the 4.2" e-paper, from 0.19 on; the others, and a narrow window, keep the
   list of settings beside the picture. While a hand works there the weather and
   the look do not take turns: they are counted from the last change on.

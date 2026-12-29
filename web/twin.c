@@ -1135,13 +1135,16 @@ EMSCRIPTEN_KEEPALIVE void twin_desk_camera(const float *m, double per_km, int n,
 
 /* what the settings (twin_set_json) do not say of its windows: the app it is on, whether MAP is light and has the ships on it,
  * the ship picked. the 7": its windows' own, its side out or not, the way SKY faces, what lights its side, the units, the
- * flights it watches. the e-paper: what it prints and gathers, what its keys mean. a twin that says {} has looks, no windows */
+ * flights it watches. the e-paper: what it prints and gathers, what its keys mean. a twin that says {} has no windows */
 EMSCRIPTEN_KEEPALIVE const char *twin_panel(uint32_t now)
 {
     static char b[960];
     int n = snprintf(b, sizeof b, "{");
+#if UI_DESK
+    n += snprintf(b + n, sizeof b - (size_t)n, "\"app\":\"%s\",\"light\":%d", ui_app_word(ui_app_now(&s_ui)), s_ui.map_light);
+#endif
 #if DESK_SQUARE
-    n += snprintf(b + n, sizeof b - (size_t)n, "\"app\":\"%s\",\"light\":%d,\"ship\":%u", ui_app_word(ui_app_now(&s_ui)), s_ui.map_light, (unsigned)s_ui.sea_sel);
+    n += snprintf(b + n, sizeof b - (size_t)n, ",\"ship\":%u", (unsigned)s_ui.sea_sel);
 #if RADAR_BIG
     n += snprintf(b + n, sizeof b - (size_t)n, ",\"desk\":%d,\"pictured\":%d", s_ui.big.look, bigdesk_pictured(&s_ui));
 #endif
@@ -1198,20 +1201,24 @@ EMSCRIPTEN_KEEPALIVE void twin_ship(uint32_t mmsi)
 }
 #endif
 
-#if DESK_SQUARE && !RADAR_TUBE && !RADAR_EPAPER
-/* the app the desk calls MAP is two on the panel's knob: the dark map and the light one (light), the planes on either */
-EMSCRIPTEN_KEEPALIVE void twin_map_app(int light)
+/* what its WIFI SCAN has heard: how busy each channel is, per cent, -1 not listened to yet; how many networks there are, the
+ * channel of the board's own and the quietest one, 0 not known. no network's name goes out this way */
+EMSCRIPTEN_KEEPALIVE const char *twin_air_now(void)
 {
-    s_ui.map_light = (uint8_t)(light != 0);
-    s_ui.map_ships = 0;
-    if (!strcmp(ui_app_word(ui_app_now(&s_ui)), "MAP")) {   // on it already: the other of the two
-        s_ui.cfg.look = (uint8_t)(light ? LOOK_CLASSIC : LOOK_MAP);
-        s_ui.sea_on = 0;
-        s_ui.sea_sel = 0;
+    static char b[160];
+    int n = snprintf(b, sizeof b, "{\"busy\":[");
+#if DESK_SQUARE
+    const air_t *a = &s_air;
+    for (int c = 1; c <= AIR_CH; c++) {
+        n += snprintf(b + n, sizeof b - (size_t)n, "%s%d", c > 1 ? "," : "", a->known[c] ? (int)(a->busy[c] * 100.0f + 0.5f) : -1);
     }
-    twin_app("MAP");
-}
+    const air_net_t *mine = air_mine(a);
+    snprintf(b + n, sizeof b - (size_t)n, "],\"nets\":%d,\"mine\":%d,\"quiet\":%d}", a->nets, mine ? mine->ch : 0, air_quietest(a));
+#else
+    snprintf(b + n, sizeof b - (size_t)n, "],\"nets\":0,\"mine\":0,\"quiet\":0}");
 #endif
+    return b;
+}
 
 #if RADAR_TUBE || RADAR_EPAPER
 // WATCH, as the board has it
@@ -1228,6 +1235,7 @@ EMSCRIPTEN_KEEPALIVE void twin_light(int events, int near, int hold)
     s_ui.light.near = (uint8_t)near;
     s_ui.light.hold = (uint8_t)hold;
 }
+#endif
 
 /* the sky over home now, by the board's own astronomy: how high the sun is, the moon's phase, and in how many seconds each
  * of the two next rises and sets. 0: not today */
@@ -1247,7 +1255,6 @@ EMSCRIPTEN_KEEPALIVE const char *twin_heavens(uint32_t utc)
              (int)astro_cross(AST_MOON, utc, lat, lon, 0.125f, 1), (int)astro_cross(AST_MOON, utc, lat, lon, 0.125f, 0));
     return b;
 }
-#endif
 
 #if RADAR_EPAPER
 /* --- the e-paper as it prints: looked at when a key or a setting came and every 5 s, printed only where it differs, whole

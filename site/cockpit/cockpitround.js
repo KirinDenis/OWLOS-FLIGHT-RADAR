@@ -1,11 +1,11 @@
 // The round board's settings: the plane's instruments stand round its glass all the time, and the rim of the glass lights.
-import { Cockpit, RAD } from './cockpit.js';
+import { CockpitW, RAD } from './windows.js';
 
 // which wins when several alerts are lit, and its colour on a screen: the board's own (core/light.c ORDER, light_screen_rgb)
 const RIM = [['sos', '#ff3838'], ['weather', '#ffcd28'], ['inrange', '#46eb64'], ['takeoff', '#5a96ff'], ['landing', '#28e1eb'], ['near', '#f2f6fc'], ['nodata', '#ff8714']];
 const KM = [1, 1.852, 1.609];
 
-export class CockpitRound extends Cockpit {
+export class CockpitRound extends CockpitW {
   constructor(stage, more) {
     super(stage, more);
     this.rim = document.createElement('i');

@@ -482,7 +482,8 @@ static size_t  s_L_room, s_rows_room;  // the buffers' sizes: all of them 0 agai
 
 /* --- the map: the tiles round home into the ground's kinds, once for a place and a zoom, and from them the ground as
  * the look wants it. it takes the two workers a second or so, beside the picture: till then the old map stands in, taken
- * at the new range's scale. tiles that came since are put in, and the ground is made again --- */
+ * at the new range's scale. tiles that came since are put in, and the ground is made again. where one has not come yet the
+ * map is the old one's, larger or smaller (map_over): on slow WiFi there were holes the shape of the tiles, for a minute --- */
 typedef struct { int z, blur, glow, odd, sea, map; double wx, wy; float kmpx; uint32_t came; } made_t;   // no gaps: compared as bytes. map: MAP's, 2 CLASSIC's
 static made_t       s_made, s_doing;   // the map shown; the one being made
 static volatile int s_making;          // 1 the workers are at it, 2 it is ready
@@ -498,6 +499,8 @@ static int          s_mk_new;          // it has tiles the last one had not
 static int64_t      s_mk_from;
 static SemaphoreHandle_t s_mk_go[2];
 static uint32_t     s_in_cls;          // which tiles s_cls has, a bit each as map_grid counts them
+static int          s_lent;            // and under those that have not come it has another zoom's, of the same place
+static float        s_over_k;          // to do before the tiles: the old one's pixels in one of the new's; -1 another place, 0 nothing
 static made_t       s_cls_of;          // the place and the zoom it is of
 static float        s_cls_lat, s_cls_lon;
 static volatile int s_cls_whole;       // all the kept tiles there were are in it
@@ -598,10 +601,6 @@ static void map_decode(int part)
         dec_t d;
         d.sx0 = id.x * 256 - ox;
         d.sy0 = id.y * 256 - oy;
-        const int xa = d.sx0 < 0 ? 0 : d.sx0, xb = d.sx0 + 256 > SW ? SW : d.sx0 + 256;
-        for (int y = d.sy0 < 0 ? 0 : d.sy0; y < SH && y < d.sy0 + 256; y++) {
-            memset(s_cls + y * CLS_ROW + xa / 2, M_NONE << 4 | M_NONE, (size_t)(xb - xa) / 2);
-        }
         uint32_t len = 0;
         uint8_t *png = tiles_copy(&id, file, MINE - WINDOW, &len);
         if (!png) {
@@ -700,6 +699,33 @@ static const uint8_t *cls_row(rows8_t *w, int y)
 }
 
 static const uint8_t *cls_rowc(rows8_t *w, int y) { return cls_row(w, y < 0 ? 0 : y > SH - 1 ? SH - 1 : y); }    // MAP's reach the map's edge
+
+/* the map there is taken over to another zoom of the same place, in place: the new one's tiles are read over it. larger, a pixel
+ * is taken from nearer home, so from the ends in; smaller from further out, so from home out: none is taken from where the
+ * new one is already. without the names: they would be twice as big, or not to be read */
+static void map_over(float k)          // k: the old one's pixels in one of the new's
+{
+    if (k < 0) {                                       // another place: nothing of it stays
+        memset(s_cls, M_NONE << 4 | M_NONE, CLS_ROW * SH);
+        return;
+    }
+    rows8_t *const w = rows8(0);
+    const int step = (int)lroundf(k * 4096.0f), x0 = (SCX << 12) + (int)lroundf((0.5f - (float)SCX) * k * 4096.0f);
+    for (int n = 0; n < SH; n++) {
+        const int i = k < 1.0f ? n >> 1 : SCY - 1 - (n >> 1), y = n & 1 ? SH - 1 - i : i;       // a row over home, one under it
+        const int from = (int)floorf((float)SCY + ((float)(y - SCY) + 0.5f) * k);
+        uint8_t *c = s_cls + y * CLS_ROW;
+        if ((unsigned)from >= SH) {
+            memset(c, M_NONE << 4 | M_NONE, CLS_ROW);
+            continue;
+        }
+        const uint8_t *r = cls_row(w, from);
+        for (int x = 0, at = x0; x < SW; x += 2, at += 2 * step) {
+            const int a = at >> 12, b = (at + step) >> 12;
+            c[x >> 1] = (uint8_t)(((unsigned)a < SW ? r[a] : M_NONE) | ((unsigned)b < SW ? r[b] : M_NONE) << 4);
+        }
+    }
+}
 
 static int raw_at(int x, int y)        // a pixel's kind as the map has it, its names too; M_NONE past it
 {
@@ -970,6 +996,11 @@ static void ground_make(void)
 static void make_part(int part)
 {
     if (s_mk_new) {
+        if (part == 0 && s_over_k != 0.0f) {           // given up or not: s_cls is of the new zoom from here on
+            map_over(s_over_k);
+            s_over_k = 0.0f;
+        }
+        mk_meet(2);
         map_decode(part);
         mk_meet(0);
         map_halos(part);
@@ -1018,12 +1049,20 @@ static void makers_go(void)
 }
 
 static CORE_BIG map_t s_view;          // the map as core/map.h has one, the desk's part of it
+static int map_there(float lat, float lon)             // something to make a map of: tiles kept, or another zoom's of the same place
+{
+    return s_tiles_kept || ((s_in_cls || s_lent) && s_cls_lat == lat && s_cls_lon == lon);
+}
+
 static void make_begin(const made_t *w, float lat, float lon)
 {
     s_doing = *w;
     const int moved = s_cls_of.z != s_doing.z || s_cls_of.wx != s_doing.wx || s_cls_of.wy != s_doing.wy;
     s_mk_new = moved || s_cls_of.came != s_doing.came || !s_cls_whole;         // not whole: it was given up in the middle
     if (moved) {
+        const int had = (s_in_cls || s_lent) && s_cls_lat == lat && s_cls_lon == lon && s_cls_of.kmpx > 0;
+        s_over_k = had ? s_doing.kmpx / s_cls_of.kmpx : -1.0f;
+        s_lent = had;
         s_in_cls = 0;
         s_view.ready = 0;
     }
@@ -2475,10 +2514,22 @@ static int ghosts_step(int most)                       // the pictures that are 
     return done;
 }
 
+/* the WiFi gone, and not only for a moment (a join again takes seconds): NO WIFI on a lit plate over every window's picture, low
+ * in its middle, and in the side's corner. the planes half as bright: they only go on the way they went. the plate is put on
+ * each picture when all under it is there, in whole cache lines; gone, the frames are painted anew */
+#define LOST_MS  10000u
+#define PLATE_W  160
+#define PLATE_H  34
+#define PLATE_Y  (PH - 62)
+_Static_assert(PLATE_W % 32 == 0 && PW % 32 == 0, "the plate is whole cache lines, turned over too");
+static CORE_BIG uint16_t s_plate[PLATE_H * PLATE_W];
+static int      s_lost, s_plate_k = -1;                // on; and how bright the plate was made
+static uint32_t s_lost_at;                             // since when there is none, 0: there is
+
 static void ghosts_put(void)
 {
     static const int LIGHT[3][2] = { { 230, 420 }, { 470, 760 }, { 330, 620 } };       // the planes' ground is a bright one
-    const int light = LIGHT[!s_look.digital ? 0 : s_sea ? 2 : 1][s_behind > 1], dark = s_behind > 1 ? 256 : 190;
+    const int light = LIGHT[!s_look.digital ? 0 : s_sea ? 2 : 1][s_behind > 1] >> s_lost, dark = s_behind > 1 ? 256 : 190;
     for (int k = 0; k < NGH; k++) {
         const ghost_t *g = &s_gh[k];
         for (int i = 0; i < g->n && g->in && g->made; i++) {
@@ -2689,7 +2740,7 @@ static void planes_step(const ui_t *u, uint32_t now_ms, float dt, uint32_t bprev
         }
         for (int h = 0; h < p->nh; h++) {
             const float deg = (float)(bnow - p->hit[h]) * (360.0f / 65536.0f);
-            const float a = 1023.0f * p->echo * (0.85f * expf(-deg / tau) + 0.35f * expf(-deg / flash));
+            const float a = (s_lost ? 512.0f : 1023.0f) * p->echo * (0.85f * expf(-deg / tau) + 0.35f * expf(-deg / flash));
             if (a >= 16.0f && s_nblip < MAX_BLIPS) {
                 const int tx = p->tx[h], ty = p->ty[h], hl = p->hl[h];
                 s_blip[s_nblip++] = (blip_t){ p->hx[h], p->hy[h], (uint16_t)(a > 1300.0f ? 1300 : a), (int16_t)tx, (int16_t)ty,
@@ -2871,6 +2922,14 @@ static dart_t s_dart[NPL];
 static int    s_ndart;
 
 static uint32_t s_dig_col[3];          // the planes' colours by their height, a pixel's fields apart: red and blue low, green high
+
+static void lost_say(side_status_t *st)
+{
+    if (s_lost) {
+        snprintf(st->say, sizeof st->say, "NO WIFI");
+        st->off = 1;
+    }
+}
 
 static void darts_make(uint32_t bnow)
 {
@@ -4580,6 +4639,7 @@ static void facts_make(const ui_t *u, uint32_t now)
         at = now;
         s_fa.shown = k;
         tube_status(u, s_tab, s_sea ? ships_in(u, now) : in_lens(), &s_fa.st);
+        lost_say(&s_fa.st);
         tube_sky(u, &s_fa.sk);
         tube_weather(u, &s_fa.we);
         if (!s_sea) {
@@ -4662,6 +4722,7 @@ static void page_facts(const ui_t *u, uint32_t now)
         s_facts_due = 0;
         at = now;
         tube_status(u, NULL, 0, &s_fa.st);
+        lost_say(&s_fa.st);
         if (s_kind == ON_AIR) {
             tube_net(u, s_near_id, &s_fa.ne);
             tube_channels(u, &s_fa.ch);
@@ -5186,6 +5247,44 @@ static void tab_make(int on)           // the tab in the look's colours
     s_tab_no++;
 }
 
+static void lost_take(const ui_t *u, uint32_t now)     // between two pictures: is there a WiFi
+{
+    const uint32_t t = now | 1u;                       // both times by it: s_lost_at is never 0 then, and never ahead of the other
+    if (u->net.wifi || !u->net.configured) {
+        s_lost_at = 0;
+    } else if (!s_lost_at) {
+        s_lost_at = t;
+    }
+    const int lost = s_lost_at && t - s_lost_at >= LOST_MS;
+    if (lost != s_lost) {
+        s_lost = lost;
+        s_facts_due = s_relabel = 1;                   // the corner's word; the planes behind are written with the labels
+        for (int k = 0; k < NFB; k++) {
+            s_raw[k] = 1;
+        }
+    }
+    if (s_lost && s_plate_k != (int)gfx_k) {
+        s_plate_k = (int)gfx_k;
+        side_plate(s_plate, PLATE_W, PLATE_H, "NO WIFI", s_plate_k);
+    }
+}
+
+static void plate_put(int f)           // over the picture, both cores done with it
+{
+    if (!s_lost) {
+        return;
+    }
+#if !RADAR_WEB
+    for (int c = 0; c < 2 && !paged(); c++) {
+        strip_wait(s_strip[c]);
+    }
+#endif
+    const int x = (s_cx - PLATE_W / 2) & ~31;
+    for (int y = 0; y < PLATE_H; y++) {
+        run_to(s_buf[f], (PLATE_Y + y) * PW + x, s_plate + y * PLATE_W, PLATE_W);
+    }
+}
+
 static void look_take(void)            // what a key asked for: the look, the colour, the speed
 {
     if (s_apply || s_colour_want >= 0) {
@@ -5228,7 +5327,8 @@ static void look_take(void)            // what a key asked for: the look, the co
     frame_luts();
     for (int k = 0; k < 3; k++) {
         const uint8_t *q = s_hue[k];
-        const uint32_t c = (uint32_t)((q[0] >> 3) << 11 | (q[1] >> 2) << 5 | q[2] >> 3);
+        const int dim = s_lost;                        // half as bright
+        const uint32_t c = (uint32_t)((q[0] >> (3 + dim)) << 11 | (q[1] >> (2 + dim)) << 5 | q[2] >> (3 + dim));
         s_dig_col[k] = (c | c << 16) & 0x07E0F81F;
     }
 }
@@ -5397,7 +5497,7 @@ static void picture(ui_t *u, uint32_t now_ms)
     }
     s_classic = u->cfg.look == LOOK_CLASSIC;           // MAP's map made again in its colours
     const made_t want = made_want();
-    if (!s_making && s_ground && s_tiles_kept && memcmp(&want, &s_made, sizeof want)) {
+    if (!s_making && s_ground && map_there(s_at_lat, s_at_lon) && memcmp(&want, &s_made, sizeof want)) {
         s_out_take = OUT_N;                            // its echo is about to change: painted when the map is taken
         s_mk_alone = 0;
         make_begin(&want, s_at_lat, s_at_lon);
@@ -5477,6 +5577,7 @@ static void picture(ui_t *u, uint32_t now_ms)
         }
     }
     planes_outside(f);
+    plate_put(f);
     pace_show(f, due);
     log_plan((uint32_t)(t2 - t0));
 }
@@ -5557,6 +5658,7 @@ static void page_picture(ui_t *u, uint32_t now_ms)
 #endif
     s_bare[f] = 0;
     s_tab_has[f] = s_tab_no;
+    plate_put(f);
     pace_show(f, due);
     log_plan((uint32_t)(t1 - t0));
 }
@@ -5757,8 +5859,8 @@ static void map_view(void)             // what is there now, for those who read 
     s_view.lat = s_cls_lat;
     s_view.lon = s_cls_lon;
     s_view.kpx = s_cls_of.kmpx > 0 ? 1.0f / s_cls_of.kmpx : 0.0f;
-    s_view.tiles = __builtin_popcount(s_in_cls);
-    s_view.ready = s_cls_whole && s_in_cls;
+    s_view.tiles = __builtin_popcount(s_in_cls) + s_lent;
+    s_view.ready = s_cls_whole && s_view.tiles;
 }
 
 static void map_keep(const ui_t *u)
@@ -5797,7 +5899,7 @@ static void map_keep(const ui_t *u)
     }
     w.came = s_came;
     const int same = s_cls_of.z == w.z && s_cls_of.wx == w.wx && s_cls_of.wy == w.wy;
-    if (!s_tiles_kept || (same && s_cls_whole && s_cls_of.came == w.came)) {
+    if (!map_there(lat, lon) || (same && s_cls_whole && s_cls_of.came == w.came)) {
         return;
     }
     s_mk_room = heap_caps_malloc(DM_SIZE, MALLOC_CAP_SPIRAM);
@@ -6215,6 +6317,7 @@ int tube_frame(ui_t *u, uint32_t now, int busy)
 #if RADAR_WEB
     side_task(NULL);                                   // the side's pass: on the board its own task makes it meanwhile
 #endif
+    lost_take(u, now);
     if (paged()) {
         page_picture(u, now);
     } else {

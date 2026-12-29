@@ -585,12 +585,14 @@ needles for the settings and for what the board says.
 
 - **The screen in the middle** is the board's own, live. A touch on it reaches the board, a switch on the panel turns
   the setting on the board, and one changed on the board turns its switch here.
-- **Always there**: the warning lamps and the WiFi's needle on the left, the look or the window, the range and the
-  light on the right.
-- **The row of keys** under the screen brings out one panel at a time: VIEW, PLANES, METEO, DATA and BOARD on
-  every board, and FLIGHT, SHIP, SKY, LED or ALARM where the board has them. The look and the panel go together:
-  WEATHER brings METEO, a picked plane brings FLIGHT. A round board has the picked plane's instruments round its
-  glass all the time. **Find a setting** brings out the panel it is on and shows it.
+- **Always there**: the warning lamps and the WiFi's needle on the left, WINDOW and the light on the right.
+- **The panel under the screen** is always the one of the window on it: turn WINDOW, or touch the board, and the
+  panel goes with it. All on it works in that window. What several windows share, as RANGE, stands at the same place
+  on each, and they turn as one.
+- **The row of keys**: ON THE SCREEN is that window's panel, PICKED the instruments of the plane or ship you picked.
+  SCREEN, UNITS, ALARM, DATA and BOARD are the whole board's and stay out while the windows change. A round board has
+  the picked plane's instruments round its glass all the time. **Find a setting** brings out the panel it is on, its
+  window with it, and shows it.
 - **What a switch does** is said when the mouse rests on it. Drag a knob or a lever, or click beside it. Tab and the
   arrow keys work the panel too.
 - **DATA** has the WiFi, the home and the watch list to type, and SEND. **BOARD** has the board's memory, frames and

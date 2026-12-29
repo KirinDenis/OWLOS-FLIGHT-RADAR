@@ -1,20 +1,17 @@
 // One board's settings: the plates round its picture, what each control does to the live twin, what the twin and the sky
-// say back to the lamps and the needles.
-import * as CYD from './deck.js';
+// say back to the lamps and the needles. Which panel is out, and what its search does with the windows: windows.js.
+import { ON } from './deck.js';
 import { Plate, wake, look } from './panels.js';
 import { kinds as made } from './kit.js';
 import { reach } from './keyboard.js';
-import { HIGH } from './plates.js';
+import { W, PLATES, FIND, HIGH } from './plates.js';
 
-const { W, PLATES, FIND } = CYD;
 const FL_MAX = 450;
 export const RAD = Math.PI / 180;
-const LOOKS = ['radar', 'map_look', 'classic', 'wx'];
-const WX = 3;
 const IDLE = { icao: 0, flight: '', type: '', reg: '', squawk: '', x: 0, y: 0, gs: 0, track: 0, alt: 0, vs: 0, turn: 0, ground: true };   // no plane: the needles at rest
 // the lands where AUTO is not metric (the board's own lists, core/ui_weather.c)
 const LANDS = { F: 'us lr bs bz ky pw fm mh pr gu vi as mp', INHG: 'us pr gu vi as mp', MPH: 'us gb lr pr gu vi as mp' };
-export const { ON } = CYD;
+export { ON };
 const PRESSURE = { MMHG: 0.750062, INHG: 0.02953 };
 export const SPEED = { 'KM/H': 1, 'M/S': 1 / 3.6, MPH: 0.621371, KT: 0.539957 };
 const DIALS = {
@@ -27,49 +24,48 @@ const SLEEP_MS = 60000;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(0.3, 0.9, 0.3, 1)';
 
-const TITLE = { window: 'WINDOW', map_ships: 'WHAT IS ON THE MAP', flip: 'MOUNTED', altitude: 'ALTITUDE', here: 'ON THE SCREEN', picked: 'PICKED', to_here: 'THE PANEL OF THIS WINDOW', to_picked: 'ITS INSTRUMENTS', behind: 'THE OTHERS BEHIND', beam: 'BEAM', watched: 'WATCHED', face: 'THE WAY YOU FACE', sun: 'THE SUN', moon: 'THE MOON', rises: 'UP AND DOWN', clouds: 'CLOUDS', psram: 'MEMORY BESIDE THE CHIP', memory: 'MEMORY',
+const TITLE = { window: 'WINDOW', map_light: 'MAP IS', frames: 'FRAMES', type: 'SAY', north: 'MAP UP', near_ships: 'THE NEAREST', fleet: 'IN SIGHT', heard: 'WHAT IT HEARS', map_ships: 'WHAT IS ON THE MAP', flip: 'MOUNTED', altitude: 'ALTITUDE', here: 'ON THE SCREEN', picked: 'PICKED', to_here: 'THE PANEL OF THIS WINDOW', to_picked: 'ITS INSTRUMENTS', behind: 'THE OTHERS BEHIND', beam: 'BEAM', watched: 'WATCHED', face: 'THE WAY YOU FACE', sun: 'THE SUN', moon: 'THE MOON', rises: 'UP AND DOWN', clouds: 'CLOUDS', psram: 'MEMORY BESIDE THE CHIP', memory: 'MEMORY',
   f_from: 'FROM HOME', f_name: 'FLIGHT', f_type: 'TYPE', f_reg: 'REGISTRATION', f_squawk: 'SQUAWK', nearest: 'THE NEAREST', k_menu: 'MENU', k_dial: 'THE DIAL', k_exit: 'EXIT', printing: 'PRINTING', keywait: 'KEYS WAIT', nextlook: 'LOOKS AGAIN', p_ms: 'THE LAST PRINT', p_next: 'THE NEXT WHOLE ONE', p_count: 'PRINTS',
   gust_far: 'STORM, HOW FAR', press_far: 'PRESSURE, HOW FAR', air_far: 'AIR, HOW FAR', gamma_far: 'RADIATION, HOW FAR',
   s_speed: 'SPEED', s_heading: 'HEADING', s_from: 'FROM HOME', s_draught: 'DRAUGHT', s_size: 'SIZE',
    up: 'MAP UP', theme: 'COLOURS', turns: 'TURNS', night: 'NIGHT', t_dial: 'TEMPERATURE', rose: 'WIND', wind: 'WIND, SCALE', pressure: 'PRESSURE, SCALE', baro: 'PRESSURE', humid: 'HUMIDITY', rain_tube: 'RAIN',
   f_horizon: 'HORIZON', f_heading: 'HEADING', f_speed: 'SPEED', f_alt: 'ALTITUDE', f_climb: 'CLIMB', f_speed_unit: 'SPEED, SCALE', f_alt_unit: 'ALTITUDE, SCALE', distance: 'DISTANCE', near_unit: 'DISTANCE', temp: 'TEMPERATURE, SCALE', rain: 'RAIN, SCALE', utc: 'TIME', led_near: 'NEAR IS', twin: 'THE BOARD', typing: 'TYPE HERE', traffic: 'TRAFFIC', hours: 'THIS BOARD' };
-export const nameOf = (c) => (['SCALE', 'SPEED IN', 'KNOTS', 'FEET', '1000 FT'].includes(c.name) ? TITLE[c.id] : c.name) || (c.lines && !Array.isArray(c.lines[0]) ? c.lines.join(' ') : TITLE[c.id] ?? c.id.toUpperCase());
+export const nameOf = (c) => (/^\d+$/.test(c.name) ? `CHANNEL ${c.name}` : ['SCALE', 'SPEED IN', 'KNOTS', 'FEET', '1000 FT'].includes(c.name) ? TITLE[c.id] : c.name) || (c.lines && !Array.isArray(c.lines[0]) ? c.lines.join(' ') : TITLE[c.id] ?? c.id.toUpperCase());
 
 /* --- the search: every word typed begins a word of the control's name, its positions or what it says --- */
 
 const said = (list) => list.join(' ').toLowerCase().split(/[^\p{L}\p{N}/%]+/u);
 const names = (c) => [c.name, TITLE[c.id], ...(c.words ?? []), ...(c.steps ?? []), ...(c.lines ?? []).flat()];
 const has = (list, find) => { const all = said(list); return find.toLowerCase().split(/\s+/).every((w) => all.some((x) => x.startsWith(w))); };
-const fits = (c, find) => !!c.id && !c.to && !c.shut && has([...names(c), c.says], find);
+// not a key that only takes one elsewhere
+const fits = (c, find) => !!c.id && !c.to && !c.shut && !c.opens && has([...names(c), c.says], find);
 const worth = (list, find) => list.reduce((sum, c) => sum + (fits(c, find) ? (has(names(c), find) ? 100 : 1) : 0), 0);
 
 export class Cockpit {
-  // deck: the board's own (deck.js, deck7.js); null, with twin and sky, for a board whose panels are not laid out
+  // deck: the board's own (deck28.js, deck7.js ...)
   // cable: the real board behind the twin (live.js), what a hand does goes to it; none for the demo
   constructor(stage, { deck, twin, cable = null, sky, sea, state, on }) {
     Object.assign(this, { stage, deck, twin, cable, sky, sea, state, on, bay: null, bays: {}, find: '', warned: false, acked: true });
-    this.D = (deck ?? CYD).DECK;
-    this.says = this.plate('says', deck ? this.D.says : []);
-    this.hands = this.plate('hands', deck ? this.D.hands : []);
-    this.pick = this.plate('pick', deck ? this.D.pick : this.D.pick.filter((c) => c.shut));
+    this.D = deck.DECK;
+    this.says = this.plate('says', this.D.says);
+    this.hands = this.plate('hands', this.D.hands);
+    this.pick = this.plate('pick', this.D.pick);
     this.fixed = [this.says, this.hands, this.pick];
-    this.beside = Object.entries(deck?.BESIDE ?? {}).map(([name, place]) => this.plate(name, this.D[name], place));   // plates between them and the board's picture
+    this.beside = Object.entries(deck.BESIDE ?? {}).map(([name, place]) => this.plate(name, this.D[name], place));   // plates between them and the board's picture
     this.fixed.push(...this.beside);
     for (const p of this.fixed) {
       p.show(true);
     }
     stage.classList.add('dark');
-    if (deck) {
-      this.marks = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      this.marks.setAttribute('class', 'marks');
-      this.marks.setAttribute('viewBox', `0 0 ${W} ${HIGH}`);
-      stage.append(this.marks);
-      this.field();
-      this.read(twin.cfg());
-      this.dim();
-      this.darken();
-      this.beat = 0;
-    }
+    this.marks = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.marks.setAttribute('class', 'marks');
+    this.marks.setAttribute('viewBox', `0 0 ${W} ${HIGH}`);
+    stage.append(this.marks);
+    this.field();
+    this.read(twin.cfg());
+    this.dim();
+    this.darken();
+    this.beat = 0;
   }
 
   // the fields that take letters, as the board has them. What somebody typed stays till it is sent
@@ -105,9 +101,7 @@ export class Cockpit {
     const p = new Plate(this, name, list, place);
     this.stage.append(p.canvas);
     this.hold(p);
-    if (this.deck) {
-      reach(this, p);
-    }
+    reach(this, p);
     return p;
   }
 
@@ -180,15 +174,6 @@ export class Cockpit {
         q.go(o.at);
       }
     }
-  }
-
-  // which panel comes out first, and which one a key of the row brings
-  first() {
-    return 'view';
-  }
-
-  leads(to) {
-    return to;
   }
 
   // the panel that is to be out, or null. It slides from under the row of keys over the one that was there
@@ -389,13 +374,30 @@ export class Cockpit {
       case 'labels': twin.set({ labels: i }); break;
       case 'theme': twin.set({ theme: i }); break;
       case 'up': twin.set({ up: i * 15 }); break;
-      case 'distance': twin.set({ dist_unit: i }); this.control('near_unit')?.go(i); break;
-      case 'altitude': case 'f_alt_unit': twin.set({ alt_unit: i }); this.control(id === 'altitude' ? 'f_alt_unit' : 'altitude')?.go(i); break;
+      case 'distance': twin.set({ dist_unit: i }); this.each('near_unit').forEach((q) => q.go(i)); break;
+      case 'altitude': case 'f_alt_unit': twin.set({ alt_unit: i }); this.each(id === 'altitude' ? 'f_alt_unit' : 'altitude').forEach((q) => q.go(i)); break;
       case 'ground': twin.set({ ground: ON(i) }); break;
-      case 'names': twin.names(i); break;
+      case 'names': this.onmap(); twin.names(i); break;
       case 'frames': case 'sweep': twin.opt({ [id]: i }); break;
       case 'f_speed_unit': twin.opt({ speed_unit: i }); break;
-      case 'cards': case 'type': case 'block': case 'autopilot': case 'vectors': case 'conflict': case 'lost': case 'beam_step': case 'clock': twin.opt({ [id]: ON(i) }); break;
+      case 'cards': this.onmap(); twin.opt({ cards: ON(i) }); break;
+      case 'beam_step':                                // planes that move as the beam passes: then there is a beam
+        if (!i && this.step('sweep') === 2) {
+          this.each('sweep').forEach((q) => q.go(0));
+          twin.opt({ sweep: 0 });
+        }
+        twin.opt({ beam_step: ON(i) });
+        break;
+      case 'type': case 'block': case 'autopilot': case 'vectors': case 'conflict': case 'lost': case 'clock': twin.opt({ [id]: ON(i) }); break;
+      case 'turns':
+        if (o.byInner && !i) {                         // how long the window stays is asked: then the weather comes too
+          o.put(1);
+        }
+        break;
+      case 'led_near':
+        this.each('arm4').forEach((q) => q.go(1));     // how near is asked of an alert that is in
+        this.lamps();
+        break;
       case 'temp': case 'pressure': case 'wind': case 'rain': twin.unit({ [id]: i }); this.weather(); break;
       case 'backlight': this.under(i); this.dim(); break;
       case 'night': this.dim(); break;
@@ -407,6 +409,14 @@ export class Cockpit {
     this.on.over?.(o);
   }
 
+  // what is turned is seen only over a map: it comes on
+  onmap() {
+    if (!this.cfg.map) {
+      this.each('map').forEach((q) => q.go(0));
+      this.twin.set({ map: 1 });
+    }
+  }
+
   onact(o, v) {
     const { c } = o;
     if (c.shut) {
@@ -414,9 +424,6 @@ export class Cockpit {
     } else if (c.to) {
       const to = this.leads(c.to);
       this.press(this.bay === to ? null : to);
-    } else if (c.set === 'look') {
-      this.twin.set({ look: LOOKS.indexOf(c.id) });
-      this.heard(this.twin.cfg());
     } else if (c.set === 'wxpage') {
       const i = Number(c.id.slice(4));
       this.twin.page(i);
@@ -452,43 +459,6 @@ export class Cockpit {
     return this.control(id)?.at ?? (c.kind === 'breaker' && !c.words ? (c.on === false ? 0 : 1) : c.at ?? 0);
   }
 
-  // what is on the screen and the panel under it go together: WEATHER with METEO, the planes' looks with PLANES and FLIGHT.
-  // VIEW, LED, DATA and BOARD go with any. This is the panel's key pressed; the search only shows a panel
-  press(name) {
-    const { twin } = this;
-    this.came = false;
-    this.before = null;
-    const wx = this.cfg.look === WX;
-    if ((name === 'meteo' && !wx) || ((name === 'planes' || name === 'flight') && wx)) {
-      this.aside = name === 'meteo' ? this.bay : null;
-      twin.set({ look: name === 'meteo' ? WX : this.planes });
-      this.read(twin.cfg());
-    }
-    if (name === 'flight' && !twin.picked()) {         // whose instruments? the nearest one's, and the screen says so too
-      twin.m._twin_pick(this.nearest()?.icao ?? 0);
-      this.sel = twin.picked();
-      this.before = this.bay;
-      this.came = true;
-    }
-    this.open(name);
-  }
-
-  // the look was changed, by its key here or by a finger on the board's own screen: the panel follows, if one is out
-  heard(cfg) {
-    const was = this.cfg.look === WX;
-    this.read(cfg);
-    const wx = cfg.look === WX;
-    if (wx === was || !this.bay) {
-      return;
-    }
-    if (wx) {
-      this.aside = this.bay;
-      this.open('meteo');
-    } else if (this.bay === 'meteo') {
-      this.open(this.aside && this.aside !== 'meteo' ? this.aside : 'planes');
-    }
-  }
-
   // LOWEST and HIGHEST as the board's own SET steps them (core/ui_pages.c fl_step): 0 is ALL
   level(high, d) {
     const o = this.twin.opts;
@@ -513,11 +483,7 @@ export class Cockpit {
   // its settings, after a finger on its own screen too: the controls go where it says
   read(cfg) {
     this.cfg = cfg;
-    if (cfg.look !== WX) {
-      this.planes = cfg.look;                          // the one to come back to from the weather
-    }
     const go = (id, i) => this.each(id).forEach((o) => o.go(i));
-    LOOKS.forEach((id, i) => go(id, cfg.look === i ? 1 : 0));
     this.ranged(cfg.range);
     go('map', ON(cfg.map));
     go('labels', cfg.labels);
@@ -603,23 +569,19 @@ export class Cockpit {
     this.twin.canvas.style.filter = by >= 100 ? '' : `brightness(${(0.2 + 0.8 * Math.pow(by / 100, 0.6)).toFixed(2)})`;
   }
 
+  // the letters of what has nothing to say. A control that is seen works: it is not among these
   dark() {
-    const weather = this.cfg.look === WX;
     const out = new Set();
-    const put = (when, ...ids) => { if (when) { ids.forEach((id) => out.add(id)); } };
-    put(weather, 'range', 'map', 'labels');
-    put(!weather, 'page0', 'page1', 'page2');
-    put(!this.cfg.map, 'names');
-    put(!this.step('arm4'), 'led_near', 'near');
-    ['storm', 'press', 'air_bad', 'gamma'].forEach((id, i) => put(!this.step(`warn${i}`), id));
-    put(!this.step('turns'), 'turns.inner');
-    put(this.byNight(), 'backlight');
+    if (!this.step('arm4')) {
+      out.add('near');
+    }
+    ['storm', 'press', 'air_bad', 'gamma'].forEach((id, i) => { if (!this.step(`warn${i}`)) { out.add(id); } });
     return out;
   }
 
   // why a control's letters are dark, where the glass does not say it
-  why(id) {
-    return id === 'backlight' ? 'It is dark at home now: the screen is as NIGHT in VIEW has it.' : '';
+  why() {
+    return '';
   }
 
   darken() {
@@ -664,7 +626,6 @@ export class Cockpit {
     const master = !this.acked && caution.some((id) => on[id]);
     this.says.by.master.go(master ? 1 : 0, 1e9);
     this.pick.by.to_data?.warn(!!on.nodata && !this.acked && this.bay !== 'data');
-    this.pick.by.to_meteo?.warn(!!(on.storm || on.press || on.air_bad) && !this.acked && this.bay !== 'meteo');
   }
 
   /* --- the needles --- */
@@ -686,9 +647,6 @@ export class Cockpit {
   }
 
   tell(now) {
-    if (!this.deck) {
-      return;
-    }
     const { twin, sky, state } = this;
     if (!twin.m) {
       return;
@@ -712,28 +670,16 @@ export class Cockpit {
     wake();
   }
 
-  chosen(plane) {
-    if (plane && this.bay !== 'flight') {
-      this.before = this.bay;
-      this.came = true;
-      this.open('flight');
-    } else if (!plane && this.came && this.bay === 'flight') {
-      this.came = false;
-      this.open(this.before);
-    }
-  }
-
   // the panel that is out
   needles(every, plane) {
     const { twin, sky, state } = this;
     if (this.bay === 'flight') {
       this.fly(plane || sky.planes[0]);
-    } else if (this.bay === 'data' && every(2)) {
-      const by = this.bays.data.by;
+    } else if (this.bay && this.bays[this.bay].by.traffic && every(2)) {
+      const { by } = this.bays[this.bay];
       by.answer.show({ v: state.lost ? 1 : state.answer / 10, second: (state.second ?? 0) / 10 });
-      by.ask0.show({ v: state.lost || state.asking ? 1 : 0 });
-      by.ask1.show({ v: twin.asks.weather ? 1 : 0 });
-      by.ask2.show({ v: twin.asks.map ? 1 : 0 });
+      const asks = { PLANES: state.lost || state.asking, SHIPS: state.sailing, WEATHER: twin.asks.weather, MAP: twin.asks.map };
+      [0, 1, 2, 3].forEach((i) => by[`ask${i}`]?.show({ v: asks[by[`ask${i}`].c.name] ? 1 : 0 }));
       const [inn, out, seen] = by.traffic.rows;
       inn(String(Math.floor(state.got ?? 482 + state.in)));
       out(String(Math.floor(state.gave ?? 31 + state.in / 14)));
@@ -741,7 +687,6 @@ export class Cockpit {
       by.traffic.wake();
     } else if (this.bay === 'board') {
       const by = this.bays.board.by;
-      by.utc.show(Date.now());
       const { told, log } = this.cable ?? {};
       const own = this.of('hours').rows;
       [own[0][1], told ? told.version.slice(0, 4) : own[1][1], told ? String(Math.floor((told.ran ?? 0) / 3600)).padStart(5, '0') : own[2][1]].forEach((s, i) => by.hours.rows[i](s));
@@ -840,24 +785,8 @@ export class Cockpit {
     this.mark();
   }
 
-  best(worth) {
-    const top = this.deck.BAYS.reduce((a, b) => (worth(b) > worth(a) ? b : a));
-    return worth(top) ? top : null;
-  }
-
-  // Enter: the next panel that has some
-  lookOn() {
-    const some = this.deck.BAYS.filter((b) => this.found?.[b]);
-    if (some.length) {
-      this.open(some[(some.indexOf(this.bay) + 1) % some.length]);
-    }
-  }
-
   // round what was found, and on each key how many its panel has
   mark() {
-    if (!this.marks) {
-      return;
-    }
     const box = (c, p) => { const [x0, y0, x1, y1] = this.control(c.id).kind.hit(c); return `<rect x="${p.x + c.x + x0 - 1}" y="${p.y + c.y + y0 - 1}" width="${x1 - x0 + 2}" height="${y1 - y0 + 2}" rx="1.5"/>`; };
     let s = '';
     if (this.find) {

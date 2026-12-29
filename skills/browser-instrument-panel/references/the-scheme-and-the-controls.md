@@ -135,3 +135,7 @@ Dark letters did not say why, and a lit UNAVAILABLE beside the switch raised mor
   tie name what is there. Forty lines of script, a second to run.
 - **Run all the tests on every kind.** The search worked on four boards and died on the fifth: a field in that board's class had
   the name of a method below it [measured]. Look for such pairs with a script when classes are stacked.
+- **Every key has its own word over it, the way back too.** The key to the window's panel had no name, a display beside it
+  said RADAR under ON THE SCREEN. The owner of the board read both as a lamp and a sign, went to SCREEN and found no way back
+  [seen]. Now the first key of the row is called RADAR, WEATHER or whatever the window is, and its word is cut anew when the
+  window changes. A display next to a key does not name it.

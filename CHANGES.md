@@ -94,8 +94,9 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
 - On the site a board's SETTINGS is an aircraft's panel round its screen: toggles, knobs, levers, lamps and needles,
   with the board's own screen, live, in the middle. A switch turned there turns the setting on the board, one changed
   on the board turns its switch. The panel under the screen is always the one of the window on it, with all that works
-  there; a setting several windows share is on each of their panels, and they turn as one. Keys bring out the picked
-  plane or ship and what is the whole board's: SCREEN, UNITS, ALARM, DATA and BOARD. Needles and lamps show what the
+  there; a setting several windows share is on each of their panels, and they turn as one. Keys bring out what is the
+  whole board's, SCREEN, UNITS, ALARM, DATA and BOARD, the picked plane or ship, and the first of them, with the
+  window's own name on it, the window's panel again. Needles and lamps show what the
   board says: the WiFi, the memory, the frames, the alerts, the weather, a picked plane's instruments, the nearest
   planes and ships, how busy each WiFi channel is. Day or night, four colours, sounds on or off, and one or two boards
   across on a wide screen: the browser remembers them. For the 2.8", 3.2" and 3.5" boards, the

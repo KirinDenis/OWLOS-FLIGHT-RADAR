@@ -64,19 +64,19 @@ export class CockpitW extends Cockpit {
     this.name();
   }
 
-  // the two words on the row of keys: the window, and who is picked. NONE: its panel is out, and there is nobody to pick
+  // the two words on the row of keys: the window, on its own key, and who is picked. NONE: its panel is out, and there is
+  // nobody to pick
   name() {
     const { sky, sea, cfg, pick } = this;
     const ships = this.about() === 'SHIPS';
     const p = ships ? sea.ships.find((s) => s.mmsi === cfg.win.ship) : this.about() === 'PLANES' && sky.planes.find((o) => o.icao === this.twin.picked());
     const who = p ? (ships ? p.name || 'NO NAME' : p.flight || p.reg || p.icao.toString(16)) : this.bay in PICKED ? 'NONE' : '';
-    const says = { here: this.deck.WINDOWS[this.step('window')], picked: who };
-    for (const [id, text] of Object.entries(says)) {
-      if (this.named?.[id] !== text) {
-        pick.by[id]?.show({ text: text.toUpperCase() });
-      }
+    const here = this.deck.WINDOWS[this.step('window')];
+    pick.rename('to_here', here);
+    if (this.named?.picked !== who) {
+      pick.by.picked?.show({ text: who.toUpperCase() });
     }
-    this.named = says;
+    this.named = { here, picked: who };
     this.staying();
   }
 
@@ -280,6 +280,11 @@ export class CockpitW extends Cockpit {
     } else {
       super.onact(o, v);
     }
+  }
+
+  words(o) {
+    const w = super.words(o);
+    return o.c.id === 'to_here' ? { ...w, name: this.named?.here ?? w.name } : w;
   }
 
   /* --- what the board says --- */

@@ -1,6 +1,6 @@
 // The cockpit of the 2.8" CYD and of the boards like it. The 3.5" (deck35.js) and the round (deckround.js) take most of it.
-import { ONE, PANELS, says, stand, LINKS as TIES, SETTINGS as ALL, toggle, rocker, title } from './deck.js';
-import { moved, gauge, chooser, keys, range, mapUp, shown, heights, nearest, ships, fleet, time, ship, measures, inTurn, heavens, stars, channels, tiles, LINKS as SAME, PICKS } from './deckwin.js';
+import { ONE, PANELS, says, stand, LINKS as TIES, SETTINGS as ALL, rocker, title } from './deck.js';
+import { moved, chooser, keys, range, mapUp, shown, heights, nearest, ships, fleet, time, ship, measures, inTurn, heavens, stars, channels, tiles, LINKS as SAME, PICKS } from './deckwin.js';
 
 export const WINDOWS = ['RADAR', 'MAP', 'SHIPS', 'WEATHER', 'SKY', 'SCAN', 'DESK'];
 // each window's own panel; MAP has two: the dark map has names of its own, the light one is printed with them
@@ -120,7 +120,7 @@ export const LINKS = [
   ...TIES,
   ...SAME,
   PICKS,
-  ['range', ['to_here'], 'one for all of RADAR, MAP and SHIPS'],
+  ['range', [], 'one for all of RADAR, MAP and SHIPS'],
   ['names', ['map'], 'turned, it puts MAP in: the names are the map\'s'],
   ['cards', ['map'], 'turned, it puts MAP in: a card is seen over a map'],
   ['beam_step', ['sweep'], 'put in, it lights the beam if that was OFF'],

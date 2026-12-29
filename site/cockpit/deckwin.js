@@ -14,7 +14,7 @@ export const chooser = (windows, says) => [
   { kind: 'knob', id: 'window', x: 44, y: 46, r: 13.5, far: 24.5, steps: windows, at: 0, step: 42, cap: 3, set: 'window', says },
 ];
 
-/* --- the row of keys: the window's panel and whose window it is, who is picked in it, the whole board's --- */
+/* --- the row of keys: the window's own panel first, under the window's name, then the whole board's, then who is picked --- */
 
 const PANELS = [
   ['screen', 'SCREEN', 'its colour, what takes turns on it, which way it is mounted'],
@@ -23,21 +23,19 @@ const PANELS = [
   ['data', 'DATA', 'WiFi, home, the ships\' place, the flights to watch, the servers'],
   ['board', 'BOARD', 'its health, its firmware'],
 ];
-const HERE = [
-  { kind: 'key', id: 'to_here', x: 14, y: 16.2, name: '', set: '', says: 'the panel of the window on the screen', to: 'here' },
-  { kind: 'letters', id: 'here', x: 41, y: 16.2, n: 7, name: 'ON THE SCREEN', out: true, says: 'the window on the board\'s screen, and whose panel is under it' },
-];
+// its name goes with the window: windows.js cuts it anew
+const here = (x) => key('to_here', x, 16.2, 'RADAR', '', 'the settings of the window on the board\'s screen: the way back to them', { to: 'here' });
 const PICKED = [
-  { kind: 'key', id: 'to_picked', x: 76, y: 16.2, name: '', set: '', says: 'the instruments of the plane or the ship that is picked', to: 'picked' },
-  { kind: 'letters', id: 'picked', x: 103, y: 16.2, n: 7, name: 'PICKED', out: true, says: 'the plane or the ship picked on the screen' },
+  key('to_picked', 236, 16.2, 'PICKED', '', 'the instruments of the plane or the ship that is picked', { to: 'picked' }),
+  { kind: 'letters', id: 'picked', x: 263, y: 16.2, n: 7, name: '', out: true, says: 'the plane or the ship picked on the screen' },
 ];
 const row = (from, step, says) => [
   ...PANELS.map(([to, name, what], i) => key(`to_${to}`, from + step * i, 16.2, name, '', says?.[to] ?? what, { to })),
   key('close', 440, 16.2, 'CLOSE', '', 'the settings go away, the board stays', { shut: true }),
 ];
-export const keys = [...HERE, ...PICKED, ...row(152, 31)];
+export const keys = [here(22), ...row(56, 34), ...PICKED];
 // for a board whose picked plane has its instruments beside the picture all the time
-export const fewer = (says) => [...HERE, ...row(90, 46, says)];
+export const fewer = (says) => [here(44), ...row(90, 46, says)];
 
 /* --- blocks of the windows' panels, from x on --- */
 
@@ -148,7 +146,7 @@ export const tiles = (x, words) => [
 ];
 
 export const LINKS = [
-  ['window', ['to_here', 'here'], 'the window and the panel under it go together, whoever turns it: this knob or a finger on the board'],
+  ['window', ['to_here'], 'the window and the panel under it go together, whoever turns it: the knob WINDOW or a finger on the board'],
   ['led_near', ['arm4', 'near'], 'turned, it puts NEAR in'],
   ['turns', ['stay_wx', 'stay_win', 'now_wx', 'now_win'], 'what it is at, in words, and which of the two is on the screen'],
 ];

@@ -105,7 +105,7 @@ export const FREE = 74;                                // KB, about what a C3 ha
 export const LINKS = [
   ...TIES.filter(([from]) => !['night', 'altitude', 'distance', 'f_speed_unit'].includes(from)),
   ...SAME,
-  ['range', ['to_here'], 'one for RADAR and MAP'],
+  ['range', [], 'one for RADAR and MAP'],
   ['names', ['map'], 'turned, it puts MAP in: the names are the map\'s'],
   ['cards', ['map'], 'turned, it puts MAP in: a card is seen over a map'],
   ['beam_step', ['sweep'], 'put in, it lights the beam if that was OFF'],

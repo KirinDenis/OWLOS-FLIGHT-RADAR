@@ -116,7 +116,7 @@ export const LINKS = [
   ...TIES.filter(([from]) => !['night', 'test', 'distance', 'altitude', 'warn0', 'warn1', 'warn2', 'warn3'].includes(from)),
   ...SAME.filter(([from]) => from !== 'led_near'),
   PICKS,
-  ['range', ['to_here'], 'one for all of RADAR, MAP and SHIPS'],
+  ['range', [], 'one for all of RADAR, MAP and SHIPS'],
   ['distance', ['range', 'nearest'], 'RANGE and AWAY are counted in it'],
   ['altitude', ['f_alt_unit', 'f_alt', 'f_climb', 'nearest'], 'the two switches are one: ALTITUDE, CLIMB and THE NEAREST change with them'],
   ['printing', ['keywait', 'k_menu', 'k_dial', 'k_exit'], 'while it prints the keys wait for it'],

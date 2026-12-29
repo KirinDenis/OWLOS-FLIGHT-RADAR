@@ -146,24 +146,6 @@ export function toggle(mat, ends) {
   return g;
 }
 
-// the lamp in the lever's end: t the lever's place, 0 down to 1 up; it goes out on the way and comes on as it lands
-export function ledAt(d, t, night, dim) {
-  if (!d.lens) {
-    return;
-  }
-  const [color, hot] = d.ends[t > 0.5 ? 1 : 0];
-  const b = Math.min(1, Math.max(0, Math.abs(2 * t - 1) * 1.6 - 0.6)) * dim;
-  d.lens.emissive.copy(color);
-  d.lens.emissiveIntensity = b * (1.15 - 0.2 * night);
-  d.heart.material.color.copy(hot);
-  d.heart.material.opacity = b * 0.5;
-  d.halo.material.color.copy(color);
-  d.halo.material.opacity = b * (0.26 + 0.26 * night);
-  d.spill.material.color.copy(color);
-  d.spill.material.opacity = b * (0.03 + 0.17 * night);
-  d.spill.position.y = (2 * Math.min(1, Math.max(0, t)) - 1) * 9;
-}
-
 // a pointer knob: a fluted foot and a bar across it to hold, a white line on the end that points
 export function knob(mat, { r = 14.6, flutes = 30 } = {}) {
   const g = new THREE.Group();

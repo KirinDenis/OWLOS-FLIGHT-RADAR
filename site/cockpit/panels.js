@@ -5,7 +5,7 @@ import * as THREE from '../map/vendor/three/three.module.min.js';
 import { W, PLATES } from './plates.js';
 import { STYLES, look } from './styles.js';
 import { Cuts, Paint, skinTexture, SKIN_SIZE } from './engrave.js';
-import { mat, stamp, screwOf } from './kit.js';
+import { mat, screwOf } from './kit.js';
 import { KINDS } from './kinds.js';
 import { play } from './sound.js';
 import { sheet } from './faces.js';
@@ -441,6 +441,17 @@ export class Plate {
   repaint() {
     this.paint.old();
     this.all = true;
+  }
+
+  // a key that has another name now: its word is cut anew
+  rename(id, text) {
+    const c = this.cuts.list.find((o) => o.owner === id && o.text);
+    if (c && c.text !== text) {
+      c.text = text;
+      this.paint.paths = null;
+      this.repaint();
+      wake();
+    }
   }
 
   painted(night) {

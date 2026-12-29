@@ -589,10 +589,10 @@ needles for the settings and for what the board says.
 - **The panel under the screen** is always the one of the window on it: turn WINDOW, or touch the board, and the
   panel goes with it. All on it works in that window. What several windows share, as RANGE, stands at the same place
   on each, and they turn as one.
-- **The row of keys**: ON THE SCREEN is that window's panel, PICKED the instruments of the plane or ship you picked.
-  SCREEN, UNITS, ALARM, DATA and BOARD are the whole board's and stay out while the windows change. A round board has
-  the picked plane's instruments round its glass all the time. **Find a setting** brings out the panel it is on, its
-  window with it, and shows it.
+- **The row of keys**: the first has the name of the window on the screen, RADAR or WEATHER, and is the way back to its
+  panel. SCREEN, UNITS, ALARM, DATA and BOARD are the whole board's and stay out while the windows change. PICKED is the
+  instruments of the plane or ship you picked; a round board has them round its glass all the time. **Find a setting**
+  brings out the panel it is on, its window with it, and shows it.
 - **What a switch does** is said when the mouse rests on it. Drag a knob or a lever, or click beside it. Tab and the
   arrow keys work the panel too.
 - **DATA** has the WiFi, the home and the watch list to type, and SEND. **BOARD** has the board's memory, frames and

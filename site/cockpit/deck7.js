@@ -150,8 +150,8 @@ export const LINKS = [
   ...TIES,
   ...SAME,
   PICKS,
-  ['look', ['to_here'], 'one for all of RADAR, SHIPS, WEATHER, SKY and SCAN'],
-  ['range', ['to_here'], 'one for all of RADAR, MAP, SHIPS and the desk'],
+  ['look', [], 'one for all of RADAR, SHIPS, WEATHER, SKY and SCAN'],
+  ['range', [], 'one for all of RADAR, MAP, SHIPS and the desk'],
   ['dimming', ['backlight', 'night'], 'at GPIO 6 without the wire neither slider works'],
   ['sun', ['night'], 'it goes under: the board goes by NIGHT'],
 ];

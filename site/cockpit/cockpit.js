@@ -24,7 +24,7 @@ const SLEEP_MS = 60000;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(0.3, 0.9, 0.3, 1)';
 
-const TITLE = { window: 'WINDOW', map_light: 'MAP IS', frames: 'FRAMES', type: 'SAY', north: 'MAP UP', near_ships: 'THE NEAREST', fleet: 'IN SIGHT', heard: 'WHAT IT HEARS', map_ships: 'WHAT IS ON THE MAP', flip: 'MOUNTED', altitude: 'ALTITUDE', here: 'ON THE SCREEN', picked: 'PICKED', to_here: 'THE PANEL OF THIS WINDOW', to_picked: 'ITS INSTRUMENTS', behind: 'THE OTHERS BEHIND', beam: 'BEAM', watched: 'WATCHED', face: 'THE WAY YOU FACE', sun: 'THE SUN', moon: 'THE MOON', rises: 'UP AND DOWN', clouds: 'CLOUDS', psram: 'MEMORY BESIDE THE CHIP', memory: 'MEMORY',
+const TITLE = { window: 'WINDOW', map_light: 'MAP IS', frames: 'FRAMES', type: 'SAY', north: 'MAP UP', near_ships: 'THE NEAREST', fleet: 'IN SIGHT', heard: 'WHAT IT HEARS', map_ships: 'WHAT IS ON THE MAP', flip: 'MOUNTED', altitude: 'ALTITUDE', picked: 'PICKED', behind: 'THE OTHERS BEHIND', beam: 'BEAM', watched: 'WATCHED', face: 'THE WAY YOU FACE', sun: 'THE SUN', moon: 'THE MOON', rises: 'UP AND DOWN', clouds: 'CLOUDS', psram: 'MEMORY BESIDE THE CHIP', memory: 'MEMORY',
   f_from: 'FROM HOME', f_name: 'FLIGHT', f_type: 'TYPE', f_reg: 'REGISTRATION', f_squawk: 'SQUAWK', nearest: 'THE NEAREST', k_menu: 'MENU', k_dial: 'THE DIAL', k_exit: 'EXIT', printing: 'PRINTING', keywait: 'KEYS WAIT', nextlook: 'LOOKS AGAIN', p_ms: 'THE LAST PRINT', p_next: 'THE NEXT WHOLE ONE', p_count: 'PRINTS',
   gust_far: 'STORM, HOW FAR', press_far: 'PRESSURE, HOW FAR', air_far: 'AIR, HOW FAR', gamma_far: 'RADIATION, HOW FAR',
   s_speed: 'SPEED', s_heading: 'HEADING', s_from: 'FROM HOME', s_draught: 'DRAUGHT', s_size: 'SIZE',

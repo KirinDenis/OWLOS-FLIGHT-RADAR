@@ -6363,15 +6363,15 @@ void tube_log(void)
     s_log.from = from;
 }
 
-#if RADAR_WEB
-int tube_side_bit(void) { return away_bit(); }
-
 void tube_ship_pick(ui_t *u, uint32_t mmsi)
 {
     u->sea_sel = mmsi;
     s_resync = 1;
     s_facts_due = 1;
 }
+
+#if RADAR_WEB
+int tube_side_bit(void) { return away_bit(); }
 #endif
 
 #endif

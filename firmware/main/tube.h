@@ -51,8 +51,8 @@ int  tube_own_go(ui_t *u, const tube_own_t *o, uint32_t t);           // 1: the 
 int  tube_own_differ(const tube_own_t *a, const tube_own_t *b);       // TUBE_*
 int  tube_own_json(const tube_own_t *o, char *b, size_t room);        // the rest, by their names in GET and SET, a comma first
 void tube_log(void);                   // its counters, for the 10 s log
+void tube_ship_pick(ui_t *u, uint32_t mmsi);   // a ship picked on the other side of the cable. 0: let go
 #if RADAR_WEB                          // the site's panel round the twin (web/twin.c)
 int  tube_side_bit(void);              // the window's own in tube_set_t away
-void tube_ship_pick(ui_t *u, uint32_t mmsi);   // a ship picked there. 0: let go
 #endif
 #endif

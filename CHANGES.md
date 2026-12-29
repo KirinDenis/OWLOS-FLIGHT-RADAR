@@ -96,13 +96,13 @@ A new face for the 5" and 7" S3 boards: the apps as windows over the map of home
   on the board turns its switch. The panel under the screen is always the one of the window on it, with all that works
   there; a setting several windows share is on each of their panels, and they turn as one. Keys bring out what is the
   whole board's, SCREEN, UNITS, ALARM, DATA and BOARD, the picked plane or ship, and the first of them, with the
-  window's own name on it, the window's panel again. Needles and lamps show what the
-  board says: the WiFi, the memory, the frames, the alerts, the weather, a picked plane's instruments, the nearest
-  planes and ships, how busy each WiFi channel is. Day or night, four colours, sounds on or off, and one or two boards
-  across on a wide screen: the browser remembers them. For the 2.8", 3.2" and 3.5" boards, the
-  Waveshare 7, the round 1.28" ones and the 4.2" e-paper, from 0.19 on; the others, and a narrow window, keep the
-  list of settings beside the picture. While a hand works there the weather and
-  the look do not take turns: they are counted from the last change on.
+  window's own name on it, the window's panel again. A ship picked on the panel, on the picture or on the board is
+  picked on all three, as a plane is. Needles and lamps show what the board says: the WiFi, the memory, the frames,
+  the alerts, the weather, a picked plane's instruments, the nearest planes and ships, how busy each WiFi channel is.
+  Day or night, four colours, sounds on or off, and one or two boards across on a wide screen: the browser remembers
+  them. For the 2.8", 3.2" and 3.5" boards, the Waveshare 7, the round 1.28" ones and the 4.2" e-paper, from 0.19 on;
+  the others, and a narrow window, keep the list of settings beside the picture. While a hand works there the weather
+  and the look do not take turns: they are counted from the last change on.
 - The boards on the site are tiles under the map, no longer windows to drag about: an open one takes the whole width
   and the others go under it. The windows of the map, a plane's card and the weather, are dragged as before. Try it
   without a board shows the 7" now. FLASH AGAIN is under SETTINGS, BOARD.

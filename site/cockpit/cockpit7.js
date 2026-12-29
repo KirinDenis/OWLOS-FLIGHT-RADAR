@@ -106,7 +106,7 @@ export class Cockpit7 extends CockpitW {
     go('led_hold', tube.hold);
     [0, 1].forEach((k) => go(`page${k}`, tube.wxpage === k ? 1 : 0));
     DESK.forEach((id, k) => go(id, tube.desk === k ? 1 : 0));
-    go('desk_bare', cfg.desk_bare ? 1 : 0);
+    go('desk_bare', tube.tiles ? 0 : 1);
     go('is3d', 1);
     ['temp', 'pressure', 'wind', 'rain'].forEach((id, k) => {
       twinUnit(this.twin, id, tube.units[k]);

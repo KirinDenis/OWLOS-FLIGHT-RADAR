@@ -232,7 +232,7 @@ export class Link {
     return !this.setting;
   }
 
-  /* the page a twin was turned to (word SIDE, or AIR AT): the board says back where it then is, and with nothing said
+  /* the page a twin was turned to (word SIDE, or AIR AT), a ship picked (SEASEL): the board says back where it then is, and with nothing said
    * the line goes again, as keepSet's do. it went once, and a lost one left the page and the board apart */
   async keepPage(word, text) {
     const k = this.pages[word] ??= { text: null, busy: false, heard: null };

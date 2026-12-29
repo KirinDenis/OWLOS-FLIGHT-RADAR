@@ -307,8 +307,9 @@ export class Cable {
       for (const [key, word] of Object.entries(SAYS)) {
         c[key] = win[word];
       }
+      c.desk_bare = win.tiles ? 0 : 1;
     }
-    return { ...c, wxpage: twin.m._twin_wx_page(), app: twin.word(), side: twin.screen.sidePages(), air: twin.screen.airAt(), sel: twin.picked() };
+    return { ...c, wxpage: twin.m._twin_wx_page(), app: twin.word(), side: twin.screen.sidePages(), air: twin.screen.airAt(), sel: twin.picked(), ship: twin.screen.ship() };
   }
 
   // and what stands on the panel alone
@@ -379,7 +380,7 @@ export class Cable {
     if (Object.keys(change).length) {
       this.ask(change);
     }
-    for (const [k, bit] of [['sel', 2], ['wxpage', 4], ['side', 16], ['air', 32]]) {
+    for (const [k, bit] of [['sel', 2], ['wxpage', 4], ['side', 16], ['air', 32], ['ship', 64]]) {
       what |= now[k] !== was[k] ? bit : 0;
     }
     if (what) {

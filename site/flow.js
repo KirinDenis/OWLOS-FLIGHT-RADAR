@@ -487,6 +487,11 @@ class Screen {
     return this.m?._twin_side_pages ? this.m.UTF8ToString(this.m._twin_side_pages()) : '';
   }
 
+  /* the ship picked (TWIN_SHIP): its radio's number for OWLOS SEASEL, 0 none */
+  ship() {
+    return this.m?._twin_ship_now ? this.m._twin_ship_now() >>> 0 : 0;
+  }
+
   /* where WIFI SCAN's picture is (TWIN_AIR): the numbers for OWLOS AIR AT */
   airAt() {
     return this.m?._twin_air_at ? this.m.UTF8ToString(this.m._twin_air_at()) : '';
@@ -558,6 +563,9 @@ class Screen {
       m._twin_due?.(this.now());
     } else if (line.startsWith('OWLOS SIDE ') && m._twin_side) {     // the 7"'s side: the page each window has it on
       held(line.slice(11), (at) => m._twin_side(this.now(), at));
+    } else if (line.startsWith('OWLOS SEASEL ') && m._twin_ship_now) {   // the ship picked there, 0 none
+      m._twin_ship(parseInt(line.slice(13), 10) || 0);
+      m._twin_due?.(this.now());
     } else if (line.startsWith('OWLOS AIR ') && m._twin_air) {       // WIFI SCAN: what the board hears
       held(line.slice(10), (at) => m._twin_air(this.now(), at));
     } else if (line.startsWith('OWLOS FOCUS ') && m._twin_focus) {   // the e-paper's desk: the card its dial is on
@@ -1708,6 +1716,9 @@ async function attach(link, port, who) {
     if (what & 32) {                                   // WIFI SCAN's page turned here, or a network picked: only a board that says what it hears
       link.keepPage('AIR AT', () => u.screen.airAt()).catch((e) => console.warn(e));
     }
+    if (what & 64 && u.shipSaid) {                     // a ship picked here or let go: on the board too, if it says its own
+      link.keepPage('SEASEL', () => String(u.screen.ship())).catch((e) => console.warn(e));
+    }
     u.cable?.finger();                                 // the panel's controls go along
   };
   link.onLine = (line) => {
@@ -1774,6 +1785,11 @@ async function attach(link, port, who) {
       if (link.pageSaid('SIDE')) {
         u.screen.take(line);
       }
+    } else if (line.startsWith('OWLOS SEASEL ')) {
+      u.shipSaid = true;                               // it keeps the ship picked with its twin
+      if (link.pageSaid('SEASEL')) {
+        u.screen.take(line);
+      }
     } else if (line.startsWith('OWLOS AIR AT ')) {
       if (link.pageSaid('AIR AT')) {
         u.screen.take(line);
@@ -1790,7 +1806,7 @@ async function attach(link, port, who) {
       planesFrom(u);
     }
     u.cable?.hear(line);
-    if (THEIRS.some((word) => line.startsWith(word)) || line.startsWith('OWLOS SIDE ') || line.startsWith('OWLOS AIR AT ')) {
+    if (THEIRS.some((word) => line.startsWith(word)) || line.startsWith('OWLOS SIDE ') || line.startsWith('OWLOS SEASEL ') || line.startsWith('OWLOS AIR AT ')) {
       u.cable?.follow();
     }
     if (line.startsWith('OWLOS SKY') || line.startsWith('OWLOS SEA ')) {
@@ -1815,7 +1831,7 @@ async function attach(link, port, who) {
     }
     renderBar();
   };
-  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false, sided: false, net: '' });
+  Object.assign(u, { link, port, online: true, nextLook: 0, version: who.version, wifi: c.ssid || null, nets: c.nets ?? [], cfg: c, desk: false, sided: false, shipSaid: false, net: '' });
   u.cable?.tune(true);
   fillPort(u);
   for (const v of app.units) {

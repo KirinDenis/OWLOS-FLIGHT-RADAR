@@ -904,6 +904,7 @@ static void sea_reach(const fr_cfg_t *c, float *km_e, float *km_n)
 static void to_sea(void *ctx, const char *data, int len) { sea_read((sea_reader_t *)ctx, data, len); }
 
 static volatile int s_sea_tell;                        // a GET: the ships to the page again, at the fetch task's next pass
+static volatile uint32_t s_ship_told;                  // the picked ship the page knows of (OWLOS SEASEL), 0 none
 static volatile int      s_air_tell;                   // WIFI SCAN: all it has heard to the page (air_step)
 static air_at_t          s_air_ask;                    // under s_lock: where the page's twin has its picture
 static volatile int      s_air_asked;
@@ -934,7 +935,7 @@ static void sea_out(void)
         for (int k = 0; here && n > TELL && k < s_sea[s_sea_cur].n; k++) nearer += s_sea[s_sea_cur].v[k].dist < v.dist;
         unlock();
         if (!here) break;
-        if (nearer >= TELL) continue;
+        if (nearer >= TELL && v.mmsi != s_ship_told) continue;   // and the picked one, however far
         if (sea_feature_json(line, sizeof line, &v, now, utc) > 0) printf("OWLOS SHIP %s\n", line);
     }
     printf("OWLOS SEA END %d\n", n);
@@ -1181,6 +1182,11 @@ static int               s_key_n, s_key_shown;         // how many; the picture 
 static volatile int      s_pick_new;
 static uint32_t          s_sel_told;                   // the picked plane the page knows of
 static volatile int      s_sel_again;                  // SKY ON: a page come again (a reload) knows none, told it as the middle
+#if DESK_SQUARE
+static volatile uint32_t s_ship_ask;                   // OWLOS SEASEL from the page: the ship picked there, by its radio's number
+static volatile int      s_ship_new;
+static volatile int      s_ship_tell;                  // a GET, or one asked for: said again
+#endif
 static volatile int      s_mid_told = -1;              // the middle the page knows of (OWLOS MID): 1 round a plane followed,
 static float             s_mid_told_lat, s_mid_told_lon;   // 0 home, -1 tell it again
 static volatile int      s_wxpage_told = -1;           // the WEATHER look's page the page knows of, -1: tell it again (a GET)
@@ -2053,6 +2059,7 @@ static void on_line(const char *line)
 #if DESK_SQUARE
         s_sea_tell = 1;
         s_air_tell = 1;
+        s_ship_tell = 1;
 #endif
         say_cfg();
 #if DISP_EPD
@@ -2070,6 +2077,11 @@ static void on_line(const char *line)
     }
 #endif
 #if DESK_SQUARE
+    if (!strncmp(line, "OWLOS SEASEL ", 13)) {         // or picked a ship, 0: let go
+        s_ship_ask = (uint32_t)strtoul(line + 13, NULL, 10);
+        s_ship_new = 1;
+        return;
+    }
     if (!strncmp(line, "OWLOS AIR AT ", 13)) {         // and turned WIFI SCAN's page, or picked a network
         air_at_t at;
         if (sscanf(line + 13, "%hu %hu %hu %hu", &at.page, &at.find, &at.ch, &at.id) != 4) return;
@@ -4230,6 +4242,21 @@ static void ui_task(void *arg)
             s_app_told = ui_app_now(&s_ui);            // the page knows it: it asked
         }
 #endif
+#if DESK_SQUARE
+        if (s_ship_new && !s_app_ask) {                // after the window it was picked in, which comes first
+            s_ship_new = 0;
+            const uint32_t ship = s_ui.sea_on ? s_ship_ask : 0;
+#if RADAR_TUBE
+            tube_ship_pick(&s_ui, ship);
+#else
+            s_ui.sea_sel = ship;
+#endif
+            s_ship_tell = 1;                           // said back: the site sends one that got lost again
+#if DISP_EPD
+            paper_due(now, 1);
+#endif
+        }
+#endif
         if (s_turns_new) {                             // the site's: the weather's turns
             lock();
             s_ui.turn_wx = s_turn_wx;
@@ -4660,6 +4687,13 @@ static void ui_task(void *arg)
                 s_app_told = app;
                 if (app < UI_APPS) printf("OWLOS APP %s\n", ui_app_word(app));
             }
+#if DESK_SQUARE
+            if (s_ui.sea_sel != s_ship_told || s_ship_tell) {   // a ship picked here or let go. after its window: opening one lets go
+                s_ship_tell = 0;
+                s_ship_told = s_ui.sea_sel;
+                printf("OWLOS SEASEL %u\n", (unsigned)s_ship_told);
+            }
+#endif
 #if DISP_EPD
             if (s_ui.desk.focus != s_focus_told) {     // the desk's card the dial is on: the page's twin frames the same one
                 s_focus_told = s_ui.desk.focus;

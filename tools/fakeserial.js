@@ -117,6 +117,9 @@
         if (this.b.build === 'wave7') {                // the 7"'s side: the page each window has it on
           this.line(`OWLOS SIDE ${this.b.side ?? '0 0 0 0'}`);
         }
+        if (this.b.build !== 'gc9a01') {               // the ship picked on it: the round boards have no SHIPS
+          this.line(`OWLOS SEASEL ${this.b.ship ?? 0}`);
+        }
       }
       // the WiFi on, -58 dBm, the bytes; then each server: http, ms, asked and answered how long ago (-1 never)
       this.line('OWLOS NET 1 1 0 -58 734512 61230 200 420 3100 2700 0 0 -1 -1 200 610 64000 63400 200 380 120000 119600 200 250 9000 8800 200 900 21000 20100');
@@ -252,6 +255,12 @@
           this.b.app = l.slice(10);
           (this.b.apps ??= []).push(this.b.app);
           this.deskSay(false);                         // not said back: the board knows the page asked
+        } else if (l.startsWith('OWLOS SEASEL ')) {    // a ship picked on the twin: here too, and said back
+          (this.b.picks ??= []).push(l.slice(13));
+          if (!this.lost()) {
+            this.b.ship = parseInt(l.slice(13), 10) || 0;
+            this.line(`OWLOS SEASEL ${this.b.ship}`);
+          }
         } else if (l.startsWith('OWLOS AIR AT ')) {    // WIFI SCAN's page turned on the twin
           (this.b.ats ??= []).push(l.slice(13));
           if (!this.lost() && fourOf(l.slice(13))) {

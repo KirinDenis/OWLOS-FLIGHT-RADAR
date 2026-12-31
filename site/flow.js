@@ -39,6 +39,7 @@ const BOARDS = {
   nmcydc5: { name: '2.8" NM-CYD-C5', spec: 'ESP32-C5, 320x240, resistive touch', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin17', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two', led: true },
   zlx2: { name: '2.8" ZLX-ESP32-2', spec: 'ESP32-C5, 320x240, resistive touch, experimental', chip: 'c5', w: 320, h: 240, inch: 2.8, touch: 'resistive', twin: 'Twin19', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two' },
   es3c28p: { name: '2.8" LCDWIKI ES3C28P', spec: 'ESP32-S3, 320x240, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin16', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'three', led: true },
+  cores3: { name: '2" M5Stack CoreS3', spec: 'ESP32-S3, 320x240 IPS, capacitive touch, the CoreS3 SE too, experimental', chip: 's3', w: 320, h: 240, inch: 2, touch: 'capacitive', twin: 'Twin1', shot: 'boards/ili9341.png', noboot: true },
   crowadv28: { name: '2.8" CrowPanel Advance', spec: 'ESP32-S3, 320x240 IPS, capacitive touch', chip: 's3', w: 320, h: 240, inch: 2.8, touch: 'capacitive', twin: 'Twin18', was: 'Twin1', shot: 'boards/ili9341.png', screens: 'two' },
   crowadv50: { name: '5" CrowPanel Advance', spec: 'ESP32-S3, 800x480 IPS, capacitive touch', chip: 's3', w: 800, h: 480, inch: 5, touch: 'capacitive', twin: 'Twin', shot: 'boards/crowadv50.png', screens: 'two' },
   // plain DIS07050H: BOOT is the panel clock

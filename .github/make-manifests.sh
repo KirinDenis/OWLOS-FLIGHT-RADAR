@@ -36,6 +36,7 @@ for dir in "$FW"/*/; do
     hw656) name='1.9" ESP32 HW-656 (ST7789 320x170, no touch, experimental)'; family='ESP32' ;;
     wave128) name='1.28" round Waveshare ESP32-S3-Touch-LCD-1.28 (GC9A01 240x240, CST816 touch, experimental)'; family='ESP32-S3' ;;
     jc4827w543) name='4.3" Guition JC4827W543 (ESP32-S3, NV3041A 480x272, touch, experimental)'; family='ESP32-S3' ;;
+    cores3) name='2" M5Stack CoreS3 and CoreS3 SE (ESP32-S3, ILI9342 320x240, touch, experimental)'; family='ESP32-S3' ;;
     *) echo "skipping unknown folder $disp"; continue ;;
   esac
   parts=""

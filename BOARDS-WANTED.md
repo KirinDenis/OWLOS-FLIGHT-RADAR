@@ -459,7 +459,7 @@ check each against a second source before a build. From the easiest port to the 
   ST7796, FT6336, ESP32 with PSRAM); LilyGO T-Deck (S3, ST7789 320x240, keyboard).
 - A new touch chip, a power chip or an IO expander in the way: Waveshare ESP32-S3-Touch-LCD-2.8
   (CST328), Waveshare ESP32-C5-Touch-LCD-2.8 (CST3530, reset and backlight on a CH32V003), M5Stack
-  Core2 (AXP192) and CoreS3 (AXP2101, AW9523), Waveshare ESP32-S3-Touch-LCD-3.5 (TCA9554, AXP2101),
+  Core2 (AXP192), CoreS3 (AXP2101, AW9523; built as `cores3` in the 0.19 beta and run on a CoreS3 SE), Waveshare ESP32-S3-Touch-LCD-3.5 (TCA9554, AXP2101),
   Elecrow CrowPanel 3.5 (ILI9488 takes 18-bit pixels over SPI).
 - Another bus, esp_lcd has it: LilyGO T-Display S3 (8-bit parallel, 170x320, very common),
   ESP32-2432S022C (8-bit parallel), Guition JC3248W535 (3.5" QSPI AXS15231B, cheap and common, some

@@ -56,7 +56,7 @@ except the 2.8" CYD, which has its own pins.
 - Waveshare ESP32-S3-Touch-LCD-2.8: CST328. rzeldent has esp32-s3touchlcd2p8.json.
 - Waveshare ESP32-C5-Touch-LCD-2.8: ST7789, reset and backlight behind a CH32V003 co-processor, CST3530 touch. Found
   while answering an ask for "the C5 board", model not named.
-- M5Stack Core2 (AXP192), CoreS3 (AXP2101, AW9523). Bruce has both.
+- M5Stack Core2 (AXP192), CoreS3 (AXP2101, AW9523). Bruce has both. The CoreS3 is built: [cores3](boards/cores3.md).
 - Waveshare ESP32-S3-Touch-LCD-3.5: TCA9554, AXP2101.
 - Elecrow CrowPanel 3.5: ILI9488, 18-bit pixels over SPI, see [ili9488-diy](boards/ili9488-diy.md).
 - Elecrow CrowPanel Advance 7.0: ESP32-S3 N16R8, IPS, SC7277, a swappable radio socket; likely a chip of the board's own

@@ -363,6 +363,32 @@
 #define PIN_T_RST     48        // TP_RST on the schematic; its TP_INT is 47, touch.c asks the chip instead
 #define PIN_BUTTON     0        // BOOT
 
+#elif RADAR_DISPLAY == DISPLAY_CORES3_320x240
+/* M5Stack CoreS3 and CoreS3 SE, 2": ESP32-S3 with 16 MB of flash and 8 MB of PSRAM on four lines, ILI9342 320x240
+ * IPS lying as the picture does, FT6336U capacitive touch. pins and start-up from M5Stack's own library (M5GFX,
+ * board_detect/m5). the screen's light is an output of the power chip and the resets are on an IO expander:
+ * cores3.c. its USB-C is the S3's own USB. no button reaches the chip. left alone: the microphones, the speaker
+ * (its amplifier held in reset), the camera and the sensors of the CoreS3, the clock chip */
+#define BOARD_CORES3   1        // cores3.c
+#define DISP_LCD_SPI   1
+#define LCD_CHIP_ILI9342 1      // the C or the E: asked at the start
+#define PIN_LCD_SCLK  36
+#define PIN_LCD_MOSI  37
+#define PIN_LCD_MISO  (-1)      // the SD slot's is 35, the screen's DC: written only
+#define PIN_LCD_DC    35
+#define PIN_LCD_CS     3
+#define PIN_LCD_RST   (-1)      // on the expander
+#define PIN_LCD_BL    (-1)      // the power chip's
+#define LCD_SPI_HZ    (40 * 1000 * 1000)   // M5Stack's
+#define LCD_MADCTL    0x08      // BGR, the glass's own way: the USB socket to the left
+#define DISP_STRIP    24
+#define PIN_SD_CS      4        // the SD slot is on the screen's bus: held off it
+#define TOUCH_FT6336   1        // its reset is on the expander too: let out with the screen's
+#define FT6336_ADDR    0x38
+#define PIN_I2C_SDA   12        // the power chip, the expander and the touch
+#define PIN_I2C_SCL   11
+#define PIN_BUTTON    (-1)
+
 #elif RADAR_DISPLAY == DISPLAY_ILI9488S3_480x320
 /* an ILI9488 3.5" module (480x320, XPT2046 resistive touch) wired by hand to an ESP32-S3, as a group member
  * has one. the pins read from their drawing, a small picture (BOARDS-WANTED.md). NOT run on one here. the
@@ -767,6 +793,9 @@
 #define PIN_LED_G     16
 #define PIN_LED_B     17
 #endif
+#ifndef BOARD_CORES3
+#define BOARD_CORES3 0
+#endif
 #ifndef DISP_HELPER
 #define DISP_HELPER 0
 #endif
@@ -819,7 +848,7 @@
 #if TOUCH_CST816
 #define TOUCH_RAW_SPAN 240
 #elif TOUCH_FT6336
-#define TOUCH_RAW_SPAN 320      // it counts screen pixels, 240x320 standing
+#define TOUCH_RAW_SPAN 320      // it counts screen pixels, 240x320 standing (320x240 lying on the CoreS3)
 #elif TOUCH_ST77922
 #define TOUCH_RAW_SPAN 480      // the glass's pixels, 320x480 standing: the long way is the picture's width
 #elif TOUCH_GT911

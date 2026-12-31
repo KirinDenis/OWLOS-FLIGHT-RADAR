@@ -1791,6 +1791,8 @@ static const char *board_name(void)
     return "wave128";
 #elif RADAR_DISPLAY == DISPLAY_JC4827W543_480x272
     return "jc4827w543";
+#elif RADAR_DISPLAY == DISPLAY_CORES3_320x240
+    return "cores3";
 #else
     return "other";
 #endif
@@ -3801,6 +3803,14 @@ static void ui_task(void *arg)
     }
 #elif RADAR_TOUCH_CAL
     int have = store_load_cal(&s_ui.cal);
+#if BOARD_CORES3
+    /* its touch counts the picture's own pixels, lying as it does (M5Stack's x 0 to 319, y 0 to 239): no crosses to
+     * press first. SET's ALIGN still starts them, and what they find is kept */
+    if (!have) {
+        s_ui.cal = (touch_cal_t){ 1, 0, 0, 0, 1, 0 };
+        have = 1;
+    }
+#endif
     const float want = (float)GFX_W / (float)tp_raw_span();
     float sx = fabsf(s_ui.cal.a) + fabsf(s_ui.cal.b), sy = fabsf(s_ui.cal.d) + fabsf(s_ui.cal.e);
     if (!have || sx < want / 3 || sx > want * 3 || sy < want / 3 || sy > want * 3) ui_start_calibration(&s_ui);

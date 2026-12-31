@@ -518,7 +518,7 @@ void step_wx_page(ui_t *u, int d);                   /* the page after (d 1) or 
                 RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ES3C28P_320x240 || \
                 RADAR_DISPLAY == DISPLAY_NMCYDC5_320x240 || RADAR_DISPLAY == DISPLAY_CROWADV28_320x240 || \
                 RADAR_DISPLAY == DISPLAY_2432S032_320x240 || RADAR_DISPLAY == DISPLAY_ILI9488S3_480x320 || \
-                RADAR_DISPLAY == DISPLAY_WT32S3_320x240)
+                RADAR_DISPLAY == DISPLAY_WT32S3_320x240 || RADAR_DISPLAY == DISPLAY_CORES3_320x240)
 #if RADAR_EPAPER
 int  weather_sheet_up(const ui_t *u);                /* the weather's first page is the printed dial (paper_style 1) */
 int  weather_paper_page(const ui_t *u);              /* the weather is the paper's own, all three pages (the 4.2"'s) */

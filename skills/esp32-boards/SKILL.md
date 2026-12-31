@@ -90,6 +90,8 @@ Flight Radar's builds, by `RADAR_DISPLAY` number (core/config.h; WiFi Radar uses
   on a GPIO (`CST816_RESET`). Built, experimental.
 - 27 [jc4827w543](references/boards/jc4827w543.md): Guition JC4827W543 4.3", S3, NV3041A 480x272 on QSPI, GT911 (C) or
   XPT2046 (R), asked at the start. Run on a C.
+- 28 [cores3](references/boards/cores3.md): M5Stack CoreS3 SE and CoreS3 2", S3, ILI9342 on SPI, FT6336U, the light on an AXP2101 and
+  the resets on an AW9523B. Run on an SE by its contributor.
 
 Boards without a build of their own:
 

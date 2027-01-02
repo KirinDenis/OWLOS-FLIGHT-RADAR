@@ -7,11 +7,12 @@
 #include "map.h"
 
 int  tiles_init(void);                       /* finds the partition and what it keeps: 0 = none */
-#if RADAR_BIG
+#if RADAR_BIG || RADAR_DESK3D
 #include "esp_partition.h"
-/* the picture's header and its camera with the ground's grid (deskpic.c kept_t), before its packed frame: 5 sectors */
+/* the picture's header and its camera with the ground's grid (deskpic.c kept_t, deskpic_small.c head_t), before its packed
+ * frame: 5 sectors */
 #define DESK_HEAD 20480u
-/* the big face's desk keeps its picture (deskpic.c) in the partition's last sectors, out of the ring's way: the
+/* the desk keeps its picture (deskpic.c) in the partition's last sectors, out of the ring's way: the
  * partition, where the room starts in it and its bytes. NULL: none (no partition, or too small for both) */
 const esp_partition_t *tiles_desk_room(uint32_t *off, uint32_t *size);
 #endif

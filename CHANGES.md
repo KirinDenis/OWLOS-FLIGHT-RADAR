@@ -7,6 +7,21 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
+## 0.20 (beta)
+
+A new desk for the 2.8" and 3.5" CYD: the site's 3D map of home with the planes over it, four square tiles, every app under ALL, and a line along the top with the whole date and the time.
+
+- The CYDs' desk drawn anew, on the 2.8" (ESP32-2432S028R) and the 3.5" (ST7796): RADAR, WEATHER, SKY and SHIPS as square
+  tiles, each with its picture and its word now, keys for MAP and WIFI SCAN, and ALL, a sheet of every app.
+- The site's 3D map of home goes under it, by night or by day, as it does on the 7": 3D MAP TO BOARD on the map sends it
+  on the cable, and the board keeps it. The planes stand over it where they are, each with a line down to the ground
+  under it. Until a map is sent the desk has a floor of its own, the range's rings round home.
+- A tap on the map between the tiles puts them away, and the planes get their names; another brings them back.
+- The line along the top has the day, the whole date, the time, the WiFi and the gear. The owl stands in its corner: a
+  tap on it opens THIS BOARD, with the version, the time up, what came in and went out, and the free memory. A plane that
+  calls for help takes the whole line, red, and a tap on it opens the radar with that plane picked. A weather warning
+  stands in the middle of it, and a tap on it opens WEATHER.
+
 ## 0.19
 
 A board's settings on the site are an aircraft's panel round its live screen. A new face for the 5" and 7" S3 boards: the apps as windows over the map of home or the site's 3D map of it, light by day; the radar as tall as the screen, on the 7" drawn anew every frame; the beam's speed in SET.

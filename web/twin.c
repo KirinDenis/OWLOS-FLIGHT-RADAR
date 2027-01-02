@@ -1140,8 +1140,22 @@ static uint32_t *s_desk_pic;                           /* twin_desk_picture's ow
 static uint32_t *s_desk_frost;
 static bigcam_t  s_desk_cam;
 #endif
+#if RADAR_DESK3D
+/* the small boards' (ui_smalldesk.c): the site's picture and its camera, here unpacked; the board unpacks as it draws
+ * (firmware/main/deskpic_small.c) */
+static uint32_t  *s_desk_pic;
+static bigcam_t   s_desk_cam;
+static smallpic_t s_small;
+static void desk_colours(uint32_t pal[256]) { memcpy(pal, s_desk_pic, 256 * sizeof(uint32_t)); }
+static int desk_block(int b, uint8_t *to)
+{
+    const int n = GFX_PW * GFX_PH - b * 4096, want = n < 4096 ? n : 4096;
+    memcpy(to, (const uint8_t *)(s_desk_pic + 256) + b * 4096, (size_t)want);
+    return want;
+}
+#endif
 
-/* the desk's picture on the big face (firmware/main/deskpic.c): the one the site sent the board, or keeps from then
+/* the desk's picture, on the big face (firmware/main/deskpic.c) and on the small boards: the one the site sent the board, or keeps from then
  * (site/desk-kept.js), as the board unpacks it: 256 colours 0x00RRGGBB, then w * h numbers into them (the site's
  * map/js/deskpic.js unpackFrame). lat, lon: the home it was made for, the desk shows it only while home is that one, as
  * the board's. day: drawn by day. pic NULL: the desk's own map again. 1 if it went under the desk */
@@ -1168,6 +1182,19 @@ EMSCRIPTEN_KEEPALIVE int twin_desk_picture(const uint8_t *pic, int w, int h, dou
     bigdesk_frost(s_desk_pic, s_desk_frost);
     bigdesk_picture(s_desk_pic, s_desk_frost, (float)lat, (float)lon, day);
     return 1;
+#elif RADAR_DESK3D
+    smalldesk_picture(NULL);
+    if (!pic) {
+        return 1;
+    }
+    const size_t n = 256 * sizeof(uint32_t) + (size_t)GFX_PW * GFX_PH;
+    if (w != GFX_PW || h != GFX_PH || (!s_desk_pic && !(s_desk_pic = malloc(n)))) {
+        return 0;
+    }
+    memcpy(s_desk_pic, pic, n);
+    s_small = (smallpic_t){ .colours = desk_colours, .block = desk_block, .lat = (float)lat, .lon = (float)lon, .day = day };
+    smalldesk_picture(&s_small);
+    return 1;
 #else
     (void)pic;
     (void)w;
@@ -1175,7 +1202,7 @@ EMSCRIPTEN_KEEPALIVE int twin_desk_picture(const uint8_t *pic, int w, int h, dou
     (void)lat;
     (void)lon;
     (void)day;
-    return 0;                                          // no big desk
+    return 0;                                          // no desk with a picture
 #endif
 }
 
@@ -1198,6 +1225,19 @@ EMSCRIPTEN_KEEPALIVE void twin_desk_camera(const float *m, double per_km, int n,
     s_desk_cam.step = (float)step;
     memcpy(s_desk_cam.y, y, (size_t)n * (size_t)n * sizeof(int16_t));
     bigdesk_camera(&s_desk_cam);
+#elif RADAR_DESK3D
+    if (!m || !y || n < 2 || n > BIGCAM_N || !(step > 0.0) || !s_small.block) {
+        return;
+    }
+    memcpy(s_desk_cam.y, y, (size_t)n * (size_t)n * sizeof(int16_t));
+    memcpy(s_small.m, m, sizeof s_small.m);
+    s_small.per_km = per_km > 0.0 ? (float)per_km : 1.0f;
+    s_small.x0 = (float)x0;
+    s_small.z0 = (float)z0;
+    s_small.step = (float)step;
+    s_small.n = n;
+    s_small.y = s_desk_cam.y;
+    smalldesk_picture(&s_small);
 #else
     (void)m;
     (void)per_km;

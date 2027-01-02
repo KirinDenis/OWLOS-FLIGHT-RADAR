@@ -4752,6 +4752,10 @@ static void ui_task(void *arg)
 #if UI_DESK
         n->rssi = rssi;
 #endif
+#if RADAR_DESK3D
+        n->ram_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT);   // for the owl's card
+        n->ram_least = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
+#endif
         s_ui.watch = s_watch;                          // SET says what the watched planes do
         memcpy(s_ui.newest, s_newest, sizeof s_ui.newest);   // and ABOUT what the site has
         memcpy(s_ui.home_cc, s_home_cc, sizeof s_ui.home_cc);   // the weather's units, AUTO: home's country's own

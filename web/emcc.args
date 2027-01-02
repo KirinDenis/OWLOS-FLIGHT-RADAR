@@ -32,6 +32,7 @@ twin.c
 ../core/astro.c
 ../core/stars.c
 ../core/desk_icons.c
+../core/ui_smalldesk.c
 ../core/ui_bigdesk.c
 ../core/ui_bigradar.c
 ../core/ui_bigsea.c

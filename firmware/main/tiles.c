@@ -31,12 +31,16 @@ typedef struct { uint32_t magic; int32_t z, x, y; uint32_t len, seq, spare[2]; }
 typedef struct { int16_t z; int32_t x, y; uint32_t off, len, seq; } kept_t;
 
 static const esp_partition_t *s_part;
-static uint32_t s_end;                 /* the ring's end: the partition, less the desk's room on the big face */
+static uint32_t s_end;                 /* the ring's end: the partition, less the desk's room */
 
 #if RADAR_BIG
 /* the desk's picture (deskpic.c): DESK_HEAD for its header and camera, then its packed frame, up to 5/8 of the glass's
  * pixels (165 to 231 KB measured at 800 x 480, of 375 KB unpacked); in whole 64 KB blocks */
 #define DESK_ROOM ((DESK_HEAD + (uint32_t)GFX_PW * (uint32_t)GFX_PH * 5u / 8u + 0xFFFFu) & ~0xFFFFu)
+#elif RADAR_DESK3D
+/* the small boards' (deskpic_small.c): all of the glass's pixels and 1 KB for the colours and the blocks' sizes, so even
+ * a picture that does not pack at all has room. a town at a wide range took 41 KB of the 2.8"'s 75 */
+#define DESK_ROOM ((DESK_HEAD + (uint32_t)GFX_PW * (uint32_t)GFX_PH + 1024u + 0xFFFFu) & ~0xFFFFu)
 #else
 #define DESK_ROOM 0u
 #endif
@@ -95,7 +99,7 @@ int tiles_init(void)
 #endif
     s_part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "tiles");
     if (!s_part) { ESP_LOGW(TAG, "no tiles partition: no map"); return 0; }
-#if RADAR_BIG
+#if RADAR_BIG || RADAR_DESK3D
     s_end = s_part->size >= 4u * DESK_ROOM ? s_part->size - DESK_ROOM : s_part->size;   // tiles kept past it are let go
 #else
     s_end = s_part->size;                              // no desk's room here (DESK_ROOM 0): the ring is the partition
@@ -116,7 +120,7 @@ int tiles_init(void)
     return 1;
 }
 
-#if RADAR_BIG
+#if RADAR_BIG || RADAR_DESK3D
 const esp_partition_t *tiles_desk_room(uint32_t *off, uint32_t *size)
 {
     if (!s_part || s_end == s_part->size) {

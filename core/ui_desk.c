@@ -11,6 +11,7 @@
 #include "ui_int.h"
 #include "sun.h"
 #include "desk_icons.h"
+#include "ui_smalldesk.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -92,6 +93,13 @@ _Static_assert(DESK_H_APP == H_APP && DESK_H_GEAR == H_GEAR && DESK_H_HOME == H_
                "ui_int.h DESK_H_* are the desk's H_*");
 _Static_assert(DESK_H_HUB == H_HUB && DESK_H_CARD == H_CARD && DESK_H_THEME == H_THEME && BIG_H_PANELS > H_THEME + 8 &&
                BIG_H_MAP > BIG_H_PANELS && HIT_DESK_MAP < HIT_DESK_HOME, "ui_int.h DESK_H_* are the desk's H_*: the owl's card's too");
+#endif
+#if RADAR_DESK3D
+_Static_assert((int)SMALL_RADAR == (int)A_RADAR && (int)SMALL_SKY == (int)A_SKY && (int)SMALL_WEATHER == (int)A_WEATHER &&
+               (int)SMALL_SHIPS == (int)A_SHIPS && (int)SMALL_SCAN == (int)A_SCAN && (int)SMALL_MAP == (int)A_MAP,
+               "ui_smalldesk.h SMALL_* are the apps' A_*");
+_Static_assert(SMALL_H_APP == H_APP && SMALL_H_HUB == H_HUB && SMALL_H_GEAR == H_GEAR && SMALL_H_HOME == H_HOME && SMALL_H_CARD == H_CARD &&
+               SMALL_H_ALL > H_THEME + 8 && SMALL_CARD_ALL > DC_UP, "ui_smalldesk.h SMALL_H_* are the desk's H_*, its own past them");
 #endif
 
 /* --- the layout, from the screen's size once: k the screen's short side over 240 --- */
@@ -769,7 +777,7 @@ void desk_frame(ui_t *u)
         P = NULL;
     }
 #endif
-    if (seen && !P && (P = calloc(1, sizeof *P)) != NULL) L.ready = 0;   // no memory: the desk without it, tried again
+    if (seen && !RADAR_DESK3D && !P && (P = calloc(1, sizeof *P)) != NULL) L.ready = 0;   // no memory: the desk without it, tried again
     if (!L.ready) layout();
     const uint32_t now = u->now;
     F.now = now;
@@ -951,6 +959,15 @@ void desk_frame(ui_t *u)
     snprintf(u->big.words[0], sizeof u->big.words[0], "%s", ui_version ? ui_version : "?");
     card_to_big(u);
     bigdesk_frame(u);
+#endif
+#if RADAR_DESK3D
+    /* the small boards' desk draws what this frame found, its own way (ui_smalldesk.c) */
+    small_found_t f = { .clock = F.clock, .press = F.press, .bars = F.bars, .blink = F.blink, .home_hint = F.home_hint, .seen = seen };
+    for (int i = 0; i < NAPPS; i++) {
+        f.said[i] = F.said[i];
+        f.said_c[i] = i == A_SKY || F.tst[i] == ST_OK ? BRAND : st_colour(F.tst[i]);
+    }
+    smalldesk_frame(u, &f);
 #endif
 }
 
@@ -1991,6 +2008,18 @@ static int card_of(const ui_t *u, card_t *c)
     switch (u->desk.card) {
     case DC_HUB:
         c->title = "THIS BOARD";
+#if RADAR_DESK3D
+        /* what the small desk's head does not say any more (ui_smalldesk.c), and the memory */
+        row(c, "VERSION", C_PRIM, "%s", ui_version ? ui_version : "?");
+        up_text(F.now, 1, t, sizeof t);
+        row(c, "UP", C_PRIM, "%s", t);
+        if (!F.bars) row(c, "WIFI", C_ALARM, "NONE");
+        else if (u->net.rssi) row(c, "WIFI", C_PRIM, "%d OF 4, %d DBM", F.bars, u->net.rssi);
+        else row(c, "WIFI", C_PRIM, "%d OF 4", F.bars);
+        row(c, "CAME IN", C_PRIM, "%s", F.in);
+        row(c, "WENT OUT", C_PRIM, "%s", F.out);
+        if (u->net.ram_free) row(c, "MEMORY", C_PRIM, "%u KB FREE", (unsigned)(u->net.ram_free / 1024u));
+#else
         row(c, "BOARD", C_PRIM, "%s", L.board);
         row(c, "VERSION", C_PRIM, "%s", ui_version ? ui_version : "?");
         up_text(F.now, 1, t, sizeof t);
@@ -1998,6 +2027,7 @@ static int card_of(const ui_t *u, card_t *c)
         if (F.bars) row(c, "WIFI", C_PRIM, "%d OF 4", F.bars);
         else row(c, "WIFI", C_ALARM, "NONE");
         if (u->net.rssi) row(c, "SIGNAL", C_PRIM, "%d DBM", u->net.rssi);
+#endif
         src_text(u, S_SITE, t, sizeof t);
         row(c, "OUR SITE", st_colour(F.st[S_SITE]), "%s", t);
         c->swatches = 1;
@@ -2153,6 +2183,11 @@ void desk_draw(ui_t *u, canvas_t *cv)
 {
 #if RADAR_BIG
     bigdesk_draw(u, cv);
+    return;
+#endif
+#if RADAR_DESK3D
+    smalldesk_draw(u, cv);
+    d_card(u, cv);
     return;
 #endif
     if (!L.ready) return;
@@ -2447,6 +2482,9 @@ int desk_hit(const ui_t *u, int x, int y)
 #if RADAR_BIG
     return bigdesk_hit(u, x, y);
 #endif
+#if RADAR_DESK3D
+    if (!u->desk.card || u->desk.card == SMALL_CARD_ALL) return smalldesk_hit(u, x, y);
+#endif
     if (u->desk.card) {                                // a colour on the owl's card; any other tap puts the card away
         const int t = card_swatch_at(x, y);
         return t >= 0 ? HIT_DESK + H_THEME + t : HIT_DESK + H_CARD;
@@ -2483,6 +2521,9 @@ void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
 #if RADAR_BIG
     if (bigdesk_act(u, hit, cmd)) return;
 #endif
+#if RADAR_DESK3D
+    if (smalldesk_act(u, hit, cmd)) return;
+#endif
     const int h = hit - HIT_DESK;
     if (h == H_CARD) { u->desk.card = DC_NONE; return; }
     if (h >= H_THEME && h < H_THEME + UI_THEMES) {     // one of the five colours, at once; the card stays and frames it
@@ -2514,6 +2555,17 @@ void desk_act(ui_t *u, int hit, ui_cmd_t *cmd)
     if (h == H_MOON) { u->desk.card = DC_MOON; return; }
     if (h == H_GOLD) { u->desk.card = DC_UP; return; }
 }
+
+#if RADAR_DESK3D
+/* --- what the small boards' desk (ui_smalldesk.c) borrows of this file --- */
+const char *desk_app_name(int app) { return app >= 0 && app < NAPPS ? APP[app].name : ""; }
+void desk_app_pic(const ui_t *u, canvas_t *cv, int app, float cx, float cy, float s, int a) { pic(u, cv, app, cx, cy, s, a); }
+void desk_word(canvas_t *cv, const font_t *f, float x, float base, const char *s, uint32_t c, int a, int align) { text_at(cv, f, x, base, s, c, a, align); }
+void desk_edges(canvas_t *cv, const float *p, int n, float w, uint32_t c, float a) { glow_edges(cv, p, n, 1, w, c, a, FR, 4); }
+void desk_ring(canvas_t *cv, float x, float y, float r, float w, uint32_t c, float a) { glow_ring(cv, x, y, r, w, c, a, FR, 4); }
+void desk_bars(canvas_t *cv, float x, float y, float h, uint32_t c) { wifi_bars(cv, x, y, h, c); }
+void desk_sign(canvas_t *cv, float x, float y, float r, uint32_t c, int a) { warning(cv, x, y, r, c, a); }
+#endif
 
 #if RADAR_EPAPER
 #include "paper.h"

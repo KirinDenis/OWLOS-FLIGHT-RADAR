@@ -1,7 +1,7 @@
 // Which boards have a panel, and how one is made. All of it, three.js too, comes when the first is wanted: the page waits
 // for none of it. Without WebGL there are none, and a board has its settings beside its picture.
 const OF = {
-  cyd28: ['ili9341', 'esp2432s032', 'es3c28p', 'nmcydc5', 'zlx2', 'crowadv28', 'wt32s3'],
+  cyd28: ['ili9341', 'esp2432s032', 'es3c28p', 'nmcydc5', 'zlx2', 'crowadv28', 'wt32s3', 'cores3'],
   cyd35: ['st7796', 'ili9486', 'ili9488s3', 'fnk0104n'],
   wave7: ['wave7'],
   round: ['gc9a01', '2424s012c', 'wave128'],

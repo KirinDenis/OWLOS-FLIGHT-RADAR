@@ -1589,6 +1589,9 @@ let finderWas = null;                                   // the visitor's day or 
 // owl up in the top line, home where it stood (a dot in a ring), and the two buttons. its unit is the 7"'s pixel: 1.25
 // of them on the 7B's 1024 x 600
 function deskLayout(w, h) {
+  if (h < 400) {
+    return smallDeskLayout(w, h);
+  }
   const u = (n) => n * h / 480;
   const ww = u(224), wh = u(206), top = u(44), low = u(258), x1 = w - u(8) - ww;
   const chips = [u(56), u(106)], gap = u(10), x0 = w / 2 - (chips[0] + chips[1] + gap) / 2;
@@ -1604,6 +1607,25 @@ function deskLayout(w, h) {
     chips: [{ name: 'MAP', x: x0, w: chips[0] }, { name: 'WIFI SCAN', x: x0 + chips[0] + gap, w: chips[1] }].map((c) => ({ ...c, y: h - u(56), h: u(30) })),
     round: u(18),                                       // its windows' corners (WIN_R), its buttons' (KEY_R)
     key: u(7),
+  };
+}
+// the small boards' (the 2.8", the 3.5"), as core/ui_smalldesk.c lays it out: four square tiles, three keys, the owl in
+// the head's corner. its unit is the 2.8"'s pixel
+function smallDeskLayout(w, h) {
+  const u = (n) => n * h / 240;
+  const s = u(84), x1 = w - u(5) - s, gap = u(6), kw = (w - u(10) - 2 * gap) / 3;
+  return {
+    wins: [
+      { name: 'RADAR', x: u(5), y: u(27) },
+      { name: 'WEATHER', x: x1, y: u(27) },
+      { name: 'SKY', x: u(5), y: u(115) },
+      { name: 'SHIPS', x: x1, y: u(115) },
+    ].map((k) => ({ ...k, w: s, h: s })),
+    owl: { x: u(14), y: u(11), r: u(9) },
+    home: { x: w / 2, y: u(118.5), r: u(5) },          // HOME_Y: where the camera looks
+    chips: ['MAP', 'WIFI SCAN', 'ALL'].map((name, i) => ({ name, x: u(5) + i * (kw + gap), y: u(204), w: kw, h: u(32) })),
+    round: u(9),                                        // its tiles' corners, its keys'
+    key: u(6),
   };
 }
 // its ghosts in the frame, in hundredths of it: they go with it whatever its size

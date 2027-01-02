@@ -109,7 +109,7 @@ on a PC and in a web page.
 - **2" M5Stack CoreS3 SE and CoreS3**: ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, ILI9342 320x240 IPS, capacitive
   touch (FT6336U), its USB-C the S3's own. The layout is the 2.8" boards', so its letters are small here
   and the on-screen keyboard is hard to type on.
-  Experimental, new in the 0.19 beta, run on a CoreS3 SE by its contributor: the picture, the colours, the touch,
+  Experimental, new in 0.19, run on a CoreS3 SE by its contributor: the picture, the colours, the touch,
   the WiFi and the planes are right. Not run yet on the plain CoreS3 or on one with the later ILI9342E screen.
   The speaker and microphones are not used, nor the plain CoreS3's camera and sensors.
 - **2.8" Wireless-Tag WT32S3-28S PRO** (also sold as AITRIP 2.8" ESP32-S3): ESP32-S3, ST7789 320x240 IPS on

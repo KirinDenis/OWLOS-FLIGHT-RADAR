@@ -670,11 +670,13 @@ void desk_map_style(ui_t *u, ui_cmd_t *cmd);         /* a tap: the map light if 
 void desk_map_ships(ui_t *u, ui_cmd_t *cmd);         /* a tap: the ships on it if the planes, the planes if the ships */
 void desk_home(ui_t *u);                             /* back to the desk */
 void desk_open(ui_t *u, ui_cmd_t *cmd, int app);     /* an app opens: its tile tapped, or the paper's card pressed */
+#if RADAR_EPAPER || RADAR_DESK3D
+const char *desk_app_name(int app);
+#endif
 #if RADAR_EPAPER
 /* the desk printed, the 4.2" e-paper's own (ui_desk.c, its end): ui_paper.c prints it with the keys' strip beside it */
 void desk_paper(ui_t *u, canvas_t *cv);              /* a strip of it */
 int  desk_paper_step(const ui_t *u, int d);          /* the app d cards on from the dial's, in the order they are read */
-const char *desk_app_name(int app);
 int  dome_key(ui_t *u, int key);                     /* SKY's dial and keys (ui_dome.c): 0 not its key */
 const char *dome_key_word(const ui_t *u, int key);   /* what each says on the keys' strip, NULL nothing */
 int  air_key(ui_t *u, int key);                      /* WIFI SCAN's (ui_air.c) */

@@ -573,7 +573,7 @@ int deskpic_line(const char *line)
     return 1;
 }
 
-#else
+#elif !RADAR_DESK3D                                     /* the small boards' is deskpic_small.c */
 
 int deskpic_line(const char *line)
 {

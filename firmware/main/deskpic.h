@@ -1,4 +1,4 @@
-/* the big face's desk picture over the console, kept in the flash (deskpic.c) */
+/* the desk's picture over the console, kept in the flash: the big face's (deskpic.c), the small boards' (deskpic_small.c) */
 #pragma once
 
 /* a console line: 1 if it was one of OWLOS DESKPIC's, answered */

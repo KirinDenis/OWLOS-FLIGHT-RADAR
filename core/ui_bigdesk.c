@@ -19,6 +19,7 @@
 #include "astro.h"
 #include "stars.h"
 #include "ui_big.h"
+#include "deskcam.h"
 
 #if RADAR_BIG
 
@@ -533,42 +534,10 @@ static volatile int s_planes_shot;
 
 void bigdesk_planes_shot(int on) { s_planes_shot = on; }
 
-/* the site's one scale for all that has a height (site/map/js/map.js shown): km up into the scene's units, twice as
- * high up to 500 m, above that by a root */
-static float shown_km(float h)
-{
-    if (h <= 0.0f) {
-        return 0.0f;
-    }
-    return h <= 0.5f ? 2.0f * h : 1.0f + 0.75f * (sqrtf(h) - 0.70710678f);
-}
-
-/* the ground under x z, between the grid's points */
+/* the ground under x z (deskcam.h) */
 static float cam_ground(const bigcam_t *c, float x, float z)
 {
-    const float hi = (float)(c->n - 1) - 0.001f;
-    const float gx = clampf((x - c->x0) / c->step, 0, hi), gz = clampf((z - c->z0) / c->step, 0, hi);
-    const int i = (int)gx, j = (int)gz;
-    const float fx = gx - (float)i, fz = gz - (float)j;
-    const int16_t *r0 = c->y + j * c->n, *r1 = r0 + c->n;
-    const float a = (float)r0[i] + (float)(r0[i + 1] - r0[i]) * fx, b = (float)r1[i] + (float)(r1[i + 1] - r1[i]) * fx;
-    return (a + (b - a) * fz) * 0.001f;
-}
-
-/* a point of the scene onto the glass, as three.js put it there; 0 if it is behind the camera */
-static int cam_put(const bigcam_t *c, float x, float y, float z, float *sx, float *sy, float *w)
-{
-    const float *m = c->m;
-    const float cx = m[0] * x + m[4] * y + m[8] * z + m[12];
-    const float cy = m[1] * x + m[5] * y + m[9] * z + m[13];
-    const float cw = m[3] * x + m[7] * y + m[11] * z + m[15];
-    if (cw < 0.1f) {
-        return 0;
-    }
-    *sx = (cx / cw + 1.0f) * 0.5f * (float)BW;
-    *sy = (1.0f - cy / cw) * 0.5f * (float)BH;
-    *w = cw;
-    return 1;
+    return cam_grid(c->y, c->n, c->x0, c->z0, c->step, x, z);
 }
 
 static float desk_kpx(const ui_t *u)
@@ -1062,7 +1031,7 @@ static void d_home(const ui_t *u, canvas_t *cv)
     float x = (float)G.hx, y = (float)G.hy, w = 0.0f;
     if (u->big.pic) {
         const bigcam_t *c = s_cam;
-        if (!c || !cam_put(c, 0.0f, cam_ground(c, 0.0f, 0.0f), 0.0f, &x, &y, &w)) {
+        if (!c || !cam_put(c->m, 0.0f, cam_ground(c, 0.0f, 0.0f), 0.0f, &x, &y, &w)) {
             return;
         }
     }
@@ -1169,7 +1138,7 @@ static void d_map_planes(const ui_t *u, canvas_t *cv)
 static float pic_home_w(const bigcam_t *c)
 {
     float hx, hy, w;
-    return cam_put(c, 0.0f, cam_ground(c, 0.0f, 0.0f), 0.0f, &hx, &hy, &w) ? w : 13.5f;
+    return cam_put(c->m, 0.0f, cam_ground(c, 0.0f, 0.0f), 0.0f, &hx, &hy, &w) ? w : 13.5f;
 }
 
 static float det3(const float a[3][3])
@@ -1284,7 +1253,7 @@ static void ships_frame(ui_t *u)
             const float x = (e + ox) * c->per_km, z = -(n + oy) * c->per_km, tr = (hd < 0.0f ? 0.0f : hd) * D2R;
             float sx, sy, w, hx, hy, hw;
             if (x > c->x0 && x < c->x0 + side && z > c->z0 && z < c->z0 + side && !(seen && cam_hidden(c, eye, x, sea, z, s_top)) &&
-                cam_put(c, x, sea, z, &sx, &sy, &w) && cam_put(c, x + sinf(tr) * 0.3f, sea, z - cosf(tr) * 0.3f, &hx, &hy, &hw)) {
+                cam_put(c->m, x, sea, z, &sx, &sy, &w) && cam_put(c->m, x + sinf(tr) * 0.3f, sea, z - cosf(tr) * 0.3f, &hx, &hy, &hw)) {
                 bigmark_t *m = &b->pm[b->npm];
                 m->x = sx;
                 m->y = sy;
@@ -1372,31 +1341,6 @@ static void d_pic_ships(const ui_t *u, canvas_t *cv)
     }
 }
 
-/* how much the picture's camera shortens the ground down the glass against across it, round home: 1 from above, some
- * 0.35 from the desk's low view (the site's DESK_VIEW, 20 degrees up). the ways east and north take at the glass's
- * middle, the area they span over the square of their widths across, for a camera that does not lean, whichever way it
- * faces: of the matrix alone, the rest cancels */
-static float cam_squash(const bigcam_t *c)
-{
-    const float *m = c->m, l2 = m[0] * m[0] + m[8] * m[8];
-    return l2 > 1e-12f ? clampf((float)BH / (float)BW * fabsf(m[0] * m[9] - m[1] * m[8]) / l2, 0.1f, 1.0f) : 1.0f;
-}
-
-/* a plane's axes on the glass, for silhouette_on: drawn as from above, turned and then shortened down the glass as the
- * picture's camera shortens the ground (k, cam_squash), but to SQUASH at most, its nose on the way the glass has it head
- * (f: the pixels to 0.3 of the scene's units ahead of it). drawn flat as from above and only turned, a plane heading
- * across the desk's low view had its wings up and down the glass: it flew on its side */
-#define SQUASH 0.55f
-static void plane_axes(float ax[4], float fx, float fy, float k)
-{
-    const float q = fmaxf(k, SQUASH), a = q * fx, b = -fy, h = hypotf(a, b), ih = h > 1e-4f ? 1.0f / h : 0.0f;
-    const float s = a * ih, c = h > 1e-4f ? b * ih : 1.0f;   // its heading turned so, that shortened it lies on f
-    ax[0] = c;
-    ax[1] = q * s;
-    ax[2] = -s;
-    ax[3] = q * c;
-}
-
 /* once a frame, for the moving layer's bands to draw: each plane where the picture's camera has it, the ground under it,
  * where it heads, its size and colour, the farthest first; then its words, in that order, beside it where they are
  * clear of the windows, the keys and the owl (and on the tube of the words before them): none under a window's glass */
@@ -1408,7 +1352,7 @@ static void planes_frame(ui_t *u)
     if (!b->pic || !c) {
         return;
     }
-    const float side = (float)(c->n - 1) * c->step, home_w = pic_home_w(c), squash = cam_squash(c);
+    const float side = (float)(c->n - 1) * c->step, home_w = pic_home_w(c), squash = cam_squash(c->m);
     float pw[SKY_MAX];
     for (int i = 0; i < u->snap.n && i < SKY_MAX; i++) {
         const plane_t *p = &u->snap.p[i];
@@ -1420,11 +1364,11 @@ static void planes_frame(ui_t *u)
         const float x = e * c->per_km, z = -nn * c->per_km;   // km into the scene's units; the air's heights as they are
         const int over = x > c->x0 && x < c->x0 + side && z > c->z0 && z < c->z0 + side;   // over the map
         const float g = cam_ground(c, x, z);
-        const float y = p->ground ? g + 0.004f : fmaxf(shown_km((float)p->alt * 0.0003048f), g + 0.02f);
+        const float y = p->ground ? g + 0.004f : fmaxf(cam_shown_km((float)p->alt * 0.0003048f), g + 0.02f);
         const float tr = p->track * D2R, ts = sinf(tr), tc = cosf(tr);
         float sx, sy, w, bx, by, bw, hx, hy, hw;
-        if (!cam_put(c, x, y, z, &sx, &sy, &w) || !cam_put(c, x, g, z, &bx, &by, &bw) ||
-            !cam_put(c, x + ts * 0.3f, y, z - tc * 0.3f, &hx, &hy, &hw)) {
+        if (!cam_put(c->m, x, y, z, &sx, &sy, &w) || !cam_put(c->m, x, g, z, &bx, &by, &bw) ||
+            !cam_put(c->m, x + ts * 0.3f, y, z - tc * 0.3f, &hx, &hy, &hw)) {
             continue;
         }
         bigplane_t *q = &b->pl[b->npl];
@@ -1432,7 +1376,7 @@ static void planes_frame(ui_t *u)
         q->y = sy;
         q->gx = bx;
         q->gy = by;
-        plane_axes(q->ax, hx - sx, hy - sy, squash);   // its nose and its wings, as the glass shows them
+        cam_axes(q->ax, hx - sx, hy - sy, squash);   // its nose and its wings, as the glass shows them
         q->k = clampf(home_w / w, 0.6f, 1.7f);       // nearer, bigger: 1 at home's distance
         q->col = alt_colour(u, p);
         q->kind = p->kind;

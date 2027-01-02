@@ -3,8 +3,7 @@
 An ESP32-S3 in M5Stack's 54 mm case: an ILI9342 320x240 IPS screen on SPI, FT6336U capacitive touch, a power chip
 (AXP2101) that feeds the screen's light and an IO expander (AW9523B) that holds the resets.
 
-- Build: `cores3`, `RADAR_DISPLAY` 28 (`DISPLAY_CORES3_320x240`), target esp32s3. New in the 0.19 beta, so the site
-  flashes it the beta only (flow.js `inStable`).
+- Build: `cores3`, `RADAR_DISPLAY` 28 (`DISPLAY_CORES3_320x240`), target esp32s3. New in 0.19.
 - How sure: run on a CoreS3 SE by its contributor on 2026-12-31. The picture, the colours, the touch, the WiFi and live planes
   work [measured]. Its screen is the ILI9342C: the ILI9342E's start-up is built, not run, and the plain CoreS3 was not tried.
 

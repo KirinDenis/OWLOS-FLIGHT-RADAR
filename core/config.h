@@ -171,6 +171,11 @@
  * the time for it. the others have ui_bigradar.c's */
 #define RADAR_TUBE (RADAR_DISPLAY == DISPLAY_WAVE7_800x480)
 
+/* the small boards' desk (0.20): the site's 3D map of home under four square tiles and a row of keys (ui_smalldesk.c).
+ * its picture stays packed in the flash, and a strip unpacks the part it needs (firmware/main/deskpic_small.c): these
+ * boards have no memory for it. the CYDs so far */
+#define RADAR_DESK3D (RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ST7796_480x320)
+
 #ifndef RADAR_ROUND
 #define RADAR_ROUND 0
 #endif

@@ -162,6 +162,7 @@ typedef struct {
     nsrc_t   src[NSRCS];   /* the desktop's lines */
     uint32_t bytes_in, bytes_out;   /* the answers' bodies and the questions, since power on */
     int8_t   rssi;         /* dBm of the network it is on, 0: not known */
+    uint32_t ram_free, ram_least;   /* the board's own memory free now, and the least it has had since power on. 0: not said */
     uint8_t  configured;   /* a WiFi network is set, from the site or the WiFi page */
     uint8_t  wifi;         /* connected */
     uint8_t  has_key;      /* an FR24 key is stored */
@@ -624,6 +625,8 @@ int  bigdesk_frost_size(void);
 void bigdesk_frost(const uint32_t *pic, uint32_t *frost);
 int bigdesk_fits(int w, int h);
 void bigdesk_thumb_give(void);                         /* SET's small picture of it: its memory given back (the 7"'s tube) */
+#endif
+#if RADAR_BIG || RADAR_DESK3D
 /* the camera the picture was drawn with, the browser's three.js (deskpic.c), so the planes stand on it where they are: a
  * point of the scene, x km east and z km south of home, y up in the site's heights (site/map/js/map.js shown), goes
  * onto the glass by m. under the planes the ground's heights, a grid round home. NULL: no planes on the picture */
@@ -635,6 +638,24 @@ typedef struct {
     int     n;                      /* n x n points, n at most BIGCAM_N */
     int16_t y[BIGCAM_N * BIGCAM_N]; /* the ground there, thousandths of the scene's unit, row by row from z0 */
 } bigcam_t;
+#endif
+#if RADAR_DESK3D
+/* the small boards' desk picture (ui_smalldesk.c): the site's, as it lies packed in the flash (firmware/main/
+ * deskpic_small.c) or as the twin has it. nothing of it is copied: what it points to stays while it is up */
+typedef struct {
+    void  (*colours)(uint32_t pal[256]);           /* its colours, 0x00RRGGBB, those past its last 0 */
+    int   (*block)(int b, uint8_t *to);            /* its pixels' numbers from b * 4096 on, row by row, 4096 of them (the
+                                                      last block fewer) into to. 0: it does not unpack. both cores ask */
+    float   lat, lon;                              /* the home it was made for: shown only while home is that one */
+    int     day;                                   /* drawn by day: its own colours, under darker glass */
+    float   m[16], x0, z0, step, per_km;           /* the camera and its ground, as bigcam_t's */
+    int     n;                                     /* 0: its camera has not come, no planes on it */
+    const int16_t *y;
+} smallpic_t;
+void smalldesk_picture(const smallpic_t *p);       /* under the desk from now on, NULL: the desk's own floor. kept, not copied */
+int  smalldesk_pictured(const ui_t *u);            /* 1: a picture of this home is under it */
+#endif
+#if RADAR_BIG
 void bigdesk_camera(const bigcam_t *cam);
 /* a test's: 1 the picture's planes on the background as well, where a shot of the glass has them (OWLOS DESKPIC SHOTS) */
 void bigdesk_planes_shot(int on);

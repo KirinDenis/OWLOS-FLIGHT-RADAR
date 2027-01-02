@@ -358,12 +358,18 @@ int tp_read(int *rx, int *ry) { return s_gt ? gt_read(rx, ry) : 0; }
 #endif
 #endif
 
+#if RADAR_HAS_BUTTON
+#define BUTTON_STILL " (BOOT button still works)"
+#else
+#define BUTTON_STILL ""
+#endif
+
 static i2c_master_dev_handle_t s_dev;
 
 void tp_init(void)
 {
 #if TOUCH_FT6336 && !defined(PIN_T_RST)
-    // its reset is the screen's (the WT32S3): disp_init let both out of it. the chip wants a while after
+    // its reset is the screen's (the WT32S3) or beside it (the CoreS3): disp_init let both out of it. the chip wants a while after
     vTaskDelay(pdMS_TO_TICKS(300));
 #elif TOUCH_FT6336
     // its reset is a GPIO of its own: held low a moment, then up, and the chip wants a while
@@ -388,13 +394,26 @@ void tp_init(void)
     vTaskDelay(pdMS_TO_TICKS(50));
 #endif
     if (!i2c_probe(TOUCH_ADDR)) {
-        ESP_LOGW(TAG, "nothing at 0x%02x, going on without touch (BOOT button still works)", TOUCH_ADDR);
+        ESP_LOGW(TAG, "nothing at 0x%02x, going on without touch" BUTTON_STILL, TOUCH_ADDR);
         return;
     }
     s_dev = i2c_dev(TOUCH_ADDR);
 #if TOUCH_CST816
     // the CST816 dozes off after a few idle seconds and then ignores I2C untill touched. 0xFE = 1 keeps it awake
     i2c_master_transmit(s_dev, (const uint8_t[]){ 0xFE, 0x01 }, 2, 50);
+#endif
+#if BOARD_CORES3
+    /* as M5Stack's own driver starts it (M5GFX, Touch_FT5x06): its working mode, and INT polling. what it says of
+     * itself goes in the log: the chip from A3h, its firmware from A6h, the maker from A8h */
+    uint8_t id[6] = { 0 };
+    const uint8_t from = 0xA3;
+    const esp_err_t mode = i2c_master_transmit(s_dev, (const uint8_t[]){ 0x00, 0x00 }, 2, 50);
+    const esp_err_t said = i2c_master_transmit_receive(s_dev, &from, 1, id, sizeof id, 50);
+    const esp_err_t poll = i2c_master_transmit(s_dev, (const uint8_t[]){ 0xA4, 0x00 }, 2, 50);
+    if (mode != ESP_OK || said != ESP_OK || poll != ESP_OK)
+        ESP_LOGW(TAG, "its start-up failed: %s, %s, %s", esp_err_to_name(mode), esp_err_to_name(said), esp_err_to_name(poll));
+    else
+        ESP_LOGI(TAG, "chip %02x, firmware %02x, maker %02x", id[0], id[3], id[5]);
 #endif
     ESP_LOGI(TAG, TOUCH_CHIP " at 0x%02x", TOUCH_ADDR);
 }

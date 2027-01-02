@@ -24,7 +24,7 @@ endif()
 # folder's sdkconfig is made
 if(RADAR_DISPLAY EQUAL 7 OR RADAR_DISPLAY EQUAL 9 OR RADAR_DISPLAY EQUAL 21 OR RADAR_DISPLAY EQUAL 23 OR RADAR_DISPLAY EQUAL 27)   # the S3 boards with an LCD (21: the Freenove FNK0104N, 23: an ILI9488 by hand, 27: the Guition JC4827W543)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3lcd")
-elseif(RADAR_DISPLAY EQUAL 24 OR RADAR_DISPLAY EQUAL 26)   # S3 boards with an LCD and their PSRAM on four lines: the WT32S3-28S PRO (N8R2), the Waveshare 1.28 (S3R2)
+elseif(RADAR_DISPLAY EQUAL 24 OR RADAR_DISPLAY EQUAL 26 OR RADAR_DISPLAY EQUAL 28)   # S3 boards with an LCD and their PSRAM on four lines: the WT32S3-28S PRO (N8R2), the Waveshare 1.28 (S3R2), the M5Stack CoreS3 (8 MB)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3lcd;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3quad")
 elseif(RADAR_DISPLAY EQUAL 10 OR RADAR_DISPLAY EQUAL 11 OR RADAR_DISPLAY EQUAL 13 OR RADAR_DISPLAY EQUAL 14 OR
        RADAR_DISPLAY EQUAL 15 OR RADAR_DISPLAY EQUAL 16 OR RADAR_DISPLAY EQUAL 18)   # and those with an RGB panel (15, 16: the Waveshare 7/7B, 18: the plain CrowPanel 5.0)

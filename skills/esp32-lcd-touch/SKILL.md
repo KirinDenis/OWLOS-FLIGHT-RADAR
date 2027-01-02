@@ -337,8 +337,8 @@ From BOARDS-WANTED.md's survey; pins and sources in esp32-boards. None built or 
   (ILI9341V, XPT2046), CrowPanel Advance 2.4 (S3), ESP32-2424S012C (round C3, GC9A01, CST816), WT32-SC01 (ST7796,
   FT6336), LilyGO T-Deck (ST7789, keyboard), Sunton ESP32-8048S043, S050, S070 (RGB 800x480).
 - A new touch chip, power chip or expander in the way: Waveshare ESP32-S3-Touch-LCD-2.8 (CST328), Waveshare
-  ESP32-C5-Touch-LCD-2.8 (ST7789, CST3530, reset and backlight on a CH32V003), M5Stack Core2 (AXP192) and CoreS3
-  (AXP2101, AW9523), Waveshare ESP32-S3-Touch-LCD-3.5 (TCA9554, AXP2101), Elecrow CrowPanel 3.5 (ILI9488),
+  ESP32-C5-Touch-LCD-2.8 (ST7789, CST3530, reset and backlight on a CH32V003), M5Stack Core2 (AXP192),
+  Waveshare ESP32-S3-Touch-LCD-3.5 (TCA9554, AXP2101), Elecrow CrowPanel 3.5 (ILI9488),
   CrowPanel Advance 7.0 (SC7277).
 - Another bus that esp_lcd has: LilyGO T-Display S3 (8-bit parallel, 170x320), ESP32-2432S022C (8-bit parallel),
   Guition JC3248W535 (QSPI AXS15231B, in FusionEdge), JC4827W543 (QSPI NV3041A).

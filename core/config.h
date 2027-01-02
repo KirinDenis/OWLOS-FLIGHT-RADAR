@@ -30,6 +30,7 @@
 #define DISPLAY_HW656_320x170    25   // an ESP32 board with a 1.9" ST7789 170x320 and no touch, HW-656 on its back
 #define DISPLAY_WAVE128_240x240  26   // Waveshare ESP32-S3-Touch-LCD-1.28: ESP32-S3, GC9A01, CST816 touch, the 2424S012C's chips on other pins
 #define DISPLAY_JC4827W543_480x272 27 // Guition JC4827W543 4.3": ESP32-S3, NV3041A on QSPI, GT911 (C) or XPT2046 (R) touch
+#define DISPLAY_CORES3_320x240   28   // M5Stack CoreS3 and CoreS3 SE 2": ESP32-S3, ILI9342C or E, FT6336 touch, its light on the power chip
 
 #ifndef RADAR_DISPLAY
 #define RADAR_DISPLAY DISPLAY_ILI9341_320x240
@@ -38,7 +39,7 @@
 #if RADAR_DISPLAY == DISPLAY_ILI9341_320x240 || RADAR_DISPLAY == DISPLAY_ES3C28P_320x240 || \
     RADAR_DISPLAY == DISPLAY_NMCYDC5_320x240 || RADAR_DISPLAY == DISPLAY_CROWADV28_320x240 || \
     RADAR_DISPLAY == DISPLAY_ZLX2_320x240 || RADAR_DISPLAY == DISPLAY_2432S032_320x240 || \
-    RADAR_DISPLAY == DISPLAY_WT32S3_320x240
+    RADAR_DISPLAY == DISPLAY_WT32S3_320x240 || RADAR_DISPLAY == DISPLAY_CORES3_320x240
 #define GFX_W 320
 #define GFX_H 240
 #elif RADAR_DISPLAY == DISPLAY_HW656_320x170
@@ -191,6 +192,7 @@
                          RADAR_DISPLAY == DISPLAY_FNK0104N_480x320 || \
                          RADAR_DISPLAY == DISPLAY_ILI9488S3_480x320 || RADAR_DISPLAY == DISPLAY_WT32S3_320x240 || \
                          RADAR_DISPLAY == DISPLAY_4827S043_480x272 || RADAR_DISPLAY == DISPLAY_JC4827W543_480x272 || \
+                         RADAR_DISPLAY == DISPLAY_CORES3_320x240 || \
                          GFX_SCALED)
 
 /* the RPi LCD and the 1.9" HW-656 have no touch: BOOT does what it can there, the site sends the rest */
@@ -207,10 +209,10 @@
                            RADAR_DISPLAY == DISPLAY_2432S032_320x240)
 
 /* a BOOT button the firmware can read: every board but the Tab5, whose buttons go to its power
- * chip and its C6, not the P4, and the plain CrowPanel 5.0 and the CrowPanel 7.0, whose BOOT is
+ * chip and its C6, not the P4, the CoreS3, whose two are the power chip's and the reset, and the plain CrowPanel 5.0 and the CrowPanel 7.0, whose BOOT is
  * the screen's clock line. the pages say what BOOT does only where there is one */
 #define RADAR_HAS_BUTTON (RADAR_DISPLAY != DISPLAY_TAB5_1280x720 && RADAR_DISPLAY != DISPLAY_CROW70_800x480 && \
-                          RADAR_DISPLAY != DISPLAY_CROW50_800x480 && \
+                          RADAR_DISPLAY != DISPLAY_CROW50_800x480 && RADAR_DISPLAY != DISPLAY_CORES3_320x240 && \
                           RADAR_DISPLAY != DISPLAY_WAVE7_800x480 && RADAR_DISPLAY != DISPLAY_WAVE7B_1024x600)   // the Waveshare 7/7B: BOOT is GPIO0, a panel data line
 
 /* the screen's light turns down (SET's BACKLIGHT): a PWM pin, or a driver that dims it. not the RPi LCD
@@ -264,6 +266,8 @@
 #define RADAR_BOARD "2.8\" ZLX-ESP32-2, ESP32-C5"
 #elif RADAR_DISPLAY == DISPLAY_CROWADV28_320x240
 #define RADAR_BOARD "2.8\" CrowPanel Advance, S3"
+#elif RADAR_DISPLAY == DISPLAY_CORES3_320x240
+#define RADAR_BOARD "2\" M5STACK CORES3, S3"
 #elif RADAR_DISPLAY == DISPLAY_CROWADV50_800x480
 #define RADAR_BOARD "5\" CrowPanel Advance, S3"
 #elif RADAR_DISPLAY == DISPLAY_CROW50_800x480

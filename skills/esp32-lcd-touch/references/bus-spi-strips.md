@@ -355,7 +355,8 @@ void disp_strip2(const canvas_t *cv, int under_rows)
 - RAMWR 0x2C opens the full window once a frame, RAMWRC 0x3C goes on from where the panel stopped. A window
   is two polling commands with 4 bytes each, and 40 strips would pay them 40 times. A lost strip heals by
   itself: the next frame sets the window again. ILI9341, ST7796 and GC9A01 take it [measured], ST7789
-  [built].
+  [built]. The CoreS3 SE's ILI9342C does not: only the first strip showed, grey under it [measured]. There each strip
+  sets its own first row with 0x2B and starts with 0x2C, as M5GFX does.
 - The 200 ms limit means a callback that never comes costs a frame, not the screen. `disp_lost()` goes in
   the periodic log: anything but 0 is a bug.
 - `disp_rows` failing whole once left `s_rows` at the old size, and the next strip went to NULL. Now

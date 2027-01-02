@@ -1,9 +1,9 @@
 /*
- * ILI9341, ST7796, ST7789, GC9A01 and ILI9488 on esp_lcd SPI panel IO, no panel driver component, so nothing
+ * ILI9341, ILI9342, ST7796, ST7789, GC9A01 and ILI9488 on esp_lcd SPI panel IO, no panel driver component, so nothing
  * gets downloaded at build. init values: ILI9341 from esp_lcd_ili9341 1.2.0, ST7796 from
  * esp_lcd_st7796 1.3.5 (both what ViewOwl uses on the same panels), GC9A01 from ViewOwl's
  * lcd_gc9a01.c, ILI9488 from TFT_eSPI's ILI9488_Init.h. frame = strips: first one RAMWR (0x2C) for the
- * full window, the rest RAMWRC (0x3C), all of these chips know it.
+ * full window, the rest RAMWRC (0x3C), all of these chips know it but the CoreS3's ILI9342C.
  * the same esp_lcd panel IO on the S3's 8-bit parallel bus (LCD_BUS_I80, the WT32S3-28S PRO): the
  * commands and the strips go out the same way, only the bus under them differs
  */
@@ -26,6 +26,9 @@
 #include "esp_attr.h"
 #if LCD_CHIP_GC9A01
 #include "i2c_bus.h"
+#endif
+#if BOARD_CORES3
+#include "cores3.h"
 #endif
 
 static const char *TAG = "lcd";
@@ -250,6 +253,43 @@ static const init_cmd_t INIT_RGB[] = {
 };
 #define CHIP "ILI9488"
 
+#elif LCD_CHIP_ILI9342
+/* the CoreS3's two screens, start-ups from M5GFX's Panel_ILI9342.hpp (MIT). the reset is on the board's expander,
+ * so no software reset here. the C's must not go to an E, cores3.c tells which one it is */
+static const init_cmd_t INIT[] = {
+    { 0xC8, 3, { 0xFF, 0x93, 0x42 }, 0 },                    /* the maker's commands on */
+    { 0xC0, 2, { 0x12, 0x12 }, 0 },                          /* power control 1 */
+    { 0xC1, 1, { 0x03 }, 0 },                                /* power control 2 */
+    { 0xC5, 1, { 0xF2 }, 0 },                                /* VCOM */
+    { 0xB0, 1, { 0xE0 }, 0 },                                /* interface mode */
+    { 0xF6, 3, { 0x01, 0x00, 0x00 }, 0 },                    /* interface control */
+    { 0xE0, 15, { 0x00, 0x0C, 0x11, 0x04, 0x11, 0x08, 0x37, 0x89, 0x4C, 0x06, 0x0C, 0x0A, 0x2E, 0x34, 0x0F }, 0 },
+    { 0xE1, 15, { 0x00, 0x0B, 0x11, 0x05, 0x13, 0x09, 0x33, 0x67, 0x48, 0x07, 0x0E, 0x0B, 0x2E, 0x33, 0x0F }, 0 },
+    { 0xB6, 4, { 0x08, 0x82, 0x1D, 0x04 }, 0 },              /* display function */
+    { 0x3A, 1, { 0x55 }, 0 },                                /* 16 bits a pixel */
+    { 0x36, 1, { LCD_MADCTL }, 0 },
+    { 0x21, 0, { 0 }, 0 },                                   /* inversion on: an IPS panel */
+    { 0x11, 0, { 0 }, 120 },                                 /* sleep out */
+    { 0x29, 0, { 0 }, 20 },                                  /* display on */
+};
+static const init_cmd_t INIT_E[] = {
+    { 0xDD, 1, { 0x01 }, 0 },                                /* the maker's commands on */
+    { 0xD5, 1, { 0x00 }, 0 },
+    { 0xB1, 1, { 0x22 }, 0 },
+    { 0xC8, 1, { 0x38 }, 0 },                                /* VCOM */
+    { 0xCB, 1, { 0x1C }, 0 },
+    { 0xC9, 1, { 0x1A }, 0 },
+    { 0xCA, 1, { 0x1A }, 0 },
+    { 0xB7, 4, { 0x5A, 0x41, 0x11, 0x19 }, 0 },
+    { 0xE4, 15, { 0x04, 0x08, 0x11, 0x06, 0x12, 0x07, 0x3A, 0x76, 0x47, 0x07, 0x0F, 0x0A, 0x11, 0x19, 0x05 }, 0 },
+    { 0xE5, 15, { 0x02, 0x03, 0x07, 0x06, 0x12, 0x07, 0x36, 0x5F, 0x48, 0x06, 0x10, 0x0C, 0x16, 0x14, 0x09 }, 0 },
+    { 0x3A, 1, { 0x55 }, 0 },
+    { 0x36, 1, { LCD_MADCTL }, 0 },
+    { 0x21, 0, { 0 }, 0 },
+    { 0x11, 0, { 0 }, 120 },
+    { 0x29, 0, { 0 }, 20 },
+};
+
 #elif LCD_CHIP_GC9A01
 static const init_cmd_t INIT[] = {
     { 0xEF, 0, { 0 }, 0 },
@@ -332,6 +372,9 @@ static void cmd(uint8_t c, const uint8_t *d, size_t n)
 
 void disp_backlight(int percent)
 {
+#if BOARD_CORES3
+    cores3_backlight(percent);
+#endif
     if (PIN_LCD_BL < 0) return;
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
@@ -353,6 +396,9 @@ static const profile_t PROFILE_LIST[] = {
 #elif LCD_PROFILES && LCD_CHIP_ILI9488
     PROFILE("ILI9488 BGR", INIT),
     PROFILE("ILI9488 RGB", INIT_RGB),
+#elif LCD_CHIP_ILI9342
+    PROFILE("ILI9342C", INIT),                         // not the user's to pick: disp_init asks the screen
+    PROFILE("ILI9342E", INIT_E),
 #else
     PROFILE(CHIP, INIT),
 #endif
@@ -513,6 +559,11 @@ void disp_init(void)
     vTaskDelay(pdMS_TO_TICKS(120));
 #endif
 
+#if BOARD_CORES3
+    cores3_power_on();
+    s_profile = cores3_screen_is_e();
+#endif
+
     const size_t strip_bytes = GFX_W * DISP_STRIP * LCD_BPP;
 #if LCD_BUS_I80
     /* the 8-bit parallel bus: WR the clock, DC as on SPI, no chip select (tied low on the board), no RD */
@@ -629,7 +680,15 @@ void disp_strip2(const canvas_t *cv, int under_rows)
         cmd(0x2B, (const uint8_t[]){ LCD_Y_OFF >> 8, LCD_Y_OFF & 255, (LCD_Y_OFF + GFX_H - 1) >> 8, (LCD_Y_OFF + GFX_H - 1) & 255 }, 4);
         ESP_ERROR_CHECK(esp_lcd_panel_io_tx_color(s_io, 0x2C, buf, bytes));
     } else {
+#if LCD_CHIP_ILI9342
+        /* the CoreS3's screen showed the first strip alone, grey under it: 0x3C is not taken as going on. every strip
+         * says its own first row and starts with 0x2C, as M5GFX does */
+        const int y = LCD_Y_OFF + cv->y0;
+        cmd(0x2B, (const uint8_t[]){ (uint8_t)(y >> 8), (uint8_t)y, (LCD_Y_OFF + GFX_H - 1) >> 8, (LCD_Y_OFF + GFX_H - 1) & 255 }, 4);
+        ESP_ERROR_CHECK(esp_lcd_panel_io_tx_color(s_io, 0x2C, buf, bytes));
+#else
         ESP_ERROR_CHECK(esp_lcd_panel_io_tx_color(s_io, 0x3C, buf, bytes));
+#endif
     }
 }
 

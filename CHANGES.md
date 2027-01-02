@@ -119,6 +119,11 @@ A board's settings on the site are an aircraft's panel round its live screen. A 
   (resistive, XPT2046): the firmware asks which touch is there. Written and run on a C by mikegreen (pull request
   #28): the picture, the colours, the touch and the WiFi work there; not run on an R yet. The other boards'
   firmware does not change with it.
+- A build for the 2" M5Stack CoreS3 SE and CoreS3 (`cores3`), experimental: ESP32-S3, an ILI9342 320x240 screen on SPI, FT6336U
+  touch, with the 2.8" boards' layout. The screen's light comes from the board's power chip and its resets from an
+  IO expander, so it has a file of its own (`firmware/main/cores3.c`). The touch counts the picture's own pixels, so
+  there are no crosses to press first. Run on a CoreS3 SE by its contributor: the picture, the colours, the
+  touch, the WiFi and the planes work there; not run yet on the plain CoreS3 or on the later ILI9342E screen.
 - On every touch board a tap on the title line of the WiFi list, the keyboard and ABOUT goes back, as its arrow
   says. It took no touch before; only the key at the foot did.
 - A planes answer cut off on the way was taken for the whole sky, so the planes of its first part stood for all of

@@ -110,8 +110,8 @@ on a PC and in a web page.
   an 8-bit parallel bus, capacitive touch (FT6336U). Experimental, new in 0.18, never run on one
   here: the pins come from the maker's datasheet, as issue #26 gives them.
 - **3.5" ILI9488 wired to an ESP32-S3**: an ILI9488 480x320 module with resistive touch (XPT2046) on an S3
-  board, wired by hand on the pins in its block of `firmware/main/board.h`. Experimental, new in the 0.18
-  beta, never run on one here. The ILI9488 takes 3 bytes a pixel over SPI where the other screens take 2,
+  board, wired by hand on the pins in its block of `firmware/main/board.h`. Experimental, new in
+  0.18, never run on one here. The ILI9488 takes 3 bytes a pixel over SPI where the other screens take 2,
   so it shows fewer frames a second: about 7 at most.
 - **5" Elecrow CrowPanel Advance** (the 5.0" HMI ESP32 AI display, V1.0 to V1.3): ESP32-S3, 800x480 IPS
   on the RGB bus, capacitive touch (GT911). Experimental, never run on a real board here: the pins come
@@ -131,7 +131,7 @@ on a PC and in a web page.
   board file. The R version, with resistive touch, is not in this build.
 - **4.3" Guition JC4827W543**: ESP32-S3 with 4 MB of flash and 8 MB of PSRAM, NV3041A 480x272 IPS on QSPI,
   the same layout. Its C version has capacitive touch (GT911), its R version resistive (XPT2046), and the
-  firmware finds out which. Experimental, new in the 0.19 beta, brought in by mikegreen (pull request #28),
+  firmware finds out which. Experimental, new in 0.19, brought in by mikegreen (pull request #28),
   who wrote it and runs it on a C: the picture, the colours, the touch and the WiFi are right.
   Not run on an R yet.
 - **7" Elecrow CrowPanel 7.0**, the plain one (DIS08070H), not the Advance: ESP32-S3, 800x480 on the RGB
@@ -143,7 +143,7 @@ on a PC and in a web page.
   PWM pin. Experimental, brought in by johntheweegie (pull request #24), who wrote it and runs it on one:
   the picture, the touch, the WiFi and the planes work. Not run on one here.
 - **1.28" round Waveshare ESP32-S3-Touch-LCD-1.28**: ESP32-S3 with 2 MB of PSRAM, GC9A01 240x240,
-  capacitive touch (CST816S), its USB-C through a USB serial chip. Experimental, new in the 0.18.5 beta,
+  capacitive touch (CST816S), its USB-C through a USB serial chip. Experimental, new in 0.18.5,
   never run on one here: the pins come from Waveshare's pages, and the NuttX and Zephyr board files for
   it agree with them. The one without touch, the ESP32-S3-LCD-1.28, has its screen on other pins and is
   not in this build.
@@ -862,7 +862,7 @@ What is where:
 - `skills/`: what we learned building it, in the Agent Skills format, and `AGENTS.md` for an AI agent.
 - `decomposition/`: ideas of the skills cut out into small projects that build on their own.
 
-Pull requests are welcome. They go to the next version's branch (now `0.19`), not to `main`: see
+Pull requests are welcome. They go to the next version's branch (now `0.20`), not to `main`: see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## The site's console

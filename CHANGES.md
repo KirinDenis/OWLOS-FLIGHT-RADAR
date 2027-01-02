@@ -7,10 +7,12 @@ A version marked (beta) is offered on the site beside the stable one, which stay
 unless the beta is picked. Only a board that runs a beta hears of a newer beta.
 The line under each heading says the version in a few words, for the dial of versions on the site.
 
-## 0.19 (beta)
+## 0.19
 
-A new face for the 5" and 7" S3 boards: the apps as windows over the map of home or the site's 3D map of it, light by day; the radar as tall as the screen, on the 7" drawn anew every frame; the beam's speed in SET.
+A board's settings on the site are an aircraft's panel round its live screen. A new face for the 5" and 7" S3 boards: the apps as windows over the map of home or the site's 3D map of it, light by day; the radar as tall as the screen, on the 7" drawn anew every frame; the beam's speed in SET.
 
+- The stable version after 0.18.1: what the betas 0.18.2 to 0.18.5 brought, each under its own heading below, is in it
+  too. A board with the 0.19 beta has the same number and shows no NEW VERSION: flash it again, its settings stay.
 - A new face for the six boards with an 800x480 or 1024x600 screen on the RGB bus: the Elecrow CrowPanel Advance
   5.0, the CrowPanel 5" and 7", the Guition JC8048W550 and the Waveshare 7 and 7B. Their pages are drawn in the
   glass's own pixels, not the 3.5" layout made half as big again. The desk is the map of home, the owl standing on
